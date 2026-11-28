@@ -6,7 +6,7 @@
  * EDIT 1 (MODEL): MODEL, HARM, TIMB, MORPH   EDIT 2 (OUT): AUX, TONE, LPG, VEL */
 #include "plaits_tables.h"
 
-#define PL_POLY 4
+#define PL_POLY 12
 #define PL_NH 24
 #define PL_NO 8
 #define PL_NP 6

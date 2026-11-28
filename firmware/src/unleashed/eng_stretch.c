@@ -8,6 +8,7 @@
 #define ST_LOG 11u
 #define ST_HOP 2048u
 #define ST_BLK (ST_HOP / CTL)
+#define ST_POLY 8u
 #define ST_IN_SH 8
 #define ST_OUT_SH 8
 _Static_assert(ST_HOP % CTL == 0 && ST_BLK > 8u, "a frame is whole blocks");
@@ -37,7 +38,7 @@ typedef struct {
     int16_t *play, *next, *tail;
     uint8_t owner;
     uint8_t phase, ready, zl, src;
-    pst_voice_t sv[NVOICE];
+    pst_voice_t sv[ST_POLY];
 } pst_state_t;
 
 static int32_t pst_a[2u * ST_M] __attribute__((section(".pool")));
@@ -222,7 +223,7 @@ static uint32_t sp_split(uint32_t budget, uint32_t smear)
     return done;
 }
 
-static uint32_t pst_passes(void) { return NVOICE * 3u; }
+static uint32_t pst_passes(void) { return ST_POLY * 3u; }
 static uint32_t sp_map(uint32_t budget, const int16_t *p, int32_t mcut)
 {
     uint32_t done = 0;
@@ -321,7 +322,7 @@ static uint32_t sp_ola(uint32_t budget)
 static uint32_t pst_units(const int16_t *p)
 {
     uint32_t v, passes = 0;
-    for (v = 0; v < NVOICE; v++)
+    for (v = 0; v < ST_POLY; v++)
         if (pstx.sv[v].ratio)
             passes += 1u + (p[P_E5] ? 1u : 0u) + (p[P_E6] ? 1u : 0u);
     return ST_N * U_DEC + ST_M * U_BREV + 2u * ST_LOG * (ST_M / 2u) * U_BFLY + (ST_M / 2u) * (U_SPLIT + U_ISPLIT) +
@@ -446,10 +447,10 @@ static void stretch_block(track_t *t)
             return;
         pstx.owner = (uint8_t)(part + 1u);
         pstx.phase = SP_IDLE;
-        for (i = 0; i < NVOICE; i++)
+        for (i = 0; i < ST_POLY; i++)
             pstx.sv[i].ratio = 0;
     }
-    for (i = 0; i < NVOICE; i++)
+    for (i = 0; i < ST_POLY; i++)
         any |= t->v[i].active;
     if (!any) {
         pstx.phase = SP_IDLE;
@@ -459,7 +460,7 @@ static void stretch_block(track_t *t)
     if (pstx.phase == SP_IDLE) {
         uint32_t src = (uint32_t)t->p[P_E0] % SMP_NALL, best = 0, age = 0;
         int32_t zl;
-        for (i = 0; i < NVOICE; i++)
+        for (i = 0; i < ST_POLY; i++)
             if (t->v[i].active && t->v[i].age >= age)
                 age = t->v[i].age, best = i;
         zl = pst_find(src, t->v[best].note);
@@ -491,7 +492,7 @@ static void stretch_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     uint32_t vi = (uint32_t)(v - t->v);
     const smp_zone_t *z = pstx.z;
     (void)out, (void)n;
-    if (pstx.owner != pst_part(t) + 1u || !z || vi >= NVOICE)
+    if (pstx.owner != pst_part(t) + 1u || !z || vi >= ST_POLY)
         return;
     pstx.sv[vi].ratio = (uint32_t)(((uint64_t)pow2_q16(clamp(m->pitch16 - z->root16, -2304, 1152)) * z->rate) >> 16);
     pstx.sv[vi].amp = m->amp1;
@@ -502,7 +503,7 @@ static void stretch_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
 static uint32_t stretch_post(track_t *t, int32_t *out, uint32_t n)
 {
     uint32_t i, vi;
-    for (vi = 0; vi < NVOICE; vi++)
+    for (vi = 0; vi < ST_POLY; vi++)
         if (!t->v[vi].active)
             pstx.sv[vi].ratio = 0;
     if (pstx.owner != pst_part(t) + 1u || pstx.phase == SP_IDLE || !pstx.ready)
@@ -545,4 +546,5 @@ static const engine_t ENG_STRETCH = {
     .render = stretch_render,
     .block = stretch_block,
     .post = stretch_post,
+    .poly = ST_POLY,
 };

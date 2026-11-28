@@ -5,7 +5,7 @@
 /* SID: MOS 6581 / 8580 reSID-based voice (Mini-Tone via Optimist, ported to Felucca Unleashed).
  * EDIT 1 (OSC): WAVE, PW, MOD, RATIO   EDIT 2 (FILTER): MODE, CUT, RES, MODEL */
 #include "sid_tab.h"
-#define SID_POLY 3
+#define SID_POLY 12
 #define SID_NSTEP 4
 #define SID_DT256 ((985248 * 256) / FS / SID_NSTEP)
 #define SID_EXT_K ((105 * 985248 / 16) / FS)

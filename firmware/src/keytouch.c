@@ -57,6 +57,14 @@ static void kt_set(int on)
 static void kt_poll(uint32_t now)
 {
     uint32_t k, want = trk[song.sel].p[P_ATSNS] > 0, ch = 0;
+#if FELUCCA_UNLEASHED
+    if (!want && parts_mode() != PT_SINGLE) {
+        uint32_t ti, pm = parts_perf_mask(-1);
+        for (ti = 0; ti < NTRK && !want; ti++)
+            if ((pm >> ti) & 1u)
+                want = trk[ti].p[P_ATSNS] > 0;
+    }
+#endif
     for (k = 0; k < KT_ROWKEYS && !want; k++)
         want = kt_p[k] != 0;
     kt_set((int)want);
@@ -66,6 +74,12 @@ static void kt_poll(uint32_t now)
     for (k = 0; k < KT_ROWKEYS; k++) {
         uint32_t t = kb_trk[k] % NTRK, d;
         int32_t s = trk[t].p[P_ATSNS], d16, lean, x, p;
+#if FELUCCA_UNLEASHED
+        uint32_t ti, tm = kb_tmask[k];
+        for (ti = 0; ti < NTRK; ti++)
+            if (((tm >> ti) & 1u) && trk[ti].p[P_ATSNS] > s)
+                s = trk[ti].p[P_ATSNS];
+#endif
         if (!((fm1_in.notes >> k) & 1u) || !kt_dn[k] || !kb_chn[k] || !s) {
             if (!((fm1_in.notes >> k) & 1u))
                 kt_dn[k] = 0;

@@ -38,8 +38,13 @@
  * (gr_part_t, in the part's engine memory: engines.c eng_mem), the random numbers outside it (gr_rng: they run on
  * over notes and engine switches); per voice s[0] the zone, s[1] the countdown to the next grain,
  * s[2] the low-pass, voice_t's phases are unused. */
+#if FELUCCA_UNLEASHED
+#define GR_POLY 8                /* voices per part */
+#define GR_NG 24                 /* grains per part */
+#else
 #define GR_POLY 3                /* voices per part */
 #define GR_NG 12                 /* grains per part */
+#endif
 #define GR_SEG_LOG2 8
 #define GR_SEG (1u << GR_SEG_LOG2)   /* seek index interval, source samples */
 #define GR_NIDX 1024             /* seek index entries per part (sized for the retired PERC: 1001; it keeps user slots room) */
@@ -69,8 +74,12 @@ static const int16_t GR_HANN[257] = {
     0,
 };
 /* grain level by overlap (grains sounding at once on average): 1 / sqrt(n), Q15 */
-static const int16_t GR_NORM[GR_NG + 1] = {32767, 32767, 23170, 18918, 16384, 14654, 13377,
-                                           12385, 11585, 10922, 10362, 9880, 9459};
+static const int16_t GR_NORM[GR_NG + 1] = {
+    32767, 32767, 23170, 18918, 16384, 14654, 13377, 12385, 11585, 10922, 10362, 9880, 9459,
+#if FELUCCA_UNLEASHED
+    9088, 8758, 8461, 8192, 7947, 7723, 7517, 7327, 7151, 6986, 6833, 6689,
+#endif
+};
 
 typedef struct {
     const smp_zone_t *z;

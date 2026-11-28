@@ -12,7 +12,9 @@
  * that runs on across notes and switches stays outside (WHEEL's wheels, GRAIN's random numbers).
  * Sized by the largest, ADPCM when it is built (else PHYS, 3 x SYMP's slot); an engine that needs more than ENG_MEM_PART grows it for
  * every part (x NPART of the pool). Zero-initialised pool section: main.c fm1_cstart clears it. */
-#if FELUCCA_ADPCM
+#if FELUCCA_UNLEASHED
+#define ENG_MEM_PART 34816u    /* Unleashed 32-voice pool: SLICE (32 KiB), PHYS (6 slots ~25.8 KiB), ADPCM (32v ~16.2 KiB) */
+#elif FELUCCA_ADPCM
 #define ENG_MEM_PART 13344u    /* ADPCM: its 192 ms echo line, 8 voices and the DSP (13288 B; the host's pointers 13320) */
 #else
 #define ENG_MEM_PART 12888u

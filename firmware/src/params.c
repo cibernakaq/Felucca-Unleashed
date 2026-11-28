@@ -59,6 +59,9 @@ static const char *const N_MCOMP[] = {"OFF", "GLUE", "PUNCH", "PUMP", "LIMIT", "
 #else
 static const char *const N_RTYPE[] = {"ROOM", "SPRING", "HALL"};   /* G_RTYPE: the reverb bus's model (fx.c) */
 #endif
+#if FELUCCA_UNLEASHED
+static const char *const N_PMODE[] = {"SINGLE", "LYR 1+2", "LYR 1-3", "LYR ALL", "SPL 1|2", "SPL 12|3"};
+#endif
 static const char *const N_GO[] = {"--", "GO"};
 static const char *const N_SLCR[] = {"OFF", "GATE", "STUT"};             /* SL_OFF .. SL_STUT (slicer.c) */
 static const char *const N_SLDIV[] = {"1/8", "1/16", "1/32", "8T", "16T", "32T"};   /* SL_DEN */
@@ -256,11 +259,17 @@ static const param_desc_t GP[G_COUNT] = {
      * showed the USB state), SYNC was a placeholder, CPU a reading; the USB state and the CPU load are MENU > SYSTEM >
      * INFO's now (ui_menu.c). Kept: the ids and G_COUNT are fixed by the formats and the protocol */
     [G_MIDI] = PE("MIDI", N_MIDI_INPUT, 0),
+#if FELUCCA_UNLEASHED
+    [G_SYNC] = PE("MODE", N_PMODE, 0),
+    [G_ROUTE] = PE("ROUT", N_ROUTE, 0),
+    [G_INFO] = PD("SPLIT", F_NOTE, -36, 36, 0),   /* offset around C4 (60): C1..C7; 0 = C4 for old projects */
+#else
     [G_SYNC] = PE("SYNC", N_DASH, 0),
     /* MIDI IN's routing, edited on MENU > MIDI > MIDI IN (1.2: menu_items.c MI_MIDIIN; up to 1.1.5 GLO > SYSTEM ROUT),
      * stored with the project as before. (was "--": stored 0 = CH1-4, as MIDI IN always was) */
     [G_ROUTE] = PE("ROUT", N_ROUTE, 0),
     [G_INFO] = PD("CPU", F_INT, 0, 0, 0),
+#endif
     [G_SLOT] = {"SLOT", F_INT, 1, 4, 1, N_SLOT, 0},   /* 1.8: A..D as the list, the header and SONG (values 1..4) */
     [G_NAME] = PE("NAME", N_DASH, 0),
     [G_LOAD] = PE("LOAD", N_GO, 0),
@@ -469,6 +478,20 @@ static void param_format(const param_desc_t *d, int32_t v, char *val, const char
         *unit = "BPM";
         break;
     case F_NOTE:
+#if FELUCCA_UNLEASHED
+        if (d == &GP[G_INFO]) {
+            int32_t mn = PARTS_SPLIT_BASE + clamp(v, -36, 36);
+            uint32_t pc = (uint32_t)mn % 12u, len = 0;
+            const char *nm = N_NOTE[pc];
+            while (nm[len] && len < 4u) {
+                val[len] = nm[len];
+                len++;
+            }
+            fmt_int(val + len, mn / 12 - 1);
+            fmt_named = 1;
+            break;
+        }
+#endif
         str_cpy(val, N_NOTE[v % 12], 7);
         break;
     case F_ONOFF:
@@ -565,6 +588,9 @@ static const page_t PAGES[] = {
      * GLO > GLOBAL; its TUNE is MENU > AUDIO's now), again HOME (ui.c home_tap) */
     {"MIXER", FAM_TRK, SC_TRK, GR_TRK, {0, 1, 2, 3}},
     {"CLOCK", FAM_TRK, SC_GLOBAL, GR_NONE, {G_BPM, G_SWING, G_CLOCK, 0xFF}},
+#if FELUCCA_UNLEASHED
+    {"PARTS", FAM_TRK, SC_GLOBAL, GR_NONE, {G_SYNC, G_INFO, 0xFF, 0xFF}},
+#endif
 };
 #define NPAGES (sizeof(PAGES) / sizeof(PAGES[0]))
 static uint8_t mod_ui_slot;      /* the MOD page: the matrix slot (0..3) KNOB 2..4 edit */

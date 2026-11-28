@@ -2,7 +2,7 @@
  * Copyright (C) 2026 twochannels (CS-1), Optimist contributors */
 /* CS80: dual-channel CS-80 style synth (HPF+LPF in series per channel, ring mod).
  * EDIT 1 (VCO): I, II, II FT, MIX   EDIT 2 (VCF): HPF, LPF, RES, RING */
-#define CS80_POLY 8u
+#define CS80_POLY 16u
 enum { CS_SAW, CS_PULSE, CS_BOTH, CS_SSIN, CS_NOISE, CS_NWAVE };
 static const char *const N_CS80_W[CS_NWAVE] = {"SAW", "PULSE", "BOTH", "SAW+SIN", "NOISE"};
 static const char *const N_CS80_FT[6] = {"16'", "8'", "5.3'", "4'", "2.7'", "2'"};

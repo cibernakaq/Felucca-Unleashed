@@ -101,7 +101,7 @@ static int mom_turn(uint32_t k, int32_t s)
     if (!d || !vp || d->max == d->min ||
         !((vp >= t->p && vp < t->p + P_COUNT) || (g <= G_CDEPTH && g != G_CLOCK) || g == G_RTYPE
 #if FELUCCA_UNLEASHED
-          || g == G_DRLVL || g == G_DRREV
+          || g == G_DRLVL || g == G_DRREV || g == G_SYNC || g == G_INFO
 #endif
           ))
         return 0;                                      /* (only the values a sound and the FX are: no CLK, no actions) */

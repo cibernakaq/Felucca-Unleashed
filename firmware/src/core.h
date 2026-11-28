@@ -8,7 +8,15 @@
 #include <stdint.h>
 
 /* ------------------------------------------------------------ sizes --- */
+#ifndef FELUCCA_UNLEASHED
+#define FELUCCA_UNLEASHED 1      /* Felucca Unleashed extra engines, 32-voice polyphony and 4-timbral PARTS */
+#endif
+#if FELUCCA_UNLEASHED
+#define NVOICE 32                /* voices per part, and the budget shared by all parts */
+#else
 #define NVOICE 8                 /* voices per part, and the budget shared by all parts */
+#endif
+#define UNISON_MAX 8u            /* UNISON voice cap: preserves Felucca's 8-voice detune spread and gain */
 #define NPART 4                  /* synth parts: tracks 1..4 */
 #define NTRK NPART               /* tracks (the formats and the protocol count these): every track is a part */
 #define NSTEP 64
@@ -30,9 +38,6 @@
 #define C1_PI(t) ((uint32_t)((t) - trk) % C1_NP)   /* a part's copy */
 #ifndef FELUCCA_ADPCM
 #define FELUCCA_ADPCM 1          /* the ADPCM engine (eng_adpcm.c), engine 14: enabled in Felucca Unleashed */
-#endif
-#ifndef FELUCCA_UNLEASHED
-#define FELUCCA_UNLEASHED 1      /* Felucca Unleashed extra engines ported from Optimist */
 #endif
 #if FELUCCA_ADPCM && !FELUCCA_SLICE
 #error "FELUCCA_ADPCM needs FELUCCA_SLICE (ADPCM is engine 14, after SLICE)"
@@ -398,6 +403,20 @@ static inline uint32_t mch_get(uint32_t i)
     return v < 16u ? (v + i) & 15u : v < MCH_N ? v : (i & 15u);
 }
 static inline void mch_set(uint32_t i, uint32_t ch) { song.mch[i % NTRK] = (uint8_t)(ch < 16u ? (ch - i) & 15u : ch < MCH_N ? ch : 0u); }
+#if FELUCCA_UNLEASHED
+enum { PT_SINGLE, PT_LYR12, PT_LYR123, PT_LYRALL, PT_SPL12, PT_SPL123, PT_N };
+#define PARTS_SPLIT_BASE 60
+static inline int32_t parts_mode(void)
+{
+    int32_t m = song.g[G_SYNC];
+    return m >= 0 && m < PT_N ? m : PT_SINGLE;
+}
+static inline int32_t parts_split(void)
+{
+    int32_t off = song.g[G_INFO];
+    return PARTS_SPLIT_BASE + (off < -36 ? -36 : off > 36 ? 36 : off);
+}
+#endif
 
 /* SWING of a track's step clock: the track's own plus the global one, at most 100 (#31). The sequencer
  * (seq.c step_samples) and the SLICER (slicer.c sl_enter) both time steps with it. At 100 the even

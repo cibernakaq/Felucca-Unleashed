@@ -8,7 +8,7 @@
 #include "p5_dsp.c"
 #endif
 
-#define P5_POLY 5u
+#define P5_POLY 16u
 #define P5_NOCUT INT32_MIN
 static const char *const N_P5_A[] = {"SAW", "PULSE", "BOTH", "SAW.S", "PULS.S", "BOTH.S"};
 static const char *const N_P5_B[] = {"SAW", "TRI", "PULSE", "S+T", "S+P", "T+P", "ALL"};

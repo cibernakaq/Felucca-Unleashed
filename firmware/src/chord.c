@@ -16,13 +16,20 @@
 enum { CH_OFF, CH_DIA3, CH_DIA7, CH_MAJ, CH_MIN, CH_DOM7, CH_MAJ7, CH_MIN7, CH_SUS4, CH_POW };
 enum { VC_CLOSE, VC_OPEN, VC_INV1, VC_INV2, VC_BASS };
 #define CHORD_MAX 4u
+#if FELUCCA_UNLEASHED
+#define MCHORD_N 64u                     /* MIDI notes held as chords at once across up to 4 layered tracks */
+#else
 #define MCHORD_N 24u                     /* MIDI notes held as chords at once (more: their root alone) */
+#endif
 
 static const int8_t CHORD_SHAPE[CH_POW - CH_MAJ + 1][CHORD_MAX] = {
     {0, 4, 7, -1}, {0, 3, 7, -1}, {0, 4, 7, 10}, {0, 4, 7, 11}, {0, 3, 7, 10}, {0, 5, 7, -1}, {0, 7, 12, -1},
 };
 
 static uint8_t kb_chord[27][CHORD_MAX], kb_chn[27];   /* the notes key k started (kb_chn 0: none) */
+#if FELUCCA_UNLEASHED
+static uint8_t kb_chord_m[27][NTRK][CHORD_MAX], kb_chn_m[27][NTRK];   /* per-track chord notes for PARTS layer/split */
+#endif
 typedef struct { uint8_t id, ch, src, n, note[CHORD_MAX]; } mchord_t;   /* id: track + 1, 0 = free */
 static mchord_t mchord[MCHORD_N];
 /* the last chord played per track (the CHORD page shows it): its root, notes, and the shape's tones above the

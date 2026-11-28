@@ -4,7 +4,7 @@
  * EDIT 1 (DCO): WAVE, PW, SUB, NOIS   EDIT 2 (VCF): CUT, RES, KEY, HPF */
 #include "juno_dsp.h"
 
-#define JUNO_POLY 6u
+#define JUNO_POLY 16u
 typedef struct {
     juno_vs_t v[NVOICE];
     juno_hpf_t h;

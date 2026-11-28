@@ -236,5 +236,9 @@ static const engine_t ENG_FORMANT = {
     .note_on = formant_note_on,
     .render = formant_render,
     .knob = {P_E0, P_E4, P_E5, P_E2},
+#if FELUCCA_UNLEASHED
+    .poly = 16,
+#else
     .poly = 4,
+#endif
 };

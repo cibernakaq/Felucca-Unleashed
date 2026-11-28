@@ -37,7 +37,11 @@
 #include "felucca_fm6.h"         /* tools/gen_fm6_patches.py: FM6_INIT, FM6_FACTORY[] */
 
 #define ENGI_FM6 12u             /* engines.c ENGINES[] (append-only) */
+#if FELUCCA_UNLEASHED
+#define FM6_POLY 16              /* engine_t.poly */
+#else
 #define FM6_POLY 6               /* engine_t.poly */
+#endif
 #define FM6_OWN FM6_NFACTORY     /* SLOT: the track's own patch (F1..F8 before it) */
 #define FM6_NBANK 32u            /* SLOT: B1..B32 after OWN, the voice bank (fm6_vbank.c) */
 #define FM6_PACKED 128u

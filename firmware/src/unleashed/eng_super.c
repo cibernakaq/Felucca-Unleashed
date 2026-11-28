@@ -32,9 +32,9 @@ AINL uint32_t super_copies(uint32_t want)
 {
     if (want > 6u)
         want = 6u;
-    if (want > 4u && super_nv > 4u)
+    if (want > 4u && super_nv > 12u)
         want = 4u;
-    if (want > 2u && super_nv > 6u)
+    if (want > 2u && super_nv > 20u)
         want = 2u;
     return want;
 }

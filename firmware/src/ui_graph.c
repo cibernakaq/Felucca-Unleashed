@@ -111,6 +111,15 @@ static uint32_t pr_src(const track_t *t, uint32_t si, uint32_t len)   /* the ste
 static uint32_t pr_held(void)
 {
     uint32_t k, i, m = 0;
+#if FELUCCA_UNLEASHED
+    for (k = 0; k < 27u; k++)
+        if ((kb_tmask[k] >> song.sel) & 1u)
+            for (i = 0; i < kb_chn_m[k][song.sel]; i++) {
+                int32_t r = (int32_t)proll.lo + PR_ROWS - 1 - kb_chord_m[k][song.sel][i];
+                if (r >= 0 && r < PR_ROWS)
+                    m |= 1u << r;
+            }
+#else
     for (k = 0; k < 27u; k++)
         if (kb_chn[k] && kb_trk[k] == song.sel)
             for (i = 0; i < kb_chn[k]; i++) {
@@ -118,6 +127,7 @@ static uint32_t pr_held(void)
                 if (r >= 0 && r < PR_ROWS)
                     m |= 1u << r;
             }
+#endif
     return m;
 }
 /* once a frame: the view toward the page's notes (centred; once there it stays while they fit); at once on a redraw

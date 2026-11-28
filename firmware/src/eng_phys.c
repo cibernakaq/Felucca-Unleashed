@@ -42,7 +42,11 @@
 #include "phys_symp.c"
 
 enum { PM_MODAL, PM_STRING, PM_MEMB, PM_SYMP, PM_COUNT };
+#if FELUCCA_UNLEASHED
+#define PHYS_POLY 6
+#else
 #define PHYS_POLY 3
+#endif
 /* output: model 1.0 -> this (VOICE_FS scale), then a soft knee; per model (a strike of all the modes in
  * phase peaks high but is short) */
 static const int32_t PHYS_GAIN[PM_COUNT] = {28000, 12000, 90000, 12000};

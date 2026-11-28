@@ -37,6 +37,9 @@ static uint32_t kb_prev;
 static volatile uint8_t kb_boot_hold;    /* #137: set from power-on to the end of the splash (main.c): the keys sound nothing,
                                           * and one held across its end stays silent until it is let go and pressed again */
 static uint8_t kb_note[27], kb_trk[27];  /* per key: the note it started and on which track */
+#if FELUCCA_UNLEASHED
+static uint8_t kb_tmask[27], kb_note_m[27][NTRK];   /* 4-bit track mask and per-track mapped note for PARTS */
+#endif
 static uint8_t in_key;                   /* the key (+ 1) whose notes go into input_on now (key_on), 0: none (MIDI IN) */
 static uint8_t kb_vel = 100;             /* 1.5.6 (#84): the keys' velocity (MENU > SELECT VEL, ui_input.c sel_play) */
 /* #191: where each track's held[i] came from, so the arp maps it again as it plays (arp_list: TRN, ROOT, SCALE, QNT as
@@ -190,7 +193,11 @@ static void arp_add(track_t *t, uint32_t note)
         uint8_t *hk = held_key[trk_index(t)];
         hk[t->nheld] = in_key && song.grid != 1u && kb_engine(t, k) < 0
                            ? (uint8_t)(in_key | (uint32_t)(song.octave + 3) << 5) : 0u;
+#if FELUCCA_UNLEASHED
+        held_dt[trk_index(t)][t->nheld] = (int8_t)(hk[t->nheld] ? (int32_t)note - kb_note_m[k][trk_index(t)] : 0);
+#else
         held_dt[trk_index(t)][t->nheld] = (int8_t)(hk[t->nheld] ? (int32_t)note - kb_note[k] : 0);
+#endif
         t->held[t->nheld++] = (uint8_t)note;
     }
     if (t->nheld == 1u) {
@@ -757,6 +764,64 @@ static __attribute__((noinline)) void perf_key_remap(void)
     }
 }
 
+#if FELUCCA_UNLEASHED
+/* 4-timbral PARTS performance routing mask (bits 0..3 = T1..T4). note < 0 returns the union of split zones. */
+static uint32_t parts_perf_mask(int32_t note)
+{
+    uint32_t m = 0, i;
+    switch (parts_mode()) {
+    case PT_LYR12:
+        return 0x03u;
+    case PT_LYR123:
+        return 0x07u;
+    case PT_LYRALL:
+        for (i = 0; i < NPART; i++)
+            if (!drum_track(&trk[i]))
+                m |= 1u << i;
+        return m ? m : 0x0Fu;
+    case PT_SPL12:
+        return note < 0 ? 0x03u : (note < parts_split() ? 0x02u : 0x01u);
+    case PT_SPL123:
+        return note < 0 ? 0x07u : (note < parts_split() ? 0x04u : 0x03u);
+    default:
+        return 1u << (song.sel % NTRK);
+    }
+}
+
+/* key k plays mn on track ti: its chord (chord.c; the note alone with CHRD OFF). */
+static void key_on_trk(uint32_t k, uint32_t ti, uint32_t mn)
+{
+    track_t *t = &trk[ti];
+    uint32_t n = chord_build(t, mn, kb_chord_m[k][ti]), i, mc = trk_midi_ch(ti), vel = kb_vel;
+    kb_note_m[k][ti] = (uint8_t)mn;
+    kb_chn_m[k][ti] = 0;
+    in_key = (uint8_t)(k + 1u);                     /* (the arp keeps the key: arp_add) */
+    for (i = 0; i < n; i++) {
+        uint32_t x = kb_chord_m[k][ti][i];
+        if (midi_local_held(t, x))
+            continue;
+        input_on(t, x, vel);
+        midi_out_event(0x09u | (0x90u | mc) << 8 | x << 16 | vel << 24);
+    }
+    in_key = 0;
+    kb_chn_m[k][ti] = (uint8_t)n;
+    kb_tmask[k] |= (uint8_t)(1u << ti);
+}
+
+static void key_off_trk(uint32_t k, uint32_t ti)
+{
+    track_t *t = &trk[ti];
+    uint32_t n = kb_chn_m[k][ti], i, mc = trk_midi_ch(ti);
+    kb_chn_m[k][ti] = 0;
+    for (i = 0; i < n; i++) {
+        uint32_t x = kb_chord_m[k][ti][i];
+        if (midi_local_held(t, x))
+            continue;
+        input_off(t, x);
+        midi_out_event(0x08u | (0x80u | mc) << 8 | x << 16);
+    }
+}
+#else
 /* key k plays kb_note[k] on track t: its chord (chord.c; the note alone with CHRD OFF). A note another key
  * holds already sounds: it is not started again (nor sent to MIDI OUT); the key keeps its notes */
 static void key_on(uint32_t k, track_t *t)
@@ -789,6 +854,7 @@ static void key_off(uint32_t k, track_t *t)
         midi_out_event(0x08u | (0x80u | mc) << 8 | x << 16);
     }
 }
+#endif
 
 #ifdef FM1_INPUT_LAT
 /* the press latency stats (bsp/boards/fm1/fm1_input.h fm1_in_stat, console `inp`): from the first scan that saw
@@ -834,15 +900,63 @@ static void keyboard_block(void)
             kb_trk[k] = song.sel;
             if (kb_asleep) {                      /* (SCREEN OFF: the wake press is swallowed) */
                 kb_note[k] = KB_SILENT;
+#if FELUCCA_UNLEASHED
+                kb_tmask[k] = 0;
+                kb_chn[k] = 0;
+#endif
                 continue;
             }
             if (lay) {                            /* a layer's button held (or locked): the key is the layer's */
                 kb_note[k] = KB_SILENT;           /* (ui_layer.c), with FX an effect (perform.c) */
+#if FELUCCA_UNLEASHED
+                kb_tmask[k] = 0;
+                kb_chn[k] = 0;
+#endif
                 kb_layer |= 1u << k;
                 if (fx)
                     perf_key_press(k, 1);
                 continue;
             }
+#if FELUCCA_UNLEASHED
+            {
+                uint32_t ti, mask, pt, i;
+                kb_tmask[k] = 0;
+                kb_chn[k] = 0;
+                for (ti = 0; ti < NTRK; ti++)
+                    kb_chn_m[k][ti] = 0;
+                if ((mute >> k) & 1u) {           /* NAME: every key types, none sounds; SONG: A..D */
+                    kb_note[k] = KB_SILENT;
+                    continue;
+                }
+                if (song.grid == 1u) {            /* the DRUM grid: a lane key plays its lane on the selected track */
+                    uint32_t mn = grid_key_note(k);
+                    if (mn != KB_SILENT)
+                        key_on_trk(k, song.sel % NTRK, mn);
+                } else {
+                    mask = parts_perf_mask(53 + (int32_t)k + 12 * song.octave);
+                    for (ti = 0; ti < NTRK; ti++) {
+                        uint32_t mn;
+                        if (!((mask >> ti) & 1u))
+                            continue;
+                        mn = kb_map(&trk[ti], k);
+                        if (mn == KB_SILENT)
+                            continue;
+                        key_on_trk(k, ti, mn);
+                    }
+                }
+                if (!kb_tmask[k]) {
+                    kb_note[k] = KB_SILENT;
+                    continue;
+                }
+                pt = ((kb_tmask[k] >> song.sel) & 1u) ? (uint32_t)song.sel : (uint32_t)__builtin_ctz(kb_tmask[k]);
+                kb_trk[k] = (uint8_t)pt;
+                kb_note[k] = kb_note_m[k][pt];
+                kb_chn[k] = kb_chn_m[k][pt];
+                for (i = 0; i < kb_chn[k]; i++)
+                    kb_chord[k][i] = kb_chord_m[k][pt][i];
+                last_note = kb_note[k];
+            }
+#else
             if ((mute >> k) & 1u)                 /* NAME (ui_name.c): every key types, none sounds; SONG: A..D */
                 kb_note[k] = KB_SILENT;
             else if (song.grid == 1u)             /* the DRUM grid: a lane key plays its lane, the rest are the UI's */
@@ -852,6 +966,7 @@ static void keyboard_block(void)
             if (kb_note[k] == KB_SILENT)
                 continue;
             key_on(k, &trk[kb_trk[k]]);
+#endif
 #ifdef FM1_INPUT_LAT
             kb_lat(k);
 #endif
@@ -861,9 +976,22 @@ static void keyboard_block(void)
                 perf_key_press(k, 0);
                 continue;
             }
+#if FELUCCA_UNLEASHED
+            {
+                uint32_t mask = kb_tmask[k], ti;
+                kb_tmask[k] = 0;
+                kb_chn[k] = 0;
+                if (!mask)
+                    continue;
+                for (ti = 0; ti < NTRK; ti++)
+                    if ((mask >> ti) & 1u)
+                        key_off_trk(k, ti);
+            }
+#else
             if (kb_note[k] == KB_SILENT)
                 continue;
             key_off(k, &trk[kb_trk[k] % NTRK]);
+#endif
         }
     }
     kb_prev = cur;
@@ -882,8 +1010,17 @@ static __attribute__((noinline)) void kt_block(void)
     uint32_t k, i;
     kt_done = kt_seq;
     for (k = 0; k < KT_KEYS; k++)
+#if FELUCCA_UNLEASHED
+        if (kb_tmask[k] && kt_p[k]) {
+            uint32_t tm = kb_tmask[k];
+            for (i = 0; i < NTRK; i++)
+                if (((tm >> i) & 1u) && trk[i].p[P_ATSNS] > 0 && kt_p[k] > m[i])
+                    m[i] = kt_p[k];
+        }
+#else
         if (kb_chn[k] && kb_trk[k] < NTRK && kt_p[k] > m[kb_trk[k]])
             m[kb_trk[k]] = kt_p[k];
+#endif
     for (i = 0; i < NTRK; i++)
         if (m[i] != kt_at[i]) {
             kt_at[i] = m[i];
@@ -1273,6 +1410,7 @@ static void seq_tick(track_t *t, uint32_t n)
 static uint8_t midi_route;                 /* the G_ROUTE events_block last saw (a change to a block: midi_route_block;
                                             * MIDI_ROUTE_AGAIN: TRACK's channels changed, the same again) */
 #define MIDI_ROUTE_AGAIN 0xFFu
+#if !FELUCCA_UNLEASHED
 static int32_t midi_slot(uint32_t ch)      /* the track channel ch plays, -1 none (and with SEL) */
 {
     int32_t b = midi_base(), omni = -1;
@@ -1288,12 +1426,45 @@ static int32_t midi_slot(uint32_t ch)      /* the track channel ch plays, -1 non
     }
     return omni;
 }
+#endif
+#if FELUCCA_UNLEASHED
+/* 4-bit track mask for MIDI channel ch and note (note < 0: union of split zones for CC/bend/AT/PC). */
+static uint32_t midi_mask(uint32_t ch, int32_t note)
+{
+    int32_t b = midi_base();
+    uint32_t i, m = 0, omni = 0;
+    if (b == -1)                                        /* ROUTE_SEL: every channel plays PARTS */
+        return parts_perf_mask(note);
+    if (b == -2) {                                      /* ROUTE_TRACK: all tracks on ch, else all OMNI */
+        for (i = 0; i < NPART; i++) {
+            uint32_t c = mch_get(i);
+            if (c == ch)
+                m |= 1u << i;
+            else if (c == MCH_OMNI)
+                omni |= 1u << i;
+        }
+        return m ? m : omni;
+    }
+    if (ch - (uint32_t)b >= NPART)
+        return 0u;
+    if (ch == (uint32_t)b && parts_mode() != PT_SINGLE)
+        return parts_perf_mask(note);
+    return 1u << (ch - (uint32_t)b);
+}
+static int midi_in_block(uint32_t ch) { return midi_mask(ch, -1) != 0u; }
+static track_t *midi_track(uint32_t ch)
+{
+    uint32_t m = midi_mask(ch, -1);
+    return m ? &trk[__builtin_ctz(m)] : TSEL;
+}
+#else
 static int midi_in_block(uint32_t ch) { return midi_slot(ch) >= 0; }   /* ch is heard by a track (never with SEL) */
 static track_t *midi_track(uint32_t ch)
 {
     int32_t k = midi_slot(ch);
     return k >= 0 ? &trk[k] : TSEL;
 }
+#endif
 
 #include "midi_control.c"
 #include "midi_clock.c"

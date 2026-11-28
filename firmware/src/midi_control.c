@@ -32,7 +32,11 @@ static midi_channel_t *midi_channel(uint32_t ch)
 
 static uint32_t midi_targets(uint32_t ch)
 {
+#if FELUCCA_UNLEASHED
+    return midi_channel(ch)->targets | midi_mask(ch, -1);
+#else
     return midi_channel(ch)->targets | (1u << trk_index(midi_track(ch)));
+#endif
 }
 
 static void midi_expression(track_t *t, const midi_channel_t *c)
@@ -54,25 +58,79 @@ static void midi_expression_channel(uint32_t ch)
 /* a MIDI note of track t sounds note: one played as itself, or a tone of one played as a chord (chord.c) */
 static int midi_note_held(const track_t *t, uint32_t note)
 {
+#if FELUCCA_UNLEASHED
+    uint32_t ch, ti = trk_index(t), bit = 1u << ti, id = ti + 1u;
+    for (ch = 0; ch < 16u; ch++)
+        if ((midi_notes[ch][note] & bit) && !mchord_of(ch, note, id))
+            return 1;
+    return mchord_held(id, note);
+#else
     uint32_t ch, id = trk_index(t) + 1u;
     for (ch = 0; ch < 16u; ch++)
         if ((midi_notes[ch][note] & 0x7Fu) == id && !mchord_of(ch, note, id))
             return 1;
     return mchord_held(id, note);
+#endif
 }
 
 /* a key held on track t sounds note (the key's own note, or a tone of its chord) */
 static int midi_local_held(const track_t *t, uint32_t note)
 {
     uint32_t k, i;
+#if FELUCCA_UNLEASHED
+    uint32_t ti = trk_index(t);
+    for (k = 0; k < 27u; k++)
+        if (kb_chn_m[k][ti])
+            for (i = 0; i < kb_chn_m[k][ti]; i++)
+                if (kb_chord_m[k][ti][i] == note)
+                    return 1;
+#else
     for (k = 0; k < 27u; k++)
         if (kb_chn[k] && kb_trk[k] == trk_index(t))
             for (i = 0; i < kb_chn[k]; i++)
                 if (kb_chord[k][i] == note)
                     return 1;
+#endif
     return 0;
 }
 
+#if FELUCCA_UNLEASHED
+/* Compact 1-byte midi_notes[ch][note]: bits 0..3 = active tracks T1..T4, bits 4..7 = pedal-held tracks T1..T4. */
+static void midi_release_mask(uint32_t ch, uint32_t note, uint32_t rmask)
+{
+    uint32_t held = midi_notes[ch][note] & 0x0Fu & rmask, ti;
+    if (!held)
+        return;
+    midi_notes[ch][note] &= (uint8_t)~(held | (held << 4));
+    for (ti = 0; ti < NTRK; ti++) {
+        uint32_t id = ti + 1u, n = 1, i;
+        mchord_t *m;
+        uint8_t nn[CHORD_MAX];
+        if (!((held >> ti) & 1u))
+            continue;
+        if (midi_owners[ti])
+            midi_owners[ti]--;
+        if (midi_ch[ch].owned[ti] && !--midi_ch[ch].owned[ti])
+            midi_ch[ch].targets &= (uint8_t)~(1u << ti);
+        m = mchord_of(ch, note, id);
+        nn[0] = (uint8_t)note;
+        if (m) {
+            n = m->n;
+            for (i = 0; i < n; i++)
+                nn[i] = m->note[i];
+            m->id = 0;
+        }
+        for (i = 0; i < n; i++)
+            if (!midi_local_held(&trk[ti], nn[i]))
+                input_off(&trk[ti], nn[i]);
+    }
+}
+
+static void midi_release(uint32_t ch, uint32_t note)
+{
+    midi_release_mask(ch, note, 0x0Fu);
+}
+#else
 static void midi_release(uint32_t ch, uint32_t note)
 {
     uint32_t id = midi_notes[ch][note] & 0x7Fu;
@@ -98,6 +156,7 @@ static void midi_release(uint32_t ch, uint32_t note)
                 input_off(&trk[id - 1u], nn[i]);  /* input_off also checks other MIDI owners */
     }
 }
+#endif
 
 /* a MIDI note-on (ch, note) of track t: its chord (chord.c) or the note alone. A note another key or MIDI
  * note holds already sounds: not started again */
@@ -129,6 +188,43 @@ static void midi_play(track_t *t, uint32_t ch, uint32_t note, uint32_t vel)
 static void midi_note_event(uint32_t ch, uint32_t note, uint32_t vel)
 {
     midi_channel_t *c = midi_channel(ch);
+#if FELUCCA_UNLEASHED
+    uint32_t owned = midi_notes[ch][note] & 0x0Fu, ti;
+    if (vel) {
+        uint32_t mask = midi_mask(ch, (int32_t)note);
+        if (owned)
+            midi_release(ch, note);
+        if (!mask)
+            return;
+        for (ti = 0; ti < NTRK; ti++) {
+            track_t *t;
+            if (!((mask >> ti) & 1u))
+                continue;
+            t = &trk[ti];
+            midi_expression(t, c);
+            if (t != TSEL)
+                midi_hint = (uint8_t)(ti + 1u);
+            midi_seen |= (uint8_t)(1u << ti);
+            c->targets |= (uint8_t)(1u << ti);
+            midi_play(t, ch, note, vel);
+            midi_notes[ch][note] |= (uint8_t)(1u << ti);
+            midi_owners[ti]++;
+            c->owned[ti]++;
+        }
+    } else if (owned) {
+        uint32_t rel = 0;
+        for (ti = 0; ti < NTRK; ti++) {
+            if (!((owned >> ti) & 1u))
+                continue;
+            if (c->pedal && !drum_track(&trk[ti]))
+                midi_notes[ch][note] |= (uint8_t)(1u << (4u + ti));
+            else
+                rel |= 1u << ti;
+        }
+        if (rel)
+            midi_release_mask(ch, note, rel);
+    }
+#else
     uint32_t id = midi_notes[ch][note] & 0x7Fu;
     if (vel) {
         track_t *t = midi_track(ch);
@@ -150,6 +246,7 @@ static void midi_note_event(uint32_t ch, uint32_t note, uint32_t vel)
         else
             midi_release(ch, note);
     }
+#endif
 }
 
 static void midi_pedal_up(uint32_t ch)
@@ -157,8 +254,13 @@ static void midi_pedal_up(uint32_t ch)
     uint32_t note;
     midi_channel(ch)->pedal = 0;
     for (note = 0; note < 128u; note++)
+#if FELUCCA_UNLEASHED
+        if (midi_notes[ch][note] & 0xF0u)
+            midi_release_mask(ch, note, midi_notes[ch][note] >> 4);
+#else
         if (midi_notes[ch][note] & MIDI_PEDAL_NOTE)
             midi_release(ch, note);
+#endif
 }
 
 /* Preset/project panic and CC120 must discard ownership so a later pedal-up
@@ -170,8 +272,12 @@ static void __attribute__((noinline)) midi_forget_track(uint32_t track)
         if (!(midi_ch[ch].targets & (1u << track)))
             continue;
         for (note = 0; note < 128u; note++)
+#if FELUCCA_UNLEASHED
+            midi_notes[ch][note] &= (uint8_t)~((1u << track) | (1u << (4u + track)));
+#else
             if ((midi_notes[ch][note] & 0x7Fu) == track + 1u)
                 midi_notes[ch][note] = 0;
+#endif
         midi_ch[ch].targets &= (uint8_t)~(1u << track);
         midi_ch[ch].owned[track] = 0;
     }
@@ -201,8 +307,13 @@ static int midi_track_held(uint32_t track)
     if (midi_owners[track])
         return 1;
     for (k = 0; k < 27u; k++)
+#if FELUCCA_UNLEASHED
+        if ((fm1_in.notes & (1u << k)) && ((kb_tmask[k] >> track) & 1u))
+            return 1;
+#else
         if ((fm1_in.notes & (1u << k)) && kb_trk[k] == track)
             return 1;
+#endif
     return 0;
 }
 
@@ -227,6 +338,11 @@ static const uint8_t MIDI_CC_ENG[NENGINES] = {
 #endif
 #if FELUCCA_ADPCM
     0x00,                                             /* ADPCM - (no filter) */
+#endif
+#if FELUCCA_UNLEASHED
+    0x56, 0x58, 0x78, 0x67, 0x60, 0x67, 0x78, 0x80,   /* VPS, STRINGS, WSEQ, CS80, DRONE, SUPER, TERRAIN, VECTOR */
+    0x67, 0x56, 0x60, 0x56, 0x20, 0x12, 0x56, 0x50,   /* SID, PROPHET, PLAITS, JUNO, CZ, ACID, WAVE, STRETCH */
+    0x57,                                             /* TONE */
 #endif
 };
 /* a CC sets parameter id of track t as a knob would: 0..127 over its range */
@@ -286,6 +402,31 @@ static int __attribute__((noinline)) midi_learned(uint32_t cc, uint32_t value)
     return hit;
 }
 
+#if FELUCCA_UNLEASHED
+static void __attribute__((noinline)) midi_cc_map_mask(uint32_t mask, uint32_t cc, uint32_t value)
+{
+    uint32_t i, ti, id0 = 0xFFFFu;
+    if (midi_learned(cc, value))                /* (a learned CC is the user's: not the map's) */
+        return;
+    for (i = 0; i < NELEM(MIDI_CC_MAP); i++)
+        if (MIDI_CC_MAP[i][0] == cc)
+            id0 = MIDI_CC_MAP[i][1];
+    if (id0 == 0xFFFFu)
+        return;
+    for (ti = 0; ti < NTRK; ti++) {
+        uint32_t id = id0, e;
+        if (!((mask >> ti) & 1u))
+            continue;
+        if (id >= MCC_CUT) {
+            e = MIDI_CC_ENG[eng_idx(trk[ti].eng_req)] >> (id == MCC_CUT ? 4 : 0) & 15u;
+            if (!e)
+                continue;
+            id = P_E0 + e - 1u;
+        }
+        midi_cc_set(&trk[ti], id, value);
+    }
+}
+#else
 static void __attribute__((noinline)) midi_cc_map(track_t *t, uint32_t cc, uint32_t value)
 {
     uint32_t i, id = 0xFFFFu, e;
@@ -304,6 +445,7 @@ static void __attribute__((noinline)) midi_cc_map(track_t *t, uint32_t cc, uint3
     }
     midi_cc_set(t, id, value);
 }
+#endif
 
 static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
 {
@@ -359,7 +501,11 @@ static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
         }
         break;
     default:
+#if FELUCCA_UNLEASHED
+        midi_cc_map_mask(midi_mask(ch, -1), cc, value);
+#else
         midi_cc_map(midi_track(ch), cc, value);
+#endif
         break;
     }
 }
@@ -373,10 +519,20 @@ static void __attribute__((noinline)) midi_route_block(void)
     uint32_t ch, note;
     for (ch = 0; ch < 16u; ch++) {
         midi_channel_t *c = midi_channel(ch);
+#if FELUCCA_UNLEASHED
+        uint32_t m = midi_mask(ch, -1), ti;
+        if (m) {
+            for (ti = 0; ti < NPART; ti++)
+                if (m & (1u << ti))
+                    midi_expression(&trk[ti], c);
+            continue;
+        }
+#else
         if (midi_in_block(ch)) {
             midi_expression(midi_track(ch), c);
             continue;
         }
+#endif
         for (note = 0; note < 128u; note++)
             if (midi_notes[ch][note])
                 midi_release(ch, note);
@@ -405,10 +561,32 @@ static void __attribute__((noinline)) midi_event(uint32_t st, uint32_t ch, uint3
         midi_channel(ch)->bend = (int16_t)((int32_t)(d1 | (d2 << 7)) - 8192);
         midi_expression_channel(ch);
     } else if (st == 0xB0u) {
+#if FELUCCA_UNLEASHED
+        uint32_t i, m = midi_targets(ch);
+        for (i = 0; i < NPART; i++)
+            if (m & (1u << i))
+                mod_midi(&trk[i], st, d1, d2);
+#else
         mod_midi(midi_track(ch), st, d1, d2);
+#endif
         midi_control(ch, d1, d2);
-    } else if (st == 0xD0u)
+    } else if (st == 0xD0u) {
+#if FELUCCA_UNLEASHED
+        uint32_t i, m = midi_targets(ch);
+        for (i = 0; i < NPART; i++)
+            if (m & (1u << i))
+                mod_midi(&trk[i], st, d1, d2);
+#else
         mod_midi(midi_track(ch), st, d1, d2);
-    else if (st == 0xC0u && mpc_io)                /* Program Change: the main loop loads it (ui.c midi_pc_poll) */
+#endif
+    } else if (st == 0xC0u && mpc_io) {              /* Program Change: the main loop loads it (ui.c midi_pc_poll) */
+#if FELUCCA_UNLEASHED
+        uint32_t i, m = midi_mask(ch, -1);
+        for (i = 0; i < NPART; i++)
+            if (m & (1u << i))
+                mpc_io[i] = (uint8_t)(0x80u | d1);
+#else
         mpc_io[trk_index(midi_track(ch))] = (uint8_t)(0x80u | d1);
+#endif
+    }
 }

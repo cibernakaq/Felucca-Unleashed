@@ -53,12 +53,26 @@ static const char *const N_MIDI_INPUT[] = {"USB", "TRS"};
 static const char *const N_ROUTE[] = {"CH1-4", "SEL", "CH5-8", "CH9-12", "CH13-16", "TRACK"};
 static const char *const N_NOTE[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 static const char *const N_DASH[] = {"--"};
+#if FELUCCA_UNLEASHED
+static const char *const N_RTYPE[] = {"ROOM", "SPRING", "HALL", "PLATE", "FDN8", "VTINY"};   /* G_RTYPE */
+static const char *const N_MCOMP[] = {"OFF", "GLUE", "PUNCH", "PUMP", "LIMIT", "MAX"};        /* G_DRLVL */
+#else
 static const char *const N_RTYPE[] = {"ROOM", "SPRING", "HALL"};   /* G_RTYPE: the reverb bus's model (fx.c) */
+#endif
 static const char *const N_GO[] = {"--", "GO"};
 static const char *const N_SLCR[] = {"OFF", "GATE", "STUT"};             /* SL_OFF .. SL_STUT (slicer.c) */
 static const char *const N_SLDIV[] = {"1/8", "1/16", "1/32", "8T", "16T", "32T"};   /* SL_DEN */
 /* the INSERT's types (1.5, fx.c IT_*; append-only: stored). Its three values A B C mean what the type says (ins_desc) */
+#if FELUCCA_UNLEASHED
+static const char *const N_ITYPE[] = {
+    "OFF", "SOFT", "HARD", "FOLD", "FUZZ", "CRUSH", "PHASR", "FLANG", "CHOR",
+    "SFLD", "RECT", "HARM", "RING", "SUB", "SLEW", "FRMT", "TAPE", "SPIT",
+    "JUNO", "EQ3", "WIDE", "COMP",
+};
+static const char *const N_JMODE[] = {"I", "II", "I+II", 0};
+#else
 static const char *const N_ITYPE[] = {"OFF", "SOFT", "HARD", "FOLD", "FUZZ", "CRUSH", "PHASR", "FLANG", "CHOR"};
+#endif
 /* CRUSH: BITS 1..16 and RATE (the held sample's rate, fx.c INS_HOLD) over the range in 16 even parts (0-terminated) */
 static const char *const N_IBITS[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15",
                                       "16", 0};
@@ -80,6 +94,12 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
 #endif
 #if FELUCCA_ADPCM
                                              "ADPCM",
+#endif
+#if FELUCCA_UNLEASHED
+                                             "VPS", "STRINGS", "WSEQ", "CS80", "DRONE", "SUPER",
+                                             "TERRAIN", "VECTOR", "SID", "PROPHET",
+                                             "PLAITS", "JUNO", "CZ", "ACID",
+                                             "WAVE", "STRETCH", "TONE",
 #endif
 };
 
@@ -182,16 +202,40 @@ static const param_desc_t TP[P_COUNT] = {
 /* the INSERT's A B C as its TYPE means them (TP's ranges and defaults): the drives DRIVE TONE LEVEL, CRUSH BITS RATE
  * LPF, the swept ones RATE DEPTH FDBK; OFF TP's own */
 #define PU(l, f, df, n, u) {l, f, 0, 127, df, n, u}
-static const param_desc_t INS_DESC[3][3] = {
+static const param_desc_t INS_DESC[][3] = {
     {PU("DRIVE", F_PCT, 64, 0, 0), PU("TONE", F_CUTOFF, 96, 0, 0), PU("LEVEL", F_DB, 96, 0, 0)},
     {PU("BITS", F_INT, 64, N_IBITS, 0), PU("RATE", F_INT, 96, N_IRATE, "Hz"), PU("LPF", F_CUTOFF, 96, 0, 0)},
     {PU("RATE", F_LFOHZ, 64, 0, 0), PU("DEPTH", F_PCT, 96, 0, 0), PU("FDBK", F_PCT, 96, 0, 0)},
+#if FELUCCA_UNLEASHED
+    {PU("FREQ", F_PCT, 64, 0, 0), PU("TONE", F_CUTOFF, 112, 0, 0), PU("LEVEL", F_DB, 112, 0, 0)},     /* 3 RING */
+    {PU("SUB", F_PCT, 80, 0, 0), PU("TONE", F_CUTOFF, 112, 0, 0), PU("LEVEL", F_DB, 112, 0, 0)},      /* 4 SUB */
+    {PU("SLEW", F_PCT, 64, 0, 0), PU("TONE", F_CUTOFF, 112, 0, 0), PU("LEVEL", F_DB, 112, 0, 0)},     /* 5 SLEW */
+    {PU("VOWEL", F_PCT, 64, 0, 0), PU("TONE", F_CUTOFF, 112, 0, 0), PU("LEVEL", F_DB, 112, 0, 0)},    /* 6 FRMT */
+    {PU("CHAR", F_PCT, 64, 0, 0), PU("RATE", F_PCT, 64, 0, 0), PU("TONE", F_PCT, 96, 0, 0)},          /* 7 TAPE/SPIT */
+    {PU("MODE", F_INT, 0, N_JMODE, 0), PU("DEPTH", F_PCT, 100, 0, 0), PU("LEVEL", F_DB, 112, 0, 0)},  /* 8 JUNO */
+    {PU("LOW", F_PCT, 64, 0, 0), PU("MID", F_PCT, 64, 0, 0), PU("HIGH", F_PCT, 64, 0, 0)},            /* 9 EQ3 */
+    {PU("WIDE", F_PCT, 80, 0, 0), PU("RATE", F_PCT, 40, 0, 0), PU("LEVEL", F_DB, 112, 0, 0)},         /* 10 WIDE */
+    {PU("THRS", F_PCT, 48, 0, 0), PU("RATIO", F_PCT, 54, 0, 0), PU("GAIN", F_PCT, 32, 0, 0)},         /* 11 COMP */
+#endif
 };
 #undef PU
 static const param_desc_t *ins_desc(int32_t type, uint32_t k)
 {
     if (type <= 0 || type >= (int32_t)NELEM(N_ITYPE))
         return &TP[P_IA + k];
+#if FELUCCA_UNLEASHED
+    if (type >= 9 && type <= 11)
+        return &INS_DESC[0][k];
+    if (type == 12) return &INS_DESC[3][k];
+    if (type == 13) return &INS_DESC[4][k];
+    if (type == 14) return &INS_DESC[5][k];
+    if (type == 15) return &INS_DESC[6][k];
+    if (type == 16 || type == 17) return &INS_DESC[7][k];
+    if (type == 18) return &INS_DESC[8][k];
+    if (type == 19) return &INS_DESC[9][k];
+    if (type == 20) return &INS_DESC[10][k];
+    if (type == 21) return &INS_DESC[11][k];
+#endif
     return &INS_DESC[type < 5 ? 0 : type == 5 ? 1 : 2][k];   /* (IT_SOFT .. IT_FUZZ, IT_CRUSH, the swept ones) */
 }
 
@@ -230,8 +274,13 @@ static const param_desc_t GP[G_COUNT] = {
     /* inert: they set the GM drum part (level, reverb send), which is gone (drums are the DRUM engine
      * on any part). On no page; kept so the ids and G_COUNT, which the project format and the
      * editor protocol depend on, do not move */
+#if FELUCCA_UNLEASHED
+    [G_DRLVL] = PE("COMP", N_MCOMP, 0),          /* Master bus glue compressor + lookahead brickwall limiter */
+    [G_DRREV] = PD("DUCK", F_PCT, 0, 127, 0),    /* Kick sidechain ducking on synth tracks */
+#else
     [G_DRLVL] = PD("-", F_INT, 0, 0, 0),
     [G_DRREV] = PD("-", F_INT, 0, 0, 0),
+#endif
 };
 
 static const param_desc_t *track_desc(const track_t *t, uint32_t id)
@@ -275,7 +324,11 @@ static int32_t param_fit(const param_desc_t *d, int32_t v)
 {
     v = clamp(v, d->min, d->max);
     if (d->names == N_FM6_PATCH)
-        return v > (int32_t)FM6_OWN ? (int32_t)FM6_OWN : v;
+        return v > (int32_t)FM6_OWN
+#if FELUCCA_UNLEASHED
+               && fm6_pack_slot(v) < 0
+#endif
+               ? (int32_t)FM6_OWN : v;
     return d->names == N_DRUM_KIT ? enum_orig(d, v) : v;
 }
 
@@ -469,6 +522,9 @@ static const page_t PAGES[] = {
     {"DLY", FAM_FX, SC_GLOBAL, GR_NONE, {G_DTIME, G_DFDBK, G_DCOLOR, G_DMIX}},
     {"REVERB", FAM_FX, SC_GLOBAL, GR_NONE, {G_RTYPE, G_RSIZE, G_RDAMP, 0xFF}},   /* TYPE: ROOM / SPRING / HALL */
     {"CHORUS", FAM_FX, SC_GLOBAL, GR_NONE, {G_CRATE, G_CDEPTH, 0xFF, 0xFF}},
+#if FELUCCA_UNLEASHED
+    {"MASTER", FAM_FX, SC_GLOBAL, GR_NONE, {G_DRLVL, G_DRREV, 0xFF, 0xFF}},
+#endif
     {"SCL", FAM_SCL, SC_TRACK, GR_SCALE, {P_ROOT, P_SCALE, P_QUANT, P_TRANS}},
     {"CHORD", FAM_SCL, SC_TRACK, GR_CHORD, {P_CHRD, P_VOIC, 0xFF, 0xFF}},   /* SCL again: the chord keys (chord.c) */
     {"EDIT 1", FAM_EDIT, SC_ENGINE, GR_NONE, {P_E0, P_E1, P_E2, P_E3}},

@@ -820,6 +820,9 @@ static void sound_name(const track_t *t, char *b)
         int32_t s = fm6_slot[tr];
         const uint8_t *nm = fm6_patch[tr] + FP_NAME;
         if (fm6_bank_slot(s) >= 0 ||
+#if FELUCCA_UNLEASHED
+            fm6_pack_slot(s) >= 0 ||
+#endif
             (s == (int32_t)FM6_OWN && memcmp(nm, FM6_FACTORY[t->preset % FM6_NFACTORY] + 118, 10))) {
             for (k = 0; k < 10u; k++)                    /* upper case, as a user preset's (up_name) */
                 b[k] = (char)(nm[k] >= 'a' && nm[k] <= 'z' ? nm[k] - 32u : nm[k]);

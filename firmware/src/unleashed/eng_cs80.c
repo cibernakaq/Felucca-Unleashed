@@ -1,0 +1,141 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 twochannels (CS-1), Optimist contributors */
+/* CS80: dual-channel CS-80 style synth (HPF+LPF in series per channel, ring mod).
+ * EDIT 1 (VCO): I, II, II FT, MIX   EDIT 2 (VCF): HPF, LPF, RES, RING */
+#define CS80_POLY 8u
+enum { CS_SAW, CS_PULSE, CS_BOTH, CS_SSIN, CS_NOISE, CS_NWAVE };
+static const char *const N_CS80_W[CS_NWAVE] = {"SAW", "PULSE", "BOTH", "SAW+SIN", "NOISE"};
+static const char *const N_CS80_FT[6] = {"16'", "8'", "5.3'", "4'", "2.7'", "2'"};
+static const int8_t CS80_FT[6] = {-12, 0, 7, 12, 19, 24};
+
+static void cs80_note_on(track_t *t, voice_t *v)
+{
+    uint32_t i;
+    (void)t;
+    if (!v->env && !v->env_out) {
+        v->ph[0] = 0;
+        v->ph[1] = 0x55555555u;
+        v->ph[2] = 0;
+        for (i = 0; i < 8u; i++)
+            v->s[i] = 0;
+    }
+}
+
+AINL int32_t cs80_k(int32_t res) { return 8192 - clamp(res, 0, 127) * 54; }
+
+AINL int32_t cs80_noise(uint32_t ph)
+{
+    uint32_t x = ph ^ (ph >> 15);
+    x *= 0x2C1B3C6Du;
+    x ^= x >> 12;
+    x *= 0x297A2D39u;
+    x ^= x >> 15;
+    return (int32_t)(x >> 16) - 32768;
+}
+
+AINL int32_t cs80_vco(uint32_t w, uint32_t ph, uint32_t inc, uint32_t pw)
+{
+    int32_t x;
+    if (w == CS_NOISE)
+        return cs80_noise(ph) >> 1;
+    x = osc_saw(ph, inc);
+    if (w == CS_PULSE || w == CS_BOTH) {
+        int32_t pl = (x - osc_saw(ph + pw, inc)) >> 1;
+        x = w == CS_PULSE ? pl : (x + pl) >> 1;
+    }
+    return x;
+}
+
+AINL void cs80_chan(voice_t *v, uint32_t c, uint32_t w, uint32_t inc, uint32_t pw, int32_t gain, const tsvf_t *hp,
+                    const tsvf_t *lp, int32_t k, int32_t *acc, uint32_t n)
+{
+    int32_t h1 = v->s[4u * c], h2 = v->s[4u * c + 1u], l1 = v->s[4u * c + 2u], l2 = v->s[4u * c + 3u];
+    uint32_t ph = v->ph[c], i;
+    for (i = 0; i < n; i++, ph += inc) {
+        int32_t x = cs80_vco(w, ph, inc, pw), bp, lo, hi, y;
+        lo = tsvf_tick(hp, x, &h1, &h2, &bp);
+        hi = x - ((k * bp) >> 12) - lo;
+        y = tsvf_tick(lp, clamp(hi, -65535, 65535), &l1, &l2, &bp);
+        y = soft_knee(y, 24000);
+        if (w == CS_SSIN)
+            y -= osc_sine(ph) >> 1;
+        acc[i] += mulq15(clamp(y, -65535, 65535), gain);
+    }
+    v->ph[c] = ph;
+    v->s[4u * c] = h1;
+    v->s[4u * c + 1u] = h2;
+    v->s[4u * c + 2u] = l1;
+    v->s[4u * c + 3u] = l2;
+}
+
+static void cs80_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+{
+    const int16_t *p = t->p;
+    uint32_t w1 = (uint32_t)clamp(p[P_E0], 0, CS_NWAVE - 1), w2 = (uint32_t)clamp(p[P_E1], 0, CS_NWAVE - 1);
+    int32_t mix = clamp(p[P_E3], -64, 63), ring = clamp(p[P_E7], 0, 127), k = cs80_k(p[P_E6]);
+    int32_t g1 = mix <= 0 ? 32767 : (63 - mix) * 520, g2 = mix >= 0 ? 32767 : (64 + mix) * 512;
+    int32_t pwq = clamp(16384 - ((m->shape - (64 << 8)) >> 1), 1638, 16384);
+    int32_t mod = m->cutoff + ((m->pitch16 - 60 * 16) << 4) + (((int32_t)v->vel - 100) * 24);
+    int32_t acc[CTL];
+    uint32_t pw = (uint32_t)pwq << 17, i;
+    tsvf_t hp, lp;
+    if (n == 0 || n > CTL)
+        return;
+    for (i = 0; i < n; i++)
+        acc[i] = 0;
+    tsvf_coef_k(&hp, (p[P_E4] << 8) + mod, k);
+    tsvf_coef_k(&lp, (p[P_E5] << 8) + mod, k);
+    if (g1)
+        cs80_chan(v, 0, w1, m->inc, pw, g1, &hp, &lp, k, acc, n);
+    if (g2) {
+        int32_t det = (int32_t)t->p[P_DETUNE] * 20 / 127;
+        uint32_t inc2 = det_inc(m->pitch16 + CS80_FT[clamp(p[P_E2], 0, 5)] * 16, det, m->fine);
+        cs80_chan(v, 1, w2, inc2, pw, g2, &hp, &lp, k, acc, n);
+    }
+    if (ring) {
+        uint32_t rinc = pitch_inc((uint32_t)((ring - 1) * 1600 / 126)), rph = v->ph[2];
+        for (i = 0; i < n; i++, rph += rinc)
+            acc[i] = mulq15(acc[i], 8192) + mulq15(mulq15(acc[i], osc_sine(rph)), 24576);
+        v->ph[2] = rph;
+    }
+    for (i = 0; i < n; i++)
+        out[i] += VOICE_OUT(soft_knee(acc[i] >> 1, 24000), amp_at(m, i), 1);
+}
+
+static const preset_t CS80_PRESETS[] = {
+    /* {I, II, II FT, MIX, HPF, LPF, RES, RING}, {A D S R}, fenv, mono */
+    {"CS BRASS",   {0, 0, 1,   0,  0,  46, 24,  0}, {22,  72, 100,  44}, 40, 0, FX( 0, 30, 10, 40), PAT(6)},
+    {"CS BLADE",   {0, 1, 1,   0,  8,  58, 30,  0}, {44,  92, 112,  96}, 26, 0, FX( 0, 60, 30, 90), PAT(5)},
+    {"CS STRINGS", {1, 0, 1, -10, 16,  70, 10,  0}, {70, 100, 115,  90}, 10, 0, FX( 0, 70, 10, 70), PAT(5)},
+    {"CS PAD",     {2, 3, 3,  10, 18,  54, 20,  0}, {90, 100, 120, 100}, 16, 0, FX( 0, 60, 20, 80), PAT(5)},
+    {"CS BELL",    {1, 3, 2,   0, 30,  92, 10, 92}, { 0,  90,   0,  90},  0, 0, FX( 0, 20, 30, 60), PAT(7)},
+    {"CS RING",    {0, 1, 1,   0,  0,  80, 40, 60}, { 0,  80,  90,  50}, 20, 0, FX( 0, 10, 20, 40), PAT(3)},
+    {"CS BASS",    {0, 1, 0, -20,  0,  34, 50,  0}, { 0,  60,  70,  20}, 46, 1, FX(10,  0,  0, 10), PAT(2)},
+    {"CS LEAD",    {0, 0, 3,   0, 10,  70, 40,  0}, { 0,  70, 110,  40}, 20, 1, FX( 0, 20, 30, 30), PAT(4)},
+    {"CS ORGAN",   {1, 1, 4,   0, 20, 100,  0,  0}, { 0,  64, 127,  20},  0, 0, FX( 0, 30,  0, 30), PAT(6)},
+    {"CS WIND",    {4, 4, 1,   0, 40,  70, 90,  0}, {90, 100, 110, 100}, 30, 0, FX( 0,  0, 20, 80), PAT(5)},
+    {"CS CLAV",    {1, 0, 3, -30, 40,  86, 30,  0}, { 0,  50,   0,  30}, 40, 0, FX( 0, 10, 10, 20), PAT(6)},
+    {"CS CHOIR",   {3, 3, 1,   0, 30,  50, 60,  0}, {80, 100, 120,  90}, 10, 0, FX( 0, 60, 10, 80), PAT(5)},
+};
+
+static const engine_t ENG_CS80 = {
+    .name = "CS80",
+    .page_title = {"VCO", "VCF"},
+    .edit = {
+        PN("I",     F_ENUM,   0, CS_NWAVE - 1, 0, N_CS80_W),
+        PN("II",    F_ENUM,   0, CS_NWAVE - 1, 0, N_CS80_W),
+        PN("II FT", F_ENUM,   0, 5,            1, N_CS80_FT),
+        PU("MIX",   F_BIPCT,-64, 63,           0, 0),
+        PU("HPF",   F_CUTOFF, 0, 127,          0, 0),
+        PU("LPF",   F_CUTOFF, 0, 127,         70, 0),
+        PU("RES",   F_PCT,    0, 127,         20, 0),
+        PU("RING",  F_PCT,    0, 127,          0, 0),
+    },
+    .presets = CS80_PRESETS,
+    .npresets = NELEM(CS80_PRESETS),
+    .knob = {P_E5, P_E6, P_E3, P_E4},
+    .poly = CS80_POLY,
+    .keep = 0xF3,
+    .note_on = cs80_note_on,
+    .render = cs80_render,
+};

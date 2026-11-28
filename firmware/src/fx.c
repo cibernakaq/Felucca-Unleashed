@@ -240,6 +240,11 @@ static uint32_t delay_samples(void)
     return s < 16u ? 16u : s >= DLY_LEN ? DLY_LEN - 1u : s;
 }
 
+#if FELUCCA_UNLEASHED
+#include "unleashed/fx_master_ul.c"
+#include "unleashed/rev_ul.c"
+#endif
+
 /* ROOM (G_RTYPE 0): 4 damped combs + 2 allpasses (Freeverb-like, mono), added to out */
 static __attribute__((noinline)) void rev_room(const int32_t *rev_in, int32_t *out, uint32_t n)
 {
@@ -503,6 +508,9 @@ static void rev_clear(void)
         hl.lp[i] = hl.le[i] = 0;
     fx.sp_lp = fx.sp_hp = fx.sp_he = 0;
     hl.x = hl.m = hl.s = hl.hp = hl.he = 0;
+#if FELUCCA_UNLEASHED
+    rev_ul_clear();
+#endif
 }
 
 #if FELUCCA_CPU2
@@ -541,6 +549,12 @@ static __attribute__((noinline)) void rev_switch(const int32_t *rev_in, int32_t 
     uint32_t i;
     for (i = 0; i < n; i++)
         t[i] = 0;
+#if FELUCCA_UNLEASHED
+    if (fx.rtype >= 3u) {
+        rev_ul_run(fx.rtype, rev_in, t, rev_side, n);
+        hl.side = 1;
+    } else
+#endif
     if (fx.rtype == 2u)
         rev_hall(rev_in, t, n);
     else if (fx.rtype)
@@ -590,10 +604,20 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
         wet[i] = y;
     }
     rt = song.g[G_RTYPE];
+#if FELUCCA_UNLEASHED
+    rt = rt >= 0 && rt <= 5 ? rt : 0;
+#else
     rt = rt == 1 || rt == 2 ? rt : 0;
+#endif
     hl.side = 0;
     if (rt != fx.rtype)
         rev_switch(rev_in, wet, n, rt);
+#if FELUCCA_UNLEASHED
+    else if (rt >= 3) {
+        rev_ul_run(rt, rev_in, wet, rev_side, n);
+        hl.side = 1;
+    }
+#endif
     else if (rt == 2)
         rev_hall(rev_in, wet, n);
     else if (rt)
@@ -636,7 +660,13 @@ static __attribute__((noinline)) void rev_side_mix(int32_t *l, int32_t *r, uint3
  * recordings) comes after, so its edges stay sharp (no flanger feedback or phaser ringing smears them) and a STUT
  * repeats the processed sound. State in the pool, per track (ins[], 580 B each); noinline, its own loops: the audio
  * ISR's inlined path gains one test per part (track_t ins_run) */
+#if FELUCCA_UNLEASHED
+enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANGER, IT_CHORUS,
+       IT_SFLD, IT_RECT, IT_HARM, IT_RING, IT_SUB, IT_SLEW, IT_FRMT, IT_TAPE, IT_SPIT,
+       IT_JUNO, IT_EQ3, IT_WIDE, IT_COMP, IT_N };
+#else
 enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANGER, IT_CHORUS, IT_N };
+#endif
 #define IL_LEN 256u                     /* FLANG / CHOR: the line, samples (a power of 2: masked) */
 static const uint8_t INS_HOLD[16] = {64, 48, 40, 32, 24, 20, 16, 12, 10, 8, 6, 5, 4, 3, 2, 1};   /* CRUSH RATE */
 typedef struct {
@@ -676,6 +706,16 @@ static inline int32_t ins_shape(uint32_t ty, int32_t v, uint32_t sh)
         return v > 0 ? (v > 20000 ? 20000 : v) : softclip(v) >> 1;
     case IT_CRUSH:                                      /* sh: 16 - BITS; to the nearest step */
         return sh ? ((v + (1 << (sh - 1u))) >> sh) << sh : v;
+#if FELUCCA_UNLEASHED
+    case IT_SFLD:
+        return sine_i((uint32_t)v << 15);
+    case IT_RECT:
+        return softclip(v < 0 ? -v : v);
+    case IT_HARM: {
+        int32_t u = softclip(v), u2 = (u * u) >> 15;
+        return softclip(u + (u2 >> 1) + (((u2 * u) >> 15) >> 2));
+    }
+#endif
     default:
         return v;
     }
@@ -774,18 +814,31 @@ static __attribute__((noinline)) void ins_swept(ins_t *s, const track_t *t, int3
     }
 }
 
+#if FELUCCA_UNLEASHED
+#include "unleashed/fx_ins_ul.c"
+#endif
+
 /* the INSERT at rest at once (mix_part: TYPE turned OFF while the part was silent, its fade never ran) */
 static __attribute__((noinline)) void ins_rest(track_t *t)
 {
-    memset(&ins[(uint32_t)(t - trk) % NTRK], 0, sizeof(ins_t));
+    uint32_t ti = (uint32_t)(t - trk) % NTRK;
+    memset(&ins[ti], 0, sizeof(ins_t));
+#if FELUCCA_UNLEASHED
+    ins_ul_reset(ti);
+#endif
     t->ins_run = 0;
 }
 
 /* the track's INSERT on its block b (mix_part, mix_spread): nothing while TYPE is OFF or MIX is 0 and faded */
 static __attribute__((noinline)) void track_insert(track_t *t, int32_t *b, uint32_t n)
 {
-    ins_t *s = &ins[(uint32_t)(t - trk) % NTRK];
+    uint32_t ti = (uint32_t)(t - trk) % NTRK;
+    ins_t *s = &ins[ti];
     int32_t ty = clamp(t->p[P_ITYPE], 0, IT_N - 1), tw;
+#if FELUCCA_UNLEASHED
+    if (ti < NPART)
+        ins_ul_sd[ti] = 0;
+#endif
     if (s->type != ty && !s->w)                         /* faded out: the new type from rest */
         s->type = (uint8_t)ty;
     tw = s->type == ty && ty ? ins_mixq(t->p[P_IMIX]) : 0;
@@ -795,8 +848,18 @@ static __attribute__((noinline)) void track_insert(track_t *t, int32_t *b, uint3
             return;                                     /* dry: bit for bit */
         }
         memset(s, 0, sizeof *s);                        /* starting: no stale line or filter */
+#if FELUCCA_UNLEASHED
+        ins_ul_reset(ti);
+#endif
         s->type = (uint8_t)ty;
     }
+#if FELUCCA_UNLEASHED
+    if (s->type >= IT_RING)
+        ins_ul_run(s, t, ti, b, n, tw, s->type);
+    else if (s->type >= IT_SFLD)
+        ins_drive(s, t, b, n, tw);
+    else
+#endif
     if (s->type >= IT_PHASER)
         ins_swept(s, t, b, n, tw);
     else
@@ -873,6 +936,12 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
 #if FELUCCA_ADPCM
                                              168,      /* ADPCM (ORGAN, 1693 instructions / sample at 8 notes) */
 #endif
+#if FELUCCA_UNLEASHED
+                                             170, 190, 145, 220, 160, 210,   /* VPS STRINGS WSEQ CS80 DRONE SUPER */
+                                             165, 175, 230, 240,             /* TERRAIN VECTOR SID PROPHET */
+                                             250, 220, 210, 260,             /* PLAITS JUNO CZ ACID */
+                                             210, 240, 150,                  /* WAVE STRETCH TONE */
+#endif
 };
 #endif
 
@@ -908,11 +977,23 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
         mix_spread(t, b, n SM_ARG(sm));
     else {
         track_dist(t, b, n);
+#if FELUCCA_UNLEASHED
+        {
+            uint32_t pk_i = (uint32_t)(t - trk) % NPART;
+            ins_ul_sd[pk_i] = 0;
+        }
+#endif
         if (t->p[P_ITYPE] | t->ins_run)
             track_insert(t, b, n);                      /* the INSERT (1.5): off, nothing */
         slicer_track(t, b, n);                          /* slicer.c: before the level, pan and sends */
         if ((pf.mute >> (t - trk)) & 1u)
             perf_mute((uint32_t)(t - trk), b, n);       /* perform.c: a black key in the FX layer */
+#if FELUCCA_UNLEASHED
+        if (ul_duck_gain < 32768 && t->engine != ENGI_DRUM) {
+            for (i = 0; i < n; i++)
+                b[i] = mulq15(b[i], ul_duck_gain);
+        }
+#endif
     }
     if (!T_SPREAD(t)) {                                /* (the mix's values read after the calls: none is held over
                                                          * them, no spill in the loop: the ISR's cost as before 1.5) */
@@ -935,6 +1016,27 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
             SM(l)[i] += (x * gl) >> 12;
             SM(r)[i] += (x * gr) >> 12;
         }
+#if FELUCCA_UNLEASHED
+        {
+            uint32_t pk_i = (uint32_t)(t - trk) % NPART;
+            if (t->engine == ENGI_DRONE && drone_st[pk_i].sd) {
+                for (i = 0; i < n; i++) {
+                    int32_t y = ((drone_st[pk_i].side[i] >> 2) * lvl) >> 10;
+                    SM(l)[i] += (y * gl) >> 12;
+                    SM(r)[i] -= (y * gr) >> 12;
+                }
+            }
+            if (ins_ul_sd[pk_i]) {
+                for (i = 0; i < n; i++) {
+                    int32_t y = ((ins_ul_side[pk_i][i] >> 2) * lvl) >> 10;
+                    if (ul_duck_gain < 32768 && t->engine != ENGI_DRUM)
+                        y = mulq15(y, ul_duck_gain);
+                    SM(l)[i] += (y * gl) >> 12;
+                    SM(r)[i] -= (y * gr) >> 12;
+                }
+            }
+        }
+#endif
         t->peak = pk;
     }
     if (pf.thr)
@@ -1040,6 +1142,9 @@ static void mix_block(int32_t *out, uint32_t n)
     for (i = 0; i < n; i++)
         send_c[i] = send_d[i] = send_r[i] = mix_l[i] = mix_r[i] = 0;
     events_block(n);
+#if FELUCCA_UNLEASHED
+    ul_duck_block(n);
+#endif
     perf = perf_begin(n);                               /* the FX hold layer at work (perform.c) */
 #if FELUCCA_CPU2
     uint32_t m = C1_ON() ? C1_SPLIT() & ((1u << NPART) - 1u) : 0u;
@@ -1078,6 +1183,37 @@ static void mix_block(int32_t *out, uint32_t n)
         perf_master(out, n);
         return;
     }
+#if FELUCCA_UNLEASHED
+    if (song.g[G_DRLVL] > 0) {
+        int lim_on;
+        for (i = 0; i < n; i++) {
+            mix_l[i] = (((mix_l[i] + wet[i]) >> 2) * mg) >> 10;
+            mix_r[i] = (((mix_r[i] + wet[i]) >> 2) * mg) >> 10;
+        }
+        lim_on = ul_master_comp_block(mix_l, mix_r, n);
+        for (i = 0; i < n; i++) {
+            int32_t l = mix_l[i], r = mix_r[i];
+            if (lim_on) {
+                l = dc_block(l, &dc_l, &dce_l);
+                r = dc_block(r, &dc_r, &dce_r);
+                if (fx_lowcut) {
+                    uint32_t sh = fx_lowcut == 2u ? 5u : 6u;
+                    int32_t b = fx_lowcut == 2u ? spk_bass((l + r) >> 1) : 0;
+                    l = lowcut1(l, &lc_l1, &lce[0], sh);
+                    l = lowcut1(l, &lc_l2, &lce[1], sh) + b;
+                    r = lowcut1(r, &lc_r1, &lce[2], sh);
+                    r = lowcut1(r, &lc_r2, &lce[3], sh) + b;
+                }
+                ul_mlim_step(&ul_mlim, &l, &r);
+            } else {
+                master_out(&l, &r);
+            }
+            out[2u * i] = l;
+            out[2u * i + 1u] = r;
+        }
+        return;
+    }
+#endif
     for (i = 0; i < n; i++) {
         int32_t l = (((mix_l[i] + wet[i]) >> 2) * mg) >> 10;
         int32_t r = (((mix_r[i] + wet[i]) >> 2) * mg) >> 10;

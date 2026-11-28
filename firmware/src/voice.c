@@ -362,6 +362,10 @@ static void mono_play(track_t *t, uint32_t note, uint32_t vel, int retrig, int g
             if (vel > v->vel && nv == 1u)
                 v->vel = (uint8_t)vel;
             glide_set(t, v, glide);
+#if FELUCCA_UNLEASHED
+            if (t->engine == ENGI_ACID)
+                acid_legato(t, v);
+#endif
         }
     }
     t->mono_note = (uint8_t)note;
@@ -408,6 +412,10 @@ static void trk_note_on(track_t *t, uint32_t note, uint32_t vel)
         return;
     }
     vel = mod_note(t, note, vel);                       /* the matrix's VEL / KEY / RAND (1.5.6: VEL as a destination) */
+#if FELUCCA_UNLEASHED
+    if (t->engine == ENGI_DRONE && drone_latch_toggle(t, note))
+        return;
+#endif
     for (i = 0; i < NVOICE; i++)
         any |= t->v[i].gate;
     if (!any) {                                        /* fresh phrase: LFO retrigger (TRIG NOTE) and fade */
@@ -448,6 +456,10 @@ static void trk_note_off(track_t *t, uint32_t note)
             t->xp_vel[k++] = t->xp_vel[i];
         }
     t->xp_n = (uint8_t)k;
+#if FELUCCA_UNLEASHED
+    if (t->engine == ENGI_DRONE && drone_latch_off(t, note))
+        return;
+#endif
     mono_remove(t, note);                              /* a mode change must not retain a released key */
     if (mode != V_POLY) {
         uint32_t nv = mode == V_UNISON ? trk_nvoice(t) : 1u;

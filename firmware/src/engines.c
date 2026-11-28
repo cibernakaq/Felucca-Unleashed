@@ -47,6 +47,26 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #if FELUCCA_ADPCM
 #include "eng_adpcm.c"           /* ADPCM: BRR waves and an FIR echo, its DSP ported from snes_spc (adpcm_dsp.c, LGPL-2.1+) */
 #endif
+#if FELUCCA_UNLEASHED
+#include "unleashed/unleashed_dsp.h"
+#include "unleashed/eng_vps.c"       /* 15 VPS: vector phaseshaping (Clipper) */
+#include "unleashed/eng_strings.c"   /* 16 STRINGS: 1970s string ensemble (Clipper) */
+#include "unleashed/eng_wseq.c"      /* 17 WSEQ: wave sequencing (Clipper) */
+#include "unleashed/eng_cs80.c"      /* 18 CS80: dual-channel CS-80 style synth (CS-1) */
+#include "unleashed/eng_drone.c"     /* 19 DRONE: coupled drone network + binaural beats (Caravel) */
+#include "unleashed/eng_super.c"     /* 20 SUPER: polyphonic 7-saw superwave (Jangada) */
+#include "unleashed/eng_terrain.c"   /* 21 TERRAIN: wave terrain synthesis (Clipper) */
+#include "unleashed/eng_vector.c"    /* 22 VECTOR: 4-corner vector synthesis (Clipper) */
+#include "unleashed/eng_sid.c"       /* 23 SID: MOS 6581/8580 reSID voice (Mini-Tone) */
+#include "unleashed/eng_prophet.c"   /* 24 PROPHET: Prophet-5 Rev 4 style synth (Melodee) */
+#include "unleashed/eng_plaits.c"    /* 25 PLAITS: 4 Mutable Instruments Plaits models (MIT) */
+#include "unleashed/eng_juno.c"      /* 26 JUNO: Juno-106 DCO + OTA ladder + HPF (fm-106 / KR-106) */
+#include "unleashed/eng_cz.c"        /* 27 CZ: Casio CZ-1 phase distortion + uPD933 (Melodee / MAME) */
+#include "unleashed/eng_acid.c"      /* 28 ACID: TB-303 bass voice + Soft/RAT drive (X0X / Open303) */
+#include "unleashed/eng_wave.c"      /* 29 WAVE: band-limited wavetable synthesis (Clipper) */
+#include "unleashed/eng_stretch.c"   /* 30 STRETCH: PaulStretch-style real-FFT time stretcher (Optimist) */
+#include "unleashed/eng_tone.c"      /* 31 TONE: 4-op FM with X/Y dual-output routings (Optimist) */
+#endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
 static const engine_t *const ENGINES[NENGINES] = {
@@ -72,6 +92,25 @@ static const engine_t *const ENGINES[NENGINES] = {
 #endif
 #if FELUCCA_ADPCM
     &ENG_ADPCM,                  /* 14 (ENGI_ADPCM; FELUCCA_ADPCM=0 builds without it) */
+#endif
+#if FELUCCA_UNLEASHED
+    &ENG_VPS,                    /* 15 (ENGI_VPS) */
+    &ENG_STRINGS,                /* 16 (ENGI_STRINGS) */
+    &ENG_WSEQ,                   /* 17 (ENGI_WSEQ) */
+    &ENG_CS80,                   /* 18 (ENGI_CS80) */
+    &ENG_DRONE,                  /* 19 (ENGI_DRONE) */
+    &ENG_SUPER,                  /* 20 (ENGI_SUPER) */
+    &ENG_TERRAIN,                /* 21 (ENGI_TERRAIN) */
+    &ENG_VECTOR,                 /* 22 (ENGI_VECTOR) */
+    &ENG_SID,                    /* 23 (ENGI_SID) */
+    &ENG_PROPHET,                /* 24 (ENGI_PROPHET) */
+    &ENG_PLAITS,                 /* 25 (ENGI_PLAITS) */
+    &ENG_JUNO,                   /* 26 (ENGI_JUNO) */
+    &ENG_CZ,                     /* 27 (ENGI_CZ) */
+    &ENG_ACID,                   /* 28 (ENGI_ACID) */
+    &ENG_WAVE,                   /* 29 (ENGI_WAVE) */
+    &ENG_STRETCH,                /* 30 (ENGI_STRETCH) */
+    &ENG_TONE,                   /* 31 (ENGI_TONE) */
 #endif
 };
 
@@ -134,7 +173,13 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
 #endif
     10,                          /* DRUM */
 #if FELUCCA_ADPCM
-    14,                          /* ADPCM (1.8): last, so the EDIT layer's white keys keep the 13 above (ui_layer.c LY_ENG_KEYS) */
+    14,                          /* ADPCM (1.8): after the 13 classic Felucca engines */
+#endif
+#if FELUCCA_UNLEASHED
+    ENGI_VPS, ENGI_STRINGS, ENGI_WSEQ, ENGI_CS80, ENGI_DRONE, ENGI_SUPER,
+    ENGI_TERRAIN, ENGI_VECTOR, ENGI_SID, ENGI_PROPHET,
+    ENGI_PLAITS, ENGI_JUNO, ENGI_CZ, ENGI_ACID,
+    ENGI_WAVE, ENGI_STRETCH, ENGI_TONE,
 #endif
 };
 

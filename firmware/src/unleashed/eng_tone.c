@@ -1,0 +1,107 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 Optimist contributors */
+/* TONE: 4-operator FM with 8 Digitone-style dual-output X/Y crossfaded routings (T1..T8)
+ * (via Optimist DIGITAL TONE, ported to Felucca Unleashed as a standalone engine).
+ * EDIT 1 (OPS): ALG, C, A, B   EDIT 2 (MOD): A LEV, B LEV, FDBK, MIX */
+static const char *const N_TONE_ALG[] = {"T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8"};
+static const char *const N_TONE_RATIO[] = {".5", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "14", "16"};
+static const uint16_t TONE_RATIO_Q8[15] = {128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2304, 2560, 2816,
+                                           3072, 3584, 4096};
+
+AINL uint32_t tone_ratio_inc(uint32_t inc, uint32_t r)
+{
+    uint32_t lim = 0x73000000u / r;
+    return (inc >> 8) > lim ? 0x73000000u : (inc >> 8) * r;
+}
+AINL uint32_t tone_mod(int32_t x, int32_t idx) { return (uint32_t)(x * idx) * 2065u; }
+
+static void tone_note_on(track_t *t, voice_t *v)
+{
+    (void)t;
+    v->ph[0] = v->ph[1] = v->ph[2] = 0;
+    v->s[7] = 0;
+    v->s[5] = v->s[6] = 0;
+}
+
+static void tone_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+{
+    const int16_t *p = t->p;
+    uint32_t alg = (uint32_t)p[P_E0] & 7u, i;
+    uint32_t ic = tone_ratio_inc(m->inc, TONE_RATIO_Q8[(uint32_t)p[P_E1] % 15u]);
+    uint32_t ia = tone_ratio_inc(m->inc, TONE_RATIO_Q8[(uint32_t)p[P_E2] % 15u]);
+    uint32_t ib = tone_ratio_inc(m->inc, TONE_RATIO_Q8[(uint32_t)p[P_E3] % 15u]);
+    int32_t mod = ((m->cutoff + m->shape - (64 << 8)) >> 8) + (v->vel - 96) / 4;
+    int32_t la = clamp(p[P_E4] + mod, 0, 127);
+    int32_t lb = clamp(((p[P_E5] * (m->envq15 >> 7)) >> 8) + mod, 0, 127);
+    int32_t fb = p[P_E6], mix = clamp(p[P_E7], -64, 63), gy = (mix + 64) * 256, gx = 32767 - gy;
+    uint32_t pc = v->ph[0], pa = v->ph[1], p1 = v->ph[2], p2 = (uint32_t)v->s[7];
+    int32_t fb1 = v->s[5], fb2 = v->s[6];
+    for (i = 0; i < n; i++) {
+        int32_t a, b1, b2, c, x, y, f = tone_mod((fb1 + fb2) >> 1, fb);
+        switch (alg) {
+        case 0:  a = sine_i(pa + f); fb2 = fb1; fb1 = a;
+                 c = sine_i(pc + tone_mod(a, la)); b2 = sine_i(p2); b1 = sine_i(p1 + tone_mod(b2, lb));
+                 x = c; y = b1; break;
+        case 1:  b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2;
+                 b1 = sine_i(p1 + tone_mod(b2, lb)); a = sine_i(pa + tone_mod(b1, lb));
+                 c = sine_i(pc + tone_mod(a, la)); x = c; y = a; break;
+        case 2:  b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2;
+                 b1 = sine_i(p1 + tone_mod(b2, lb)); a = sine_i(pa);
+                 c = sine_i(pc + tone_mod(a, la) + tone_mod(b1, lb)); x = c; y = b1; break;
+        case 3:  a = sine_i(pa + f); fb2 = fb1; fb1 = a; b2 = sine_i(p2); b1 = sine_i(p1 + tone_mod(b2, lb));
+                 c = sine_i(pc + tone_mod(a, la) + tone_mod(b1, lb)); x = c; y = b2; break;
+        case 4:  b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2;
+                 c = sine_i(pc + tone_mod(b2, la)); a = sine_i(pa + tone_mod(b2, lb)); b1 = sine_i(p1 + tone_mod(b2, lb));
+                 x = c; y = (a + b1) >> 1; break;
+        case 5:  a = sine_i(pa + f); fb2 = fb1; fb1 = a; c = sine_i(pc + tone_mod(a, la));
+                 b1 = sine_i(p1); b2 = sine_i(p2); x = c; y = mulq15((b1 + b2) >> 1, lb << 8); break;
+        case 6:  b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2; a = sine_i(pa);
+                 b1 = sine_i(p1 + tone_mod(a, la));
+                 c = sine_i(pc + tone_mod((b1 + b2) >> 1, lb)); x = c; y = b1; break;
+        default: b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2; a = sine_i(pa); b1 = sine_i(p1); c = sine_i(pc);
+                 x = (c + mulq15(a, la << 8)) >> 1; y = mulq15((b1 + b2) >> 1, lb << 8); break;
+        }
+        pc += ic;
+        pa += ia;
+        p1 += ib;
+        p2 += ib;
+        out[i] += VOICE_OUT(mulq15(x, gx) + mulq15(y, gy), amp_at(m, i), 0);
+    }
+    v->ph[0] = pc;
+    v->ph[1] = pa;
+    v->ph[2] = p1;
+    v->s[7] = (int32_t)p2;
+    v->s[5] = fb1;
+    v->s[6] = fb2;
+}
+
+static const preset_t TONE_PRESETS[] = {
+    /* {ALG (0..7 = T1..T8), C, A, B, A LEV, B LEV, FDBK, MIX}, {A D S R}, fenv, mono */
+    {"TONE KEYS",  {0, 1, 1, 13, 40,  70,  0, -20}, { 0, 84,  36, 56}, 0, 0, FX( 0, 30, 14, 28), PAT(6)},
+    {"TONE BELL",  {1, 1, 6,  9, 50,  90, 10,  20}, { 0, 92,   0, 74}, 0, 0, FX( 0, 10, 30, 50), PAT(7)},
+    {"TONE BASS",  {3, 1, 1,  2, 70,  60, 30, -30}, { 0, 62,  70, 24}, 0, 1, FX(10,  0,  0,  8), PAT(2)},
+    {"TONE PAD",   {5, 1, 2,  3, 30,  80,  0,  30}, {70, 96, 112, 90}, 0, 0, FX( 0, 50, 22, 64), PAT(5)},
+    {"TONE ORGAN", {7, 1, 2,  4, 90,  80, 20,   0}, { 0, 64, 127, 20}, 0, 0, FX( 0, 30,  0, 30), PAT(6)},
+    {"TONE GROWL", {2, 1, 2,  1, 80, 100, 60,  40}, { 0, 70,  90, 30}, 0, 1, FX(20,  0, 10, 15), PAT(1)},
+};
+
+static const engine_t ENG_TONE = {
+    .name = "TONE",
+    .page_title = {"OPS", "MOD"},
+    .edit = {
+        PN("ALG",   F_ENUM,   0,  7,  0, N_TONE_ALG),
+        PN("C",     F_ENUM,   0, 14,  1, N_TONE_RATIO),
+        PN("A",     F_ENUM,   0, 14,  1, N_TONE_RATIO),
+        PN("B",     F_ENUM,   0, 14,  1, N_TONE_RATIO),
+        PU("A LEV", F_PCT,    0, 127, 60, 0),
+        PU("B LEV", F_PCT,    0, 127, 60, 0),
+        PU("FDBK",  F_PCT,    0, 127,  0, 0),
+        PU("MIX",   F_BIPCT,-64, 63,  0, 0),
+    },
+    .presets = TONE_PRESETS,
+    .npresets = NELEM(TONE_PRESETS),
+    .knob = {P_E4, P_E5, P_E6, P_E7},
+    .keep = 0xE0,
+    .note_on = tone_note_on,
+    .render = tone_render,
+};

@@ -29,15 +29,37 @@
                                             * one for all with one, as up to 1.6 */
 #define C1_PI(t) ((uint32_t)((t) - trk) % C1_NP)   /* a part's copy */
 #ifndef FELUCCA_ADPCM
-#define FELUCCA_ADPCM 0          /* the ADPCM engine (eng_adpcm.c), engine 14: not built by default (FELUCCA_ADPCM=1 builds
-                                  * it): on the FM-1 it costs about three ANALOG voices a voice (eng_adpcm.c, the figures) */
+#define FELUCCA_ADPCM 1          /* the ADPCM engine (eng_adpcm.c), engine 14: enabled in Felucca Unleashed */
+#endif
+#ifndef FELUCCA_UNLEASHED
+#define FELUCCA_UNLEASHED 1      /* Felucca Unleashed extra engines ported from Optimist */
 #endif
 #if FELUCCA_ADPCM && !FELUCCA_SLICE
 #error "FELUCCA_ADPCM needs FELUCCA_SLICE (ADPCM is engine 14, after SLICE)"
 #endif
-#define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM)   /* SLICE (13), then ADPCM (14): the other engines keep their
-                                                         * numbers */
-#define ENGI_ADPCM 14u
+#if FELUCCA_UNLEASHED && !FELUCCA_ADPCM
+#error "FELUCCA_UNLEASHED needs FELUCCA_ADPCM (Unleashed engines start at index 15, after ADPCM)"
+#endif
+#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 17 : 0)
+#define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + UNLEASHED_NENG)
+#define ENGI_ADPCM   14u
+#define ENGI_VPS     15u
+#define ENGI_STRINGS 16u
+#define ENGI_WSEQ    17u
+#define ENGI_CS80    18u
+#define ENGI_DRONE   19u
+#define ENGI_SUPER   20u
+#define ENGI_TERRAIN 21u
+#define ENGI_VECTOR  22u
+#define ENGI_SID     23u
+#define ENGI_PROPHET 24u
+#define ENGI_PLAITS  25u
+#define ENGI_JUNO    26u
+#define ENGI_CZ      27u
+#define ENGI_ACID    28u
+#define ENGI_WAVE    29u
+#define ENGI_STRETCH 30u
+#define ENGI_TONE    31u
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */
 #define NENG_SHOWN (NENGINES - !FELUCCA_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
                                                 * in the display order of engines.c ENGINE_ORDER */

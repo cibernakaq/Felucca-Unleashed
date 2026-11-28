@@ -1,0 +1,165 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 Optimist contributors */
+/* Felucca Unleashed: 80 DX7 voice pack patches (KEYS, BASS, BELLS, PADS, 80S)
+ * for Felucca's built-in FM6 engine. Appended as SLOT 41..120 (after F1..F8, OWN, B1..B32)
+ * and as FM6_PRESETS[8..87], preserving Felucca 1.8.4's F1..F8 / OWN / B1..B32 indices untouched. */
+#ifndef UNLEASHED_FM6_PACKS_H
+#define UNLEASHED_FM6_PACKS_H
+
+#include "eng_fm6_pk_dict.h"
+#include "eng_fm6_pk_keys.h"
+#include "eng_fm6_pk_bass.h"
+#include "eng_fm6_pk_bells.h"
+#include "eng_fm6_pk_pads.h"
+#include "eng_fm6_pk_80s.h"
+
+#define FM6_PACK0 (FM6_OWN + FM6_NBANK + 1u)   /* 41 */
+#define FM6_NPACK 80u                           /* 5 packs x 16 voices = 80 (slots 41..120) */
+
+typedef struct {
+    const uint8_t *z;
+    const uint16_t *at;
+    const char (*n)[11];
+} fm6_ul_pack_t;
+
+static const fm6_ul_pack_t FM6_UL_PACKS[5] = {
+    {FM6_PK_KEYS_Z,  FM6_PK_KEYS_AT,  FM6_PK_KEYS_N},
+    {FM6_PK_BASS_Z,  FM6_PK_BASS_AT,  FM6_PK_BASS_N},
+    {FM6_PK_BELLS_Z, FM6_PK_BELLS_AT, FM6_PK_BELLS_N},
+    {FM6_PK_PADS_Z,  FM6_PK_PADS_AT,  FM6_PK_PADS_N},
+    {FM6_PK_80S_Z,   FM6_PK_80S_AT,   FM6_PK_80S_N},
+};
+
+/* SLOT value s is an Unleashed pack slot (41..120): its 0..79 index, else -1 */
+static inline int32_t fm6_pack_slot(int32_t s)
+{
+    return s >= (int32_t)FM6_PACK0 && s < (int32_t)(FM6_PACK0 + FM6_NPACK) ? s - (int32_t)FM6_PACK0 : -1;
+}
+
+/* Decompress pack voice k (0..79) into 128-byte DX7 VMEM record pk (118 synth bytes + 10-byte name) */
+static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
+{
+    const fm6_ul_pack_t *p = &FM6_UL_PACKS[(k >> 4) % 5u];
+    const uint8_t *b = p->z + p->at[k & 15u];
+    uint32_t n = 0, t, c, l, d;
+    while (n < 118u) {
+        t = *b++;
+        l = t >> 4;
+        if (l == 15u)
+            do
+                l += c = *b++;
+            while (c == 255u);
+        for (; l && n < 118u; l--)
+            pk[n++] = *b++;
+        if (n >= 118u)
+            break;
+        d = (uint32_t)b[0] | (uint32_t)b[1] << 8;
+        b += 2;
+        l = (t & 15u) + 4u;
+        if ((t & 15u) == 15u)
+            do
+                l += c = *b++;
+            while (c == 255u);
+        for (; l && n < 118u; l--, n++)
+            pk[n] = n >= d ? pk[n - d] : FM6_PK_DICT[sizeof FM6_PK_DICT + n - d];
+    }
+    memcpy(pk + 118u, p->n[k & 15u], 10u);
+}
+
+#define FM6_PACK_NAMES \
+    "K1",  "K2",  "K3",  "K4",  "K5",  "K6",  "K7",  "K8",  "K9",  "K10", "K11", "K12", "K13", "K14", "K15", "K16", \
+    "BS1", "BS2", "BS3", "BS4", "BS5", "BS6", "BS7", "BS8", "BS9", "BS10","BS11","BS12","BS13","BS14","BS15","BS16", \
+    "BL1", "BL2", "BL3", "BL4", "BL5", "BL6", "BL7", "BL8", "BL9", "BL10","BL11","BL12","BL13","BL14","BL15","BL16", \
+    "PD1", "PD2", "PD3", "PD4", "PD5", "PD6", "PD7", "PD8", "PD9", "PD10","PD11","PD12","PD13","PD14","PD15","PD16", \
+    "80-1","80-2","80-3","80-4","80-5","80-6","80-7","80-8","80-9","8010","8011","8012","8013","8014","8015","8016"
+
+#define FM6_PK_P(nm, sl, mo, fx_, pt) {nm, {0, 0, 0, 0, 0, 0, 0, (int8_t)(FM6_PACK0 + (sl))}, {0, 0, 127, 0}, 0, mo, fx_, PAT(pt)}
+
+#define FM6_PACK_PRESETS \
+    /* KEYS (0..15) */ \
+    FM6_PK_P("STAGE EP",   0, 0, FX(0, 40, 20, 35), 6), \
+    FM6_PK_P("SUITCASE",   1, 0, FX(0, 45, 20, 35), 6), \
+    FM6_PK_P("WURLY ED",   2, 0, FX(8, 25, 15, 25), 6), \
+    FM6_PK_P("DYNO KEYS",  3, 0, FX(0, 45, 25, 40), 6), \
+    FM6_PK_P("GLASS EP",   4, 0, FX(0, 35, 30, 50), 6), \
+    FM6_PK_P("FM GRAND",   5, 0, FX(0, 15, 15, 35), 6), \
+    FM6_PK_P("HONKY",      6, 0, FX(0, 20, 10, 25), 6), \
+    FM6_PK_P("UPRIGHT",    7, 0, FX(0, 10, 10, 30), 6), \
+    FM6_PK_P("CLAVINET",   8, 0, FX(12, 10, 10, 15), 6), \
+    FM6_PK_P("HARPSICHRD", 9, 0, FX(0, 15, 15, 35), 6), \
+    FM6_PK_P("TOY PIANO", 10, 0, FX(0, 10, 25, 45), 7), \
+    FM6_PK_P("CELESTA",   11, 0, FX(0, 20, 30, 55), 7), \
+    FM6_PK_P("TONEWHEEL", 12, 0, FX(8, 45,  0, 30), 6), \
+    FM6_PK_P("PERC ORGAN",13, 0, FX(8, 40,  0, 25), 6), \
+    FM6_PK_P("HARMONIUM", 14, 0, FX(0, 25, 10, 40), 5), \
+    FM6_PK_P("ACCORDION", 15, 0, FX(0, 25, 10, 35), 4), \
+    /* BASS (16..31) */ \
+    FM6_PK_P("PLUCK BASS",16, 1, FX(0,  0,  8, 10), 2), \
+    FM6_PK_P("SLAP BASS", 17, 1, FX(8,  0,  8, 10), 2), \
+    FM6_PK_P("FRETLESS",  18, 1, FX(0, 15, 10, 15), 2), \
+    FM6_PK_P("SAW SYNTH", 19, 1, FX(8,  0, 10, 10), 2), \
+    FM6_PK_P("SUB BASS",  20, 1, FX(0,  0,  0,  8), 8), \
+    FM6_PK_P("SQUARE BS", 21, 1, FX(8,  0, 10, 10), 2), \
+    FM6_PK_P("DETUNE BS", 22, 1, FX(0, 15, 10, 12), 2), \
+    FM6_PK_P("ACID FM",   23, 1, FX(16, 0, 15, 10), 1), \
+    FM6_PK_P("FINGER BS", 24, 1, FX(0,  0,  5, 10), 2), \
+    FM6_PK_P("UPRIGHT BS",25, 1, FX(0,  0,  5, 15), 2), \
+    FM6_PK_P("CLAV BASS", 26, 1, FX(10, 0, 10, 12), 2), \
+    FM6_PK_P("MOOG BASS", 27, 1, FX(10, 0,  8, 10), 2), \
+    FM6_PK_P("WOBBLE",    28, 1, FX(12, 0, 12, 12), 1), \
+    FM6_PK_P("POP BASS",  29, 1, FX(0,  0, 10, 10), 2), \
+    FM6_PK_P("BOOM BASS", 30, 1, FX(0,  0,  0, 12), 8), \
+    FM6_PK_P("RUBBER BS", 31, 1, FX(0,  0, 10, 10), 2), \
+    /* BELLS (32..47) */ \
+    FM6_PK_P("BELL FM",   32, 0, FX(0, 15, 30, 65), 7), \
+    FM6_PK_P("TUBULAR",   33, 0, FX(0, 15, 30, 70), 7), \
+    FM6_PK_P("VIBES",     34, 0, FX(0, 20, 25, 50), 3), \
+    FM6_PK_P("MARIMBA 2", 35, 0, FX(0,  0, 22, 35), 3), \
+    FM6_PK_P("XYLOPHONE", 36, 0, FX(0,  0, 20, 35), 3), \
+    FM6_PK_P("GLOCKEN",   37, 0, FX(0, 10, 30, 55), 7), \
+    FM6_PK_P("KALIMBA",   38, 0, FX(0, 10, 25, 45), 3), \
+    FM6_PK_P("STEEL DRUM",39, 0, FX(0, 15, 25, 40), 3), \
+    FM6_PK_P("MUSIC BOX", 40, 0, FX(0, 15, 30, 55), 7), \
+    FM6_PK_P("CRYSTAL",   41, 0, FX(0, 25, 35, 70), 7), \
+    FM6_PK_P("CHIMES",    42, 0, FX(0, 20, 35, 75), 7), \
+    FM6_PK_P("GAMELAN",   43, 0, FX(0, 15, 30, 60), 7), \
+    FM6_PK_P("HANDBELLS", 44, 0, FX(0, 15, 30, 65), 7), \
+    FM6_PK_P("GLASS HARP",45, 0, FX(0, 30, 30, 70), 5), \
+    FM6_PK_P("TIMPANI",   46, 0, FX(0,  0, 15, 45), 2), \
+    FM6_PK_P("DULCIMER",  47, 0, FX(0, 15, 25, 45), 3), \
+    /* PADS & LEADS (48..63) */ \
+    FM6_PK_P("WARM PAD",  48, 0, FX(0, 55, 25, 65), 5), \
+    FM6_PK_P("STRING ENS",49, 0, FX(0, 55, 20, 60), 5), \
+    FM6_PK_P("CHOIR AAH", 50, 0, FX(0, 45, 25, 70), 5), \
+    FM6_PK_P("SWEEP PAD", 51, 0, FX(0, 50, 30, 65), 5), \
+    FM6_PK_P("ICE PAD",   52, 0, FX(0, 50, 35, 75), 5), \
+    FM6_PK_P("SOLO SAW",  53, 1, FX(8, 15, 25, 25), 4), \
+    FM6_PK_P("SYNC LEAD", 54, 1, FX(10, 15, 25, 25), 4), \
+    FM6_PK_P("FM FLUTE",  55, 0, FX(0, 20, 25, 45), 4), \
+    FM6_PK_P("CLARINET",  56, 0, FX(0, 15, 20, 40), 4), \
+    FM6_PK_P("BRASS SEC", 57, 0, FX(0, 25, 18, 38), 4), \
+    FM6_PK_P("SYN BRASS", 58, 0, FX(0, 30, 20, 35), 4), \
+    FM6_PK_P("TRUMPET",   59, 0, FX(0, 15, 20, 35), 4), \
+    FM6_PK_P("RISER",     60, 0, FX(0, 35, 40, 75), 5), \
+    FM6_PK_P("LASER ZAP", 61, 0, FX(0,  0, 35, 35), 3), \
+    FM6_PK_P("FM WIND",   62, 0, FX(0, 40, 35, 75), 5), \
+    FM6_PK_P("SCI-FI",    63, 0, FX(0, 30, 40, 70), 5), \
+    /* 80S (64..79) */ \
+    FM6_PK_P("80S EP",    64, 0, FX(0, 45, 25, 40), 6), \
+    FM6_PK_P("80S BASS",  65, 1, FX(8,  0, 10, 10), 2), \
+    FM6_PK_P("TUBE BELL", 66, 0, FX(0, 20, 30, 65), 7), \
+    FM6_PK_P("BRASS 80S", 67, 0, FX(0, 30, 20, 40), 4), \
+    FM6_PK_P("MARIMBA 80",68, 0, FX(0, 10, 25, 35), 3), \
+    FM6_PK_P("HARMONICA", 69, 0, FX(0, 20, 20, 35), 4), \
+    FM6_PK_P("BREATH FL", 70, 0, FX(0, 25, 25, 50), 4), \
+    FM6_PK_P("FUNK CLAV", 71, 0, FX(12, 10, 10, 15), 6), \
+    FM6_PK_P("FM KOTO",   72, 0, FX(0, 15, 25, 45), 3), \
+    FM6_PK_P("STRINGS 80",73, 0, FX(0, 55, 20, 60), 5), \
+    FM6_PK_P("ANGEL VOX", 74, 0, FX(0, 50, 30, 75), 5), \
+    FM6_PK_P("LEAD 80",   75, 1, FX(8, 20, 30, 30), 4), \
+    FM6_PK_P("FM STAB",   76, 0, FX(8, 25, 20, 30), 6), \
+    FM6_PK_P("FRETLESS80",77, 1, FX(0, 15, 10, 15), 2), \
+    FM6_PK_P("SMOOTH SAX",78, 0, FX(0, 20, 25, 45), 4), \
+    FM6_PK_P("BRIGHT EP", 79, 0, FX(0, 45, 25, 40), 6)
+
+#endif /* UNLEASHED_FM6_PACKS_H */

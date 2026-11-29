@@ -500,14 +500,20 @@ static void ui_leds(void)
 static int32_t accel(uint32_t role, int32_t s, int32_t range)
 {
     uint32_t now = fm1_ms & 0xFFFFFFu, st = ui.enc_t[role], up = s > 0, pi = st >> 25, a, i, m = 1;
+#if FELUCCA_UNLEASHED
+    uint32_t gap = ul_curve_pro ? 55u : ACC_GAP;
+    uint32_t rate = ul_curve_pro ? 60u : ACC_RATE;
+#else
+    uint32_t gap = ACC_GAP, rate = ACC_RATE;
+#endif
     if (!(ui_prefs & PREF_ACCEL) || range <= 32 || !s)
         return s;
     a = (uint32_t)(s < 0 ? -s : s);
     i = ((now - st) & 0xFFFFFFu) / a;                   /* ms per detent of this read */
-    if (!st || ((st >> 24) & 1u) != up || i >= ACC_GAP)
+    if (!st || ((st >> 24) & 1u) != up || i >= gap)
         i = 127u;                                       /* a new turn, or reversed */
-    else if (pi < ACC_GAP) {
-        m = ACC_RATE / (i > pi ? i : pi ? pi : 1u);
+    else if (pi < gap) {
+        m = rate / (i > pi ? i : pi ? pi : 1u);
         a = range > 64 ? 8u : 4u;                       /* (the cap) */
         m = m < 1u ? 1u : m > a ? a : m;
     }
@@ -607,6 +613,12 @@ static int rec_tap(void)                                /* 1: the arming changed
         ui_message("STOP TO RECORD");
         return 0;
     }
+#if FELUCCA_UNLEASHED
+    if (part_off(song.sel)) {
+        ui_message("PART OFF (PARTS 2)");
+        return 0;
+    }
+#endif
     if (!ui.home && cur_page()->graph == GR_SONG && !(song.rec & bit)) {
         ui_message("[SEQ] TO RECORD");
         return 0;
@@ -1003,6 +1015,17 @@ static void edit_param(uint32_t slot, int32_t steps)
     const page_t *pg = cur_page();
     const param_desc_t *d;
     int32_t v;
+#if FELUCCA_UNLEASHED
+    if (pg->graph == GR_PARTS || pg->graph == GR_PARTS2) {   /* HOME > PARTS / PARTS 2 (ui_parts.c) */
+        partsu_knob(pg->graph == GR_PARTS2, slot, steps);
+        return;
+    }
+    if (part_off(song.sel) &&
+        (pg->scope != SC_GLOBAL || (pg->graph == GR_BROWSE && slot < 3u))) {
+        ui_message("PART OFF (PARTS 2)");
+        return;
+    }
+#endif
     if (pg->graph == GR_EVENTS) {                         /* AUTOMATION (ui_events.c) */
         ev_knob(slot, steps);
         return;
@@ -1398,6 +1421,12 @@ static void presets_turn(int32_t s)
         return;
     }
     if (ui.home || g == GR_BROWSE) {
+#if FELUCCA_UNLEASHED
+        if (part_off(song.sel)) {
+            ui_message("PART OFF (PARTS 2)");
+            return;
+        }
+#endif
         preset_step(s);
     } else if (g == GR_ROLL || g == GR_USER || g == GR_SLOTS || g == GR_PATS || g == GR_SONG || g == GR_EVENTS) {
         edit_param(0, s);                                 /* KNOB 1's (STEP: STOP TO EDIT while a song plays) */
@@ -1612,6 +1641,9 @@ static void ui_input(void)
     fx_map_sync();                                      /* (the FX layer's key map: ui_layer.c, a settings load too) */
     fx_usb_fixed = (ui_prefs & PREF_USB_FIXED) != 0u;   /* (MENU > USB LEVEL: fx.c, audio.c) */
     scope_mix = (ui_prefs2 & (PREF_SCOPE_MIX >> 16)) != 0u;   /* (MENU > SCOPE: fx.c, audio.c) */
+#if FELUCCA_UNLEASHED
+    ul_curve_pro = (ui_ul_prefs & UL_PREF_STOCK) == 0u;       /* (MENU > AUDIO > CURVE: curves_ul.h) */
+#endif
     rp_apply();                                         /* (MENU > CLICK, CLICK LEVEL, COUNT-IN: click.c, seq.c) */
     if (!ui.menu)
         usb_serial_apply();                             /* (MENU > USB SERIAL: when the menu has closed) */
@@ -1935,6 +1967,7 @@ static void ui_input(void)
             || pg->graph == GR_GEN || pg->graph == GR_GEN2 || pg->graph == GR_AFTER
             || pg->graph == GR_LFO2A || (pg->graph == GR_LFO2B && k < 3u)
             || pg->graph == GR_CEXT || pg->graph == GR_CAP
+            || pg->graph == GR_PARTS || pg->graph == GR_PARTS2
             || (pg->graph == GR_INS && pg->id[0] == P_IMIX && k == 3u)
 #endif
             ) {   /* (not an empty
@@ -1945,6 +1978,12 @@ static void ui_input(void)
         if (ui.home) {
             int16_t *vp;
             const param_desc_t *d = home_param(k, &vp);
+#if FELUCCA_UNLEASHED
+            if (part_off(home_levels() ? k : song.sel)) {
+                ui_message("PART OFF (PARTS 2)");
+                continue;
+            }
+#endif
             *vp = (int16_t)param_turn(d, *vp, accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
             motion_capture(home_trk(k), (uint32_t)(vp - home_trk(k)->p), *vp);   /* (LEVELS: that track's, as MIXER) */
             ml_knob(home_trk(k), (uint32_t)(vp - home_trk(k)->p));

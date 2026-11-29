@@ -690,10 +690,16 @@ static __attribute__((noinline)) void esync_coef(track_t *t)   /* (not inlined: 
         T_ESYNC(t)[0] = esync_one(q, p[P_ATK], 0);
         T_ESYNC(t)[1] = esync_one(q, p[P_DEC], 1);
         T_ESYNC(t)[2] = esync_one(q, p[P_REL], 2);
-    } else {                                            /* OFF: the tables, as always */
+    } else {                                            /* OFF: the tables, as always (PRO or STOCK curve) */
+#if FELUCCA_UNLEASHED
+        T_ESYNC(t)[0] = ul_env_lin(p[P_ATK]);
+        T_ESYNC(t)[1] = ul_env_exp(p[P_DEC]);
+        T_ESYNC(t)[2] = ul_env_exp(p[P_REL]);
+#else
         T_ESYNC(t)[0] = ENV_LIN[p[P_ATK] & 127];
         T_ESYNC(t)[1] = ENV_EXP[p[P_DEC] & 127];
         T_ESYNC(t)[2] = ENV_EXP[p[P_REL] & 127];
+#endif
     }
 }
 

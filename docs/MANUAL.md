@@ -1,6 +1,6 @@
-# Felucca Unleashed — User Manual (`v0.11`)
+# Felucca Unleashed — User Manual (`v0.12`)
 
-> **Target Platform:** Felucca Unleashed (`v0.11`) is a **fantasy custom firmware** based on **Felucca 1.8.4**. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 on powerful Android tablets and smartphones**.
+> **Target Platform:** Felucca Unleashed (`v0.12`) is a **fantasy custom firmware** based on **Felucca 1.8.4**. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 on powerful Android tablets and smartphones**.
 
 ---
 
@@ -59,38 +59,40 @@ When a track's `VOICE` mode (`EDIT → VOICE → VOICE`) is set to **`UNISON`**,
 
 ---
 
-## 3. 4-Timbral Performance Modes (`PARTS`)
+## 3. 4-Timbral Performance Modes (`PARTS` / `PARTS 2`) & Perceptual Curves (`v0.12`)
 
-Felucca Unleashed brings Saadet/Duell-style live performance layering and keyboard splitting to all **4 tracks**.
+Felucca Unleashed provides workstation-grade live multitimbral routing across all **4 tracks** plus track-level power control (`PART OFF`).
 
-### Opening the `PARTS` Page
-Tap **`HOME`** three times:
+### Opening `PARTS` and `PARTS 2`
+Tap **`HOME`** repeatedly:
 
 ```text
-HOME  ──▶  MIXER  ──▶  CLOCK  ──▶  PARTS  ──▶  HOME
+HOME  ──▶  MIXER  ──▶  CLOCK  ──▶  PARTS  ──▶  PARTS 2  ──▶  HOME
 ```
 
-| Knob | Parameter | Range / Values | Default | Description |
-| --- | --- | --- | --- | --- |
-| **Knob 1** | `MODE` | `SINGLE`, `LYR 1+2`, `LYR 1-3`, `LYR ALL`, `SPL 1\|2`, `SPL 12\|3` | `SINGLE` | Performance routing across Tracks 1–4. |
-| **Knob 2** | `SPLIT` | `C1` .. `C7` (`-36..+36` semitones around `C4`) | `C4` | Split point used by `SPL 1\|2` and `SPL 12\|3`. |
+### Page 1: `PARTS` (Mode, Stacks & Split Zones)
 
-### Performance Modes Explained
+| Knob | In `MONO` | In `LAYER` | In `SPLIT` |
+| --- | --- | --- | --- |
+| **Knob 1** | `MODE` (`MONO` / `LAYER` / `SPLIT`) | `MODE` (`MONO` / `LAYER` / `SPLIT`) | `MODE` (`MONO` / `LAYER` / `SPLIT`) |
+| **Knob 2** | `TRACK` (`T1..T4`) | `STACK` (all **11 valid 2/3/4-layer combos**: `1+2`, `1+3`, `1+4`, `2+3`, `2+4`, `3+4`, `123`, `124`, `134`, `234`, `ALL`) | `SPLIT` (`C1..C7`, default `C4`) |
+| **Knob 3** | `PARTS` (`n/4` active summary) | `PART` (track cursor `T1..T4`) | `PART` (track cursor `T1..T4`) |
+| **Knob 4** | *(empty)* | `IN LYR` (`ON` / `---` for selected `PART`) | `ZONE` (`---` / `LOW` / `HI` / `FULL` for selected `PART`) |
 
-| `MODE` | Tracks Triggered | Best Used For |
-| --- | --- | --- |
-| **`SINGLE`** | Selected track only (`T1..T4`) | Standard Felucca workflow; zero change to single-track playing. |
-| **`LYR 1+2`** | `T1` + `T2` | Classic bitimbral stacks (e.g., `JUNO` pad + `FM6` electric piano). |
-| **`LYR 1-3`** | `T1` + `T2` + `T3` | Massive 3-layer leads/pads while keeping `T4` independent for `DRUM` sequences. |
-| **`LYR ALL`** | All non-`DRUM` tracks (`T1..T4`) | Full 4-timbral stacks (up to 8-note chords × 4 engines = **32 simultaneous voices**). Automatically skips any track running `DRUM` so drum kits are never accidentally triggered by melodic chords (if all 4 tracks are `DRUM`, falls back to all 4). |
-| **`SPL 1\|2`** | Note `< SPLIT` → **`T2`** (left hand)<br>Note `≥ SPLIT` → **`T1`** (right hand) | Bass/chords in the left hand (`T2`) + lead/melody in the right hand (`T1`). |
-| **`SPL 12\|3`** | Note `< SPLIT` → **`T3`** (left hand)<br>Note `≥ SPLIT` → **`T1` + `T2`** (right hand) | Bass in the left hand (`T3`) + layered dual-synth chords in the right hand (`T1 + T2`), with `T4` free for drums. |
+- **Visual Panel:** Displays 4 track status chips (`T1..T4` + engine tag or `OFF`), plus a contextual diagram: monotimbral summary (`MONO`), stacked layer lanes (`LAYER`), or a 4-octave keyboard (`C2..C6`) with movable split marker and `LOW`/`HI` track boxes (`SPLIT`).
+
+### Page 2: `PARTS 2` (Disabling Layers — `PART OFF`)
+- **Knobs 1..4 (`T1..T4`):** Turn right for **`ON`**, left for **`OFF`**. Up to **3 layers** can be disabled (minimum 1 active track is always enforced with `MIN 1 PART ON`).
+- **Zero CPU & Voices:** Switching a track `OFF` immediately silences its voices/latch/arp and bypasses its DSP, sequencer, and MIDI routing.
+- **Visible but Dimmed & Locked:** Disabled tracks **never disappear** from `T1..T4`, `MIXER`, or `HOME > TRACKS/LEVELS`; their cards, badges (`OFF`), and graphs render dimmed (`T_DIM`) and parameter edits are safely locked until re-enabled in `PARTS 2`.
+
+### Perceptual Parameter Curves (`MENU > AUDIO > CURVE`)
+- **`PRO` (default):** Musical non-linear response across **Track `LEVEL`** (Audio Taper anchored at `104 = -4.0 dB` preserving all 943 factory presets), **`P_DIST`** (progressive log-drive), **`P_IMIX`** (Equal-Power `cos`/`sin` crossfade on all 34 inserts), **FX Sends** (`CHOR`/`DLY`/`REV`), **Filter `RES`** (log-$Q$ sweep across 23 resonant engines), **`ENV ATK/DEC/REL`** (3-segment musical curve), and tuned Remote FM-1 touch acceleration.
+- **`STOCK`:** Bit-identical Felucca 1.8.4 linear/exponential curves for legacy projects.
 
 ### Practical Performance Details
-- **Zero Stuck Notes:** Every pressed key and MIDI note records the exact 4-bit track mask and chord notes it started. You can freely change `MODE`, sweep `SPLIT`, shift `OCT`, or toggle `CHRD` while holding notes or pressing the sustain pedal — releasing the key or pedal always releases the exact tracks and voices that started.
-- **Per-Track Scales, Transposition & Chords:** In `LAYER` / `SPLIT` modes, each triggered track still honors its own `SCL` (`ROOT`, `SCALE`, `QNT`, `TRN`), `CHRD`, `ARP`, `PAN`, `LEVEL`, `MUTE`, `INSERT`, and FX sends. Use `MIXER` (`HOME` × 1) to balance your layered tracks on the fly.
-- **DRUM Grid Safe:** When editing the DRUM grid (`song.grid == 1`), local keys always stay locked to the selected drum track.
-- **Project Compatibility:** `MODE` and `SPLIT` are saved inside projects without changing Felucca's project format (`G_COUNT = 27`). Older Felucca 1.8.4 projects automatically load with `MODE = SINGLE` and `SPLIT = C4`.
+- **Zero Stuck Notes & Per-Track FX:** Changing `MODE`, `SPLIT`, or zones while holding notes releases cleanly. Every track keeps its own `SCL`, `CHRD`, `ARP`, `PAN`, `LEVEL`, `INSERT`, and sends.
+- **Project Compatibility:** `MODE`, `SPLIT`, `PART OFF`, `LAYER`, and `SPLIT` zones are stored inside `FUN10` (`G_COUNT = 27`) using `G_SYNC`, `G_INFO`, and `G_ENGGO`, with automatic migration for `v0.7–v0.11` and Felucca 1.8.4 projects.
 
 ---
 

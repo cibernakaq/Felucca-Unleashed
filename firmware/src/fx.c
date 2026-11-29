@@ -98,7 +98,11 @@ static void track_dist(track_t *t, int32_t *b, uint32_t n)
     int32_t d = t->p[P_DIST], i, g, k, mk, bias = 2400, b0;
     if (!d)
         return;                                         /* states kept: switching on does not click */
+#if FELUCCA_UNLEASHED
+    g = ul_dist_gain(d);                                 /* PRO: progressive log-drive; STOCK: 4096 + d^2 * 2 */
+#else
     g = 4096 + d * d * 2;                                /* Q12: 1x .. ~9x, gentle at first */
+#endif
     k = 32000 - d * 95;                                  /* tone: transparent at low drive .. ~3 kHz, Q15 */
     mk = 30000 - d * 120;                                /* make-up */
     b0 = softclip(bias);
@@ -811,7 +815,11 @@ static __attribute__((noinline)) void ins_drive(ins_t *s, const track_t *t, int3
             s->dc += ((y << 8) - s->dc) >> 9;           /* DC blocker, ~14 Hz (FUZZ's lopsided halves) */
             y -= s->dc >> 8;
         }
+#if FELUCCA_UNLEASHED
+        b[i] = ul_ins_mix(x, y, s->w);
+#else
         b[i] = pf_mix(x, y, s->w);
+#endif
     }
 }
 
@@ -837,7 +845,11 @@ static __attribute__((noinline)) void ins_swept(ins_t *s, const track_t *t, int3
             s->fb = clamp(y, -32767, 32767);
             y <<= 2;                                    /* (y: at an eighth) */
             s->dc += ((y << 8) - s->dc) >> 9;           /* DC blocker, ~14 Hz (a clipped loud input is lopsided) */
+#if FELUCCA_UNLEASHED
+            b[i] = ul_ins_mix(x, (x >> 1) + y - (s->dc >> 8), s->w);   /* (dry + all-passed) / 2 */
+#else
             b[i] = pf_mix(x, (x >> 1) + y - (s->dc >> 8), s->w);   /* (dry + all-passed) / 2 */
+#endif
         }
         s->ph += n * inc;
         return;
@@ -863,7 +875,11 @@ static __attribute__((noinline)) void ins_swept(ins_t *s, const track_t *t, int3
             s->wp = (uint16_t)((s->wp + 1u) & (IL_LEN - 1u));
             v <<= 1;                                    /* (v: at a quarter) */
             s->dc += ((v << 8) - s->dc) >> 9;           /* DC blocker (the line's clip on a loud lopsided wave) */
+#if FELUCCA_UNLEASHED
+            b[i] = ul_ins_mix(x, (x >> 1) + v - (s->dc >> 8), s->w);   /* (dry + delayed) / 2 */
+#else
             b[i] = pf_mix(x, (x >> 1) + v - (s->dc >> 8), s->w);   /* (dry + delayed) / 2 */
+#endif
         }
     }
 }
@@ -944,12 +960,20 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
 {
     int32_t *d = SPREAD_BUF(t);
     uint32_t i;
+#if FELUCCA_UNLEASHED
+    int32_t lvl = ul_level_q12(t->p[P_LEVEL]), pan = t->p[P_PAN], s = (t->p[P_SPRD] + 1) >> 1;
+#else
     int32_t lvl = LEVEL_Q12[t->p[P_LEVEL] & 127], pan = t->p[P_PAN], s = (t->p[P_SPRD] + 1) >> 1;
+#endif
     int32_t pa = clamp(pan - s, -64, 63), pb = clamp(pan + s, -64, 63);
     int32_t gla = 4096 - (pa > 0 ? pa * 64 : 0), gra = 4096 + (pa < 0 ? pa * 64 : 0);
     int32_t glb = 4096 - (pb > 0 ? pb * 64 : 0), grb = 4096 + (pb < 0 ? pb * 64 : 0);
     int32_t glm = (gla + glb) >> 1, grm = (gra + grb) >> 1, gld = (gla - glb) >> 1, grd = (gra - grb) >> 1;
+#if FELUCCA_UNLEASHED
+    int32_t c = ul_send_q15(t->p[P_CHOR]), dl = ul_send_q15(t->p[P_DLY]), r = ul_send_q15(t->p[P_REV]), pk = t->peak;
+#else
     int32_t c = t->p[P_CHOR] * 258, dl = t->p[P_DLY] * 258, r = t->p[P_REV] * 258, pk = t->peak;
+#endif
     int32_t xmax = c > dl ? c : dl;
     xmax = 0x7FFFFFFF / ((xmax > r ? xmax : r) | 1);
     for (i = 0; i < n; i++)
@@ -1012,19 +1036,37 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
 static void mix_part(track_t *t, uint32_t n SM_DECL)
 {
     int32_t *b = SM(b);
-    uint32_t i;
+    uint32_t i, nr;
+#if FELUCCA_UNLEASHED
+    if (part_off((uint32_t)(t - trk))) {
+        t->peak = 0;
 #if FELUCCA_CPU2
-    uint32_t nr;
+        part_cost[(uint32_t)(t - trk) % NTRK] = 0;
+#endif
+        return;
+    }
 #endif
     mod_begin(t);                                       /* the matrix's per-block values into t->p (mod.c) */
     T_SPREAD(t) = t->p[P_SPRD] > 0 && (trk_vmode(t) == V_POLY || trk_vmode(t) == V_UNISON);   /* (SPREAD, mix_spread) */
-#if FELUCCA_CPU2
-    nr = track_render(t, b, n);
-    part_cost[(uint32_t)(t - trk) % NTRK] = (uint16_t)(nr * ENG_VCOST[t->engine % NENGINES] + (nr || t->tail ? 60u : 0u));
-    if (nr)
+#if FELUCCA_UNLEASHED
+    {
+        uint32_t res_slot = (ul_curve_pro && t->engine < 48u) ? ENG_RES_SLOT[t->engine] : 0xFFu;
+        int16_t res_saved = 0;
+        if (res_slot < 8u) {
+            res_saved = t->p[P_E0 + res_slot];
+            t->p[P_E0 + res_slot] = (int16_t)RES_PRO[clamp(res_saved, 0, 127)];
+        }
+        nr = track_render(t, b, n);
+        if (res_slot < 8u)
+            t->p[P_E0 + res_slot] = res_saved;
+    }
 #else
-    if (track_render(t, b, n))
+    nr = track_render(t, b, n);
 #endif
+#if FELUCCA_CPU2
+    part_cost[(uint32_t)(t - trk) % NTRK] = (uint16_t)(nr * ENG_VCOST[t->engine % NENGINES] + (nr || t->tail ? 60u : 0u));
+#endif
+    if (nr)
         t->tail = t->p[P_ITYPE] ? 64 : 16;              /* blocks of DIST / INSERT state to run out after the last
                                                          * voice (the INSERT's: 46 ms, a flanger's feedback) */
     else if ((!t->tail || !(t->p[P_DIST] | t->p[P_ITYPE]) || !--t->tail) && !slicer_busy(t)) {
@@ -1067,9 +1109,15 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
     }
     if (!T_SPREAD(t)) {                                /* (the mix's values read after the calls: none is held over
                                                          * them, no spill in the loop: the ISR's cost as before 1.5) */
+#if FELUCCA_UNLEASHED
+        int32_t lvl = ul_level_q12(t->p[P_LEVEL]), pan = t->p[P_PAN];
+        int32_t gl = 4096 - (pan > 0 ? pan * 64 : 0), gr = 4096 + (pan < 0 ? pan * 64 : 0);
+        int32_t c = ul_send_q15(t->p[P_CHOR]), d = ul_send_q15(t->p[P_DLY]), r = ul_send_q15(t->p[P_REV]), pk = t->peak;
+#else
         int32_t lvl = LEVEL_Q12[t->p[P_LEVEL] & 127], pan = t->p[P_PAN];
         int32_t gl = 4096 - (pan > 0 ? pan * 64 : 0), gr = 4096 + (pan < 0 ? pan * 64 : 0);
         int32_t c = t->p[P_CHOR] * 258, d = t->p[P_DLY] * 258, r = t->p[P_REV] * 258, pk = t->peak;
+#endif
         int32_t xmax = c > d ? c : d;
         xmax = 0x7FFFFFFF / ((xmax > r ? xmax : r) | 1);   /* sends: loud chords at a high LEVEL */
         for (i = 0; i < n; i++) {

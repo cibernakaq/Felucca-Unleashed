@@ -13,7 +13,11 @@
  *   op 9: CAPTURE CMD       [9, trk, subop, val]                          -> [9, rc, state, ln]
  *         subop: 0=REC, 1=TOGGLE, 2=WIPE, 3=SET_LEN(0..5), 4=SET_QUANT(0..5)
  *   op 10: LOAD INIT        [10, trk, eng]                                -> [10, rc, trk, eng]
- *   op 11: BROWSER AUDIT    [11, eng]                                     -> [11, eng, npresets, abbr_len, cat_ok, init_total] */
+ *   op 11: BROWSER AUDIT    [11, eng]                                     -> [11, eng, npresets, abbr_len, cat_ok, init_total]
+ *   op 12: GET PARTS        [12]                                          -> [12, mode, split+36, off_m, lyr_m, slo_m, shi_m]
+ *   op 13: SET PARTS        [13, mode, split+36, off_m, lyr_m, slo_m, shi_m] -> [13, rc]
+ *   op 14: GET CURVE        [14]                                          -> [14, pro_flag]
+ *   op 15: SET CURVE        [15, pro_flag]                                -> [15, rc] */
 #define ED_CRV 99u
 
 static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
@@ -225,6 +229,50 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             ed_b(cat_ok);
             ed_b(init_cnt > 127u ? 127u : init_cnt);
         }
+        return 1;
+    }
+    if (op == 12u) {
+        parts_normalize();
+        ed_b(12u);
+        ed_b((uint32_t)parts_mode());
+        ed_b((uint32_t)(clamp(song.g[G_INFO], -36, 36) + 36));
+        ed_b(parts_off_mask());
+        ed_b(parts_lyr_mask());
+        ed_b(parts_spl_lo());
+        ed_b(parts_spl_hi());
+        return 1;
+    }
+    if (op == 13u) {
+        uint32_t rc = (n < 7u || a[1] >= PT_N || a[2] > 72u || a[3] > 15u ||
+                       parts_pop4(a[3]) > 3u || a[4] > 15u || a[5] > 15u || a[6] > 15u) ? 1u : 0u;
+        if (!rc) {
+            uint32_t prev_off = parts_off_mask(), ti;
+            song.g[G_SYNC] = (int16_t)a[1];
+            song.g[G_INFO] = (int16_t)((int32_t)a[2] - 36);
+            parts_write(a[3], a[4], a[5], a[6]);
+            for (ti = 0; ti < NTRK; ti++)
+                if (((a[3] >> ti) & 1u) && !((prev_off >> ti) & 1u))
+                    part_silence_track(ti);
+            ui.force = 1;
+        }
+        ed_b(13u);
+        ed_b(rc);
+        return 1;
+    }
+    if (op == 14u) {
+        ed_b(14u);
+        ed_b(ul_curve_pro ? 1u : 0u);
+        return 1;
+    }
+    if (op == 15u) {
+        uint32_t rc = (n < 2u || a[1] > 1u) ? 1u : 0u;
+        if (!rc) {
+            ui_ul_prefs = (uint8_t)(a[1] ? (ui_ul_prefs & ~UL_PREF_STOCK) : (ui_ul_prefs | UL_PREF_STOCK));
+            ul_curve_pro = a[1];
+            ui.force = 1;
+        }
+        ed_b(15u);
+        ed_b(rc);
         return 1;
     }
 

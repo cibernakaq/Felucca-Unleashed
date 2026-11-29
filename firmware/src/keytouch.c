@@ -56,14 +56,16 @@ static void kt_set(int on)
 /* the main loop, every pass: the readings on or off, and every 5 ms the pressures */
 static void kt_poll(uint32_t now)
 {
-    uint32_t k, want = trk[song.sel].p[P_ATSNS] > 0, ch = 0;
 #if FELUCCA_UNLEASHED
-    if (!want && parts_mode() != PT_SINGLE) {
+    uint32_t k, want = !part_off(song.sel) && trk[song.sel].p[P_ATSNS] > 0, ch = 0;
+    if (!want && parts_mode() != PT_MONO) {
         uint32_t ti, pm = parts_perf_mask(-1);
         for (ti = 0; ti < NTRK && !want; ti++)
-            if ((pm >> ti) & 1u)
+            if (((pm >> ti) & 1u) && !part_off(ti))
                 want = trk[ti].p[P_ATSNS] > 0;
     }
+#else
+    uint32_t k, want = trk[song.sel].p[P_ATSNS] > 0, ch = 0;
 #endif
     for (k = 0; k < KT_ROWKEYS && !want; k++)
         want = kt_p[k] != 0;

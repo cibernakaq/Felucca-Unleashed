@@ -83,7 +83,7 @@ static const char *const N_MCOMP[] = {"OFF", "GLUE", "PUNCH", "PUMP", "LIMIT", "
 static const char *const N_RTYPE[] = {"ROOM", "SPRING", "HALL"};   /* G_RTYPE: the reverb bus's model (fx.c) */
 #endif
 #if FELUCCA_UNLEASHED
-static const char *const N_PMODE[] = {"SINGLE", "LYR 1+2", "LYR 1-3", "LYR ALL", "SPL 1|2", "SPL 12|3"};
+static const char *const N_PMODE[] = {"MONO", "LAYER", "SPLIT"};
 #endif
 static const char *const N_GO[] = {"--", "GO"};
 static const char *const N_SLCR[] = {"OFF", "GATE", "STUT"};             /* SL_OFF .. SL_STUT (slicer.c) */
@@ -335,7 +335,11 @@ static const param_desc_t GP[G_COUNT] = {
     [G_LOAD] = PE("LOAD", N_GO, 0),
     [G_SAVE] = PE("SAVE", N_GO, 0),
     [G_ENGSEL] = PE("ENG", N_ENGNAME, 0),
+#if FELUCCA_UNLEASHED
+    [G_ENGGO] = PD("PCFG", F_INT, -32768, 32767, 0), /* packed PARTS v2 bitmasks (parts_ul.c) */
+#else
     [G_ENGGO] = PE("SET", N_GO, 0),
+#endif
     [G_CLRSEQ] = PE("CLRSQ", N_GO, 0),
     [G_INITSND] = PE("INIT", N_GO, 0),
     /* the reverb's model on the REVERB page: the id of the old GM drum channel (G_DRCH, inert since 1.0) */
@@ -519,7 +523,11 @@ static void param_format(const param_desc_t *d, int32_t v, char *val, const char
         if (v <= 0) {
             str_cpy(val, "OFF", 6);
         } else {
+#if FELUCCA_UNLEASHED
+            fmt_fix(val, ul_level_db10(v), 1);
+#else
             fmt_fix(val, LEVEL_DB_X10[v], 1);
+#endif
             *unit = "dB";
         }
         break;
@@ -589,7 +597,7 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_SLCR, GR_MOD, GR_PATS, GR_SONG, GR_TOOLS, GR_CHORD, GR_SLICES, GR_EVENTS,
        GR_FMOP, GR_FMOP2, GR_FMENV, GR_INS,
        GR_P5OSC, GR_P5FLT, GR_P5ENV, GR_P5MOD, GR_QGDLY, GR_MIFX, GR_GEN, GR_GEN2, GR_AFTER,
-       GR_LFO2A, GR_LFO2B, GR_CEXT, GR_CAP };   /* (Lote 14: LFO 2A/2B, SCL > EXT, SEQ > CAPTURE) */
+       GR_LFO2A, GR_LFO2B, GR_CEXT, GR_CAP, GR_PARTS, GR_PARTS2 };   /* (Lote 14..18) */
 
 typedef struct {
     const char *title;
@@ -681,7 +689,8 @@ static const page_t PAGES[] = {
     {"MIXER", FAM_TRK, SC_TRK, GR_TRK, {0, 1, 2, 3}},
     {"CLOCK", FAM_TRK, SC_GLOBAL, GR_NONE, {G_BPM, G_SWING, G_CLOCK, 0xFF}},
 #if FELUCCA_UNLEASHED
-    {"PARTS", FAM_TRK, SC_GLOBAL, GR_NONE, {G_SYNC, G_INFO, 0xFF, 0xFF}},
+    {"PARTS", FAM_TRK, SC_GLOBAL, GR_PARTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"PARTS 2", FAM_TRK, SC_GLOBAL, GR_PARTS2, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif
 };
 #define NPAGES (sizeof(PAGES) / sizeof(PAGES[0]))

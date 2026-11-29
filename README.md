@@ -1,10 +1,10 @@
 # Felucca Unleashed
 
-[![Version: v0.11](https://img.shields.io/badge/version-v0.11-brightgreen.svg)](#development-status)
+[![Version: v0.12](https://img.shields.io/badge/version-v0.12-brightgreen.svg)](#development-status)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 [![Target: Remote FM-1 (Android)](https://img.shields.io/badge/target-Remote%20FM--1%20(Android)-brightgreen.svg)](#target-platform--requirements)
 
-**Felucca Unleashed** (`v0.11`) is a **fantasy custom firmware** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments).
+**Felucca Unleashed** (`v0.12`) is a **fantasy custom firmware** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments).
 
 > **Documentation:** Read the full **[Felucca Unleashed User Manual](docs/MANUAL.md)** for detailed guides on 32-voice polyphony, 4-timbral `PARTS` modes, multi-track MIDI routing, all **33 new synthesis engines** (including **`P5 REV4`**, **`ADDTV`**, **`DRUM-X`**, **`HEX`**, the **Mutable Instruments synthesis quintet `PRISM` / `ELEM` / `RINGS` / `MACRO` / `BEADS`**, the **Caravel trio `SEM` / `HADES` / `ENSEMB`** + **`DRONE` CELL modes**, and the **Stallion quartet `RODEO` / `MARE` / `FMX` / `HYBRID`**), **943 curated factory presets** (+369 level-matched Stallion presets), **Universal `INIT` (47/47 engines)** & family-organized `SAVE > PRESETS` browser (`LIST = INIT`), **4 Generative Sequencers (`SEQ > GEN` / `GEN 2`)**, retrospective MIDI **`CAPTURE`** looper (`SEQ > CAPTURE`), live **`CHORD EXT`** detector (`SCL > EXT`), independent per-track **`LFO 2`** + chaotic **`CHAO`** LFO wave, **`ARP TURING`** & **`ARP INCL`**, per-track **`LATCH`**, **`ALLOC POLY2`**, **Ratchet `x1..x8`**, **`AFTERBURNER`** (10–60 s post-reverb FDN), bipolar per-track DJ **`FILT`**, **34 track insert FX** (incl. `PITCH`, `PIT2`, `PHAS6`, `DELAY`, `LOCMP`), **17 stereo reverbs/granular processors**, **`FX > MI FX`**, **`FX > DLY 2`** + free **ms Delay times (`35..780 ms`)**, **`FX > MASTER`**, and 9 live MIDI Punch-In FX.
 
@@ -41,21 +41,18 @@ Felucca Unleashed runs **exclusively** as a `.rfm1` WebAssembly core inside **Re
   - **4 voices:** **`RINGS`** (all 6 official MI `rings::Part` polyphonic resonator modes + integrated reverb)
   - **1 voice:** `ACID`, `DRONE`
 
-### 4-Timbral Performance Modes (`PARTS`) & Multi-Track MIDI
-Inspired by bitimbral FM-1 firmwares (such as Saadet and Duell) and extended to all **4 Felucca tracks**:
-- **New `PARTS` page** in the Home cycle (`HOME → MIXER → CLOCK → PARTS → HOME`) with two controls:
-  - **`MODE`**:
-    - `SINGLE` — standard single-track Felucca behavior (default).
-    - `LYR 1+2` — bitimbral layer on Tracks 1 + 2.
-    - `LYR 1-3` — tritimbral layer on Tracks 1 + 2 + 3.
-    - `LYR ALL` — quadtimbral layer across all melodic tracks (automatically skips any track running `DRUM` unless all 4 tracks are `DRUM`).
-    - `SPL 1|2` — split keyboard: notes `< SPLIT` play Track 2 (left hand), notes `≥ SPLIT` play Track 1 (right hand).
-    - `SPL 12|3` — split + layer: notes `< SPLIT` play Track 3 (left hand), notes `≥ SPLIT` layer Tracks 1 + 2 (right hand).
-  - **`SPLIT`**: adjustable split point from `C1` to `C7` (default `C4 = 60`).
-- **Stuck-note immune routing:** Both the local keyboard and MIDI IN track per-note 4-bit track ownership masks, so changing `MODE`, `SPLIT`, `OCT`, `CHRD`, or `G_ROUTE` while holding notes or sustain pedal releases cleanly with zero stuck notes.
-- **Shared MIDI channels (`G_ROUTE = TRACK`):** Multiple tracks assigned to the same MIDI channel (or `OMNI`) now trigger simultaneously, with multi-track CC64 sustain pedal, pitch bend, mod wheel (CC1), expression (CC11), aftertouch, mapped CCs, CC120/121/123, and Program Change propagation.
-- **MIDI CC74 / CC71 support** mapped across all 29 Unleashed engines.
-- **Backwards-compatible project format:** Keeps `G_COUNT = 27` intact by reusing inert `G_SYNC`, `G_INFO`, and `G_MIDI` slots, so existing Felucca 1.8.4 projects load cleanly with `MODE = SINGLE`, `SPLIT = C4`, and `DLY 2 = STD`.
+### 4-Timbral Performance Modes (`PARTS` / `PARTS 2`) & Perceptual Curves (`v0.12`)
+- **Redesigned `PARTS` & `PARTS 2` pages** in the Home cycle (`HOME → MIXER → CLOCK → PARTS → PARTS 2 → HOME`):
+  - **`PARTS` (`MODE` = `MONO` | `LAYER` | `SPLIT`)**:
+    - **`MONO`** — monotimbral play on the selected track (`TRACK`, active count `n/4`).
+    - **`LAYER`** — choose any of all **11 combinations of 2, 3, or 4 layers** (`1+2`, `1+3`, `1+4`, `2+3`, `2+4`, `3+4`, `123`, `124`, `134`, `234`, `ALL`) via `STACK` or toggle individual tracks with `PART` + `IN LYR`, with a live stacked-layer diagram.
+    - **`SPLIT`** — interactive 4-octave visual keyboard (`C2..C6`) with movable `SPLIT` divider (`C1..C7`, default `C4`) and per-track zone assignment (`---`, `LOW`, `HI`, `FULL`) so drums or sequenced parts can stay independent of keyboard splits.
+  - **`PARTS 2` (`PART ON/OFF`)**: disable up to **3 layers** (`T1..T4` ON/OFF, minimum 1 active enforced) to save CPU/voices (`0% CPU`, immediate voice silence). Disabled tracks remain **visible in place, dimmed (`T_DIM`) and locked** across `MIXER`, `HOME`, `EDIT`, `ENV`, `LFO`, `FX`, `SCL`, `ARP`, and `SEQ` without disappearing.
+- **Perceptual Parameter Curves (`MENU > AUDIO > CURVE: PRO / STOCK`)**:
+  - **`PRO` (default)** applies musical non-linear curves to Track **`LEVEL`** (Audio Taper anchored at `104 = -4.0 dB` preserving all 943 factory presets while making `v=32..96` smoothly audible), **`P_DIST`** (progressive log-drive), **`P_IMIX`** (Equal-Power `cos`/`sin` crossfade across all 34 inserts), **FX Sends** (`CHOR`/`DLY`/`REV` concave taper), **Filter `RES`** (log-$Q$ sweep across 23 resonant engines), **`ENV ATK/DEC/REL`** (3-segment musical time curve), and tuned Remote FM-1 touch `accel()`.
+  - **`STOCK`** restores bit-identical Felucca 1.8.4 behavior for legacy projects and golden comparisons.
+- **Stuck-note immune routing & Shared MIDI channels (`G_ROUTE = TRACK`)**: 4-bit track ownership masks, multi-track CC64 sustain, pitch bend, mod wheel, expression, aftertouch, CC74/CC71, and Program Change propagation.
+- **Backwards-compatible project format:** Keeps `G_COUNT = 27` intact by packing `PARTS` config in inert `G_SYNC`, `G_INFO`, and `G_ENGGO` slots with automatic migration of `v0.7–v0.11` and Felucca 1.8.4 projects.
 
 ### 47 Selectable Synthesis Engines & 943 Factory Presets (Universal `INIT` 47/47)
 All **13 stock Felucca 1.8.4 engines** + **`ADPCM`** enabled by default + **33 engines** ported from Stallion 1.1 (`EberonLtd/stallion-fm1`), Mutable Instruments (`pichenettes/eurorack` + KARMA), Caravel (`bonszaimusic`), Erica Synths LXR-02 DSP, Quantum GammaWave, Saadet, Optimist, and the FM-1 CFW ecosystem — browsable in **`SAVE > PRESETS`** grouped into 6 synthesis families with aligned ≤ 4-char tags, 100% category coverage, **Universal `INIT` (47/47)**, and a dedicated **`LIST = INIT`** filter:

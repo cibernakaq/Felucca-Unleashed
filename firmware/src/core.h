@@ -443,18 +443,9 @@ static inline uint32_t mch_get(uint32_t i)
 }
 static inline void mch_set(uint32_t i, uint32_t ch) { song.mch[i % NTRK] = (uint8_t)(ch < 16u ? (ch - i) & 15u : ch < MCH_N ? ch : 0u); }
 #if FELUCCA_UNLEASHED
-enum { PT_SINGLE, PT_LYR12, PT_LYR123, PT_LYRALL, PT_SPL12, PT_SPL123, PT_N };
-#define PARTS_SPLIT_BASE 60
-static inline int32_t parts_mode(void)
-{
-    int32_t m = song.g[G_SYNC];
-    return m >= 0 && m < PT_N ? m : PT_SINGLE;
-}
-static inline int32_t parts_split(void)
-{
-    int32_t off = song.g[G_INFO];
-    return PARTS_SPLIT_BASE + (off < -36 ? -36 : off > 36 ? 36 : off);
-}
+static volatile uint8_t ul_curve_pro = 1u;   /* MENU > AUDIO > CURVE: 1 = PRO (default), 0 = STOCK (bit-identical 1.8.4) */
+#include "unleashed/curves_ul.h"
+#include "unleashed/parts_ul.c"
 #endif
 
 /* SWING of a track's step clock: the track's own plus the global one, at most 100 (#31). The sequencer

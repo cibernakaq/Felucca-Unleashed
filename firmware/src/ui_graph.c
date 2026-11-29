@@ -19,6 +19,9 @@ static int32_t graph_ht = 100;
 #include "unleashed/mi/ui_mi.c"                      /* FX > MI FX: Mutable Instruments Clouds/Beads deep controls */
 #include "unleashed/gen/ui_gen.c"                    /* SEQ > GEN / GEN 2: Grids, Marbles, TB-3PO, Harmony */
 #include "unleashed/caravel/ui_crv.c"                /* FX > AFTER & INSERT 2 FILT (Caravel) */
+static const char *eng_abbr(const char *name);
+static void trk_short_name(uint32_t c, char *b);
+#include "unleashed/ui_parts.c"                      /* HOME > PARTS / PARTS 2 (Lote 18) */
 #endif
 
 /* Matches voice.c: attack is linear, decay and release are exponential
@@ -1335,6 +1338,12 @@ static uint32_t graph_signature(void)
         for (k = 0; k < 56u; k++)
             h = (h ^ rp[k]) * 16777619u;
     }
+    if (pg->graph == GR_PARTS || pg->graph == GR_PARTS2)
+        h ^= ((uint32_t)(uint16_t)song.g[G_ENGGO] << 16) ^ ((uint32_t)(uint8_t)song.g[G_SYNC] << 8) ^
+             ((uint32_t)(uint8_t)(song.g[G_INFO] + 64)) ^ ((uint32_t)parts_ui_part << 28) ^ (song.sel * 7919u) ^
+             ((uint32_t)trk[0].eng_req | ((uint32_t)trk[1].eng_req << 8) | ((uint32_t)trk[2].eng_req << 16) | ((uint32_t)trk[3].eng_req << 24));
+    if (pg->scope != SC_GLOBAL && part_off(song.sel))
+        h ^= 0x5A5A5A5Au;
 #endif
     if (pg->scope == SC_ENGINE && ENGINES[t->eng_req % NENGINES] == &ENG_SAMPLE) h ^= sample_wave.pos * 13u + sample_wave.key;
     if (pg->graph == GR_ROLL) {
@@ -1817,50 +1826,62 @@ static void draw_tracks(void)
     for (c = 0; c < NTRK; c++) {
         track_t *t = &trk[c];
         uint32_t sel = c == song.sel, lvl = trk_level(c), mute = t->p[P_MUTE] != 0, lit = (uint32_t)midi_lit(c);
-        uint32_t arm = (song.rec >> c) & 1u, st = arm ? (song.playing ? 1u : 2u) : mute ? 3u : 0u, sig;
-        uint32_t hot = sel && ui.hot_t ? ui.hot_col + 1u : 0u;   /* the knob just turned (hot_col + 1): 1 LEVEL, 2 PAN,
+#if FELUCCA_UNLEASHED
+        uint32_t poff = (uint32_t)part_off(c);
+#else
+        uint32_t poff = 0u;
+#endif
+        uint32_t arm = poff ? 0u : ((song.rec >> c) & 1u), st = poff ? 4u : arm ? (song.playing ? 1u : 2u) : mute ? 3u : 0u, sig;
+        uint32_t hot = sel && ui.hot_t && !poff ? ui.hot_col + 1u : 0u;   /* the knob just turned (hot_col + 1): 1 LEVEL, 2 PAN,
                                                                 * 3 REV, 4 MUTE (its badge) */
         int32_t pk = t->peak, m, pan = clamp(t->p[P_PAN], -64, 63), rv = clamp(t->p[P_REV], 0, 127);
-        uint16_t vc = mute ? T_DIM : T_THEME;
+        uint16_t vc = (mute || poff) ? T_DIM : T_THEME;
         char b[16];
         t->peak = 0;
         trk_short_name(c, b);
-        m = mute ? 0 : meter_px(pk);
+        m = (mute || poff) ? 0 : meter_px(pk);
         if (m < ts.meter[c] - 1)
             m = ts.meter[c] - 1;                     /* falls ~2 dB a frame */
         ts.meter[c] = (uint8_t)(m < 0 ? 0 : m);
-        sig = str_hash(1u + sel + st * 2u + (mute && arm) * 16u + hot * 32u, b) + lvl * 7919u +
+        sig = str_hash(1u + sel + st * 2u + (mute && arm) * 16u + hot * 32u + poff * 64u, b) + lvl * 7919u +
               ts.meter[c] * 131u + (uint32_t)(pan + 128) * 104729u + (uint32_t)rv * 1299709u + mute * 3u + sk * 0x9E37u +
               lit * 15485863u;                         /* (1.5.5: MIDI IN lights the cushion) */
         if (!ui.force && sig == ts.col[c])
             continue;
         ts.col[c] = sig;
         if (sk) {
-            track_strip(c, sel, st, mute, arm, hot, lvl, b, lit);
+            track_strip(c, sel, st, mute || poff, arm, hot, lvl, b, lit);
             continue;
         }
         cv_begin(CARD_W, H_GRAPH, T_BG);
         cv_rrect(0, 0, CARD_W, H_GRAPH, 5, T_SURF, T_BG);
-        cv_icon_on(4, 5, 16, trk_icon(c, sel), lit ? (sel ? T_TEXT : T_ACCENT) : sel ? T_ACCENT : T_MID, T_SURF);
-        if (st)
+        cv_icon_on(4, 5, 16, trk_icon(c, sel), poff ? T_DIM : lit ? (sel ? T_TEXT : T_ACCENT) : sel ? T_ACCENT : T_MID, T_SURF);
+        if (st && st != 4u)
             GFX_HOOK_ALIGN(0, 5, 0, 21, AL_V, "mixer badge on the cushion's line");
-        if (st == 1u || st == 2u)                    /* REC (recording) / ARM (armed, stopped) */
+        if (st == 4u) {                              /* PART OFF badge (Lote 18) */
+            cv_rrect(28, 6, 25, 13, 2, T_RAISE, T_SURF);
+            cv_text_in(28, 7, 25, &AF_S, "OFF", T_DIM, T_RAISE);
+        } else if (st == 1u || st == 2u)             /* REC (recording) / ARM (armed, stopped) */
             cv_keycap(53 - kc_w(st == 1u ? KC_REC : KC_ARM), 6, st == 1u ? KC_REC : KC_ARM, st == 1u ? T_REC : T_ACCENT,
                       T_INK, T_SURF);
         else if (st)                                 /* muted (K4 just turned: lit) */
             cv_keycap(53 - kc_w(KC_MUTE), 6, KC_MUTE, hot == 4u ? T_ACCENT : T_KEY, T_INK, T_SURF);
-        if (mute && arm)                             /* armed and muted: MUTE in place of the name */
+        if (mute && arm && !poff)                    /* armed and muted: MUTE in place of the name */
             GFX_HOOK_ALIGN(0, 21 + AF_S_CAP_Y, 0, 21 + AF_S_CAP_Y + AF_S_CAP_H, AL_V,
                            "mixer MUTE badge on the name's line");
-        if (mute && arm)                             /* (on the name's capitals) */
+        if (mute && arm && !poff)                    /* (on the name's capitals) */
             cv_keycap(5, 21 + AF_S_CAP_Y + HALF_UP(AF_S_CAP_H - KC_H), KC_MUTE, hot == 4u ? T_ACCENT : T_KEY, T_INK, T_SURF);
         else
-            cv_free_text(5, 21, &AF_S, b, mute ? T_DIM : sel ? T_TEXT : T_MID, T_SURF, CARD_W - 10);
+            cv_free_text(5, 21, &AF_S, b, (mute || poff) ? T_DIM : sel ? T_TEXT : T_MID, T_SURF, CARD_W - 10);
         {   /* LEVEL: the knob, its dB inside (OFF at 0), and the meter of the output */
             char v[8];
             knob(KB_X, KB_Y, KNOB_BIG_R, KNOB_BIG_COV, KNOB_BIG_ANG, (int32_t)lvl, 0, 127, hot == 1u ? T_ACCENT : vc);
             if (lvl) {
+#if FELUCCA_UNLEASHED
+                int32_t d = ul_level_db10((int32_t)lvl);
+#else
                 int32_t d = LEVEL_DB_X10[lvl];
+#endif
                 fmt_int(v, (d + (d < 0 ? -5 : 5)) / 10);
                 GFX_HOOK_ALIGN(KB_X, 0, KB_X + 2 * KNOB_BIG_R, 0, AL_H, "mixer level text centred across");
                 cv_text_in(KB_X, KB_Y + KNOB_BIG_R + 5, 2 * KNOB_BIG_R, &AF_S, "dB", T_DIM, T_SURF);
@@ -1927,30 +1948,36 @@ static void home_track_row(uint32_t c)
     track_t *t = &trk[c];
     const step_t *s = seq_steps(t);
     uint32_t sel = c == song.sel, mute = t->p[P_MUTE] != 0, large = (ui_prefs & PREF_LARGE) != 0u, lit = (uint32_t)midi_lit(c);
+#if FELUCCA_UNLEASHED
+    uint32_t poff = (uint32_t)part_off(c);
+    mute = mute || poff;
+#else
+    uint32_t poff = 0u;
+#endif
     uint32_t len = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP), np = (len + 15u) / 16u, pg, p0, ph, i, sig, carry = 0;
     int32_t y = Y_GRAPH + (int32_t)c * TR_PITCH, m, x, xr = 222, ch = large ? AF_M_CAP_H : AF_S_CAP_H;
-    uint16_t bg = sel ? T_THEME : T_SURF, half = ux_mix(T_THEME, T_INK, 35);
-    uint16_t cn = sel ? (mute ? ux_mix(T_THEME, T_INK, 55) : T_INK) : mute ? T_DIM : T_THEME;   /* a note */
-    uint16_t ca = sel || mute ? cn : T_ACCENT, cs = sel ? half : T_RAISE;   /* accented; a stub */
-    uint16_t cp = sel ? ux_mix(T_THEME, T_INK, 20) : T_RAISE, cpl = sel ? T_INK : mute ? T_MID : T_TEXT;   /* playing */
+    uint16_t bg = (sel && !poff) ? T_THEME : T_SURF, half = ux_mix(T_THEME, T_INK, 35);
+    uint16_t cn = (sel && !poff) ? (mute ? ux_mix(T_THEME, T_INK, 55) : T_INK) : mute ? T_DIM : T_THEME;   /* a note */
+    uint16_t ca = (sel && !poff) || mute ? cn : T_ACCENT, cs = (sel && !poff) ? half : T_RAISE;   /* accented; a stub */
+    uint16_t cp = (sel && !poff) ? ux_mix(T_THEME, T_INK, 20) : T_RAISE, cpl = (sel && !poff) ? T_INK : mute ? T_MID : T_TEXT;   /* playing */
     char b[16];
     pg = song.playing ? t->seq_idx / 16u : sel ? ui.cursor / 16u : 0u;
     if (pg >= np)
         pg = np - 1u;
     p0 = pg * 16u;
-    ph = song.playing && t->seq_idx / 16u == pg ? t->seq_idx % 16u : 0xFFu;
+    ph = song.playing && !poff && t->seq_idx / 16u == pg ? t->seq_idx % 16u : 0xFFu;
     trk_short_name(c, b);
     m = mute ? 0 : meter_px(t->peak);
     t->peak = 0;
     if (m < ts.meter[c] - 1)
         m = ts.meter[c] - 1;                         /* (falls as the MIXER's) */
-    sig = str_hash(1u + sel + mute * 2u + large * 4u + t->eng_req * 8u, b) + steps_hash(t) * 31u + pg * 7919u +
+    sig = str_hash(1u + sel + mute * 2u + large * 4u + t->eng_req * 8u + poff * 64u, b) + steps_hash(t) * 31u + pg * 7919u +
           ph * 104729u + len * 1299709u + lit * 15485863u;   /* (1.5.5: MIDI IN lights the cushion) */
     if (!ui.force && sig == ts.col[c]) {
         if (m != ts.meter[c]) {                      /* the meter alone: its slot */
             ts.meter[c] = (uint8_t)m;
             cv_begin(4, TR_MH, bg);
-            tr_meter(0, 0, c, cs, sel ? T_INK : T_MID, bg);
+            tr_meter(0, 0, c, cs, (sel && !poff) ? T_INK : T_MID, bg);
             cv_blit(3 + TR_MX, (uint32_t)(y + TR_MY));
         }
         return;
@@ -1959,8 +1986,13 @@ static void home_track_row(uint32_t c)
     ts.meter[c] = (uint8_t)m;
     cv_begin(TR_W, TR_H, T_BG);
     cv_rrect(0, 0, TR_W, TR_H, 5, bg, T_BG);
-    cv_icon_mid(4, TR_H / 2, 16, trk_icon(c, 1), lit ? (sel ? half : T_ACCENT) : sel ? T_INK : mute ? T_DIM : T_MID, bg);
-    if (mute) {                                      /* MUTE: its badge at the name line's end */
+    cv_icon_mid(4, TR_H / 2, 16, trk_icon(c, 1), poff ? T_DIM : lit ? (sel ? half : T_ACCENT) : sel ? T_INK : mute ? T_DIM : T_MID, bg);
+    if (poff) {
+        xr -= 25;
+        cv_rrect(xr, TR_NY(large) + (ch - 11) / 2, 25, 11, 2, T_RAISE, bg);
+        cv_text_in(xr, TR_NY(large) + (ch - 11) / 2, 25, &AF_S, "OFF", T_DIM, T_RAISE);
+        xr -= 6;
+    } else if (mute) {                               /* MUTE: its badge at the name line's end */
         xr -= kc_w(KC_MUTE);
         GFX_HOOK_ALIGN(0, TR_NY(large), 0, TR_NY(large) + ch, AL_V, "tracks row badge on the name's line");
         cv_keycap(xr, TR_NY(large) + (ch - KC_H) / 2, KC_MUTE, sel ? T_INK : T_KEY, sel ? T_THEME : T_INK, bg);
@@ -2353,6 +2385,12 @@ static void draw_graph(void)
     const page_t *pg = cur_page();
     const track_t *t = TSEL;
     uint16_t c = ACC;
+#if FELUCCA_UNLEASHED
+    if (!ui.home && pg->scope != SC_GLOBAL && part_off(song.sel))
+        c = T_DIM;
+    else if (ui.home && !home_tracks() && part_off(song.sel))
+        c = T_DIM;
+#endif
     uint32_t sig;
     if (!ui.home && pg->graph == GR_TRK) {
         draw_tracks();
@@ -2456,6 +2494,14 @@ static void draw_graph(void)
                 graph_grid(t, c);
             else
                 graph_roll(t, c);
+            break;
+        case GR_PARTS:
+            cv_oy = 0;
+            graph_parts(c);
+            break;
+        case GR_PARTS2:
+            cv_oy = 0;
+            graph_parts2(c);
             break;
 #endif
         case GR_TOOLS:

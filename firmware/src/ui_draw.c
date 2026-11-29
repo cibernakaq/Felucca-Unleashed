@@ -336,7 +336,11 @@ static void draw_head(void)
                    (ui.msg_t ? str_hash(7u, ui.msg) : ui.layer * 7919u + (uint32_t)layer_locked() * 3u) + (uint32_t)song.g[G_BPM] * 101u + (ui.bpm_t != 0) * 31u +
                    (uint32_t)seq_counting() * 7u + (ui_prefs & PREF_BPM_LOCK) * 4099u +
                    (uint32_t)batt_shown() * 7777u + (chain.running ? (chain.row + 1u) * 104729u : 0u) +
-                   (slot ? str_hash(11u, sl) : 0u) + (uint32_t)midi_lit(song.sel) * 15485863u;   /* (1.5.5) */
+                   (slot ? str_hash(11u, sl) : 0u) + (uint32_t)midi_lit(song.sel) * 15485863u
+#if FELUCCA_UNLEASHED
+                   + (uint32_t)part_off(song.sel) * 99991u
+#endif
+                   ;   /* (1.5.5) */
     int msg = ui.msg_t || ui.layer;
     int centre = !msg || ui.bpm_t || ui.layer == LAYER_GLO;   /* the BPM being changed: it stays, the message right */
     int32_t rx = HEAD_REC_X;
@@ -371,7 +375,11 @@ static void draw_head(void)
     ui.head_sig = sig;
     metro_x = -1;
     cv_begin(240, H_HEAD, T_BG);
-    cv_icon_mid(HEAD_TRK_X, H_HEAD / 2, 16, trk_icon(song.sel, 1), midi_lit(song.sel) ? T_TEXT : T_ACCENT, T_BG);   /* (1.5.5:
+    cv_icon_mid(HEAD_TRK_X, H_HEAD / 2, 16, trk_icon(song.sel, 1),
+#if FELUCCA_UNLEASHED
+                part_off(song.sel) ? T_DIM :
+#endif
+                midi_lit(song.sel) ? T_TEXT : T_ACCENT, T_BG);   /* (1.5.5:
                                                        * a MIDI IN note into it, #208: lit) */
     if (slot && (centre || !msg)) {                    /* the slot letter (not under a message centred: its room) */
         char l[2] = {sl[0], 0};
@@ -646,6 +654,17 @@ static void draw_column_tall(uint32_t c, const char *label, const char *val, con
  * the motion icon in place of its own, in the theme colour; a long label moves it left, up to the card's edge;
  * a label with no room for it at all (or FELUCCA_ICONS=0): the label in the theme colour.
  * vc: the value's colour (T_THEME, T_DIM inactive, T_ACCENT the knob just turned) */
+#if FELUCCA_UNLEASHED
+/* True when the currently displayed page edits TSEL and TSEL is PART OFF (dim cards, keep visible). */
+static int page_track_locked(void)
+{
+    if (!part_off(song.sel))
+        return 0;
+    if (ui.home)
+        return !home_levels();
+    return cur_page()->scope != SC_GLOBAL;
+}
+#endif
 static void draw_column(uint32_t c, const char *label, const char *val, const char *unit, uint16_t vc,
                         int32_t ratio, uint32_t icon)
 {
@@ -654,6 +673,13 @@ static void draw_column(uint32_t c, const char *label, const char *val, const ch
     uint32_t kind = large_kind();                       /* MENU > LARGE: tall (draw_column_tall), or the label in M */
     uint8_t sig;
     uint16_t lc = hot ? T_ACCENT : T_MID;
+#if FELUCCA_UNLEASHED
+    if (!ui.layer && page_track_locked()) {
+        vc = T_DIM;
+        hot = 0;
+        lc = T_DIM;
+    }
+#endif
     int32_t x, lx = 5, uw, room = COL_W - 8;
     const aafont_t *vf = &AF_M;
     uint32_t n, kn;
@@ -998,8 +1024,13 @@ static void draw_columns(void)
             param_format(d, *vp, val, &unit);
             card_mot_of(vp);
             card_span_of(d);
-            if (home_levels())                         /* 1.5: T1..T4 LEVEL, the track's cushion, muted: DIM */
-                draw_column(c, "LEVEL", val, unit, trk[c].p[P_MUTE] ? T_DIM : VAL(c), RATIO(d, *vp), trk_icon(c, 1));
+            if (home_levels())                         /* 1.5: T1..T4 LEVEL, the track's cushion, muted / PART OFF: DIM */
+                draw_column(c, "LEVEL", val, unit,
+                            (trk[c].p[P_MUTE]
+#if FELUCCA_UNLEASHED
+                             || part_off(c)
+#endif
+                             ) ? T_DIM : VAL(c), RATIO(d, *vp), trk_icon(c, 1));
             else
                 draw_column(c, d->label, val, unit, VAL(c), RATIO(d, enum_rank(d, *vp)), param_icon(d, *vp));
         }
@@ -1264,6 +1295,17 @@ static void draw_columns(void)
             int32_t r;
             char val[8];
             int on = capu_card(c, &lb, val, &u, &r);
+            draw_column(c, lb, val, u, on ? VAL(c) : T_DIM, r, ICON_NONE);
+        }
+        return;
+    }
+    if (cur_page()->graph == GR_PARTS || cur_page()->graph == GR_PARTS2) {   /* HOME > PARTS / PARTS 2 (ui_parts.c) */
+        int p2 = cur_page()->graph == GR_PARTS2;
+        for (c = 0; c < 4u; c++) {
+            const char *lb, *u;
+            int32_t r;
+            char val[8];
+            int on = partsu_card(p2, c, &lb, val, &u, &r);
             draw_column(c, lb, val, u, on ? VAL(c) : T_DIM, r, ICON_NONE);
         }
         return;

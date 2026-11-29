@@ -520,6 +520,10 @@ static void arp_step(track_t *t, uint32_t n, uint32_t gate_n)
 {
     uint32_t period;
     int32_t sw;
+#if FELUCCA_UNLEASHED
+    if (part_off(trk_index(t)))
+        return;
+#endif
     if (t->arp_note) {
         if (t->arp_off <= gate_n)
             arp_off(t);
@@ -724,6 +728,10 @@ static __attribute__((noinline)) void cin_keep(track_t *t, uint32_t note, uint32
 
 static void input_on(track_t *t, uint32_t note, uint32_t vel)
 {
+#if FELUCCA_UNLEASHED
+    if (part_off(trk_index(t)))
+        return;
+#endif
     last_note = (uint8_t)note;
 #if FELUCCA_UNLEASHED
     cap_record_event(trk_index(t), note, vel);
@@ -828,26 +836,24 @@ static __attribute__((noinline)) void perf_key_remap(void)
 }
 
 #if FELUCCA_UNLEASHED
-/* 4-timbral PARTS performance routing mask (bits 0..3 = T1..T4). note < 0 returns the union of split zones. */
+/* 4-timbral PARTS performance routing mask (bits 0..3 = T1..T4). note < 0 returns union of split zones.
+ * Always masks out PART OFF tracks so disabled layers never receive notes. */
 static uint32_t parts_perf_mask(int32_t note)
 {
-    uint32_t m = 0, i;
+    uint32_t on = parts_on_mask(), m;
     switch (parts_mode()) {
-    case PT_LYR12:
-        return 0x03u;
-    case PT_LYR123:
-        return 0x07u;
-    case PT_LYRALL:
-        for (i = 0; i < NPART; i++)
-            if (!drum_track(&trk[i]))
-                m |= 1u << i;
-        return m ? m : 0x0Fu;
-    case PT_SPL12:
-        return note < 0 ? 0x03u : (note < parts_split() ? 0x02u : 0x01u);
-    case PT_SPL123:
-        return note < 0 ? 0x07u : (note < parts_split() ? 0x04u : 0x03u);
-    default:
-        return 1u << (song.sel % NTRK);
+    case PT_LAYER:
+        return parts_lyr_mask() & on;
+    case PT_SPLIT:
+        if (note < 0)
+            m = (parts_spl_lo() | parts_spl_hi()) & on;
+        else
+            m = (note < parts_split() ? parts_spl_lo() : parts_spl_hi()) & on;
+        return m;
+    default: {
+        uint32_t sel = song.sel % NTRK;
+        return ((1u << sel) & on);
+    }
     }
 }
 
@@ -1137,6 +1143,35 @@ static void seq_release(track_t *t)
     t->slide_glide = 0;                             /* live MONO / LEG keys must not glide after it */
 }
 
+#if FELUCCA_UNLEASHED
+/* Immediately silence and detach a track when switched to PART OFF (0 voices, 0 CPU). */
+static void part_silence_track(uint32_t ti)
+{
+    track_t *t = &trk[ti % NTRK];
+    uint32_t i;
+    seq_release(t);
+    if (t->arp_note)
+        arp_off(t);
+    crv_latch_release_all(t);
+    t->nheld = 0;
+    t->nmono = 0;
+    t->mono_note = 0;
+    t->xp_n = 0;
+    t->rat_left = 0;
+    t->rh_n = 0;
+    t->tail = 0;
+    t->peak = 0;
+    for (i = 0; i < NVOICE; i++) {
+        t->v[i].active = 0;
+        t->v[i].gate = 0;
+        t->v[i].stage = 0;
+        t->v[i].env = 0;
+        t->v[i].env_out = 0;
+    }
+    song.rec &= (uint8_t)~(1u << (ti % NTRK));
+}
+#endif
+
 static void seq_stop(void)
 {
     uint32_t i;
@@ -1298,7 +1333,11 @@ static __attribute__((noinline)) void seq_audition(void)
     track_t *t;
     uint16_t at;
     aud_req = 0;
-    if (song.playing || cin_left || i >= NTRK || idx >= NSTEP)
+    if (song.playing || cin_left || i >= NTRK || idx >= NSTEP
+#if FELUCCA_UNLEASHED
+        || part_off(i)
+#endif
+        )
         return;
     t = &trk[i];
     at = t->seq_idx;
@@ -1448,6 +1487,10 @@ static __attribute__((noinline)) void seq_enter(track_t *t, uint32_t top, uint32
 static void seq_tick(track_t *t, uint32_t n)
 {
     uint32_t period, len, top;
+#if FELUCCA_UNLEASHED
+    if (part_off(trk_index(t)))
+        return;
+#endif
     if (song.g[G_CLOCK])
         n = midi_grid_advance(&midi_seq_grid[trk_index(t)], n, (uint32_t)t->p[P_SDIV]);
 #if FELUCCA_UNLEASHED
@@ -1514,12 +1557,14 @@ static int32_t midi_slot(uint32_t ch)      /* the track channel ch plays, -1 non
 static uint32_t midi_mask(uint32_t ch, int32_t note)
 {
     int32_t b = midi_base();
-    uint32_t i, m = 0, omni = 0;
+    uint32_t i, m = 0, omni = 0, on = parts_on_mask();
     if (b == -1)                                        /* ROUTE_SEL: every channel plays PARTS */
         return parts_perf_mask(note);
     if (b == -2) {                                      /* ROUTE_TRACK: all tracks on ch, else all OMNI */
         for (i = 0; i < NPART; i++) {
             uint32_t c = mch_get(i);
+            if (!((on >> i) & 1u))
+                continue;
             if (c == ch)
                 m |= 1u << i;
             else if (c == MCH_OMNI)
@@ -1529,9 +1574,9 @@ static uint32_t midi_mask(uint32_t ch, int32_t note)
     }
     if (ch - (uint32_t)b >= NPART)
         return 0u;
-    if (ch == (uint32_t)b && parts_mode() != PT_SINGLE)
+    if (ch == (uint32_t)b && parts_mode() != PT_MONO)
         return parts_perf_mask(note);
-    return 1u << (ch - (uint32_t)b);
+    return (1u << (ch - (uint32_t)b)) & on;
 }
 static int midi_in_block(uint32_t ch) { return midi_mask(ch, -1) != 0u; }
 static track_t *midi_track(uint32_t ch)

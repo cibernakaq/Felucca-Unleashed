@@ -201,7 +201,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             y = v + s->lp1;
             s->lp1 = y + v;
             y = (((y + 8) >> 4) * lvl) >> 12;
-            b[i] = pf_mix(x, y, s->w);
+            b[i] = ul_ins_mix(x, y, s->w);
         }
         break;
     }
@@ -227,7 +227,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             y = v + s->lp1;
             s->lp1 = y + v;
             y = (((y + 8) >> 4) * lvl) >> 12;
-            b[i] = pf_mix(x, y, s->w);
+            b[i] = ul_ins_mix(x, y, s->w);
         }
         u->lo = lp; u->l1 = l1; u->env = e; u->ph = ph;
         break;
@@ -253,7 +253,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             y = v + s->lp1;
             s->lp1 = y + v;
             y = (((y + 8) >> 4) * lvl) >> 12;
-            b[i] = pf_mix(x, y, s->w);
+            b[i] = ul_ins_mix(x, y, s->w);
         }
         u->env = e; u->l1 = z;
         break;
@@ -282,7 +282,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             y = v + s->lp1;
             s->lp1 = y + v;
             y = (((y + 8) >> 4) * lvl) >> 12;
-            b[i] = pf_mix(x, y, s->w);
+            b[i] = ul_ins_mix(x, y, s->w);
         }
         break;
     }
@@ -340,7 +340,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
                 y = tsvf_tick(&c[2], clamp(xs + (((up - lo) * u->bl) >> 12), -120000, 120000),
                               &u->z[2][0], &u->z[2][1], &bp);
             }
-            b[i] = pf_mix(x, y << 3, s->w);
+            b[i] = ul_ins_mix(x, y << 3, s->w);
         }
         break;
     }
@@ -354,7 +354,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
         for (i = 0; i < n; i++) {
             int32_t x = b[i];
             s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
-            b[i] = pf_mix(x, (mid[i] * lvl) >> 12, s->w);
+            b[i] = ul_ins_mix(x, (mid[i] * lvl) >> 12, s->w);
             if (ti < NPART)
                 ins_ul_side[ti][i] = mulq16((sd[i] * lvl) >> 12, (uint32_t)s->w << 1);
         }
@@ -376,7 +376,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             hi = 2 * z1 - hs - mid;
             lo2 = 2 * iul_eq_lp(&u->eq[4], lo, kh) - lo;
             y = (int32_t)((((int64_t)lo2 * gl + (int64_t)mid * gm + (int64_t)hi * gh)) >> 15);
-            b[i] = pf_mix(x, y, s->w);
+            b[i] = ul_ins_mix(x, y, s->w);
         }
         break;
     }
@@ -417,7 +417,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
         mc_run(&u->comp, &cs, wetb, wetb, wetb, 0, n);
         for (i = 0; i < n; i++) {
             s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
-            b[i] = pf_mix(b[i], wetb[i], s->w);
+            b[i] = ul_ins_mix(b[i], wetb[i], s->w);
         }
         break;
     }
@@ -444,7 +444,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             y = (((y + 8) >> 4) * lvl) >> 12;
             s->dc += ((y << 8) - s->dc) >> 9;
             y -= s->dc >> 8;
-            b[i] = pf_mix(x, y, s->w);
+            b[i] = ul_ins_mix(x, y, s->w);
         }
         break;
     }
@@ -470,7 +470,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             y = (((y + 8) >> 4) * lvl) >> 12;
             s->dc += ((y << 8) - s->dc) >> 9;
             y -= s->dc >> 8;
-            b[i] = pf_mix(x, y, s->w);
+            b[i] = ul_ins_mix(x, y, s->w);
         }
         break;
     }
@@ -487,7 +487,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             v = clamp((x >> 1) + mulq15(u->lo, fb), -32767, 32767);
             cb[wp] = (int16_t)v;
             wp = (uint16_t)((wp + 1u) & 511u);
-            b[i] = pf_mix(x, clamp((x >> 1) + o, -32767, 32767), s->w);
+            b[i] = ul_ins_mix(x, clamp((x >> 1) + o, -32767, 32767), s->w);
         }
         ins_ul_cw[ti] = wp;
         break;
@@ -507,7 +507,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             ic1 = clamp(s1, -150000, 150000);
             ic2 = clamp(2 * v2 - ic2, -150000, 150000);
             y = soft_knee(v2 + (softclip(v1) >> 1), 28000);
-            b[i] = pf_mix(x, y, s->w);
+            b[i] = ul_ins_mix(x, y, s->w);
         }
         u->z[0][0] = ic1; u->z[0][1] = ic2;
         break;
@@ -526,7 +526,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
             ic1 = clamp(2 * v1 - ic1, -150000, 150000);
             ic2 = clamp(2 * v2 - ic2, -150000, 150000);
-            b[i] = pf_mix(x, y, s->w);
+            b[i] = ul_ins_mix(x, y, s->w);
         }
         u->z[0][0] = ic1; u->z[0][1] = ic2;
         break;
@@ -570,7 +570,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
         for (i = 0; i < n; i++) {
             int32_t x = b[i];
             s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
-            b[i] = pf_mix(x, mid[i], s->w);
+            b[i] = ul_ins_mix(x, mid[i], s->w);
             if (ti < NPART)
                 ins_ul_side[ti][i] = mulq16(sd[i], (uint32_t)s->w << 1);
         }
@@ -599,7 +599,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             if (two)
                 y += ((iul_ps_voice(line, wp, &ph2, r2) - y) * bal) >> 7;
             fb = y;
-            b[i] = pf_mix(x, y << 2, w);
+            b[i] = ul_ins_mix(x, y << 2, w);
         }
         s->w = w; u->ps_in = in; u->ps_ph1 = ph1; u->ps_ph2 = ph2; u->ps_fb = fb; u->ps_wp = (uint16_t)wp;
         break;
@@ -622,7 +622,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             ac += ad;
             y = v << 2;
             dc += ((y << 8) - dc) >> 9;
-            b[i] = pf_mix(x, (x >> 1) + y - (dc >> 8), w);
+            b[i] = ul_ins_mix(x, (x >> 1) + y - (dc >> 8), w);
         }
         u->ph += n * inc;
         s->w = w; u->ps_fb = fb; u->dc = dc; u->a6 = a1;
@@ -657,7 +657,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
                 acc = v;
             }
             odd ^= 1u;
-            b[i] = pf_mix(x, x + (tap << 2), w);
+            b[i] = ul_ins_mix(x, x + (tap << 2), w);
         }
         s->w = w; u->ps_in = in; u->ps_ph1 = d; u->ps_acc = acc; u->lc_lp1 = lp;
         u->ps_wp = (uint16_t)wp; u->lc_cnt = (uint8_t)odd;
@@ -692,7 +692,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             y = hd << 4;
             v = mulq16(y - lp1, k); y = v + lp1; lp1 = y + v;
             v = mulq16(y - lp2, k); y = v + lp2; lp2 = y + v;
-            b[i] = pf_mix(x, (y + 8) >> 4, w);
+            b[i] = ul_ins_mix(x, (y + 8) >> 4, w);
         }
         s->w = w; u->lc_cg = g1; u->lc_lp1 = lp1; u->lc_lp2 = lp2; u->lc_hd = hd; u->lc_cnt = (uint8_t)cnt;
         break;

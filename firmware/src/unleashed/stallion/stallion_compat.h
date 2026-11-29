@@ -123,17 +123,17 @@ static inline int32_t st_hy_env(int32_t *e, uint8_t *st, const uint8_t *adsr, in
         *st = 3;
     switch (*st) {
     case 1:
-        *e += (int32_t)ENV_LIN[adsr[0] & 127u];
+        *e += (int32_t)ul_env_lin(adsr[0]);
         if (*e >= (1 << 24)) {
             *e = 1 << 24;
             *st = 2;
         }
         break;
     case 2:
-        *e += mulq16(sus - *e, ENV_EXP[adsr[1] & 127u]);
+        *e += mulq16(sus - *e, ul_env_exp(adsr[1]));
         break;
     case 3:
-        *e -= mulq16(*e, ENV_EXP[adsr[3] & 127u]);
+        *e -= mulq16(*e, ul_env_exp(adsr[3]));
         if (*e < (1 << 12)) {
             *e = 0;
             *st = 0;

@@ -45,7 +45,7 @@
 #if FELUCCA_UNLEASHED && !FELUCCA_ADPCM
 #error "FELUCCA_UNLEASHED needs FELUCCA_ADPCM (Unleashed engines start at index 15, after ADPCM)"
 #endif
-#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 29 : 0)
+#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 33 : 0)
 #define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + UNLEASHED_NENG)
 #define ENGI_ADPCM   14u
 #define ENGI_VPS     15u
@@ -77,6 +77,10 @@
 #define ENGI_SEM      41u
 #define ENGI_HADES    42u
 #define ENGI_ENSEMBLE 43u
+#define ENGI_RODEO    44u
+#define ENGI_MARE     45u
+#define ENGI_FMX      46u
+#define ENGI_HYBRID   47u
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */
 #define NENG_SHOWN (NENGINES - !FELUCCA_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
                                                 * in the display order of engines.c ENGINE_ORDER */
@@ -247,12 +251,32 @@ static void step_set_chance_v(step_t *s, uint32_t v)
     else
         step_set_chance(s, v);
 }
-/* RATCH: a NOTE step plays its notes and hits this many times (1..4), in equal parts of the step; every older
- * pattern holds 0 there, x1 */
-static uint32_t step_ratchet(const step_t *s) { return ((s->flags & SF_RATCH) >> SF_RATCH_SH) + 1u; }
+/* RATCH: a NOTE step plays its notes and hits this many times (1..4 stock; Unleashed extends to 1..8 using
+ * bit 7 of step_t.vel, which is unused by 0..127 MIDI velocity; bit 7 = 0 is 100% legacy-compatible) */
+#define STEP_VEL_MASK 0x7Fu
+#define STEP_RATCH_HI 0x80u
+static inline uint32_t step_vel(const step_t *s) { return (uint32_t)(s->vel & STEP_VEL_MASK); }
+static inline void step_set_vel(step_t *s, uint32_t v)
+{
+    s->vel = (uint8_t)((s->vel & STEP_RATCH_HI) | (v & STEP_VEL_MASK));
+}
+static uint32_t step_ratchet(const step_t *s)
+{
+#if FELUCCA_UNLEASHED
+    return (((s->flags & SF_RATCH) >> SF_RATCH_SH) | ((s->vel & STEP_RATCH_HI) ? 4u : 0u)) + 1u;
+#else
+    return ((s->flags & SF_RATCH) >> SF_RATCH_SH) + 1u;
+#endif
+}
 static void step_set_ratchet(step_t *s, uint32_t hits)
 {
+#if FELUCCA_UNLEASHED
+    uint32_t r = hits < 1u ? 0u : hits > 8u ? 7u : hits - 1u;
+    s->flags = (uint8_t)((s->flags & ~SF_RATCH) | ((r & 3u) << SF_RATCH_SH));
+    s->vel = (uint8_t)((s->vel & STEP_VEL_MASK) | ((r & 4u) ? STEP_RATCH_HI : 0u));
+#else
     s->flags = (uint8_t)((s->flags & ~SF_RATCH) | ((hits < 1u ? 0u : hits > 4u ? 3u : hits - 1u) << SF_RATCH_SH));
+#endif
 }
 /* NUDGE (1.2, #162, D98): a step's timing, in 1/NUDGE_DIV of the track's DIV, -8..+7 (half a step early .. 7/16 late);
  * live recording keeps it, SEQ > AUTOMATION's NUDGE rows and STEP (steps held + PRESETS) set it, the track's QUANTIZE

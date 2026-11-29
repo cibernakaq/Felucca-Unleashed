@@ -131,6 +131,9 @@ static const preset_t VECTOR_PRESETS[] = {
     {"SPACE DRONE",  { 9, 13,  7, 15,   0,   0, VM_RND,    110}, {110, 100, 127, 110},  0, 0, FX( 0, 50, 30, 90), PAT(5)},
     {"VS LEAD",      { 2, 11,  4, 12, -10, -40, VM_CIRCF,  104}, {  0,  80, 110,  40}, 10, 1, FX(10,  0, 30, 30), PAT(4)},
     {"CHOIR VS",     { 7,  8,  0, 10,   0,  20, VM_SWEEP,  100}, { 90, 100, 120, 100},  0, 0, FX( 0, 40, 20, 80), PAT(5)},
+#ifdef STALLION_BANK_VECTOR
+    STALLION_BANK_VECTOR
+#endif
 };
 
 static const engine_t ENG_VECTOR = {

@@ -1350,6 +1350,10 @@ static void fm4_load_preset(track_t *t, uint32_t k)
 
 static void set_engine_of(track_t *t, uint32_t ei);
 /* preset pi of the engine the track asked for: the sound only (not the steps, not param_kept) */
+#if FELUCCA_UNLEASHED
+#define PRESET_INIT_SLOT 0xFEu
+static uint8_t trk_init_flag[NTRK];
+#endif
 static void apply_preset_to(track_t *t, uint32_t pi)
 {
     const engine_t *e = ENGINES[t->eng_req % NENGINES];
@@ -1367,6 +1371,9 @@ static void apply_preset_to(track_t *t, uint32_t pi)
     load_begin(t, UNDO_SOUND);
     panic_req |= (uint8_t)(1u << trk_index(t));       /* MONO/POLY may change: release what sounds */
     t->user = 0;
+#if FELUCCA_UNLEASHED
+    trk_init_flag[trk_index(t)] = 0u;
+#endif
     if (t == TSEL)
         sync_reload = 1;
     if (!e->npresets) {
@@ -1474,6 +1481,9 @@ static void clean_engine_of(track_t *t)
     load_end(t);
 }
 static void clean_engine(void) { clean_engine_of(TSEL); }
+#if FELUCCA_UNLEASHED
+#include "unleashed/stallion/init_presets.c"
+#endif
 
 /* MIDI Program Change (1.5.1, #179 by renebohne): program n on track t, as the PRESETS list numbers the engine's sounds
  * from 0: its n-th preset, the aliases skipped (preset_orig), loaded as from there (the track's own settings kept, one
@@ -1540,9 +1550,20 @@ static uint32_t preset_all_pos(uint32_t *total)          /* list index of the se
     uint32_t n = 0, cur = 0, e, r;
     for (r = 0; r < NENG_SHOWN; r++) {                  /* (engines.c ENGINE_ORDER) */
         const engine_t *en = ENGINES[e = eng_vis(r)];
+#if FELUCCA_UNLEASHED
+        uint32_t ex = eng_init_extra(e);
+        if (e == TSEL->eng_req) {
+            if (ex && trk_init_flag[song.sel % NTRK])
+                cur = n;
+            else
+                cur = n + ex + preset_rank(en, preset_orig(en, TSEL->preset % (en->npresets ? en->npresets : 1u)));
+        }
+        n += ex + preset_shown(e);
+#else
         if (e == TSEL->eng_req)
             cur = n + preset_rank(en, preset_orig(en, TSEL->preset % (en->npresets ? en->npresets : 1u)));
         n += preset_shown(e);
+#endif
     }
     if (user_of(TSEL) < UP_SLOTS)
         cur = n + up_rank(user_of(TSEL));
@@ -1554,13 +1575,27 @@ static uint32_t preset_all_pos(uint32_t *total)          /* list index of the se
 static uint32_t preset_all_at(uint32_t n, uint32_t *k)
 {
     uint32_t e = 0, i, r;
+#if FELUCCA_UNLEASHED
+    for (r = 0; r < NENG_SHOWN && n >= eng_init_extra(eng_vis(r)) + preset_shown(eng_vis(r)); r++)
+        n -= eng_init_extra(eng_vis(r)) + preset_shown(eng_vis(r));
+#else
     for (r = 0; r < NENG_SHOWN && n >= preset_shown(eng_vis(r)); r++)
         n -= preset_shown(eng_vis(r));
+#endif
     if (r == NENG_SHOWN) {
         *k = up_nth(n);
         return NENGINES;
     }
     e = eng_vis(r);
+#if FELUCCA_UNLEASHED
+    if (eng_init_extra(e)) {
+        if (n == 0u) {
+            *k = PRESET_INIT_SLOT;
+            return e;
+        }
+        n--;
+    }
+#endif
     for (i = 0; preset_orig(ENGINES[e], i) != i || n--; i++)    /* the n-th shown preset */
         ;
     *k = i;
@@ -1572,7 +1607,45 @@ static uint32_t preset_all_at(uint32_t n, uint32_t *k)
  * byte no engine uses (ui_lcat: 0 = none; firmware before reads ALL there, and favorites.filter stays 0 / 1 for it, the
  * editor and backups); the PRESETS knob and page browse that list */
 #define ui_lcat (favorites.factory[15][11])
-#define LIST_N (1u + CAT_N)                              /* ALL FAV BASS LEAD PAD PLUCK KEYS DRUM FX OTHER */
+#define LIST_N (1u + CAT_N)                              /* ALL FAV [INIT] BASS LEAD PAD PLUCK KEYS DRUM FX OTHER */
+#if FELUCCA_UNLEASHED
+static uint32_t list_mode(void)
+{
+    if (favorites.filter)
+        return 1u;
+    if (ui_lcat == CAT_INIT)
+        return 2u;
+    if (ui_lcat && ui_lcat < CAT_INIT)
+        return 2u + ui_lcat;
+    return 0u;
+}
+static void list_set(uint32_t m)
+{
+    favorites.filter = m == 1u;
+    ui_lcat = (uint8_t)(m == 2u ? CAT_INIT : (m >= 3u && m < LIST_N ? m - 2u : 0u));
+}
+static const char *list_name(uint32_t m)
+{
+    return m == 0u ? "ALL" : m == 1u ? "FAV" : m == 2u ? "INIT" : CAT_NAME[(m - 2u) % CAT_N];
+}
+static uint32_t sound_cat(uint32_t e, uint32_t k)
+{
+    if (k == PRESET_INIT_SLOT)
+        return CAT_INIT;
+    return e == NENGINES ? up_cat(k) : preset_cat(e, k);
+}
+static int list_keep(uint32_t e, uint32_t k)
+{
+    uint32_t m = list_mode();
+    if (m == 0u)
+        return 1;
+    if (m == 1u)
+        return favorite_has(e, k);
+    if (m == 2u)
+        return preset_is_init_entry(e, k);
+    return k != PRESET_INIT_SLOT && sound_cat(e, k) == m - 2u;
+}
+#else
 static uint32_t list_mode(void) { return favorites.filter ? 1u : ui_lcat && ui_lcat < CAT_N ? 1u + ui_lcat : 0u; }
 static void list_set(uint32_t m)
 {
@@ -1587,6 +1660,7 @@ static int list_keep(uint32_t e, uint32_t k)
     uint32_t m = list_mode();
     return m == 1u ? favorite_has(e, k) : m ? sound_cat(e, k) == m - 1u : 1;
 }
+#endif
 /* the category of the sound track t plays: its user preset's, else its factory preset's (the NAME screen's default) */
 static uint32_t track_cat(const track_t *t)
 {
@@ -1622,6 +1696,10 @@ static uint32_t preset_at(uint32_t n, uint32_t *k)
 static int preset_favorite(void)
 {
     uint32_t k = user_of(TSEL);
+#if FELUCCA_UNLEASHED
+    if (k >= UP_SLOTS && trk_init_flag[song.sel % NTRK])
+        return 0;
+#endif
     return favorite_has(k < UP_SLOTS ? NENGINES : TSEL->eng_req,
                                         k < UP_SLOTS ? k : TSEL->preset);
 }
@@ -1650,6 +1728,10 @@ static void settings_later_poll(void)                  /* ui_input, every pass *
 static void preset_mark(int on)
 {
     uint32_t k = user_of(TSEL);
+#if FELUCCA_UNLEASHED
+    if (k >= UP_SLOTS && trk_init_flag[song.sel % NTRK])
+        return;
+#endif
     if (favorite_set(k < UP_SLOTS ? NENGINES : TSEL->eng_req, k < UP_SLOTS ? k : TSEL->preset, on)) {
         ui.force = 1;
         settings_later();
@@ -1664,6 +1746,10 @@ static int32_t preset_pat_hint(void)
     uint32_t u = user_of(TSEL);
     if (u < UP_SLOTS)
         return up_has_pat(u) ? (int32_t)(NPATTERNS + up_pat_rank(u)) : -1;
+#if FELUCCA_UNLEASHED
+    if (trk_init_flag[song.sel % NTRK])
+        return -1;
+#endif
     if (!e->npresets)
         return -1;
     u = e->presets[TSEL->preset % e->npresets].pat;
@@ -1682,7 +1768,14 @@ static void preset_go(uint32_t n)                    /* load list index n into t
 {
     uint32_t k, e = preset_at(n, &k);
     if (e == NENGINES) {
+#if FELUCCA_UNLEASHED
+        trk_init_flag[song.sel % NTRK] = 0u;
+#endif
         up_load(k);
+#if FELUCCA_UNLEASHED
+    } else if (k == PRESET_INIT_SLOT) {
+        preset_load_init_of(TSEL, e);
+#endif
     } else {
         if (e != TSEL->eng_req)
             select_engine(e);
@@ -1697,8 +1790,15 @@ static uint32_t eng_list_pos(uint32_t *total)
 {
     const engine_t *en = ENGINES[TSEL->eng_req % NENGINES];
     uint32_t e = TSEL->eng_req % NENGINES, np = preset_shown(e), u = user_of(TSEL), k, n = 0;
+#if FELUCCA_UNLEASHED
+    uint32_t ex = eng_init_extra(e);
+    uint32_t cur = (ex && trk_init_flag[song.sel % NTRK]) ? 0u :
+                   (ex + (np ? preset_rank(en, preset_orig(en, TSEL->preset % en->npresets)) : 0u));
+    np += ex;
+#else
     uint32_t cur = np ? preset_rank(en, preset_orig(en, TSEL->preset % en->npresets)) : 0u;   /* (#124: the aliases
                                         * skipped, as on PRESETS: SAMPLE 1 loads as 0, so counting it stuck KNOB 2) */
+#endif
     for (k = 0; k < UP_SLOTS; k++)
         if (up_used(k) && up_engine(k) == e) {
             if (k == u)
@@ -1712,10 +1812,22 @@ static uint32_t eng_list_pos(uint32_t *total)
 static void eng_list_step(int32_t direction)         /* the next / previous sound of the engine (wraps) */
 {
     uint32_t total, cur = eng_list_pos(&total), e = TSEL->eng_req % NENGINES, np = preset_shown(e), k, n;
+#if FELUCCA_UNLEASHED
+    uint32_t ex = eng_init_extra(e);
+    np += ex;
+#endif
     if (total < 2u)
         return;
     n = (cur + (direction > 0 ? 1u : total - 1u)) % total;
     if (n < np) {
+#if FELUCCA_UNLEASHED
+        if (ex && n == 0u) {
+            preset_load_init_of(TSEL, e);
+            preset_hinted();
+            return;
+        }
+        n -= ex;
+#endif
         for (k = 0; preset_orig(ENGINES[e], k) != k || n--; k++)   /* the n-th shown preset */
             ;
         apply_preset(k);
@@ -1723,6 +1835,9 @@ static void eng_list_step(int32_t direction)         /* the next / previous soun
         n -= np;
         for (k = 0; k < UP_SLOTS; k++)
             if (up_used(k) && up_engine(k) == e && !n--) {
+#if FELUCCA_UNLEASHED
+                trk_init_flag[song.sel % NTRK] = 0u;
+#endif
                 up_load(k);
                 break;
             }

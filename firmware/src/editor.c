@@ -306,7 +306,7 @@ static void ed_step_put(step_t *st, const uint8_t *a, uint32_t na)
         st->note[i] = a[1 + i] & 0x7Fu;
     st->time = (uint8_t)(a[5] > ST_REST ? ST_REST : a[5]);
     st->flags = (uint8_t)((a[6] & (SF_ACCENT | SF_SLIDE)) | (st->flags & (SF_RATCH | SF_NUDGE)));
-    st->vel = a[7] & 0x7Fu;
+    step_set_vel(st, a[7]);
     if (na >= 11u) {
         st->hit = (uint8_t)((a[8] & 0x7Fu) | (a[10] & 1u) << 7);
         st->acc = (uint8_t)(((a[9] & 0x7Fu) | (a[10] & 2u) << 6) & st->hit);
@@ -325,7 +325,7 @@ static void ed_step_reply(const step_t *st)              /* the same 15 bytes */
         ed_b(st->note[i]);
     ed_b(st->time);
     ed_b(st->flags & (SF_ACCENT | SF_SLIDE));
-    ed_b(st->vel);
+    ed_b(step_vel(st));
     ed_b(st->hit & 0x7Fu);
     ed_b(st->acc & 0x7Fu);
     ed_b((uint32_t)(st->hit >> 7) | (uint32_t)(st->acc >> 7) << 1);
@@ -410,8 +410,7 @@ static int ed_args_ok(uint32_t cmd, const uint8_t *a, uint32_t n)
     case ED_STEP_SET:
         return n == 9u || n == 12u || (n == 13u && a[12] <= 100u) ||               /* notes only, or the complete grid extension, */
                ((n == 14u || (n == 15u && a[14] <= 15u) || (n == 16u && a[14] <= 15u && a[15] <= NCOND)) &&
-                a[12] <= 100u && a[13] >= 1u && a[13] <= 4u);   /* its chance, its ratchet, its nudge (1.2), its
-                                                                 * condition (1.5.5) */
+                a[12] <= 100u && a[13] >= 1u && a[13] <= (FELUCCA_UNLEASHED ? 8u : 4u));
     case ED_TRACK:
         return n <= 1u;
     case ED_TRACK_MIX:
@@ -419,7 +418,7 @@ static int ed_args_ok(uint32_t cmd, const uint8_t *a, uint32_t n)
     case ED_TRACK_STEP:
         return n == 2u || n == 10u || n == 13u || (n == 14u && a[13] <= 100u) ||
                ((n == 15u || (n == 16u && a[15] <= 15u) || (n == 17u && a[15] <= 15u && a[16] <= NCOND)) &&
-                a[13] <= 100u && a[14] >= 1u && a[14] <= 4u);
+                a[13] <= 100u && a[14] >= 1u && a[14] <= (FELUCCA_UNLEASHED ? 8u : 4u));
     case ED_MOTION:
         return (n == 1u || (n == 2u && (a[1] == 2u || a[1] == 7u || a[1] == 8u)) || (n == 3u && a[1] == 1u && a[2] <= 1u) ||
                 (n == 6u && (a[1] == 3u || a[1] == 5u)) || (n == 4u && a[1] == 4u) || (n == 3u && a[1] == 6u)) &&

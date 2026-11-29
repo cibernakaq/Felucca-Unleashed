@@ -77,15 +77,86 @@ typedef struct {
     int32_t wpx[4], wpy[4];  /* WIDE 4-stage allpass state */
     juno_cho_t jc;           /* JUNO BBD chorus state */
     mc_t comp;               /* COMP track dynamics state */
+    /* Stallion Lote 17 inserts (PITCH, PIT2, PHAS6, DELAY, LOCMP) */
+    int32_t x6[6], y6[6], a6, dc;
+    int32_t ps_ph1, ps_ph2, ps_fb, ps_in, ps_acc;
+    int32_t lc_cp, lc_cg, lc_lp1, lc_lp2, lc_hd;
+    uint16_t ps_wp;
+    uint8_t lc_cnt;
     uint8_t init;            /* nonzero once initialised for current type */
 } ins_ul_t;
+
+#define IUL_LINE_LEN 2048u
+#define IUL_PS_WIN   (1024 << 16)
 
 static ins_ul_t ins_ul[NTRK];
 static juno_cho_s ins_ul_jbuf[NTRK][JUNO_CHO_LEN];
 static int16_t ins_ul_comb[NTRK][512];
+static int16_t ins_ul_line[NTRK][IUL_LINE_LEN];
 static uint16_t ins_ul_cw[NTRK];
 static int32_t ins_ul_side[NPART][CTL];
 static uint8_t ins_ul_sd[NPART];
+
+static inline int32_t iul_mulq15z(int32_t a, int32_t b)
+{
+    int32_t m = a * b;
+    return (m + ((m >> 31) & 32767)) >> 15;
+}
+
+static const int32_t IUL_PS_SEMI[49] = {
+    16384, 17358, 18390, 19484, 20643, 21870, 23170, 24548, 26008, 27554, 29193, 30929, 32768, 34716, 36781, 38968,
+    41285, 43740, 46341, 49097, 52016, 55109, 58386, 61858, 65536, 69433, 73562, 77936, 82570, 87480, 92682, 98193,
+    104032, 110218, 116772, 123715, 131072, 138866, 147123, 155872, 165140, 174960, 185364, 196386, 208064, 220436,
+    233544, 247431, 262144,
+};
+static const int16_t IUL_PS_CENT[21] = {
+    -1866, -1682, -1497, -1312, -1126, -940, -753, -565, -377, -189, 0, 190, 380, 570, 761, 953, 1146, 1338, 1532, 1726,
+    1920,
+};
+static int32_t iul_ps_rate(int32_t semi, int32_t cent)
+{
+    int32_t r = IUL_PS_SEMI[(clamp(semi, 0, 127) * 49) >> 7];
+    if (cent >= 0)
+        r += (int32_t)(((int64_t)r * IUL_PS_CENT[(clamp(cent, 0, 127) * 21) >> 7]) >> 16);
+    return 65536 - r;
+}
+static inline int32_t iul_ps_rd(const int16_t *line, uint32_t w, int32_t d)
+{
+    uint32_t pos = w - 1u - ((uint32_t)d >> 16);
+    int32_t f = (d >> 8) & 255;
+    int32_t a = line[pos & (IUL_LINE_LEN - 1u)];
+    int32_t b = line[(pos - 1u) & (IUL_LINE_LEN - 1u)];
+    return a + (((b - a) * f) >> 8);
+}
+static inline int32_t iul_ps_voice(const int16_t *line, uint32_t w, int32_t *ph, int32_t rate)
+{
+    int32_t d1 = *ph + rate, d2, w1;
+    if (d1 >= IUL_PS_WIN) d1 -= IUL_PS_WIN;
+    else if (d1 < 0)      d1 += IUL_PS_WIN;
+    *ph = d1;
+    d2 = d1 + (IUL_PS_WIN >> 1);
+    if (d2 >= IUL_PS_WIN) d2 -= IUL_PS_WIN;
+    w1 = (d1 < (IUL_PS_WIN >> 1) ? d1 : IUL_PS_WIN - d1) >> 17;
+    return (iul_ps_rd(line, w, d1) * w1 + iul_ps_rd(line, w, d2) * (256 - w1)) >> 8;
+}
+
+static const int16_t IUL_PH6_A[128] = {
+    32303, 32289, 32274, 32259, 32243, 32227, 32210, 32193, 32175, 32157, 32138, 32118, 32098, 32078, 32056, 32034,
+    32012, 31988, 31964, 31939, 31914, 31887, 31860, 31832, 31804, 31774, 31743, 31712, 31679, 31646, 31611, 31576,
+    31539, 31502, 31463, 31423, 31382, 31339, 31296, 31251, 31204, 31157, 31107, 31057, 31005, 30951, 30896, 30839,
+    30781, 30720, 30658, 30594, 30529, 30461, 30392, 30320, 30246, 30170, 30092, 30012, 29930, 29845, 29757, 29668,
+    29575, 29480, 29382, 29282, 29179, 29073, 28963, 28851, 28736, 28617, 28496, 28371, 28242, 28110, 27975, 27835,
+    27692, 27546, 27395, 27240, 27081, 26918, 26751, 26579, 26403, 26223, 26037, 25847, 25652, 25453, 25248, 25038,
+    24823, 24602, 24377, 24145, 23908, 23665, 23417, 23163, 22902, 22636, 22363, 22084, 21798, 21506, 21207, 20901,
+    20589, 20270, 19943, 19609, 19268, 18920, 18564, 18200, 17828, 17449, 17061, 16665, 16261, 15848, 15427, 14996,
+};
+static const uint8_t IUL_DI_MS[32] = {
+    2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 22, 25,
+    28, 31, 34, 37, 41, 45, 49, 53, 58, 63, 68, 73, 78, 83, 88, 92,
+};
+static const uint16_t IUL_LC_MAKEUP[17] = {
+    4096, 4096, 4096, 4437, 5242, 6160, 7163, 8197, 9182, 10035, 10695, 11142, 11404, 11529, 11575, 11585, 11585,
+};
 
 static void ins_ul_reset(uint32_t ti)
 {
@@ -94,9 +165,11 @@ static void ins_ul_reset(uint32_t ti)
     memset(&ins_ul[ti], 0, sizeof(ins_ul_t));
     memset(ins_ul_jbuf[ti], 0, sizeof(ins_ul_jbuf[ti]));
     memset(ins_ul_comb[ti], 0, sizeof(ins_ul_comb[ti]));
+    memset(ins_ul_line[ti], 0, sizeof(ins_ul_line[ti]));
     ins_ul_cw[ti] = 0;
     ins_ul[ti].jc.ln = ins_ul_jbuf[ti];
     ins_ul[ti].comp.g13 = 8192;
+    ins_ul[ti].lc_cp = ins_ul[ti].lc_cg = 32768;
     mi_wrp_reset(ti);
     if (ti < NPART)
         ins_ul_sd[ti] = 0;
@@ -503,6 +576,125 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
         }
         if (ti < NPART)
             ins_ul_sd[ti] = 1;
+        break;
+    }
+    case 30:   /* PITCH (TripDeck / Stallion 1-voice pitch shifter): A = SEMI, B = FINE, C = FDBK */
+    case 31: { /* PIT2  (TripDeck / Stallion 2-voice harmonizer):   A = INT1, B = INT2, C = BAL */
+        int two = (ty == 31u);
+        int32_t r1 = iul_ps_rate(a, two ? -1 : pb);
+        int32_t r2 = two ? iul_ps_rate(pb, -1) : 0;
+        int32_t fbk = two ? 0 : pc * 155;
+        int32_t bal = pc >= 127 ? 128 : pc;
+        int32_t w = s->w, in = u->ps_in, ph1 = u->ps_ph1, ph2 = u->ps_ph2, fb = u->ps_fb;
+        uint32_t wp = u->ps_wp;
+        int16_t *line = ins_ul_line[ti];
+        for (i = 0; i < n; i++) {
+            int32_t x = b[i], y;
+            w += clamp(tw - w, -SL_SLOPE, SL_SLOPE);
+            in = in + SL_SLOPE < 32768 ? in + SL_SLOPE : 32768;
+            line[wp & (IUL_LINE_LEN - 1u)] =
+                (int16_t)clamp(mulq15(clamp(x >> 2, -32767, 32767), in) + iul_mulq15z(fb, fbk), -32767, 32767);
+            wp++;
+            y = iul_ps_voice(line, wp, &ph1, r1);
+            if (two)
+                y += ((iul_ps_voice(line, wp, &ph2, r2) - y) * bal) >> 7;
+            fb = y;
+            b[i] = pf_mix(x, y << 2, w);
+        }
+        s->w = w; u->ps_in = in; u->ps_ph1 = ph1; u->ps_ph2 = ph2; u->ps_fb = fb; u->ps_wp = (uint16_t)wp;
+        break;
+    }
+    case 32: { /* PHAS6 (CS-1 / Stallion 6-stage analog phaser): A = RATE, B = DEPTH, C = FDBK */
+        uint32_t k, inc = LFO_INC[a & 127] / CTL;
+        int32_t fbk = pb >= 0 ? pc * 180 : 0;
+        int32_t idx = 64 + ((osc_sine(u->ph + n * inc) * pb) >> 16);
+        int32_t a1 = IUL_PH6_A[clamp(idx, 0, 127)];
+        int32_t w = s->w, fb = u->ps_fb, dc = u->dc;
+        int32_t ac = u->a6 ? u->a6 : a1, ad = (a1 - ac) / (int32_t)n;
+        for (i = 0; i < n; i++) {
+            int32_t x = b[i], v = clamp((x + 4) >> 3, -16383, 16383) + mulq15(fb, fbk), y;
+            w += clamp(tw - w, -SL_SLOPE, SL_SLOPE);
+            for (k = 0; k < 6u; k++) {
+                y = clamp(-mulq15(v, ac) + u->x6[k] + mulq15(u->y6[k], ac), -60000, 60000);
+                u->x6[k] = v; u->y6[k] = y; v = y;
+            }
+            fb = clamp(v, -32767, 32767);
+            ac += ad;
+            y = v << 2;
+            dc += ((y << 8) - dc) >> 9;
+            b[i] = pf_mix(x, (x >> 1) + y - (dc >> 8), w);
+        }
+        u->ph += n * inc;
+        s->w = w; u->ps_fb = fb; u->dc = dc; u->a6 = a1;
+        break;
+    }
+    case 33: { /* DELAY (Stallion short track delay 2..92 ms): A = TIME, B = FDBK, C = TONE */
+        int32_t tgt = IUL_DI_MS[(a * 32) >> 7] * 11290;
+        int32_t fbk = pb * 232;
+        uint32_t k = (uint32_t)ins_lpk(pc), wp = u->ps_wp, odd = u->lc_cnt;
+        int32_t w = s->w, in = u->ps_in, d = u->ps_ph1 ? u->ps_ph1 : tgt;
+        int32_t acc = u->ps_acc, lp = u->lc_lp1;
+        int16_t *line = ins_ul_line[ti];
+        for (i = 0; i < n; i++) {
+            int32_t x = b[i], back, e, a0, a1, tap, v;
+            w += clamp(tw - w, -SL_SLOPE, SL_SLOPE);
+            in = in + SL_SLOPE < 32768 ? in + SL_SLOPE : 32768;
+            d += clamp(tgt - d, -32, 32);
+            back = d >> 1;
+            e = (int32_t)wp - 1 - (back >> 8);
+            a0 = line[(uint32_t)e & (IUL_LINE_LEN - 1u)];
+            a1 = line[(uint32_t)(e - 1) & (IUL_LINE_LEN - 1u)];
+            tap = a0 + (((a1 - a0) * (back & 255)) >> 8);
+            v = mulq16((tap << 4) - lp, k);
+            tap = v + lp;
+            lp = tap + v;
+            tap = (tap + 8) >> 4;
+            v = clamp(mulq15(clamp(x >> 2, -32767, 32767), in) + softclip(iul_mulq15z(tap, fbk)), -32767, 32767);
+            if (odd) {
+                line[wp & (IUL_LINE_LEN - 1u)] = (int16_t)((acc + v) >> 1);
+                wp++;
+            } else {
+                acc = v;
+            }
+            odd ^= 1u;
+            b[i] = pf_mix(x, x + (tap << 2), w);
+        }
+        s->w = w; u->ps_in = in; u->ps_ph1 = d; u->ps_acc = acc; u->lc_lp1 = lp;
+        u->ps_wp = (uint16_t)wp; u->lc_cnt = (uint8_t)odd;
+        break;
+    }
+    case 34: { /* LOCMP (Airwindows Pop3 MIT + Lo-Fi / Stallion): A = COMP, B = LOFI, C = TONE */
+        int32_t xv = (127 - a) * 258, uu = mulq15(xv, xv), thr = mulq15(uu, uu);
+        int32_t pk = 0, tg, g1, dg, g, w = s->w, lp1 = u->lc_lp1, lp2 = u->lc_lp2, hd = u->lc_hd;
+        uint32_t sh = (uint32_t)(pb * 10) / 127u;
+        uint32_t hold = pb ? INS_HOLD[15 - (pb * 8) / 127] : 1u, cnt = u->lc_cnt;
+        uint32_t k = (uint32_t)ins_lpk(pc);
+        if (thr < 33) thr = 33;
+        for (i = 0; i < n; i++) {
+            int32_t ax = b[i] < 0 ? -b[i] : b[i];
+            if (ax > pk) pk = ax;
+        }
+        tg = pk > thr ? (int32_t)(((uint32_t)thr << 15) / (uint32_t)pk) : 32768;
+        u->lc_cp += mulq15(tg - u->lc_cp, pk > thr ? 920 : 504);
+        g1 = (int32_t)(((8192 + ((u->lc_cp * 3) >> 2)) * (int32_t)IUL_LC_MAKEUP[a >> 3] + 2048) >> 12);
+        g = u->lc_cg;
+        dg = (g1 - g) / (int32_t)n;
+        for (i = 0; i < n; i++) {
+            int32_t x = b[i], y, v;
+            w += clamp(tw - w, -SL_SLOPE, SL_SLOPE);
+            g += dg;
+            y = (int32_t)(((int64_t)x * g) >> 15);
+            if (!cnt) {
+                hd = ins_shape(IT_CRUSH, clamp(y, -262144, 262143), sh);
+                cnt = hold;
+            }
+            cnt--;
+            y = hd << 4;
+            v = mulq16(y - lp1, k); y = v + lp1; lp1 = y + v;
+            v = mulq16(y - lp2, k); y = v + lp2; lp2 = y + v;
+            b[i] = pf_mix(x, (y + 8) >> 4, w);
+        }
+        s->w = w; u->lc_cg = g1; u->lc_lp1 = lp1; u->lc_lp2 = lp2; u->lc_hd = hd; u->lc_cnt = (uint8_t)cnt;
         break;
     }
     default:

@@ -216,6 +216,9 @@ static const preset_t WSEQ_PRESETS[] = {
     {"DUB STEPS",   {13,  56,  30, WL_FWD,  0, 64,  90, 40}, { 0,  80, 110,  30}, 10, 1, FX(10,  0, 40, 30), PAT(2)},
     {"DORIAN RUN",  {14,  24,   0, WL_PING, 0, 64, 108, 10}, { 0,  80, 110,  30},  0, 1, FX( 0, 10, 40, 30), PAT(4)},
     {"PING PONG",   {15,  40,  30, WL_PING, 0, 64, 110, 10}, { 0,  90, 110,  50},  0, 0, FX( 0, 20, 40, 50), PAT(5)},
+#ifdef STALLION_BANK_WSEQ
+    STALLION_BANK_WSEQ
+#endif
 };
 
 static const engine_t ENG_WSEQ = {

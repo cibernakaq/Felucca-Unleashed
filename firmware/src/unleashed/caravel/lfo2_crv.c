@@ -17,6 +17,8 @@ typedef struct {
     uint32_t ph, rnd;
     int32_t val, fade;
     int16_t prev;
+    int16_t chao_y;
+    uint16_t chao_cx;
 } lfo2_st_t;
 
 static lfo2_cfg_t lfo2_cfg[NTRK];
@@ -35,6 +37,8 @@ static void lfo2_ensure_defaults(void)
             lfo2_st[i].val = 0;
             lfo2_st[i].fade = 32767;
             lfo2_st[i].prev = 0;
+            lfo2_st[i].chao_y = 0;
+            lfo2_st[i].chao_cx = (uint16_t)(0x3A17u + i * 1973u);
         }
         lfo2_inited = 1u;
     }
@@ -112,11 +116,14 @@ static void lfo2_tick(uint32_t ti)
         r ^= r << 5;
         s->rnd = r;
     }
+    if (c->p[L2_WAVE] == 5u && ((s->ph ^ old) >> 31))
+        st_lfo_chao_step(&s->chao_y, &s->chao_cx);
     switch (c->p[L2_WAVE]) {
     case 1u: v = osc_tri(s->ph); break;
     case 2u: v = (int32_t)(s->ph >> 16) - 32768; break;
     case 3u: v = s->ph < 0x80000000u ? 32767 : -32767; break;
     case 4u: v = lfo2_sh_of(ti); break;
+    case 5u: v = st_chao_wave(s->ph, s->chao_y, s->chao_cx); break;
     default: v = osc_sine(s->ph); break;
     }
     if (c->p[L2_POL])

@@ -67,6 +67,11 @@ static void graph_lfo(const track_t *t, uint16_t c)
         int32_t w = lfo_wave((track_t *)t, ph + (uint32_t)x * (0xFFFFFFFFu / (PANEL_W / 2u))), y;
         if (t->p[P_LWAVE] == 4)
             w = (int32_t)((x / 20 * 2654435761u) >> 16) - 32768;
+#if FELUCCA_UNLEASHED
+        else if (t->p[P_LWAVE] == 5)
+            w = st_chao_wave(ph + (uint32_t)x * (0xFFFFFFFFu / (PANEL_W / 2u)),
+                             (int16_t)(((x / 24) * 19433) - 10000), (uint16_t)(x * 97 + 13));
+#endif
         y = uni ? z - (w + 32768) * a / 32768 : cy - w * a / 32768;
         if (x)
             cv_line_t(PANEL_X0 + x - 1, py, PANEL_X0 + x, y, c, 2);
@@ -94,6 +99,7 @@ static void graph_lfo2(uint16_t c)
         case 2u: w = (int32_t)(p >> 16) - 32768; break;
         case 3u: w = p < 0x80000000u ? 32767 : -32767; break;
         case 4u: w = (int32_t)((x / 20 * 2654435761u) >> 16) - 32768; break;
+        case 5u: w = st_chao_wave(p, (int16_t)(((x / 24) * 19433) - 10000), (uint16_t)(x * 97 + 13)); break;
         default: w = osc_sine(p); break;
         }
         y = uni ? z - (w + 32768) * a / 32768 : cy - w * a / 32768;
@@ -206,12 +212,13 @@ static int32_t pr_row_y(int32_t n) { return PR_Y0 + ((int32_t)proll.lo + PR_ROWS
 /* a bar w px wide in `hits` equal parts, 1 px apart (a RATCH step; 1: the bar) */
 static void pr_split(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c, uint32_t hits)
 {
-    int32_t k, pw = (w - (int32_t)hits + 1) / (int32_t)hits;
-    if (hits < 2u) {
+    uint32_t vh = hits > 5u ? 5u : hits;
+    int32_t k, pw = (w - (int32_t)vh + 1) / (int32_t)vh;
+    if (vh < 2u || pw < 1) {
         cv_rect(x, y, w, h, c);
         return;
     }
-    for (k = 0; k < (int32_t)hits; k++)
+    for (k = 0; k < (int32_t)vh; k++)
         cv_rect(x + k * (pw + 1), y, pw, h, c);
 }
 /* the bars of step s in column x (in its RATCH parts, hits; a TIE's carried bars: 1): a 1 px edge mark for a note
@@ -1350,7 +1357,7 @@ static uint32_t graph_signature(void)
     }
     return h;
 }
-/* 4-letter engine tags of the preset list */
+/* 4-letter engine tags of the preset list (<= 4 chars so they never overlap LIST_NX=64) */
 static const char *eng_abbr(const char *name)
 {
     static const char *const A[][2] = {{"ANALOG", "ANLG"},
@@ -1361,7 +1368,17 @@ static const char *eng_abbr(const char *name)
                                        {"SAMPLE", "SMPL"}, {"VOICE", "VOCL"}, {"TRIO", "TRIO"}, {"WHEEL", "WHEL"},
                                        {"GRAIN", "GRAN"}, {"PHYS", "PHYS"}, {"DRUM", "DRUM"},
                                        {"NOISE", "NOIS"}, {"FM6", "FM6"}, {"SLICE", "SLCE"},
-                                       {"ADPCM", "ADPC"}};
+                                       {"ADPCM", "ADPC"}
+#if FELUCCA_UNLEASHED
+                                       , {"STRINGS", "STRG"}, {"STRETCH", "STRC"}, {"TERRAIN", "TERR"},
+                                       {"VECTOR", "VECT"}, {"PROPHET", "PRPH"}, {"P5 REV4", "P5R4"},
+                                       {"PLAITS", "PLTS"}, {"DRONE", "DRON"}, {"SUPER", "SUPR"},
+                                       {"ADDTV", "ADDT"}, {"DRUM-X", "DRMX"}, {"PRISM", "PRSM"},
+                                       {"RINGS", "RNGS"}, {"MACRO", "MACR"}, {"BEADS", "BEDS"},
+                                       {"HADES", "HADS"}, {"ENSEMB", "ENSM"},
+                                       {"RODEO", "RODO"}, {"HYBRID", "HYBR"}
+#endif
+    };
     uint32_t i;
     for (i = 0; i < sizeof A / sizeof A[0]; i++)
         if (str_eq(name, A[i][0]))
@@ -1457,7 +1474,12 @@ static void graph_browse(void)
             up_name(k, nm);
         } else {
             str_cpy(tag, eng_abbr(ENGINES[e]->name), sizeof tag);
-            str_cpy(nm, ENGINES[e]->presets[k].name, sizeof nm);
+#if FELUCCA_UNLEASHED
+            if (k == PRESET_INIT_SLOT)
+                str_cpy(nm, "INIT", sizeof nm);
+            else
+#endif
+                str_cpy(nm, ENGINES[e]->presets[k].name, sizeof nm);
         }
         if (hint >= 0) {
             pat_label((uint32_t)hint, pt, pn);
@@ -1489,7 +1511,12 @@ static void engine_sound_row(int32_t y)
         tag[0] = (char)('0' + (cur + 1u) / 10u % 10u);
         tag[1] = (char)('0' + (cur + 1u) % 10u);
         tag[2] = 0;
-        str_cpy(nm, e->npresets ? e->presets[TSEL->preset % e->npresets].name : "", sizeof nm);
+#if FELUCCA_UNLEASHED
+        if (trk_init_flag[song.sel % NTRK])
+            str_cpy(nm, "INIT", sizeof nm);
+        else
+#endif
+            str_cpy(nm, e->npresets ? e->presets[TSEL->preset % e->npresets].name : "", sizeof nm);
     }
     list_row(y, 1, tag, T_DIM, nm, T_TEXT, fav ? 212 : 232);
     if (fav) {

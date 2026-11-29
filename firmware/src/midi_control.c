@@ -345,6 +345,7 @@ static const uint8_t MIDI_CC_ENG[NENGINES] = {
     0x57, 0x12, 0x56, 0x31,                           /* TONE, P5 REV4, ADDTV (CUT/RES), DRUM-X (TONE/MRPH) */
     0x34, 0x34, 0x34, 0x23, 0x73, 0x45,               /* PRISM, ELEM, RINGS, MACRO, BEADS (CUT/GRN), HEX (CUT/RES) */
     0x56, 0x56, 0x32,                                 /* SEM (CUT/RES), HADES (CUT/RES), ENSEMB (TONE/MORPH) */
+    0x67, 0x56, 0x34, 0x12,                           /* RODEO (CUT/RES), MARE (CUT/RES), FMX (MOD/FB), HYBRID (CUT/RES) */
 #endif
 };
 /* a CC sets parameter id of track t as a knob would: 0..127 over its range */

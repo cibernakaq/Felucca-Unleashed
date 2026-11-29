@@ -28,6 +28,10 @@ static uint8_t *fav_bit(uint32_t engine, uint32_t preset, uint8_t *mask)   /* th
 static int favorite_has(uint32_t engine, uint32_t preset)
 {
     uint8_t m, *b;
+#if FELUCCA_UNLEASHED
+    if (preset == 0xFEu)
+        return 0;
+#endif
     if (engine == NENGINES)
         return preset < UP_SLOTS && ((favorites.user >> preset) & 1u);
     b = fav_bit(engine, preset, &m);
@@ -36,6 +40,10 @@ static int favorite_has(uint32_t engine, uint32_t preset)
 static int favorite_set(uint32_t engine, uint32_t preset, int on)
 {
     uint8_t m, *b;
+#if FELUCCA_UNLEASHED
+    if (preset == 0xFEu)
+        return 0;
+#endif
     if (engine == NENGINES) {
         if (preset >= UP_SLOTS || favorite_has(engine, preset) == !!on)
             return 0;

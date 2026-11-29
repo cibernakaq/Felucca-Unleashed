@@ -255,7 +255,7 @@ static int rec_on(const track_t *t) { return (((song.rec & ~step_record_mask) >>
 enum { AM_OFF, AM_UP, AM_DN, AM_UPDN, AM_RND, AM_ORD, AM_REPEAT, AM_DNUP, AM_UP8, AM_CONV, AM_DIVG, AM_PINKY,
        AM_THUMB, AM_WALK, AM_CHORD
 #if FELUCCA_UNLEASHED
-       , AM_TURING
+       , AM_TURING, AM_INCL
 #endif
 };
 #if FELUCCA_UNLEASHED
@@ -386,6 +386,10 @@ static __attribute__((noinline)) uint32_t arp_pick(track_t *t, uint32_t *list, u
             r ^= (uint16_t)(1u << (rng() & 15u));
         arp_turing[tk] = r;
         return r % len;
+    }
+    case AM_INCL: {
+        uint32_t m2 = i % (2u * len);
+        return m2 < len ? m2 : 2u * len - 1u - m2;
     }
 #endif
     case AM_WALK:
@@ -605,8 +609,8 @@ static void rec_note(track_t *t, uint32_t note, uint32_t vel)
             if (vel > 110)
                 s->flags |= SF_ACCENT;
         }
-        if (vel > s->vel)
-            s->vel = (uint8_t)vel;
+        if (vel > step_vel(s))
+            step_set_vel(s, vel);
         t->seq_active = 1;
         if (sounds) {
             if (t->rskip_idx != idx)
@@ -633,8 +637,8 @@ static void rec_note(track_t *t, uint32_t note, uint32_t vel)
     s->time = ST_NOTE;
     if (vel > 110)
         s->flags |= SF_ACCENT;
-    if (vel > s->vel)
-        s->vel = (uint8_t)vel;
+    if (vel > step_vel(s))
+        step_set_vel(s, vel);
     t->seq_active = 1;
     if (sounds) {                                   /* it sounds now: the step must not trigger it again */
         if (t->rskip_idx != idx)
@@ -1204,7 +1208,7 @@ static int seq_miss(const track_t *t, const step_t *s, uint32_t idx)
 static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint32_t idx, uint32_t period, uint32_t skip)
 {
     uint32_t i, j, gate = period * (uint32_t)t->p[P_SGATE] / 128u;
-    uint32_t vel = (s->flags & SF_ACCENT) ? 127u : (s->vel ? s->vel : 96u);
+    uint32_t vel = (s->flags & SF_ACCENT) ? 127u : (step_vel(s) ? step_vel(s) : 96u);
     uint32_t slide_in = t->seq_hold && t->seq_n && !(skip & SEQ_REP);
     uint32_t len = t->p[P_SLEN] ? (uint32_t)t->p[P_SLEN] : 1u;
     uint32_t next_tie = seq_steps(t)[(idx + 1u) % len].time == ST_TIE;
@@ -1336,7 +1340,7 @@ static int32_t seq_nudge(const track_t *t, const step_t *s)
 static __attribute__((noinline)) uint32_t seq_time(track_t *t, uint32_t idx, uint32_t period)
 {
     const step_t *s = &seq_steps(t)[idx];
-    uint32_t vel = (s->flags & SF_ACCENT) ? 127u : (s->vel ? s->vel : 96u);
+    uint32_t vel = (s->flags & SF_ACCENT) ? 127u : (step_vel(s) ? step_vel(s) : 96u);
     if (s->time != ST_NOTE || (!s->n && !s->hit) || step_ratchet(s) != 1u)
         return 0;
     return mod_time(t, s->n ? s->note[0] : DRUM_LANE_NOTE[__builtin_ctz(s->hit) & (NLANE - 1u)], vel, period);

@@ -11,7 +11,9 @@
  *   op 7: SET CHORD EXT     [7, trk, src, ext, oct+2, mode]               -> [7, rc]
  *   op 8: CAPTURE INSPECT   [8, trk]                                      -> [8, trk, state, len_idx, quant, rn, ln]
  *   op 9: CAPTURE CMD       [9, trk, subop, val]                          -> [9, rc, state, ln]
- *         subop: 0=REC, 1=TOGGLE, 2=WIPE, 3=SET_LEN(0..5), 4=SET_QUANT(0..5) */
+ *         subop: 0=REC, 1=TOGGLE, 2=WIPE, 3=SET_LEN(0..5), 4=SET_QUANT(0..5)
+ *   op 10: LOAD INIT        [10, trk, eng]                                -> [10, rc, trk, eng]
+ *   op 11: BROWSER AUDIT    [11, eng]                                     -> [11, eng, npresets, abbr_len, cat_ok, init_total] */
 #define ED_CRV 99u
 
 static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
@@ -184,6 +186,45 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(rc);
         ed_b(ti < NTRK ? cap.state[ti] : 0u);
         ed_b(ti < NTRK ? (cap.ln[ti] > 127u ? 127u : cap.ln[ti]) : 0u);
+        return 1;
+    }
+    if (op == 10u) {
+        uint32_t ti = n >= 2u ? a[1] : 255u;
+        uint32_t ei = n >= 3u ? a[2] : 255u;
+        uint32_t rc = (ti >= NTRK || ei >= NENGINES || !eng_ok(ei)) ? 1u : 0u;
+        if (!rc)
+            preset_load_init_of(&trk[ti], ei);
+        ed_b(10u);
+        ed_b(rc);
+        ed_b(ti < NTRK ? ti : 0u);
+        ed_b(ei < NENGINES ? ei : 0u);
+        return 1;
+    }
+    if (op == 11u) {
+        uint32_t ei = n >= 2u ? a[1] : 255u;
+        if (ei >= NENGINES || !eng_ok(ei)) {
+            ed_b(11u);
+            ed_b(127u);
+            return 1;
+        }
+        {
+            const engine_t *en = ENGINES[ei];
+            const char *ab = eng_abbr(en->name);
+            const char *cs = ei < NELEM(PRESET_CAT) && PRESET_CAT[ei] ? PRESET_CAT[ei] : "";
+            uint32_t alen = str_len(ab), clen = str_len(cs);
+            uint32_t cat_ok = (clen >= en->npresets) ? 1u : 0u;
+            uint32_t init_cnt = 0u, r;
+            for (r = 0; r < NENG_SHOWN; r++) {
+                uint32_t e2 = eng_vis(r);
+                init_cnt += eng_init_extra(e2) + (eng_has_native_init(e2) ? 1u : 0u);
+            }
+            ed_b(11u);
+            ed_b(ei);
+            ed_b(en->npresets > 127u ? 127u : en->npresets);
+            ed_b(alen > 127u ? 127u : alen);
+            ed_b(cat_ok);
+            ed_b(init_cnt > 127u ? 127u : init_cnt);
+        }
         return 1;
     }
 

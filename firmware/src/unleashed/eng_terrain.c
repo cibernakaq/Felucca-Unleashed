@@ -78,6 +78,9 @@ static const preset_t TERRAIN_PRESETS[] = {
     {"CHAOS FX",    {7, 110,  0,  0, 127, 100, 127, 30}, {40, 100, 110,  90},  0, 0, FX(10,  0, 30, 70), PAT(5)},
     {"ORBIT KEYS",  {2,  75, 20, 44,  50,  15, 104,  0}, { 0,  80,  70,  50},  0, 0, FX( 0, 20, 10, 40), PAT(6)},
     {"TERRA PLUCK", {1,  60, 40,  0,  80,   0, 115, 10}, { 0,  74,  20,  56},  0, 0, FX( 0,  0, 20, 40), PAT(3)},
+#ifdef STALLION_BANK_TERRAIN
+    STALLION_BANK_TERRAIN
+#endif
 };
 
 static const engine_t ENG_TERRAIN = {

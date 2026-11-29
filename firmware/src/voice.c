@@ -18,6 +18,39 @@ static int32_t qgp_pit_of(uint32_t ti);
 static int qgp_holds(void);
 static int32_t qgp_on_note(track_t *t, uint32_t note, uint32_t vel);
 #endif
+#if FELUCCA_UNLEASHED
+/* Stallion LFO CHAO: non-repeating logistic map x' = 3.96*x*(1-x) glided along half-cosine,
+ * isolated from rng() so golden renders remain bit-identical. */
+#define ST_CHAO_LO 2566
+static int16_t lfo_chao_y[NTRK];
+static uint16_t lfo_chao_cx[NTRK];
+static uint8_t lfo_chao_half[NTRK];
+
+static inline int32_t st_chao_x(int32_t y)
+{
+    return clamp((int32_t)(uint16_t)(y + 21845), ST_CHAO_LO, 65535);
+}
+static inline int32_t st_chao_out(int32_t y)
+{
+    return clamp((((st_chao_x(y) - ST_CHAO_LO) * 17230) >> 14) - 32768, -32768, 32767);
+}
+static inline int32_t st_chao_next(int32_t y, uint32_t cx)
+{
+    int32_t x = st_chao_x(y);
+    return (int16_t)((((x * (65536 - x)) >> 16) * 64881 >> 14) + (int32_t)((cx & 0xFFFFu) >> 13) - 4 - 21845);
+}
+static inline int32_t st_chao_wave(uint32_t ph, int16_t y, uint16_t cx)
+{
+    int32_t a = st_chao_out(y), b = st_chao_out(st_chao_next(y, cx));
+    return a + (((b - a) * ((32767 - osc_sine((ph & 0x7FFFFFFFu) + 0x40000000u)) >> 1)) >> 15);
+}
+static inline void st_lfo_chao_step(int16_t *y, uint16_t *cx)
+{
+    *y = (int16_t)st_chao_next(*y, *cx);
+    *cx = (uint16_t)(*cx * 25173u + 13849u);
+}
+#endif
+
 static int32_t lfo_wave(track_t *t, uint32_t ph)
 {
     switch (t->p[P_LWAVE]) {
@@ -29,6 +62,12 @@ static int32_t lfo_wave(track_t *t, uint32_t ph)
         return ph < 0x80000000u ? 32767 : -32767;
     case 4:
         return (int32_t)(t->lfo_rnd >> 16) - 32768;
+#if FELUCCA_UNLEASHED
+    case 5: {
+        uint32_t ti = (uint32_t)(t - trk) % NTRK;
+        return st_chao_wave(ph, lfo_chao_y[ti], lfo_chao_cx[ti]);
+    }
+#endif
     default:
         return osc_sine(ph);
     }
@@ -77,6 +116,10 @@ static void track_lfo_adv(track_t *t)
     uint32_t old = t->lfo_ph;
     t->lfo_ph += t->p[P_LSYNC] ? lfo_sync_inc(t) : LFO_INC[t->p[P_LRATE] & 127];
     t->lfo_wrap = t->lfo_ph < old;
+#if FELUCCA_UNLEASHED
+    if (t->p[P_LWAVE] == 5 && ((t->lfo_ph ^ old) >> 31))
+        lfo_chao_half[(uint32_t)(t - trk) % NTRK] = 1u;
+#endif
 }
 static void track_lfo_end(track_t *t)
 {
@@ -85,6 +128,15 @@ static void track_lfo_end(track_t *t)
         t->lfo_prev = (int16_t)mod_sh(t);               /* mod.c SLEW: it glides on from there */
         t->lfo_rnd = lfo_rand(t);
     }
+#if FELUCCA_UNLEASHED
+    {
+        uint32_t ti = (uint32_t)(t - trk) % NTRK;
+        if (lfo_chao_half[ti]) {
+            lfo_chao_half[ti] = 0u;
+            st_lfo_chao_step(&lfo_chao_y[ti], &lfo_chao_cx[ti]);
+        }
+    }
+#endif
     t->lfo_val = lfo_wave(t, t->lfo_ph);
     if (t->p[P_LPOL])                                   /* UNI: 0..+1 (the depths reach as far, one way only) */
         t->lfo_val = (t->lfo_val + 32768) >> 1;
@@ -110,6 +162,12 @@ static void track_lfo_tick(track_t *t)                  /* (one core: the whole 
         t->lfo_prev = (int16_t)mod_sh(t);               /* mod.c SLEW: it glides on from there */
         t->lfo_rnd = lfo_rand(t);
     }
+#if FELUCCA_UNLEASHED
+    if (t->p[P_LWAVE] == 5 && ((t->lfo_ph ^ old) >> 31)) {
+        uint32_t ti = (uint32_t)(t - trk) % NTRK;
+        st_lfo_chao_step(&lfo_chao_y[ti], &lfo_chao_cx[ti]);
+    }
+#endif
     t->lfo_val = lfo_wave(t, t->lfo_ph);
     if (t->p[P_LPOL])                                   /* UNI: 0..+1 (the depths reach as far, one way only) */
         t->lfo_val = (t->lfo_val + 32768) >> 1;
@@ -249,6 +307,13 @@ static voice_t *voice_alloc(track_t *t, uint32_t note)
             return voice_reuse(t, v);
     }
 #endif
+#if FELUCCA_UNLEASHED
+    if (t->p[P_ALLOC] == 2) {                           /* POLY2 (Stallion): a new note cuts released tails */
+        for (i = 0; i < np; i++)
+            if (t->v[i].active && !t->v[i].gate && t->v[i].note != note)
+                voice_kill(&t->v[i]);
+    }
+#endif
     for (i = 0; i < np; i++) {
         if (t->v[i].active && t->v[i].note == note)
             return voice_reuse(t, &t->v[i]);
@@ -262,7 +327,7 @@ static voice_t *voice_alloc(track_t *t, uint32_t note)
         if (k < NVOICE)
             voice_kill(&vp->v[k]);
     }
-    if (t->p[P_ALLOC] || t->p[P_GLIDE]) {
+    if (t->p[P_ALLOC] == 1 || t->p[P_GLIDE]) {
         for (i = 0; i < np; i++) {
             int32_t d = t->v[i].pitch_cur - (int32_t)note * 16;
             if (t->v[i].active)

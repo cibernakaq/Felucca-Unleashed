@@ -81,8 +81,9 @@ static void ev_name(const track_t *t, uint32_t id, char *b)
  * (100 %, x1, 0, 96), at it, set (VEL 96 is stored as 0, as a step that never had one) */
 static int32_t ev_sval(const step_t *s, uint32_t k)
 {
+    uint32_t sv = step_vel(s);
     return k == EVK_CHANCE ? (int32_t)step_chance_v(s) : k == EVK_RATCH ? (int32_t)step_ratchet(s) :
-           k == EVK_VEL ? (s->vel ? s->vel : 96) : step_nudge(s);
+           k == EVK_VEL ? (int32_t)(sv ? sv : 96u) : step_nudge(s);
 }
 static int32_t ev_sdefv(uint32_t k) { return k == EVK_CHANCE ? 100 : k == EVK_RATCH ? 1 : k == EVK_VEL ? 96 : 0; }
 static int ev_sdef(const step_t *s, uint32_t k) { return ev_sval(s, k) == ev_sdefv(k); }
@@ -93,7 +94,7 @@ static void ev_sput(step_t *s, uint32_t k, int32_t v)
     else if (k == EVK_RATCH)
         step_set_ratchet(s, (uint32_t)v);
     else if (k == EVK_VEL)
-        s->vel = (uint8_t)(v == 96 ? 0 : v);
+        step_set_vel(s, (uint32_t)(v == 96 ? 0 : v));
     else
         step_set_nudge(s, v);
 }
@@ -327,8 +328,8 @@ static void ev_step_knob(track_t *t, uint32_t slot, int32_t s, uint32_t c)
         if (ui.ev_keep == c)
             ui.ev_keep = EVC(k, to);
         c = EVC(k, to);
-    } else if (slot == 3u) {                            /* the value: CHANCE 0..100 %, RATCH x1..x4, NUDGE -8..+7, */
-        v = k == EVK_CHANCE ? ev_chance_turn(v, s, accel(EN_K1 + slot, s, 100)) : k == EVK_RATCH ? clamp(v + s, 1, 4)
+    } else if (slot == 3u) {                            /* the value: CHANCE 0..100 %, RATCH x1..x8, NUDGE -8..+7, */
+        v = k == EVK_CHANCE ? ev_chance_turn(v, s, accel(EN_K1 + slot, s, 100)) : k == EVK_RATCH ? clamp(v + s, 1, FELUCCA_UNLEASHED ? 8 : 4)
             : k == EVK_VEL ? clamp(v + accel(EN_K1 + slot, s, 126), 1, 127) : clamp(v + s, -8, 7);   /* VEL 1..127 */
         if (k == EVK_NUDGE && t->p[P_SQNT])
             ui_message("QUANTIZE IS ON");              /* (kept: it plays once QUANTIZE is OFF) */

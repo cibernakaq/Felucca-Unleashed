@@ -162,6 +162,9 @@ static const preset_t ACID_PRESETS[] = {
     {"ACID SQR",  {30,  90, 60, 40,  70, 1,  0, 21}, {0, 0, 127, 12}, 0, 1, FX(0, 0, 20, 10), PAT(1)},
     {"ACID RAGE", {55, 115, 90, 60, 100, 0, 70, 30}, {0, 0, 127, 12}, 0, 1, FX(0, 0, 10,  0), PAT(1)},
     {"ACID DUB",  {20,  70, 40, 90,  40, 0,  0, 60}, {0, 0, 127, 20}, 0, 1, FX(0, 0, 50, 30), PAT(1)},
+#ifdef STALLION_BANK_ACID
+    STALLION_BANK_ACID
+#endif
 };
 
 static const engine_t ENG_ACID = {

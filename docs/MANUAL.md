@@ -1,6 +1,6 @@
-# Felucca Unleashed — User Manual (`v0.7`)
+# Felucca Unleashed — User Manual (`v0.11`)
 
-> **Target Platform:** Felucca Unleashed (`v0.7`) is a **fantasy custom firmware** based on **Felucca 1.8.4**. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 on powerful Android tablets and smartphones**.
+> **Target Platform:** Felucca Unleashed (`v0.11`) is a **fantasy custom firmware** based on **Felucca 1.8.4**. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 on powerful Android tablets and smartphones**.
 
 ---
 
@@ -14,20 +14,22 @@
 6. [Expanded Sound Libraries (FM6, SAMPLE, DRUM, DRUM-X, HEX)](#6-expanded-sound-libraries-fm6-sample-drum-drum-x-hex)
 7. [Expanded Track Insert FX, Reverbs, `DLY 2`, Live Punch-In FX & Master Bus](#7-expanded-track-insert-fx-reverbs-dly-2-live-punch-in-fx--master-bus)
 8. [Generative Sequencers (`SEQ > GEN` & `SEQ > GEN 2`)](#8-generative-sequencers-seq--gen--seq--gen-2)
-9. [Intact Felucca 1.8.4 Core & Resources](#9-intact-felucca-184-core--resources)
+9. [Caravel Modulation, Live Harmony & Retrospective `CAPTURE` (`v0.8`)](#9-caravel-modulation-live-harmony--retrospective-capture-v08)
+10. [Stallion Integration, Preset Browser Overhaul & Universal `INIT` (`v0.9–v0.11`)](#10-stallion-integration-preset-browser-overhaul--universal-init-v09v011)
+11. [Intact Felucca 1.8.4 Core & Resources](#11-intact-felucca-184-core--resources)
 
 ---
 
 ## 1. Getting Started on Remote FM-1
 
-1. Download the latest `felucca_unleashed-0.7.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **Remote FM-1** and import `felucca_unleashed-0.7.rfm1`.
+1. Download the latest `felucca_unleashed-0.11.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **Remote FM-1** and import `felucca_unleashed-0.11.rfm1`.
 3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)** plus all Unleashed pages:
    - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `HOME`**.
    - **`FX` cycle:** tap `FX` repeatedly to step through **`FX` → `SLICER` → `INSERT` → `INSERT 2` (`MIX` + DJ `FILT`) → `DLY` → `DLY 2` → `REVERB` → `CHORUS` → `MASTER` → `MI FX` → `AFTER`**.
-   - **`SEQ` cycle:** tap `SEQ` repeatedly to step through **`STEP` → `DETAIL` → `AUTOMATION` → `GEN` → `GEN 2`**.
-   - **`SCL` cycle:** tap `SCL` for **`SCL`** → **`CHORD`** (`CHRD`, `VOIC`, **`LATCH`** `OFF`/`NEW`/`STACK`).
-   - **`SAVE` cycle:** tap `SAVE` twice (`USER` → **`PRESETS`**) to browse all **43 engines** and their factory presets.
+   - **`SEQ` cycle:** tap `SEQ` repeatedly to step through **`STEP` → `DETAIL` → `AUTOMATION` → `GEN` → `GEN 2` → `CAPTURE`**.
+   - **`SCL` cycle:** tap `SCL` for **`SCL`** → **`CHORD`** (`CHRD`, `VOIC`, **`LATCH`** `OFF`/`NEW`/`STACK`) → **`EXT`** (`CHORD EXT`).
+   - **`SAVE` cycle:** tap `SAVE` twice (`USER` → **`PRESETS`**) to browse all **47 engines**, **943 factory presets**, and **47/47 universal `INIT`** patches (`LIST = INIT`).
    - **`EDIT` cycle:** tap `EDIT` to access **`EDIT 1`**, **`EDIT 2`**, engine-specific pages (e.g., `FILTER`, `LANES` on `DRUM`/`DRUM-X`/`HEX`, `SLICES`, `OPERATOR`, or **`P5 OSC` / `P5 FLT` / `P5 ENV` / `P5 MOD`** on `P5 REV4`), and **`VOICE` / `VOICE 2` / `VOICE 3`**.
 
 > **Performance Tip:** Because Felucca Unleashed runs inside `wasm3` with up to 32 simultaneous voices, 4-timbral layering, and stereo algorithmic reverbs, flagship Android devices (such as Snapdragon 8 Elite / 8-series tablets and phones) are strongly recommended.
@@ -343,11 +345,37 @@ Tap **`SEQ`** past `GEN 2` (`STEP → DETAIL → AUTOMATION → GEN → GEN 2 �
 - **`QUANT`** (`OFF`, `1/16`, `1/8`, `1/4`, `1/2`, `1/1`): Non-destructive playback quantization (preserves original captured note timing & note durations).
 - **`LOOP`** (`EMPTY` / `PLAY` / `PAUSE`): Turn **clockwise** to capture the last `LEN` bars (or overdub new live playing into an active loop); turn **counter-clockwise** to toggle `PLAY`/`PAUSE` (releasing all sounding loop notes cleanly).
 - **`WIPE`** (`GO`): Clears the track's captured loop cleanly.
-- **Editor SysEx `ED_CRV` (cmd `99`):** Controls and inspects `AFTERBURNER` (`ops 0..1`), DJ `FILT` (`ops 2..3`), `LFO 2` (`ops 4..5`), `CHORD EXT` (`ops 6..7`), and `CAPTURE` (`ops 8..9`).
+- **Editor SysEx `ED_CRV` (cmd `99`):** Controls and inspects `AFTERBURNER` (`ops 0..1`), DJ `FILT` (`ops 2..3`), `LFO 2` (`ops 4..5`), `CHORD EXT` (`ops 6..7`), `CAPTURE` (`ops 8..9`), and universal `INIT` / browser audit (`ops 10..11`).
 
 ---
 
-## 10. Intact Felucca 1.8.4 Core & Resources
+## 10. Stallion Integration, Preset Browser Overhaul & Universal `INIT` (`v0.9–v0.11`)
+
+### Preset Browser Overhaul & Universal `INIT` (47/47 Engines)
+Press **`SAVE`** twice (`SAVE → USER → PRESETS`) to browse **943 curated factory sounds** + **universal `INIT` on all 47 engines**:
+- **Grouped by Synthesis Family (`ENGINE_ORDER`):** Analog/VA Classics → FM/PD/Organ → Wavetable/Hybrid/Vector/Additive/Lo-Fi → Mutable Instruments & Physical → Samples/Granular/Vocal/Drone/Noise → Drums (`DRUM`, `DRUM-X`, `HEX`).
+- **Clean ≤4-Char Tags:** Every engine uses a crisp ≤4-character tag (`P5R4`, `RODO`, `MARE`, `FMX`, `HYBR`, `STRG`, `VECT`, `PRSM`, `DRMX`, `ENSM`, etc.) that never overlaps preset names.
+- **Universal `INIT` on Every Engine (47/47):** Every engine starts with a clean **`INIT`** patch (first slot in both `SAVE → PRESETS` and the `EDIT` hold layer), resetting motor parameters, ADSR, FX, DJ `FILT`, `LATCH`, and modulations to a clean starting point for sound design.
+- **`LIST = INIT` Filter (`Knob 4`):** Cycle `ALL → FAV → INIT → BASS → LEAD → PAD → PLUCK → KEYS → DRUM → FX → OTHER` — pick **`INIT`** to jump straight to any engine's `INIT` patch, or **`DRUM`** to browse all `DRUM`, `DRUM-X`, `HEX`, and `SLICE` kits together.
+- **+369 Level-Matched Stallion 1.1 Presets:** Expanded factory banks for `VPS` (32), `STRINGS` (35), `WSEQ` (29), `TERRAIN` (35), `VECTOR` (41), `WAVE` (35), `ACID` (30), `VOICE` (32), `GRAIN` (34), `PHYS` (40), plus 32 presets each on the 4 new Stallion engines.
+
+### 4 New Stallion Synthesis Engines (`#44–#47`)
+- **`#44 RODEO`** *(Oberheim OB-Xa / OB-8 via OberVave, 32v, 32 presets, tag `RODO`)* — 2 polyBLEP VCOs with Hard Sync (`SYSAW`/`SYPLS`/`SYBTH`) and bipolar `DTUNE`/`XMOD`, plus a 6-mode Simper SVF (`LP12`, `HP12`, `BP12`, `NOTCH`, `LP24` 4-pole ladder feedback, `MORPH`) with genuine self-oscillation at `RES 124..127`.
+- **`#45 MARE`** *(Moog Matriarch inspired, 16v / paraphonic, 32 presets, tag `MARE`)* — up to 4 continuous-morphing VCOs (`TRI → SAW → SQR → PLS`), Hard Sync / linear FM (`SY/FM`), dual 4-pole Zavalishin TPT transistor ladders in `STER`/`PARA`/`SERI`/`SPLT` (+Noise) with true stereo `SPACE` separation & L/R energy balancing, AC-coupled all-pass warmth, mixer drive (`FX → DIST`), and 4-VCO paraphonic chord sharing in `VOICE = LEG`.
+- **`#46 FMX`** *(6-Operator Multi-Wave FM, 16v, 26 factory patches, 32 presets, tag `FMX`)* — 10 waveforms per operator (`SINE`, `TRI`, `SAW`, `SQR`, `HALF`, `ABS`, `QUART`, `PULSE`, `SIN8`, `NOISE`), `PM`/`FM`/`RING` + `FIX` modes, 40 algorithms, and live brightness control via `MOD`, `SHAPE`, and MIDI CC74.
+- **`#47 HYBRID`** *(3-Osc + Dual-Filter Hybrid Synth, 16v, 27 factory patches, 32 presets, tag `HYBR`)* — 3 oscillators × 10 modes (`SAW`, `PULSE`, `TRI`, `SINE` feedback, `MORPH`, `SUPER` 7-saw, `FM`, `SYNC`, `FOLD`, `NOISE`), Ring Mod + Drive, 2 filters (`LP12..LADDER`) in `SER`/`PAR`/`SPLIT`, `ENV2`/`ENV3`, `LFO2`/`LFO3`, 16-slot internal modulation matrix, and 4 performance macros (`M1..M4`).
+
+### Stallion FX, Modulation & Sequencer Polish (`v0.11`)
+- **5 New Track Insert FX (`FX → INSERT`, 34 total):** **`PITCH`** (TripDeck 1v pitch shifter), **`PIT2`** (TripDeck 2v harmonizer), **`PHAS6`** (CS-1 6-stage analog phaser), **`DELAY`** (short 2–92 ms slapback/doubler/comb track delay), and **`LOCMP`** (Airwindows Pop3 lo-fi compressor).
+- **LFO `CHAO` Wave:** 6th chaotic non-repeating logistic-map waveform on both **LFO 1** (`LFO → WAVE`) and **LFO 2** (`LFO → LFO 2A → WAVE`).
+- **Free `ms` Global Delay Times (`FX → DLY → TIME`):** `35ms`, `50ms`, `75ms`, `100ms`, `150ms`, `200ms`, `300ms`, `400ms`, `500ms`, `600ms`, `700ms`, `780ms` alongside tempo-synced note divisions.
+- **`ARP INCL` (`ARP → MODE`):** Inclusive up-down arpeggio repeating extreme notes (`C E G G E C ...`).
+- **`ALLOC POLY2` (`VOICE 2 → ALLOC`):** Cuts previously released voice tails on each new note for crisp arpeggios and chord changes.
+- **Ratchet `x1..x8` (`STEP → DETAIL` / `SEQ → AUTOMATION`):** Extended step ratcheting up to 8 subdivisions per step while remaining 100% backwards-compatible with legacy projects.
+
+---
+
+## 11. Intact Felucca 1.8.4 Core & Resources
 
 Everything from upstream Felucca 1.8.4 remains intact and works the same way:
 - **64-step polymetric sequencer** per track (independent `LEN`, `DIV`, `SWING`, `GATE`, `RATCH`, `CHANCE`, step `CONDITION` `a:b` / `FILL`, `NUDGE`, `SLIDE`, `TIE`, live recording, step preview, and motion automation).

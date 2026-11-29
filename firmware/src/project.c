@@ -634,7 +634,8 @@ static int proj_pack(project_store_t *out, const project_t *q)
         b[pos++] = q->t[t].engine; b[pos++] = q->t[t].preset;
         for (i = 0; i < NSTEP; i++) {
             const step_t *s = &q->t[t].step[i];
-            uint32_t r = step_ratchet(s) - 1u;          /* RATCH: bit 7 of the velocity and chance bytes (see the top) */
+            uint32_t r = (step_ratchet(s) - 1u) & 3u;   /* RATCH: bit 7 of the velocity and chance bytes (see the top) */
+            uint32_t sv = step_vel(s);
             uint32_t nd = (uint32_t)step_nudge(s) & 15u;   /* NUDGE (FUN10): bit j in bit 7 of note j */
             if (s->n > 4u || s->time > ST_REST || (s->flags & ~(3u | SF_RATCH | SF_NUDGE)) || s->probability >= COND_FIRST + NCOND)
                 return 0;
@@ -642,7 +643,7 @@ static int proj_pack(project_store_t *out, const project_t *q)
                 b[pos++] = (uint8_t)((s->note[j] > 127u ? 127u : s->note[j]) | (nd >> j & 1u) << 7);   /* notes and
                                                          * velocity 0..127, accents */
             b[pos++] = (uint8_t)(s->n | s->time << 3 | (s->flags & 3u) << 5);   /* only on hits */
-            b[pos++] = (uint8_t)((s->vel > 127u ? 127u : s->vel) | (r & 1u) << 7); b[pos++] = s->hit;
+            b[pos++] = (uint8_t)((sv > 127u ? 127u : sv) | (r & 1u) << 7); b[pos++] = s->hit;
             b[pos++] = s->acc & s->hit;
             b[pos++] = (uint8_t)(s->probability | (r >> 1) << 7);
         }

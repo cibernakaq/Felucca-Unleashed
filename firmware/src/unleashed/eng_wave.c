@@ -268,6 +268,9 @@ static const preset_t WAVE_PRESETS[] = {
     {"VOCAL PAD",   {2, 40, 10, 20, 100, 10,  0, 40}, {80, 100, 115, 95},  0, 0, FX( 0, 40, 20, 60), PAT(5)},
     {"DIGI PAD",    {6, 20, 12,  0, 100, 10,  0, 40}, {70, 100, 115, 95},  0, 0, FX( 0, 40, 20, 60), PAT(5)},
     {"SYNC SCREAM", {4, 10,  0,  0, 110, 40, 40, 64}, { 2,  70, 110, 40},  0, 1, FX(10, 10, 26, 24), PAT(4)},
+#ifdef STALLION_BANK_WAVE
+    STALLION_BANK_WAVE
+#endif
 };
 
 static const engine_t ENG_WAVE = {

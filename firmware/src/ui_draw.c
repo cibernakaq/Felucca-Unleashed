@@ -815,6 +815,12 @@ static void sound_name(const track_t *t, char *b)
         up_name(user_of(t), b);
         return;
     }
+#if FELUCCA_UNLEASHED
+    if (trk_init_flag[trk_index(t)]) {
+        str_cpy(b, "INIT", 16);
+        return;
+    }
+#endif
     if (t->eng_req == ENGI_FM6) {
         uint32_t tr = (uint32_t)(t - trk) % NTRK, k;
         int32_t s = fm6_slot[tr];

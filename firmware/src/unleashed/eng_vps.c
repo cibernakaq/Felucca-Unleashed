@@ -105,6 +105,9 @@ static const preset_t VPS_PRESETS[] = {
     {"VPS BELL",    {90,100,  0,  90, 127,  0, 80,  0}, { 0,  90,   0,  90},  0, 0, FX( 0,  0, 20, 60), PAT(7)},
     {"WOBBLE VPS",  {30, 48,  0,   0,  90, 30,  0, 80}, { 0,  80, 110,  30},  0, 1, FX(20,  0,  0, 10), PAT(2)},
     {"VPS CHOIR",   {64, 80, 10, 100,  96, 10, 40,  0}, {80, 100, 120, 100},  0, 0, FX( 0, 30, 10, 70), PAT(5)},
+#ifdef STALLION_BANK_VPS
+    STALLION_BANK_VPS
+#endif
 };
 
 static const engine_t ENG_VPS = {

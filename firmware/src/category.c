@@ -8,10 +8,18 @@
  * record of before (or the editor's without one): its category follows from its engine (cat_of_engine) */
 #ifndef FELUCCA_CATEGORY
 #define FELUCCA_CATEGORY 1
+#if FELUCCA_UNLEASHED
+enum { CAT_NONE, CAT_BASS, CAT_LEAD, CAT_PAD, CAT_PLUCK, CAT_KEYS, CAT_DRUM, CAT_FX, CAT_OTHER, CAT_INIT, CAT_N };
+static const char *const CAT_NAME[CAT_N] = {"-", "BASS", "LEAD", "PAD", "PLUCK", "KEYS", "DRUM", "FX", "OTHER", "INIT"};
+static uint32_t cat_of_engine(uint32_t e) {
+    return (e == 10u || e == 13u || e == 34u || e == 40u) ? CAT_DRUM : CAT_OTHER;
+}
+#else
 enum { CAT_NONE, CAT_BASS, CAT_LEAD, CAT_PAD, CAT_PLUCK, CAT_KEYS, CAT_DRUM, CAT_FX, CAT_OTHER, CAT_N };
 static const char *const CAT_NAME[CAT_N] = {"-", "BASS", "LEAD", "PAD", "PLUCK", "KEYS", "DRUM", "FX", "OTHER"};
 /* the category a sound without one is listed under: a kit (DRUM, SLICE: engines 10, 13) DRUM, any other OTHER */
 static uint32_t cat_of_engine(uint32_t e) { return e == 10u || e == 13u ? CAT_DRUM : CAT_OTHER; }
+#endif
 
 #ifndef UP_HOST
 /* the factory presets' categories: per engine number (engines.c ENGINES[]), a letter per preset in its order (B BASS,
@@ -30,12 +38,24 @@ static const char *const PRESET_CAT[] = {
 #else
     "KKLL",                      /* 4 SAMPLE: PIANO, (PIANO: the retired TRANH's alias), FLUTE, SAX */
 #endif
+#if FELUCCA_UNLEASHED
+    "PLBF"                       /* 5 VOICE (4 + 28 Stallion = 32) */
+    "PPPPPPPPPPPPPPPPPPPLLLLLLLLL",
+#else
     "PLBF",                      /* 5 VOICE: CHOIR AAH, VOX LEAD, WOW BASS, WHISPER */
+#endif
     "BLLUP",                     /* 6 TRIO: FAT BASS, ARP LEAD, SYNC LEAD, RING BELL, CHIP CHOIR */
     "KKKKK",                     /* 7 WHEEL: the organs */
+#if FELUCCA_UNLEASHED
+    "PFPP"                       /* 8 GRAIN (4 + 30 Stallion = 34) */
+    "PPPPPPPKLPPPKPPPPPPPPKLPPPPPPL",
+    "UUUPUDDPU"                  /* 9 PHYS (9 + 31 Stallion = 40) */
+    "UUUUUUUKKKKKPUBBLLPPPPPPPPBBLLU",
+#else
     "PFPP",                      /* 8 GRAIN: CLOUD PAD, GLITCH, FROZEN, SHIMMER */
     "UUUPUDDPU",                 /* 9 PHYS: BELL TREE, MARIMBA, PLUCK, BOWED METAL, KALIMBA, HAND DRUM, TOMS, DRONE
                                   * STRING, HARP */
+#endif
 #if FELUCCA_UNLEASHED
     "DDDDDDDDDDDDDDDDDD",        /* 10 DRUM: 4 stock + 14 Unleashed kits */
 #else
@@ -56,23 +76,46 @@ static const char *const PRESET_CAT[] = {
     "LLBBKKPD",                  /* 14 ADPCM: SQUARE LEAD, PULSE LEAD, SAW BASS, SUB BASS, SOFT SINE, ORGAN, ECHO PAD,
                                   * NOISE HAT */
 #if FELUCCA_UNLEASHED
-    "LPBLUKKUBP",                /* 15 VPS (10) */
-    "PPPPPPPPPPUPPPPP",          /* 16 STRINGS (16) */
-    "LLPULLBPULPLFBLP",          /* 17 WSEQ (16) */
+    "LPBLUKKUBP"                 /* 15 VPS (10 + 22 Stallion = 32) */
+    "LLLLBBBBKKKLLPPPPPPUUU",
+    "PPPPPPPPPPUPPPPP"           /* 16 STRINGS (16 + 19 Stallion = 35) */
+    "PPPPPPPPPPPPPPPPPLL",
+    "LLPULLBPULPLFBLP"           /* 17 WSEQ (16 + 13 Stallion = 29) */
+    "LLLLLUKBBPPPP",
     "KPPPUFBLKFKP",              /* 18 CS80 (12) */
-    "PPPPPPPPP",                 /* 19 DRONE (9) */
+    "PPPPPPPPPPPPPPPUPFFP",      /* 19 DRONE (9 + 11 Caravel CELL = 20) */
     "LPKUL",                     /* 20 SUPER (5) */
-    "PPUBLPLFKU",                /* 21 TERRAIN (10) */
-    "PPLKPUBLKPFKLPLP",          /* 22 VECTOR (16) */
+    "PPUBLPLFKU"                 /* 21 TERRAIN (10 + 25 Stallion = 35) */
+    "PPPPPPPPBBBLLLLKKKKUULLLK",
+    "PPLKPUBLKPFKLPLP"           /* 22 VECTOR (16 + 25 Stallion = 41) */
+    "PPPPPPPPKKLLLBBBBLLLKUPPL",
     "LBLLUDPBBBLLPKLLULPLUBDFLL",/* 23 SID (26) */
-    "LLPLUBPKBFLK",              /* 24 PROPHET (12) */
+    "OLPLUBPKBFLK",              /* 24 PROPHET (12, 0=INIT) */
     "BLUKPULPLFFF",              /* 25 PLAITS (12) */
-    "LPPLBLPK",                  /* 26 JUNO (8) */
-    "KBLULPPK",                  /* 27 CZ (8) */
-    "BBBB",                      /* 28 ACID (4) */
-    "LPPPBBULPBPPL",             /* 29 WAVE (13) */
+    "OPPLBLPK",                  /* 26 JUNO (8, 0=INIT) */
+    "OBLULPPK",                  /* 27 CZ (8, 0=INIT) */
+    "BBBB"                       /* 28 ACID (4 + 26 Stallion = 30) */
+    "BBBBBBBBBBBBBBBBBBBBBBBBBB",
+    "LPPPBBULPBPPL"              /* 29 WAVE (13 + 22 Stallion = 35) */
+    "PPPPLKUKKKKKKBBBLLLLLL",
     "PPPPPPPF",                  /* 30 STRETCH (8) */
     "KUBPKB",                    /* 31 TONE (6) */
+    "OLLLLLLLPPPPPPPPKKKUUUUKBBBBFFFP", /* 32 P5 REV4 (32, 0=INIT) */
+    "KUUPKFKFLPKPLUBP",          /* 33 ADDTV (16) */
+    "DDDDDDDDDDDD",              /* 34 DRUM-X (12) */
+    "LLPKPLBKUUKKPPPPULFFFDDD",  /* 35 PRISM (24) */
+    "UUUUUUPPPLLUPUPF",          /* 36 ELEM (16) */
+    "UUUPUUUBPUPP",              /* 37 RINGS (12) */
+    "LPLLFBPPLKKLUPPLUDPPPUPF",  /* 38 MACRO (24) */
+    "PPKFUUUPPFPFPPUP",          /* 39 BEADS (16) */
+    "DDDDDDDD",                  /* 40 HEX (8) */
+    "LPPBPLPK",                  /* 41 SEM (8) */
+    "BBBBBBUL",                  /* 42 HADES (8) */
+    "PPPPPPPPPPPPPP",            /* 43 ENSEMB (14) */
+    "OPLLPLLPPPKPPPPLLKKPLPBLLLBBBUUU", /* 44 RODEO (32, 0=INIT) */
+    "OLLLPPPLPPPLLLLLLBBBBBBPLPPKKPUP", /* 45 MARE (32, 0=INIT) */
+    "OKKKKKKKKBBBBBBLLPLPPPPPKUUKLLLL", /* 46 FMX (32, 0=INIT) */
+    "OPPBLKKBBPPPUKLBLPLBLUKLBLPPBLPL", /* 47 HYBRID (32, 0=INIT) */
 #endif
 };
 static uint32_t preset_cat(uint32_t e, uint32_t k)    /* factory preset k of engine e */

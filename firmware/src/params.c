@@ -1,7 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
 /* Parameter descriptors, formatting and the page table. */
-static const char *const N_LWAVE[] = {"SIN", "TRI", "SAW", "SQR", "S&H"};
+static const char *const N_LWAVE[] = {"SIN", "TRI", "SAW", "SQR", "S&H"
+#if FELUCCA_UNLEASHED
+                                      , "CHAO"
+#endif
+};
 /* LFO 2 (1.2, #154). SYNC: OFF (RATE), or one cycle per note value of the tempo, longest first (LSYNC_DIV: its N_DIV);
  * TRIG: NOTE restarts it at PHS on a fresh phrase (as before), FREE never; POL: BI -1..+1 (as before), UNI 0..+1 */
 static const char *const N_LSYNC[] = {"OFF", "4BAR", "2BAR", "1/1", "1/2", "1/4", "1/8", "8T", "1/16", "16T", "1/32"};
@@ -11,14 +15,19 @@ static const char *const N_LPOL[] = {"BI", "UNI"};
 static const char *const N_AMODE[] = {"OFF", "UP", "DN", "UPDN", "RND", "ORD", "REPEAT",   /* (append-only: seq.c AM_*) */
                                        "DNUP", "UP+8", "CONV", "DIVG", "PINKY", "THUMB", "WALK", "CHORD"
 #if FELUCCA_UNLEASHED
-                                       , "TURING"
+                                       , "TURING", "INCL"
 #endif
 };
 static const char *const N_DIV[] = {"1/4", "1/8", "1/16", "1/32", "8T", "16T", "1/2", "1/1", "2BAR", "4BAR"};
 /* the delay's TIME (G_DTIME): N_DIV's ten (their values kept), then 1.5.1's dotted ones appended (stored values:
  * append-only). A list of its own: ARP RATE, SEQ DIV and LFO SYNC keep N_DIV's ten (fx.c delay_samples) */
 static const char *const N_DTIME[] = {"1/4", "1/8", "1/16", "1/32", "8T", "16T", "1/2", "1/1", "2BAR", "4BAR",
-                                      "1/8D", "1/16D", "1/4D"};
+                                      "1/8D", "1/16D", "1/4D"
+#if FELUCCA_UNLEASHED
+                                      , "35ms", "50ms", "75ms", "100ms", "150ms", "200ms",
+                                      "300ms", "400ms", "500ms", "600ms", "700ms", "780ms"
+#endif
+};
 static const char *const N_SCALE[] = {"CHR", "MAJ", "MIN", "DOR", "MIX", "PEN", "MPEN", "HARM",
                                     "PHRY", "LYD", "LOC", "MEL", "BLUES", "WHOLE", "DIMHW", "DIMWH"};
 static const char *const N_ONOFF[] = {"OFF", "ON"};
@@ -51,7 +60,11 @@ static const char *const N_VOIC[] = {"CLOSE", "OPEN", "INV1", "INV2", "+OCT"};  
 static const char *const N_VOICE[] = {"POLY", "MONO", "LEG", "UNI"};   /* V_POLY .. V_UNISON */
 static const char *const N_GLMODE[] = {"RATE", "TIME"};
 static const char *const N_PRIO[] = {"LAST", "LOW", "HIGH"};
-static const char *const N_ALLOC[] = {"ROT", "REUSE"};
+static const char *const N_ALLOC[] = {"ROT", "REUSE"
+#if FELUCCA_UNLEASHED
+                                      , "POLY2"
+#endif
+};
 static const char *const N_ORDER[] = {"NOTE", "PLAY"};
 static const char *const N_CLOCK[] = {"INT", "USB", "TRS"};
 static const char *const N_MIDI_INPUT[] = {"USB", "TRS"};
@@ -83,6 +96,7 @@ static const char *const N_ITYPE[] = {
     "JUNO", "EQ3", "WIDE", "COMP",
     "HRTH", "FLUX", "COMB", "SCRM", "NTCH", "APAN",
     "WARPS", "FREQS",
+    "PITCH", "PIT2", "PHAS6", "DELAY", "LOCMP",
 };
 static const char *const N_JMODE[] = {"I", "II", "I+II", 0};
 static const char *const N_APWAVE[] = {"SIN", "TRI", "SQR", "RND", 0};
@@ -123,6 +137,7 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "WAVE", "STRETCH", "TONE", "P5 REV4", "ADDTV", "DRUM-X",
                                              "PRISM", "ELEM", "RINGS", "MACRO", "BEADS", "HEX",
                                              "SEM", "HADES", "ENSEMB",
+                                             "RODEO", "MARE", "FMX", "HYBRID",
 #endif
 };
 
@@ -249,6 +264,10 @@ static const param_desc_t INS_DESC[][3] = {
     {PU("RATE", F_LFOHZ, 48, 0, 0), PU("DEPTH", F_PCT, 96, 0, 0), PU("WAVE", F_INT, 0, N_APWAVE, 0)}, /* 15 APAN */
     {PU("ALGO", F_PCT, 36, 0, 0), PU("TIMB", F_PCT, 64, 0, 0), PU("CARR", F_INT, 48, N_WCARR, 0)},    /* 16 WARPS */
     {PU("SHFT", F_PCT, 80, 0, 0), PU("SIDE", F_PCT, 64, 0, 0), PU("FDBK", F_PCT, 24, 0, 0)},          /* 17 FREQS */
+    {PU("SEMI", F_PCT, 64, 0, 0), PU("FINE", F_PCT, 64, 0, 0), PU("FDBK", F_PCT, 0, 0, 0)},           /* 18 PITCH */
+    {PU("INT1", F_PCT, 76, 0, 0), PU("INT2", F_PCT, 84, 0, 0), PU("BAL", F_PCT, 64, 0, 0)},           /* 19 PIT2 */
+    {PU("TIME", F_PCT, 48, 0, 0), PU("FDBK", F_PCT, 48, 0, 0), PU("TONE", F_CUTOFF, 96, 0, 0)},       /* 20 DELAY */
+    {PU("COMP", F_PCT, 64, 0, 0), PU("LOFI", F_PCT, 48, 0, 0), PU("TONE", F_CUTOFF, 96, 0, 0)},       /* 21 LOCMP */
 #endif
 };
 #undef PU
@@ -274,6 +293,11 @@ static const param_desc_t *ins_desc(int32_t type, uint32_t k)
     if (type == 27) return &INS_DESC[15][k];
     if (type == 28) return &INS_DESC[16][k];
     if (type == 29) return &INS_DESC[17][k];
+    if (type == 30) return &INS_DESC[18][k];
+    if (type == 31) return &INS_DESC[19][k];
+    if (type == 32) return &INS_DESC[2][k];  /* PHAS6: RATE / DEPTH / FDBK */
+    if (type == 33) return &INS_DESC[20][k];
+    if (type == 34) return &INS_DESC[21][k];
 #endif
     return &INS_DESC[type < 5 ? 0 : type == 5 ? 1 : 2][k];   /* (IT_SOFT .. IT_FUZZ, IT_CRUSH, the swept ones) */
 }
@@ -399,8 +423,13 @@ static int32_t enum_step(const param_desc_t *d, int32_t from, int32_t v)
  * -> the shown order of d's values (index: position, entry: value), 0 = the values' own order */
 static const uint8_t DIV_ORDER[10] = {9, 8, 7, 6, 0, 1, 4, 2, 5, 3};   /* 4BAR 2BAR 1/1 1/2 1/4 1/8 8T 1/16 16T 1/32 */
 static const uint8_t SLDIV_ORDER[6] = {0, 3, 1, 4, 2, 5};              /* 1/8 8T 1/16 16T 1/32 32T */
+#if FELUCCA_UNLEASHED
+static const uint8_t DTIME_ORDER[25] = {9, 8, 7, 6, 12, 0, 10, 1, 11, 4, 2, 5, 3,
+                                        24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13};
+#else
 static const uint8_t DTIME_ORDER[13] = {9, 8, 7, 6, 12, 0, 10, 1, 11, 4, 2, 5, 3};   /* 4BAR 2BAR 1/1 1/2 1/4D 1/4 1/8D
                                                                                       * 1/8 1/16D 8T 1/16 16T 1/32 */
+#endif
 static const uint8_t *enum_order(const param_desc_t *d)
 {
     return d->names == N_DIV ? DIV_ORDER : d->names == N_SLDIV ? SLDIV_ORDER : d->names == N_DTIME ? DTIME_ORDER : 0;

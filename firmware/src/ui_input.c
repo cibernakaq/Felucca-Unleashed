@@ -910,7 +910,7 @@ static void sd_turn(uint32_t slot, int32_t steps)
         if (!((m >> i) & 1u) || !sd_takes(&t->step[i], k))
             continue;
         v = ev_sval(&t->step[i], k);
-        v = k == EVK_CHANCE ? ev_chance_turn(v, steps, d) : k == EVK_RATCH ? clamp(v + d, 1, 4) :
+        v = k == EVK_CHANCE ? ev_chance_turn(v, steps, d) : k == EVK_RATCH ? clamp(v + d, 1, FELUCCA_UNLEASHED ? 8 : 4) :
             k == EVK_VEL ? clamp(v + d, 1, 127) : clamp(v + d, -8, 7);
         ev_sput(&t->step[i], k, v);
     }

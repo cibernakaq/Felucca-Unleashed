@@ -237,10 +237,19 @@ static uint32_t div_samples(uint32_t div)
 /* the delay's TIME (params.c N_DTIME): N_DIV's ten (div_samples), then 1.5.1's dotted 1/8D 1/16D 1/4D (10, 11, 12: 3/4,
  * 3/8, 3/2 of a quarter); at most DLY_LEN - 1 samples (1.486 s): 1/4D clamps at 60 BPM and below (1/2 below 81) */
 static const uint8_t DIV_DOT[3] = {2, 3, 1};           /* 3 quarters >> this */
+#if FELUCCA_UNLEASHED
+static const uint16_t DLY_MS_TAB[12] = {35, 50, 75, 100, 150, 200, 300, 400, 500, 600, 700, 780};
+#endif
 static uint32_t delay_samples(void)
 {
     uint32_t d = (uint32_t)song.g[G_DTIME];
-    uint32_t s = d - 10u < 3u ? (beat_samples() * 3u) >> DIV_DOT[d - 10u] : div_samples(d);
+    uint32_t s;
+#if FELUCCA_UNLEASHED
+    if (d >= 13u && d < 25u)
+        s = ((uint32_t)DLY_MS_TAB[d - 13u] * (FS / 100u)) / 10u;
+    else
+#endif
+        s = d - 10u < 3u ? (beat_samples() * 3u) >> DIV_DOT[d - 10u] : div_samples(d);
     return s < 16u ? 16u : s >= DLY_LEN ? DLY_LEN - 1u : s;
 }
 
@@ -993,6 +1002,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
                                              210, 240, 150, 280, 160, 120,   /* WAVE STRETCH TONE P5 REV4 ADDTV DRUM-X */
                                              250, 280, 300, 190, 260, 130,   /* PRISM ELEM RINGS MACRO BEADS HEX */
                                              175, 165, 210,                  /* SEM HADES ENSEMB */
+                                             210, 290, 240, 280,             /* RODEO MARE FMX HYBRID */
 #endif
 };
 #endif
@@ -1089,6 +1099,15 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
             if (t->engine == ENGI_ENSEMBLE && ens_sd[pk_i]) {
                 for (i = 0; i < n; i++) {
                     int32_t y = ((ens_side[pk_i][i] >> 2) * lvl) >> 10;
+                    if (ul_duck_gain < 32768)
+                        y = mulq15(y, ul_duck_gain);
+                    SM(l)[i] += (y * gl) >> 12;
+                    SM(r)[i] -= (y * gr) >> 12;
+                }
+            }
+            if (t->engine == ENGI_MARE && mare_sd[pk_i]) {
+                for (i = 0; i < n; i++) {
+                    int32_t y = ((mare_side[pk_i][i] >> 2) * lvl) >> 10;
                     if (ul_duck_gain < 32768)
                         y = mulq15(y, ul_duck_gain);
                     SM(l)[i] += (y * gl) >> 12;

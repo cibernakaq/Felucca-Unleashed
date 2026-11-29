@@ -27,6 +27,9 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #define ENG_MEM(p) ((void *)eng_mem[p].b)  /* part p's region (p < NPART) */
 #define ENG_MEM_FITS(name, size) _Static_assert((size) <= ENG_MEM_PART, name " state over ENG_MEM_PART")
 
+#if FELUCCA_UNLEASHED
+#include "unleashed/stallion/stallion_banks.h"
+#endif
 #include "../engines/src/eng_analog.c"   /* Felucca-Engines (MIT): ANALOG LOFI TRIO WHEEL NOISE */
 #include "../engines/src/eng_phase.c"   /* Felucca-Engines (MIT): PHASE */
 #include "../engines/src/eng_lofi.c"
@@ -81,6 +84,11 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "unleashed/caravel/eng_sem_crv.c"       /* 41 SEM: Oberheim SEM 2-osc + STATE LP-Notch-HP SVF (Caravel) */
 #include "unleashed/caravel/eng_hades_crv.c"     /* 42 HADES: Dreadbox Hades 2-sub + 3-pole LP + BODY/DRV (Caravel) */
 #include "unleashed/caravel/eng_ensemble_crv.c"  /* 43 ENSEMB: String/Choir/Dark + 6-tap stereo ensemble (Caravel) */
+#include "unleashed/stallion/stallion_compat.h"  /* Stallion 1.1 shared fixed-point DSP helpers */
+#include "unleashed/stallion/eng_rodeo_st.c"     /* 44 RODEO: Oberheim OB-Xa/OB-8 2-VCO Sync/X-MOD + 6-mode SVF */
+#include "unleashed/stallion/eng_mare_st.c"      /* 45 MARE: Moog Matriarch 4-VCO + dual stereo ladder + paraphonic */
+#include "unleashed/stallion/eng_fmx_st.c"       /* 46 FMX: 6-op multi-wave PM/FM/RING synthesizer */
+#include "unleashed/stallion/eng_hybrid_st.c"    /* 47 HYBRID: 3-osc + 2-filter + 16-slot matrix + 4 macros */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -138,6 +146,10 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_SEM,                    /* 41 (ENGI_SEM) */
     &ENG_HADES,                  /* 42 (ENGI_HADES) */
     &ENG_ENSEMBLE,               /* 43 (ENGI_ENSEMBLE) */
+    &ENG_RODEO,                  /* 44 (ENGI_RODEO) */
+    &ENG_MARE,                   /* 45 (ENGI_MARE) */
+    &ENG_FMX,                    /* 46 (ENGI_FMX) */
+    &ENG_HYBRID,                 /* 47 (ENGI_HYBRID) */
 #endif
 };
 
@@ -188,6 +200,64 @@ static const char *snd_missing(const track_t *t, uint32_t *code)
  * engine indices, never DIGITAL's reserved 1 (with FELUCCA_FM4 it follows FM6). The indices stay as they are (the
  * stores and the protocol hold them); only this table orders them */
 static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
+#if FELUCCA_UNLEASHED
+    /* Family 1: Classic & Virtual Analog Polysynths / Bass / Strings (14) */
+    0,                           /* ANALOG */
+    ENGI_P5,                     /* P5 REV4 */
+    ENGI_PROPHET,                /* PROPHET */
+    ENGI_RODEO,                  /* RODEO */
+    ENGI_MARE,                   /* MARE */
+    ENGI_JUNO,                   /* JUNO */
+    ENGI_SEM,                    /* SEM */
+    ENGI_HADES,                  /* HADES */
+    ENGI_CS80,                   /* CS80 */
+    ENGI_ACID,                   /* ACID */
+    ENGI_SUPER,                  /* SUPER */
+    6,                           /* TRIO */
+    ENGI_STRINGS,                /* STRINGS */
+    ENGI_ENSEMBLE,               /* ENSEMB */
+    /* Family 2: FM, Phase Distortion & Organ (6) */
+    12,                          /* FM6 */
+    ENGI_FMX,                    /* FMX */
+#if FELUCCA_FM4
+    1,                           /* DIGITAL */
+#endif
+    ENGI_TONE,                   /* TONE */
+    ENGI_CZ,                     /* CZ */
+    2,                           /* PHASE */
+    7,                           /* WHEEL */
+    /* Family 3: Wavetable, Hybrid, Vector, Additive & Lo-Fi / Chiptune (9) */
+    ENGI_WAVE,                   /* WAVE */
+    ENGI_HYBRID,                 /* HYBRID */
+    ENGI_WSEQ,                   /* WSEQ */
+    ENGI_VECTOR,                 /* VECTOR */
+    ENGI_VPS,                    /* VPS */
+    ENGI_TERRAIN,                /* TERRAIN */
+    ENGI_ADDTV,                  /* ADDTV */
+    ENGI_SID,                    /* SID */
+    3,                           /* LOFI */
+    /* Family 4: Mutable Instruments & Physical Modelling (7) */
+    ENGI_PRISM,                  /* PRISM */
+    ENGI_MACRO,                  /* MACRO */
+    ENGI_ELEM,                   /* ELEM */
+    ENGI_RINGS,                  /* RINGS */
+    ENGI_BEADS,                  /* BEADS */
+    ENGI_PLAITS,                 /* PLAITS */
+    9,                           /* PHYS */
+    /* Family 5: Samples, Granular, Vocal, Drone & Noise (8) */
+    4,                           /* SAMPLE */
+    14,                          /* ADPCM */
+    13,                          /* SLICE */
+    8,                           /* GRAIN */
+    ENGI_STRETCH,                /* STRETCH */
+    5,                           /* VOICE */
+    ENGI_DRONE,                  /* DRONE */
+    11,                          /* NOISE */
+    /* Family 6: Drums & Percussion (3) */
+    10,                          /* DRUM */
+    ENGI_DRUMX,                  /* DRUM-X */
+    ENGI_HEX,                    /* HEX */
+#else
     0,                           /* ANALOG */
     12,                          /* FM6 */
 #if FELUCCA_FM4
@@ -202,13 +272,6 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
 #if FELUCCA_ADPCM
     14,                          /* ADPCM (1.8): after the 13 classic Felucca engines */
 #endif
-#if FELUCCA_UNLEASHED
-    ENGI_VPS, ENGI_STRINGS, ENGI_WSEQ, ENGI_CS80, ENGI_DRONE, ENGI_SUPER,
-    ENGI_TERRAIN, ENGI_VECTOR, ENGI_SID, ENGI_PROPHET,
-    ENGI_PLAITS, ENGI_JUNO, ENGI_CZ, ENGI_ACID,
-    ENGI_WAVE, ENGI_STRETCH, ENGI_TONE, ENGI_P5, ENGI_ADDTV, ENGI_DRUMX,
-    ENGI_PRISM, ENGI_ELEM, ENGI_RINGS, ENGI_MACRO, ENGI_BEADS, ENGI_HEX,
-    ENGI_SEM, ENGI_HADES, ENGI_ENSEMBLE,
 #endif
 };
 

@@ -247,6 +247,7 @@ static uint32_t delay_samples(void)
 #if FELUCCA_UNLEASHED
 #include "unleashed/fx_master_ul.c"
 #include "unleashed/rev_ul.c"
+#include "unleashed/caravel/afterburner_crv.c"
 #endif
 
 /* ROOM (G_RTYPE 0): 4 damped combs + 2 allpasses (Freeverb-like, mono), added to out */
@@ -634,6 +635,13 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
     rt = rt == 1 || rt == 2 ? rt : 0;
 #endif
     hl.side = 0;
+#if FELUCCA_UNLEASHED
+    afb_ensure_defaults();
+    if ((afb_cfg.on && afb_cfg.amt) || afb.active) {
+        for (i = 0; i < n; i++)
+            afb_pre[i] = wet[i];
+    }
+#endif
     if (rt != fx.rtype)
         rev_switch(rev_in, wet, n, rt);
 #if FELUCCA_UNLEASHED
@@ -648,6 +656,17 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
         rev_spring(rev_in, wet, n);
     else
         rev_room(rev_in, wet, n);
+#if FELUCCA_UNLEASHED
+    if ((afb_cfg.on && afb_cfg.amt) || afb.active || afb.clearing) {
+        uint8_t had_side = hl.side;
+        if (!had_side && ((afb_cfg.on && afb_cfg.amt) || afb.active)) {
+            for (i = 0; i < n; i++)
+                rev_side[i] = 0;
+            hl.side = 1;
+        }
+        afb_process(wet, rev_side, afb_pre, n, had_side);
+    }
+#endif
 }
 
 /* after the buses: HALL's stereo difference to the left and from the right of the dry mix (the wet bus adds the
@@ -842,6 +861,7 @@ static __attribute__((noinline)) void ins_swept(ins_t *s, const track_t *t, int3
 
 #if FELUCCA_UNLEASHED
 #include "unleashed/fx_ins_ul.c"
+#include "unleashed/caravel/track_filt_crv.c"
 #endif
 
 /* the INSERT at rest at once (mix_part: TYPE turned OFF while the part was silent, its fade never ran) */
@@ -929,6 +949,10 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
     if (t->p[P_ITYPE] | t->ins_run)
         track_insert(t, b, n);                          /* (the mono sum, as DIST) */
     slicer_track_sd(t, b, d, n);
+#if FELUCCA_UNLEASHED
+    if (crv_filt[(uint32_t)(t - trk) % NTRK] || crv_tf[(uint32_t)(t - trk) % NTRK].mode)
+        crv_track_filter(t, b, d, n);
+#endif
     if ((pf.mute >> (t - trk)) & 1u)
         perf_mute_sd((uint32_t)(t - trk), b, d, n);
     for (i = 0; i < n; i++) {
@@ -968,6 +992,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
                                              250, 220, 210, 260,             /* PLAITS JUNO CZ ACID */
                                              210, 240, 150, 280, 160, 120,   /* WAVE STRETCH TONE P5 REV4 ADDTV DRUM-X */
                                              250, 280, 300, 190, 260, 130,   /* PRISM ELEM RINGS MACRO BEADS HEX */
+                                             175, 165, 210,                  /* SEM HADES ENSEMB */
 #endif
 };
 #endif
@@ -996,6 +1021,10 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
         slicer_track(t, 0, n);                          /* (the SLICER's step clock runs on) */
         if (t->ins_run && !t->p[P_ITYPE])
             ins_rest(t);                                /* TYPE OFF while silent: no fade-out left for the next note */
+#if FELUCCA_UNLEASHED
+        if (crv_tf[(uint32_t)(t - trk) % NTRK].mode && !crv_filt[(uint32_t)(t - trk) % NTRK])
+            crv_tf_rest((uint32_t)(t - trk) % NTRK);
+#endif
         if (MOD(t).on)
             mod_end(t);
         return;
@@ -1013,6 +1042,10 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
         if (t->p[P_ITYPE] | t->ins_run)
             track_insert(t, b, n);                      /* the INSERT (1.5): off, nothing */
         slicer_track(t, b, n);                          /* slicer.c: before the level, pan and sends */
+#if FELUCCA_UNLEASHED
+        if (crv_filt[(uint32_t)(t - trk) % NTRK] || crv_tf[(uint32_t)(t - trk) % NTRK].mode)
+            crv_track_filter(t, b, 0, n);
+#endif
         if ((pf.mute >> (t - trk)) & 1u)
             perf_mute((uint32_t)(t - trk), b, n);       /* perform.c: a black key in the FX layer */
 #if FELUCCA_UNLEASHED
@@ -1049,6 +1082,15 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
             if (t->engine == ENGI_DRONE && drone_st[pk_i].sd) {
                 for (i = 0; i < n; i++) {
                     int32_t y = ((drone_st[pk_i].side[i] >> 2) * lvl) >> 10;
+                    SM(l)[i] += (y * gl) >> 12;
+                    SM(r)[i] -= (y * gr) >> 12;
+                }
+            }
+            if (t->engine == ENGI_ENSEMBLE && ens_sd[pk_i]) {
+                for (i = 0; i < n; i++) {
+                    int32_t y = ((ens_side[pk_i][i] >> 2) * lvl) >> 10;
+                    if (ul_duck_gain < 32768)
+                        y = mulq15(y, ul_duck_gain);
                     SM(l)[i] += (y * gl) >> 12;
                     SM(r)[i] -= (y * gr) >> 12;
                 }
@@ -1170,6 +1212,7 @@ static void mix_block(int32_t *out, uint32_t n)
         send_c[i] = send_d[i] = send_r[i] = mix_l[i] = mix_r[i] = 0;
     events_block(n);
 #if FELUCCA_UNLEASHED
+    ens_blocks++;
     qgp_block(n);
     ul_duck_block(n);
 #endif

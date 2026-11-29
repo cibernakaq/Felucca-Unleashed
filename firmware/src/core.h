@@ -45,7 +45,7 @@
 #if FELUCCA_UNLEASHED && !FELUCCA_ADPCM
 #error "FELUCCA_UNLEASHED needs FELUCCA_ADPCM (Unleashed engines start at index 15, after ADPCM)"
 #endif
-#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 26 : 0)
+#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 29 : 0)
 #define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + UNLEASHED_NENG)
 #define ENGI_ADPCM   14u
 #define ENGI_VPS     15u
@@ -72,8 +72,11 @@
 #define ENGI_ELEM    36u
 #define ENGI_RINGS   37u
 #define ENGI_MACRO   38u
-#define ENGI_BEADS   39u
-#define ENGI_HEX     40u
+#define ENGI_BEADS    39u
+#define ENGI_HEX      40u
+#define ENGI_SEM      41u
+#define ENGI_HADES    42u
+#define ENGI_ENSEMBLE 43u
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */
 #define NENG_SHOWN (NENGINES - !FELUCCA_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
                                                 * in the display order of engines.c ENGINE_ORDER */
@@ -87,7 +90,7 @@
 enum {                          /* per-track parameters */
     P_LEVEL,
     P_ATK, P_DEC, P_SUS, P_REL,
-    P_ED_FLT, P_ED_PIT, P_ED_SHP, P_ED_FX,     /* P_ED_FX: unused, kept for the formats / protocol */
+    P_ED_FLT, P_ED_PIT, P_ED_SHP, P_ED_FX,     /* P_ED_FX: unused in stock Felucca; reused as P_LATCH in Unleashed */
     P_LRATE, P_LWAVE, P_LPHASE, P_LFADE,
     P_LD_PIT, P_LD_FLT, P_LD_SHP, P_LD_AMP,
     P_AMODE, P_ARATE, P_AOCT, P_AGATE,
@@ -118,6 +121,9 @@ enum {                          /* per-track parameters */
     P_E0, P_E1, P_E2, P_E3, P_E4, P_E5, P_E6, P_E7,
     P_COUNT
 };
+#if FELUCCA_UNLEASHED
+#define P_LATCH P_ED_FX
+#endif
 
 enum {                          /* global parameters */
     G_BPM, G_SWING, G_CLOCK, G_TUNE,

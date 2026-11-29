@@ -9,7 +9,11 @@ static const uint8_t LSYNC_DIV[11] = {0, 9, 8, 7, 6, 0, 1, 4, 2, 5, 3};
 static const char *const N_LTRIG[] = {"NOTE", "FREE"};
 static const char *const N_LPOL[] = {"BI", "UNI"};
 static const char *const N_AMODE[] = {"OFF", "UP", "DN", "UPDN", "RND", "ORD", "REPEAT",   /* (append-only: seq.c AM_*) */
-                                       "DNUP", "UP+8", "CONV", "DIVG", "PINKY", "THUMB", "WALK", "CHORD"};
+                                       "DNUP", "UP+8", "CONV", "DIVG", "PINKY", "THUMB", "WALK", "CHORD"
+#if FELUCCA_UNLEASHED
+                                       , "TURING"
+#endif
+};
 static const char *const N_DIV[] = {"1/4", "1/8", "1/16", "1/32", "8T", "16T", "1/2", "1/1", "2BAR", "4BAR"};
 /* the delay's TIME (G_DTIME): N_DIV's ten (their values kept), then 1.5.1's dotted ones appended (stored values:
  * append-only). A list of its own: ARP RATE, SEQ DIV and LFO SYNC keep N_DIV's ten (fx.c delay_samples) */
@@ -40,6 +44,9 @@ static uint32_t esync_idx(int32_t v) { return (uint32_t)(v & 127) * ESYNC_N >> 7
 static const char *const N_QUANT[] = {"OFF", "SNAP", "WHITE", "SEQ", "SEQ+T"};
 /* chord keys (chord.c): OFF, the diatonic triad / seventh of the track's ROOT and SCALE on the key, fixed shapes */
 static const char *const N_CHRD[] = {"OFF", "DIA3", "DIA7", "MAJ", "MIN", "DOM7", "MAJ7", "MIN7", "SUS4", "POW"};
+#if FELUCCA_UNLEASHED
+static const char *const N_LATCH[] = {"OFF", "NEW", "STACK"};
+#endif
 static const char *const N_VOIC[] = {"CLOSE", "OPEN", "INV1", "INV2", "+OCT"};   /* VC_CLOSE .. VC_BASS */
 static const char *const N_VOICE[] = {"POLY", "MONO", "LEG", "UNI"};   /* V_POLY .. V_UNISON */
 static const char *const N_GLMODE[] = {"RATE", "TIME"};
@@ -91,7 +98,11 @@ static const char *const N_IRATE[] = {"689", "919", "1.1k", "1.4k", "1.8k", "2.2
 /* modulation matrix (mod.c): sources, destinations (E1..E8 = P_E0..P_E7: shown with the engine's labels).
  * Append-only (stored values keep their meaning): S&H SLEW and DEPTH (#132) came after EXPR and E8; VEL and TIME
  * (1.5.6, #213: at the note) after DEPTH */
-static const char *const N_MSRC[] = {"OFF", "LFO", "ENV", "VEL", "KEY", "RAND", "MODW", "AT", "EXPR", "S&H", "SLEW"};
+static const char *const N_MSRC[] = {"OFF", "LFO", "ENV", "VEL", "KEY", "RAND", "MODW", "AT", "EXPR", "S&H", "SLEW"
+#if FELUCCA_UNLEASHED
+                                     , "LFO2", "S&H2", "SLEW2"
+#endif
+};
 static const char *const N_MDST[] = {"OFF", "PITCH", "CUT", "SHP", "AMP", "PAN", "DIST", "CHO", "DLY", "REV", "RATE",
                                      "VIB", "E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8", "DEPTH", "VEL", "TIME"};
 /* 1.8: AFTERTOUCH SENS, the keys' pressure (keytouch.c): OFF (the keys send none; the routing still takes MIDI's), 1 the
@@ -111,6 +122,7 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "PLAITS", "JUNO", "CZ", "ACID",
                                              "WAVE", "STRETCH", "TONE", "P5 REV4", "ADDTV", "DRUM-X",
                                              "PRISM", "ELEM", "RINGS", "MACRO", "BEADS", "HEX",
+                                             "SEM", "HADES", "ENSEMB",
 #endif
 };
 
@@ -127,7 +139,11 @@ static const param_desc_t TP[P_COUNT] = {
     [P_ED_FLT] = PD("FLT", F_BIPCT, -64, 63, 0),
     [P_ED_PIT] = PD("PIT", F_BIPCT, -64, 63, 0),
     [P_ED_SHP] = PD("SHP", F_BIPCT, -64, 63, 0),
+#if FELUCCA_UNLEASHED
+    [P_LATCH] = PE("LATCH", N_LATCH, 0),
+#else
     [P_ED_FX] = PD("FX", F_BIPCT, -64, 63, 0),
+#endif
     [P_LRATE] = PD("RATE", F_LFOHZ, 0, 127, 60),
     [P_LWAVE] = PE("WAVE", N_LWAVE, 0),
     [P_LPHASE] = PD("PHS", F_INT, 0, 127, 0),
@@ -543,7 +559,8 @@ enum { SC_TRACK, SC_GLOBAL, SC_ENGINE, SC_STEP, SC_TRK };   /* SC_TRK: the TRACK
 enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_BROWSE, GR_SLOTS, GR_USER, GR_TRK,
        GR_SLCR, GR_MOD, GR_PATS, GR_SONG, GR_TOOLS, GR_CHORD, GR_SLICES, GR_EVENTS,
        GR_FMOP, GR_FMOP2, GR_FMENV, GR_INS,
-       GR_P5OSC, GR_P5FLT, GR_P5ENV, GR_P5MOD, GR_QGDLY, GR_MIFX, GR_GEN, GR_GEN2 };   /* (GR_P5*: ui_p5.c; GR_QGDLY: FX > DLY 2; GR_MIFX: FX > MI FX; GR_GEN*: SEQ > GEN) */
+       GR_P5OSC, GR_P5FLT, GR_P5ENV, GR_P5MOD, GR_QGDLY, GR_MIFX, GR_GEN, GR_GEN2, GR_AFTER,
+       GR_LFO2A, GR_LFO2B, GR_CEXT, GR_CAP };   /* (Lote 14: LFO 2A/2B, SCL > EXT, SEQ > CAPTURE) */
 
 typedef struct {
     const char *title;
@@ -559,6 +576,10 @@ static const page_t PAGES[] = {
     {"LFO 2", FAM_LFO, SC_TRACK, GR_LFO, {P_LSYNC, P_LTRIG, P_LPOL, 0xFF}},   /* 1.2: SYNC TRIG POL */
     {"LFO DEST", FAM_LFO, SC_TRACK, GR_NONE, {P_LD_PIT, P_LD_FLT, P_LD_SHP, P_LD_AMP}},
     {"MOD", FAM_LFO, SC_TRACK, GR_MOD, {0xFF, P_M1SRC, P_M1DST, P_M1AMT}},   /* KNOB 1: the slot (mod_ui_slot) */
+#if FELUCCA_UNLEASHED
+    {"LFO 2A", FAM_LFO, SC_TRACK, GR_LFO2A, {0xFF, 0xFF, 0xFF, 0xFF}},       /* Independent LFO 2: RATE WAVE PHS FADE */
+    {"LFO 2B", FAM_LFO, SC_TRACK, GR_LFO2B, {0xFF, 0xFF, 0xFF, 0xFF}},       /* Independent LFO 2: SYNC TRIG POL -- */
+#endif
     {"FX", FAM_FX, SC_TRACK, GR_FX, {P_DIST, P_CHOR, P_DLY, P_REV}},
     {"SLICER", FAM_FX, SC_TRACK, GR_SLCR, {P_SLCR, P_SLPAT, P_SLRATE, P_SLDEPTH}},
     {"INSERT", FAM_FX, SC_TRACK, GR_INS, {P_ITYPE, P_IA, P_IB, P_IC}},   /* 1.5: the track's INSERT (fx.c) */
@@ -572,9 +593,15 @@ static const page_t PAGES[] = {
 #if FELUCCA_UNLEASHED
     {"MASTER", FAM_FX, SC_GLOBAL, GR_NONE, {G_DRLVL, G_DRREV, 0xFF, 0xFF}},
     {"MI FX", FAM_FX, SC_GLOBAL, GR_MIFX, {0xFF, 0xFF, 0xFF, 0xFF}},     /* PITCH DENS POS FREZ (fx_mi.c) */
+    {"AFTER", FAM_FX, SC_GLOBAL, GR_AFTER, {0xFF, 0xFF, 0xFF, 0xFF}},    /* AFTERBURNER post-rev 10..60s (afterburner_crv.c) */
 #endif
     {"SCL", FAM_SCL, SC_TRACK, GR_SCALE, {P_ROOT, P_SCALE, P_QUANT, P_TRANS}},
+#if FELUCCA_UNLEASHED
+    {"CHORD", FAM_SCL, SC_TRACK, GR_CHORD, {P_CHRD, P_VOIC, P_LATCH, 0xFF}}, /* SCL again: chords + LATCH (Caravel) */
+    {"EXT", FAM_SCL, SC_TRACK, GR_CEXT, {0xFF, 0xFF, 0xFF, 0xFF}},           /* Live CHORD EXT detector (chord_ext_crv.c) */
+#else
     {"CHORD", FAM_SCL, SC_TRACK, GR_CHORD, {P_CHRD, P_VOIC, 0xFF, 0xFF}},   /* SCL again: the chord keys (chord.c) */
+#endif
     {"EDIT 1", FAM_EDIT, SC_ENGINE, GR_NONE, {P_E0, P_E1, P_E2, P_E3}},
     {"EDIT 2", FAM_EDIT, SC_ENGINE, GR_NONE, {P_E4, P_E5, P_E6, P_E7}},
     {"FILTER", FAM_EDIT, SC_TRACK, GR_NONE, {P_FTYPE, P_E4, P_E5, P_E7}},   /* ANALOG only (1.5, #104): TYPE CUT RES KTR */
@@ -618,6 +645,7 @@ static const page_t PAGES[] = {
 #if FELUCCA_UNLEASHED
     {"GEN", FAM_SEQ, SC_TRACK, GR_GEN, {0xFF, 0xFF, 0xFF, 0xFF}},            /* GRIDS / MARBL / TB3PO / HARM (ui_gen.c) */
     {"GEN 2", FAM_SEQ, SC_TRACK, GR_GEN2, {0xFF, 0xFF, 0xFF, 0xFF}},         /* CHAOS/STEPS/SLIDE/OCT + APPLY GO */
+    {"CAPTURE", FAM_SEQ, SC_TRACK, GR_CAP, {0xFF, 0xFF, 0xFF, 0xFF}},        /* Retrospective MIDI looper (capture_crv.c) */
 #endif
     /* HOME's pages (1.2): HOME tapped on HOME the MIXER (up to 1.1.5 GLO's; LEVEL PAN REV MUTE), again CLOCK (up to 1.1.5
      * GLO > GLOBAL; its TUNE is MENU > AUDIO's now), again HOME (ui.c home_tap) */

@@ -1,6 +1,6 @@
-# Felucca Unleashed — User Manual (`v0.6`)
+# Felucca Unleashed — User Manual (`v0.7`)
 
-> **Target Platform:** Felucca Unleashed (`v0.6`) is a **fantasy custom firmware** based on **Felucca 1.8.4**. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 on powerful Android tablets and smartphones**.
+> **Target Platform:** Felucca Unleashed (`v0.7`) is a **fantasy custom firmware** based on **Felucca 1.8.4**. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 on powerful Android tablets and smartphones**.
 
 ---
 
@@ -20,13 +20,14 @@
 
 ## 1. Getting Started on Remote FM-1
 
-1. Download the latest `felucca_unleashed-0.6.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **Remote FM-1** and import `felucca_unleashed-0.6.rfm1`.
+1. Download the latest `felucca_unleashed-0.7.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **Remote FM-1** and import `felucca_unleashed-0.7.rfm1`.
 3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)** plus all Unleashed pages:
    - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `HOME`**.
-   - **`FX` cycle:** tap `FX` repeatedly to step through **`FX` → `SLICER` → `INSERT` → `INSERT 2` → `DLY` → `DLY 2` → `REVERB` → `CHORUS` → `MASTER` → `MI FX`**.
+   - **`FX` cycle:** tap `FX` repeatedly to step through **`FX` → `SLICER` → `INSERT` → `INSERT 2` (`MIX` + DJ `FILT`) → `DLY` → `DLY 2` → `REVERB` → `CHORUS` → `MASTER` → `MI FX` → `AFTER`**.
    - **`SEQ` cycle:** tap `SEQ` repeatedly to step through **`STEP` → `DETAIL` → `AUTOMATION` → `GEN` → `GEN 2`**.
-   - **`SAVE` cycle:** tap `SAVE` twice (`USER` → **`PRESETS`**) to browse all **40 engines** and their factory presets.
+   - **`SCL` cycle:** tap `SCL` for **`SCL`** → **`CHORD`** (`CHRD`, `VOIC`, **`LATCH`** `OFF`/`NEW`/`STACK`).
+   - **`SAVE` cycle:** tap `SAVE` twice (`USER` → **`PRESETS`**) to browse all **43 engines** and their factory presets.
    - **`EDIT` cycle:** tap `EDIT` to access **`EDIT 1`**, **`EDIT 2`**, engine-specific pages (e.g., `FILTER`, `LANES` on `DRUM`/`DRUM-X`/`HEX`, `SLICES`, `OPERATOR`, or **`P5 OSC` / `P5 FLT` / `P5 ENV` / `P5 MOD`** on `P5 REV4`), and **`VOICE` / `VOICE 2` / `VOICE 3`**.
 
 > **Performance Tip:** Because Felucca Unleashed runs inside `wasm3` with up to 32 simultaneous voices, 4-timbral layering, and stereo algorithmic reverbs, flagship Android devices (such as Snapdragon 8 Elite / 8-series tablets and phones) are strongly recommended.
@@ -46,8 +47,8 @@ When a track's `VOICE` mode (`EDIT → VOICE → VOICE`) is set to **`UNISON`**,
 
 | Polyphony Cap | Engines | Notes |
 | --- | --- | --- |
-| **32 voices** | `ANALOG`, `PHASE`, `LOFI`, `SAMPLE`, `TRIO`, `WHEEL`, `NOISE`, `SLICE`, `ADPCM`, `VPS`, `STRINGS`, `WSEQ`, `SUPER`, `TERRAIN`, `VECTOR`, `CZ`, `WAVE`, `TONE`, **`ADDTV`** | Full shared pool available on a single track or spread across tracks. `SUPER` relaxes its saw-copy throttling to `> 12` / `> 20` active voices. |
-| **16 voices** | `FM6`, `VOICE`, `CS80`, `JUNO`, `PROPHET`, **`P5 REV4`** | Plenty of headroom for two-handed chords with long sustain/release tails. `P5 REV4` runs full 2× oversampled SSI & Curtis filters on all 16 voices. |
+| **32 voices** | `ANALOG`, `PHASE`, `LOFI`, `SAMPLE`, `TRIO`, `WHEEL`, `NOISE`, `SLICE`, `ADPCM`, `VPS`, `STRINGS`, `WSEQ`, `SUPER`, `TERRAIN`, `VECTOR`, `CZ`, `WAVE`, `TONE`, **`ADDTV`**, **`SEM`**, **`HADES`** | Full shared pool available on a single track or spread across tracks. |
+| **16 voices** | `FM6`, `VOICE`, `CS80`, `JUNO`, `PROPHET`, **`P5 REV4`**, **`ENSEMB`** | Plenty of headroom for two-handed chords with long sustain/release tails. `ENSEMB` includes a built-in 6-tap stereo ensemble. |
 | **12 voices** | `PLAITS`, `SID`, **`PRISM`**, **`MACRO`** | `PRISM` runs 8–12 voices across all 24 MI Plaits models (including `6OP A/B/C`, `STRMC`, `SPECH`, `PARTC`); `MACRO` runs 12 voices across all 48 MI Braids shapes at 2× oversampling. |
 | **8 voices** | `GRAIN` (24 grains), `STRETCH`, **`ELEM`**, **`BEADS`**, `DRUM`, **`DRUM-X`** & **`HEX`** (8 GM lanes) | `ELEM` runs 8 polyphonic voices on all 5 MI Elements models; `BEADS` runs 8 polyphonic wavetable granular voices + stereo reverb; `DRUM`/`DRUM-X`/`HEX` provide 8 dedicated GM lanes each. |
 | **6 voices** | `PHYS` | Each physical-model voice holds full delay-line resonators (`MODAL`, `STRNG`, `MEMB`, `SYMP`). |
@@ -128,6 +129,8 @@ All channel performance messages automatically broadcast to every track owned by
 | **`PRISM`** | `TIMB` (`E3`) | `MRPH` (`E4`) | **`ELEM`** | `BRIT` (`E3`) | `DAMP` (`E4`) |
 | **`RINGS`** | `BRIT` (`E3`) | `DAMP` (`E4`) | **`MACRO`** | `TIMB` (`E2`) | `COLR` (`E3`) |
 | **`BEADS`** | `CUT` (`E7`) | `GRN` (`E3`) | **`HEX`** | `CUT` (`E4`) | `RES` (`E5`) |
+| **`SEM`** | `CUT` (`E5`) | `RES` (`E6`) | **`HADES`** | `CUT` (`E5`) | `RES` (`E6`) |
+| **`ENSEMB`** | `TONE` (`E3`) | `MORPH` (`E2`) | | | |
 
 ---
 
@@ -164,6 +167,9 @@ Browse engines via **`SAVE` → `PRESETS`** (or turn Knob 1 / `PRESETS` on the b
 | **`MACRO`** | 12 | `SHAP`, `TIMB`, `COLR`, `ENV` | `CUT`, `RES`, `DRV`, `SUB` | Complete **48-shape Mutable Instruments Braids** (`MacroOscillator` C++ at 2× oversampling `88.2 kHz → 44.1 kHz`, concert-pitch calibrated to 0.01% error): `CSAW`, `MRPH`, `COMB`, `TOY`, `ZLPF..ZHPF`, `VOSM`, `VOWL`, `VFOF`, `PLUK`, `BOWD`, `BLOW`, `FLUT`, `BELL`, `WMAP`, `WLIN`, `WTx4`, `TWNQ`, `CLKN`, `CLOU`, `QPSK`, `?`, etc., with post-SVF, drive, sub, and 24 presets. |
 | **`BEADS`** | 8 | `BANK`, `WAVE`, `GRN`, `DENS` | `SIZE`, `QUAL`, `CUT`, `VERB` | Hidden **Mutable Instruments Beads Wavetable Granular Synth** unlocked to **8 polyphonic voices**: all **12 wavetable banks** (`B01..B12`), continuous wavetable + granular wavetable cloud, **4 bit-depth qualities** (`4BIT`, `16+6`, `7BIT`, `16BT`), per-voice post-SVF (CC74), built-in Beads stereo reverb, and 16 presets. |
 | **`HEX`** | 8 | `KIT`, `TUNE`, `DECY`, `CUT` | `RES`, `DRV`, `CRSH`, `SNAP` | **8-lane digital drum synthesizer** built on Erica Synths LXR-02 open-source voice DSP (adapted via KARMA; GPL-3.0-only): 5 curated kits (`BOOM`, `ACID`, `METL`, `GLCH`, `ROOM`), 8 factory presets, FM/snare/clap/cymbal/hat synthesis + transient click generators (`SNAP`), per-voice multi-mode SVF (`CUT`/`RES`), distortion (`DRV`), sample-rate decimation (`CRSH`), closed-hat → open-hat choke, kick sidechain ducking, `EDIT > LANES`, and automatic `LYR ALL` skip. |
+| **`SEM`** | 32 | `OSC1`, `OSC2`, `DTN`, `MIX` | `CUT`, `RES`, `STATE`, `VINT` | **Caravel Oberheim SEM** virtual-analogue synth: 2 BLEP oscillators (`SAW`/`PULSE`/`TRI`/`PWM`), per-voice vintage drift (`VINT`), and 2-pole TPT SVF with continuous **`STATE`** morph (`LP → Notch → HP`), 8 presets. |
+| **`HADES`** | 32 | `WAVE`, `PW`, `SUB1`, `SUB2` | `CUT`, `RES`, `DRV`, `BODY` | **Caravel Dreadbox Hades** bass/lead synth: morphable Saw/Pulse oscillator, two exact phase-divider sub-oscillators (`-1` & `-2` oct), 3-pole `18 dB/oct` resonant LP filter, `120 Hz` `BODY` bass shelf, soft `DRV`, 8 presets. |
+| **`ENSEMB`** | 16 | `REG`, `MORPH`, `TONE`, `DRIFT` | `ENS`, `RATE`, `TEXT`, `MIX` | **Caravel String/Choir/Dark Ensemble** synth: 3 registers (`16'`/`8'`/`4'`), continuous `MORPH` (`STRINGS → CHOIR → DARK`), built-in **6-tap stereo ensemble** (`3 L + 3 R` taps), and 14 presets. |
 
 ### 5.1 Deep Dive: `P5 REV4` Engine, Deep-Edit Pages & Raw SysEx
 
@@ -263,6 +269,9 @@ Select the global reverb / granular processor with **Knob 1 (`TYPE`)** on `FX �
   - **`BDS:VN`** — *Mutable Instruments Beads (`Vintage Digital`):* 12-bit crisp 8 s digital granular/delay processor with reverb.
   - **`BDS:DG`** — *Mutable Instruments Beads (`Digital`):* 16-bit full-fidelity 4 s stereo granular processor + studio reverb (set `SIZE = 127` on `REVERB` to unlock **Beads Delay Mode**!).
 - **Deep Controls (`FX → MI FX`):** Tap `FX` past `MASTER` to open **`MI FX`** for real-time control of Clouds & Beads: **`PITCH`** (`-24..+24 st`), **`DENS`** (`0..100%`, bipolar regular/random cloud in Beads), **`POS`** (`0..100%`, quadratic time curve for immediate grains), and **`FREZ`** (`OFF`/`ON` live buffer freeze).
+- **`AFTERBURNER` (`FX → AFTER`):** Tap `FX` once past `MI FX` (11th FX tap) to enable Caravel's **post-reverb 4-line 32-bit FDN** (`ON`, `TIME 10..60 s`, `AMT`, `DAMP`) that stretches **only the wet reverb tail** into a lush 10–60 s ambient halo above any reverb model (bit-identical bypass when `OFF`).
+- **Bipolar Per-Track DJ Filter (`FX → INSERT 2`, Knob 4 `FILT`):** Sweeps smoothly from `100% LP` (`-64`) through `OFF` (`0`, bit-identical bypass) to `100% HP` (`+63`) per track without using the `INSERT` slot.
+- **Per-Track `LATCH` (`SCL → CHORD`, Knob 3) & `ARP TURING` (`ARP → MODE`):** `LATCH` (`OFF` / `NEW` / `STACK`) holds notes or stacked chords per track (released cleanly on `STOP` or `LATCH → OFF`); `ARP` mode **`TURING`** adds a 16-bit shift-register melody generator over held notes.
 
 ### Advanced Stereo / Grain Delay (`FX → DLY 2`)
 Tap `FX` once past `DLY` to open **`FX → DLY 2`** (packed into `G_MIDI` without changing `G_COUNT = 27`; when set to `STD / 0 / 0 / 0`, output is 100% bit-identical to stock Felucca delay):
@@ -313,7 +322,32 @@ Tap **`SEQ`** past `AUTOMATION` (`STEP → DETAIL → AUTOMATION → GEN → GEN
 
 ---
 
-## 9. Intact Felucca 1.8.4 Core & Resources
+## 9. Caravel Modulation, Live Harmony & Capture Suite (`v0.8`)
+
+### Independent Per-Track `LFO 2` (`LFO → LFO 2A` & `LFO → LFO 2B`)
+Tap **`LFO`** past `MOD` (`LFO → LFO 2 → LFO DEST → MOD → LFO 2A → LFO 2B`) to configure an **independent second LFO per track** with its own xorshift32 RNG (never disturbing LFO 1 or stock renders):
+- **`LFO 2A`:** `RATE` (free Hz), `WAVE` (`SIN`/`TRI`/`SAW`/`SQR`/`S&H`), `PHS` (start phase `0..127`), `FADE` (fade-in time).
+- **`LFO 2B`:** `SYNC` (`OFF`, `4BAR..1/32`), `TRIG` (`NOTE`/`FREE`), `POL` (`BI`/`UNI`).
+- **3 New Modulation Matrix Sources (`LFO → MOD`):** **`LFO2`**, **`S&H2`**, and **`SLEW2`** can be routed to any destination (`PITCH`, `CUT`, `SHP`, `AMP`, `PAN`, `DIST..REV`, `E1..E8`, `DEPTH`, `VEL`, `TIME`).
+
+### Live `CHORD EXT` Detector (`SCL → EXT`)
+Tap **`SEL`** (`SCL`) twice past `SCL` (`SCL → CHORD → EXT`) to turn any melodic track into an automatic harmonic companion that analyzes physically held chords on another track (`T1..T4`) in real time:
+- **`SRC`** (`OFF`, `T1..T4`): Source track to listen to.
+- **`EXT`** (`7`, `7+9`, `7+9+13`): Extension notes to generate — automatically picks a **minor 7th** over minor/diminished chords and a **major 7th** over major chords, plus 9th and 13th tensions.
+- **`OCT`** (`-2..+2`): Octave offset for the generated extensions.
+- **`MODE`** (`AUTO` / `KEY`): `AUTO` triggers automatically as soon as a chord is held on `SRC`; `KEY` gates extensions only while a key is held on the follower track. Releases cleanly on source note-off, `SRC → OFF`, or `STOP`.
+
+### Retrospective MIDI `CAPTURE` Looper (`SEQ → CAPTURE`)
+Tap **`SEQ`** past `GEN 2` (`STEP → DETAIL → AUTOMATION → GEN → GEN 2 → CAPTURE`) to capture live playing retrospectively at **`1/4096`-bar resolution** without ever arming `REC` beforehand:
+- **`LEN`** (`1`, `2`, `4`, `8`, `16`, `32 BAR`): Retrospective capture window.
+- **`QUANT`** (`OFF`, `1/16`, `1/8`, `1/4`, `1/2`, `1/1`): Non-destructive playback quantization (preserves original captured note timing & note durations).
+- **`LOOP`** (`EMPTY` / `PLAY` / `PAUSE`): Turn **clockwise** to capture the last `LEN` bars (or overdub new live playing into an active loop); turn **counter-clockwise** to toggle `PLAY`/`PAUSE` (releasing all sounding loop notes cleanly).
+- **`WIPE`** (`GO`): Clears the track's captured loop cleanly.
+- **Editor SysEx `ED_CRV` (cmd `99`):** Controls and inspects `AFTERBURNER` (`ops 0..1`), DJ `FILT` (`ops 2..3`), `LFO 2` (`ops 4..5`), `CHORD EXT` (`ops 6..7`), and `CAPTURE` (`ops 8..9`).
+
+---
+
+## 10. Intact Felucca 1.8.4 Core & Resources
 
 Everything from upstream Felucca 1.8.4 remains intact and works the same way:
 - **64-step polymetric sequencer** per track (independent `LEN`, `DIV`, `SWING`, `GATE`, `RATCH`, `CHANCE`, step `CONDITION` `a:b` / `FILL`, `NUDGE`, `SLIDE`, `TIE`, live recording, step preview, and motion automation).

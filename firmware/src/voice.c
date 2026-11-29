@@ -64,6 +64,9 @@ static __attribute__((noinline)) uint32_t lfo_sync_inc(const track_t *t)   /* (n
     r = 0xFFFFFFFFu % cyc;
     return q * CTL + (r * CTL + CTL) / cyc;
 }
+#if FELUCCA_UNLEASHED
+#include "unleashed/caravel/lfo2_crv.c"
+#endif
 
 #if FELUCCA_CPU2
 /* the LFO's block, in two: its phase on the part's own core, in track_render (at the RATE the matrix may have moved,
@@ -89,6 +92,9 @@ static void track_lfo_end(track_t *t)
         int32_t step = (int32_t)(ENV_LIN[t->p[P_LFADE] & 127] >> 9);
         t->lfo_fade = t->p[P_LFADE] ? clamp(t->lfo_fade + (step ? step : 1), 0, 32767) : 32767;
     }
+#if FELUCCA_UNLEASHED
+    lfo2_tick((uint32_t)(t - trk));
+#endif
 }
 static void track_lfo_tick(track_t *t)                  /* (both at once: the tests) */
 {
@@ -111,6 +117,9 @@ static void track_lfo_tick(track_t *t)                  /* (one core: the whole 
         int32_t step = (int32_t)(ENV_LIN[t->p[P_LFADE] & 127] >> 9);
         t->lfo_fade = t->p[P_LFADE] ? clamp(t->lfo_fade + (step ? step : 1), 0, 32767) : 32767;
     }
+#if FELUCCA_UNLEASHED
+    lfo2_tick((uint32_t)(t - trk));
+#endif
 }
 #endif
 
@@ -451,6 +460,9 @@ static void trk_note_on(track_t *t, uint32_t note, uint32_t vel)
         if (!t->p[P_LTRIG])
             t->lfo_ph = (uint32_t)t->p[P_LPHASE] << 25;
         t->lfo_fade = 0;
+#if FELUCCA_UNLEASHED
+        lfo2_retrig((uint32_t)(t - trk));
+#endif
     }
     if (mode == V_POLY) {
         voice_t *v = voice_alloc(t, note);

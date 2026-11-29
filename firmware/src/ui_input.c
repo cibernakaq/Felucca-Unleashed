@@ -1105,6 +1105,26 @@ static void edit_param(uint32_t slot, int32_t steps)
         mifxu_knob(slot, steps);
         return;
     }
+    if (pg->graph == GR_AFTER) {                         /* FX > AFTER: AFTERBURNER (ui_crv.c) */
+        afbu_knob(slot, steps);
+        return;
+    }
+    if (pg->graph == GR_LFO2A || pg->graph == GR_LFO2B) { /* LFO > LFO 2A / 2B (ui_crv.c) */
+        lfo2u_knob(pg->graph == GR_LFO2B, slot, steps);
+        return;
+    }
+    if (pg->graph == GR_CEXT) {                          /* SCL > EXT: CHORD EXT (ui_crv.c) */
+        cextu_knob(slot, steps);
+        return;
+    }
+    if (pg->graph == GR_CAP) {                           /* SEQ > CAPTURE: MIDI looper (ui_crv.c) */
+        capu_knob(slot, steps);
+        return;
+    }
+    if (pg->graph == GR_INS && pg->id[0] == P_IMIX && slot == 3u) {
+        crv_filt_knob(steps);
+        return;
+    }
     if (pg->graph == GR_GEN || pg->graph == GR_GEN2) {   /* SEQ > GEN / GEN 2: Generative Sequencers (ui_gen.c) */
         sgenu_knob(pg->graph == GR_GEN2, slot, steps);
         return;
@@ -1912,7 +1932,10 @@ static void ui_input(void)
             || pg->graph == GR_SONG || (pg->graph == GR_SLICES && k < 2u) || fop_page(pg->graph)
 #if FELUCCA_UNLEASHED
             || p5u_page(pg->graph) || pg->graph == GR_QGDLY || pg->graph == GR_MIFX
-            || pg->graph == GR_GEN || pg->graph == GR_GEN2
+            || pg->graph == GR_GEN || pg->graph == GR_GEN2 || pg->graph == GR_AFTER
+            || pg->graph == GR_LFO2A || (pg->graph == GR_LFO2B && k < 3u)
+            || pg->graph == GR_CEXT || pg->graph == GR_CAP
+            || (pg->graph == GR_INS && pg->id[0] == P_IMIX && k == 3u)
 #endif
             ) {   /* (not an empty
                                                                                                           * column) */

@@ -1,0 +1,193 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 Felucca Unleashed Contributors
+ * Editor Command 99 (ED_CRV): Caravel features control & inspection
+ *   op 0: GET AFTERBURNER   [0]                                           -> [0, on, time(10..60), amt, damp]
+ *   op 1: SET AFTERBURNER   [1, on, time, amt, damp]                      -> [1, rc]
+ *   op 2: GET TRACK FILTER  [2, trk]                                      -> [2, trk, filt+64]
+ *   op 3: SET TRACK FILTER  [3, trk, filt+64]                             -> [3, rc]
+ *   op 4: GET LFO2          [4, trk]                                      -> [4, trk, rate, wave, phs, fade, sync, trig, pol]
+ *   op 5: SET LFO2          [5, trk, rate, wave, phs, fade, sync, trig, pol] -> [5, rc]
+ *   op 6: GET CHORD EXT     [6, trk]                                      -> [6, trk, src, ext, oct+2, mode, nactive, n0, n1, n2]
+ *   op 7: SET CHORD EXT     [7, trk, src, ext, oct+2, mode]               -> [7, rc]
+ *   op 8: CAPTURE INSPECT   [8, trk]                                      -> [8, trk, state, len_idx, quant, rn, ln]
+ *   op 9: CAPTURE CMD       [9, trk, subop, val]                          -> [9, rc, state, ln]
+ *         subop: 0=REC, 1=TOGGLE, 2=WIPE, 3=SET_LEN(0..5), 4=SET_QUANT(0..5) */
+#define ED_CRV 99u
+
+static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
+{
+    uint32_t op;
+    if (cmd != ED_CRV)
+        return 0;
+    afb_ensure_defaults();
+    lfo2_ensure_defaults();
+    cap_ensure_defaults();
+    op = n ? a[0] : 127u;
+
+    if (op == 0u) {
+        ed_b(0u);
+        ed_b(afb_cfg.on);
+        ed_b(afb_cfg.time);
+        ed_b(afb_cfg.amt);
+        ed_b(afb_cfg.damp);
+        return 1;
+    }
+    if (op == 1u) {
+        uint32_t rc = (n < 5u || a[1] > 1u || a[2] < 10u || a[2] > 60u || a[3] > 127u || a[4] > 127u) ? 1u : 0u;
+        if (!rc) {
+            afb_cfg.on = a[1];
+            afb_cfg.time = a[2];
+            afb_cfg.amt = a[3];
+            afb_cfg.damp = a[4];
+            ui.force = 1;
+        }
+        ed_b(1u);
+        ed_b(rc);
+        return 1;
+    }
+    if (op == 2u) {
+        if (n < 2u || a[1] >= NTRK) {
+            ed_b(2u);
+            ed_b(127u);
+            return 1;
+        }
+        ed_b(2u);
+        ed_b(a[1]);
+        ed_b((uint32_t)((int32_t)crv_filt[a[1]] + 64));
+        return 1;
+    }
+    if (op == 3u) {
+        uint32_t rc = (n < 3u || a[1] >= NTRK || a[2] > 127u) ? 1u : 0u;
+        if (!rc) {
+            crv_filt[a[1]] = (int8_t)((int32_t)a[2] - 64);
+            ui.force = 1;
+        }
+        ed_b(3u);
+        ed_b(rc);
+        return 1;
+    }
+    if (op == 4u) {
+        if (n < 2u || a[1] >= NTRK) {
+            ed_b(4u);
+            ed_b(127u);
+            return 1;
+        }
+        {
+            const lfo2_cfg_t *c = &lfo2_cfg[a[1]];
+            uint32_t k;
+            ed_b(4u);
+            ed_b(a[1]);
+            for (k = 0; k < L2_N; k++)
+                ed_b(c->p[k]);
+        }
+        return 1;
+    }
+    if (op == 5u) {
+        uint32_t rc = (n < 9u || a[1] >= NTRK || a[2] > 127u || a[3] >= NELEM(N_LWAVE) ||
+                       a[4] > 127u || a[5] > 127u || a[6] >= NELEM(N_LSYNC) ||
+                       a[7] > 1u || a[8] > 1u) ? 1u : 0u;
+        if (!rc) {
+            lfo2_cfg_t *c = &lfo2_cfg[a[1]];
+            uint32_t k;
+            for (k = 0; k < L2_N; k++)
+                c->p[k] = a[2u + k];
+            ui.force = 1;
+        }
+        ed_b(5u);
+        ed_b(rc);
+        return 1;
+    }
+    if (op == 6u) {
+        if (n < 2u || a[1] >= NTRK) {
+            ed_b(6u);
+            ed_b(127u);
+            return 1;
+        }
+        {
+            const cext_cfg_t *c = &cext_cfg[a[1]];
+            const cext_st_t *st = &cext_st[a[1]];
+            ed_b(6u);
+            ed_b(a[1]);
+            ed_b(c->src);
+            ed_b(c->ext);
+            ed_b((uint32_t)((int32_t)c->oct + 2));
+            ed_b(c->mode);
+            ed_b(st->nactive);
+            ed_b(st->nactive > 0u ? st->active[0] : 0u);
+            ed_b(st->nactive > 1u ? st->active[1] : 0u);
+            ed_b(st->nactive > 2u ? st->active[2] : 0u);
+        }
+        return 1;
+    }
+    if (op == 7u) {
+        uint32_t rc = (n < 6u || a[1] >= NTRK || a[2] > NTRK || a[3] > 2u || a[4] > 4u || a[5] > 1u) ? 1u : 0u;
+        if (!rc) {
+            cext_cfg_t *c = &cext_cfg[a[1]];
+            c->src = a[2];
+            c->ext = a[3];
+            c->oct = (int8_t)((int32_t)a[4] - 2);
+            c->mode = a[5];
+            cext_sync_follower(a[1]);
+            ui.force = 1;
+        }
+        ed_b(7u);
+        ed_b(rc);
+        return 1;
+    }
+    if (op == 8u) {
+        if (n < 2u || a[1] >= NTRK) {
+            ed_b(8u);
+            ed_b(127u);
+            return 1;
+        }
+        {
+            uint32_t ti = a[1];
+            ed_b(8u);
+            ed_b(ti);
+            ed_b(cap.state[ti]);
+            ed_b(cap.len_idx[ti]);
+            ed_b(cap.quant[ti]);
+            ed_b(cap.rn[ti] > 127u ? 127u : cap.rn[ti]);
+            ed_b(cap.ln[ti] > 127u ? 127u : cap.ln[ti]);
+        }
+        return 1;
+    }
+    if (op == 9u) {
+        uint32_t ti = n >= 2u ? a[1] : 255u;
+        uint32_t sub = n >= 3u ? a[2] : 255u;
+        uint32_t val = n >= 4u ? a[3] : 0u;
+        uint32_t rc = (ti >= NTRK || sub > 4u) ? 1u : 0u;
+        if (!rc) {
+            switch (sub) {
+            case 0u:
+                if (!cap_rec(ti))
+                    rc = 2u;
+                break;
+            case 1u:
+                cap_toggle(ti);
+                break;
+            case 2u:
+                cap_wipe(ti);
+                break;
+            case 3u:
+                if (val > 5u) rc = 1u;
+                else cap.len_idx[ti] = (uint8_t)val;
+                break;
+            default:
+                if (val > 5u) rc = 1u;
+                else cap_set_quant(ti, val);
+                break;
+            }
+            ui.force = 1;
+        }
+        ed_b(9u);
+        ed_b(rc);
+        ed_b(ti < NTRK ? cap.state[ti] : 0u);
+        ed_b(ti < NTRK ? (cap.ln[ti] > 127u ? 127u : cap.ln[ti]) : 0u);
+        return 1;
+    }
+
+    ed_b(op);
+    ed_b(1u);
+    return 1;
+}

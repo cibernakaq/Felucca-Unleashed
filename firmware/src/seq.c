@@ -187,7 +187,11 @@ static uint32_t kb_map(const track_t *t, uint32_t k)
 static void arp_add(track_t *t, uint32_t note)
 {
     uint32_t i, k = in_key - 1u;
-    if (t->p[P_AHOLD] && t->arp_phys == 0u)
+    if ((t->p[P_AHOLD]
+#if FELUCCA_UNLEASHED
+         || t->p[P_LATCH]
+#endif
+        ) && t->arp_phys == 0u)
         t->nheld = 0;                               /* new chord replaces the latched one */
     t->arp_phys++;                                  /* every key-down: arp_remove counts every key-up */
     for (i = 0; i < t->nheld; i++)
@@ -220,7 +224,11 @@ static void arp_remove(track_t *t, uint32_t note)
     int8_t *dt = held_dt[trk_index(t)];
     if (t->arp_phys)
         t->arp_phys--;
-    if (t->p[P_AHOLD])
+    if (t->p[P_AHOLD]
+#if FELUCCA_UNLEASHED
+        || t->p[P_LATCH]
+#endif
+    )
         return;
     for (i = 0; i < t->nheld; i++)
         if (t->held[i] != note) {
@@ -245,7 +253,14 @@ static int rec_on(const track_t *t) { return (((song.rec & ~step_record_mask) >>
  * C E C G (the bottom one); WALK a random step up or down the list (bouncing off its ends); CHORD all the held
  * notes together (the first 4), an octave higher each step through OCT */
 enum { AM_OFF, AM_UP, AM_DN, AM_UPDN, AM_RND, AM_ORD, AM_REPEAT, AM_DNUP, AM_UP8, AM_CONV, AM_DIVG, AM_PINKY,
-       AM_THUMB, AM_WALK, AM_CHORD };
+       AM_THUMB, AM_WALK, AM_CHORD
+#if FELUCCA_UNLEASHED
+       , AM_TURING
+#endif
+};
+#if FELUCCA_UNLEASHED
+static uint16_t arp_turing[NTRK];
+#endif
 
 /* External clock advances exact quarter notes; sequencer/ARP periods are whole
  * samples. Carry the fractional difference instead of accumulating floor()
@@ -359,6 +374,20 @@ static __attribute__((noinline)) uint32_t arp_pick(track_t *t, uint32_t *list, u
         return len < 2u ? 0u : (k & 1u) ? len - 1u : k / 2u;
     case AM_THUMB:
         return len < 2u ? 0u : (k & 1u) ? 1u + k / 2u : 0u;
+#if FELUCCA_UNLEASHED
+    case AM_TURING: {
+        uint32_t tk = trk_index(t);
+        uint16_t r = arp_turing[tk], fb;
+        if (!r)
+            r = (uint16_t)(0xACE1u ^ (tk * 0x9E37u));
+        fb = (uint16_t)(((r >> 0) ^ (r >> 2) ^ (r >> 3) ^ (r >> 5)) & 1u);
+        r = (uint16_t)((r >> 1) | (fb << 15));
+        if ((rng() & 7u) == 0u)
+            r ^= (uint16_t)(1u << (rng() & 15u));
+        arp_turing[tk] = r;
+        return r % len;
+    }
+#endif
     case AM_WALK:
         w = t->arp_walk;
         if (!i)
@@ -683,17 +712,32 @@ static __attribute__((noinline)) void cin_keep(track_t *t, uint32_t note, uint32
     cin_up[i] &= (uint8_t)~(1u << k);
 }
 
+#if FELUCCA_UNLEASHED
+#include "unleashed/caravel/latch_crv.c"
+#include "unleashed/caravel/chord_ext_crv.c"
+#include "unleashed/caravel/capture_crv.c"
+#endif
+
 static void input_on(track_t *t, uint32_t note, uint32_t vel)
 {
     last_note = (uint8_t)note;
+#if FELUCCA_UNLEASHED
+    cap_record_event(trk_index(t), note, vel);
+    cext_note(trk_index(t), note, 1);
+#endif
     if (cin_left)
         cin_keep(t, note, vel);
     if (rec_on(t) && !t->p[P_AMODE])               /* (ARP on: arp_tick records its notes) */
         rec_note(t, note, vel);
     if (t->p[P_AMODE])
         arp_add(t, note);
-    else
+    else {
+#if FELUCCA_UNLEASHED
+        if (crv_latch_on(t, note))
+            return;
+#endif
         trk_note_on(t, note, vel);
+    }
 }
 
 static int midi_note_held(const track_t *t, uint32_t note);
@@ -702,6 +746,10 @@ static void input_off(track_t *t, uint32_t note)
 {
     if (midi_note_held(t, note))
         return;
+#if FELUCCA_UNLEASHED
+    cap_record_event(trk_index(t), note, 0u);
+    cext_note(trk_index(t), note, 0);
+#endif
     if (cin_left) {                                 /* a kept note let go before step 1: recorded, then let go */
         uint32_t i = trk_index(t), k;
         for (k = 0; k < cin_n[i]; k++)
@@ -710,6 +758,10 @@ static void input_off(track_t *t, uint32_t note)
     }
     rec_release(t, note);
     arp_remove(t, note);                            /* both: the note may have started in the */
+#if FELUCCA_UNLEASHED
+    if (crv_latch_off(t, note))
+        return;
+#endif
     trk_note_off(t, note);                          /* other mode (ARP switched while held) */
 }
 
@@ -1054,6 +1106,11 @@ static void seq_start(void)
         t->nd_fired = 0;
         if (t->p[P_LTRIG] && t->p[P_LSYNC])        /* LFO 2 FREE + SYNC: in time with the bars from PLAY */
             t->lfo_ph = (uint32_t)t->p[P_LPHASE] << 25;
+#if FELUCCA_UNLEASHED
+        lfo2_ensure_defaults();
+        if (lfo2_cfg[i].p[L2_TRIG] && lfo2_cfg[i].p[L2_SYNC])
+            lfo2_st[i].ph = (uint32_t)lfo2_cfg[i].p[L2_PHASE] << 25;
+#endif
     }
     song.tick = 0;
     beat_pos = 0; beat_n = 0;                      /* the ARP LED's beat from the top too */
@@ -1061,6 +1118,9 @@ static void seq_start(void)
     song.playing = 1;
     slicer_start();                                /* slicer.c: its step 0 with the sequencer's */
     perf_start();                                  /* perform.c: its 1/16 grid too */
+#if FELUCCA_UNLEASHED
+    cap_on_start();
+#endif
 }
 
 static void seq_release(track_t *t)
@@ -1086,11 +1146,18 @@ static void seq_stop(void)
                 arp_off(&trk[i]);
     for (i = 0; i < NTRK; i++) {
         seq_release(&trk[i]);
+#if FELUCCA_UNLEASHED
+        crv_latch_release_all(&trk[i]);
+#endif
         trk[i].rh_n = 0;                           /* a recorded note held over the stop: as far as it got */
         trk[i].rat_left = 0;
         trk[i].nd_late = trk[i].nd_early = ND_NONE;   /* (a nudged step not played yet: not after the stop) */
         trk[i].nd_fired = 0;
     }
+#if FELUCCA_UNLEASHED
+    cext_stop_all();
+    cap_stop_all();
+#endif
     chain_stop();
     motion_end();
 }
@@ -1613,13 +1680,22 @@ static void events_block(uint32_t n)
         if ((pr >> i) & 1u) {
             midi_forget_track(i);
             trk_all_off(t);
+#if FELUCCA_UNLEASHED
+            crv_latch_release_all(t);
+            cext_release_follower(i);
+            cap_release_held(i);
+#endif
             t->nheld = 0;
             t->arp_phys = 0;
             arp_forget(t);
         }
         engine_block(t);                              /* engine switch: fade, then switch (voice.c) */
         /* ARP turned off, or HOLD released with no key down: drop the latched chord */
-        if ((t->armp && !t->p[P_AMODE]) || (t->aholdp && !t->p[P_AHOLD] && !t->arp_phys)) {
+        if ((t->armp && !t->p[P_AMODE]) || (t->aholdp && !(t->p[P_AHOLD]
+#if FELUCCA_UNLEASHED
+            || t->p[P_LATCH]
+#endif
+        ) && !t->arp_phys)) {
             t->nheld = 0;
             if (!t->p[P_AMODE])
                 t->arp_phys = 0;
@@ -1627,8 +1703,16 @@ static void events_block(uint32_t n)
                 arp_silence(t);
         }
         t->armp = t->p[P_AMODE];
-        t->aholdp = t->p[P_AHOLD];
+        t->aholdp = (int16_t)(t->p[P_AHOLD]
+#if FELUCCA_UNLEASHED
+            || t->p[P_LATCH]
+#endif
+        );
     }
+#if FELUCCA_UNLEASHED
+    crv_latch_block();
+    cext_block();
+#endif
     keyboard_block();
     if (kt_seq != kt_done)
         kt_block();
@@ -1665,6 +1749,9 @@ static void events_block(uint32_t n)
     chain_tick(clock_mode && chain.running ? midi_seq_preview(&trk[chain.clk], seq_n) : seq_n);
     for (i = 0; i < NTRK; i++)
         seq_tick(&trk[i], seq_n);
+#if FELUCCA_UNLEASHED
+    cap_tick(seq_n);
+#endif
     if (cin_flush)
         cin_record();
     if (song.playing)

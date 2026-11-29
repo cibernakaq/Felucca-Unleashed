@@ -1221,6 +1221,47 @@ static void draw_columns(void)
         }
         return;
     }
+    if (cur_page()->graph == GR_AFTER) {                 /* FX > AFTER: AFTER TIME AMT DAMP (ui_crv.c) */
+        for (c = 0; c < 4u; c++) {
+            const char *lb, *u;
+            int32_t r;
+            char val[8];
+            int on = afbu_card(c, &lb, val, &u, &r);
+            draw_column(c, lb, val, u, on ? VAL(c) : T_DIM, r, ICON_NONE);
+        }
+        return;
+    }
+    if (cur_page()->graph == GR_LFO2A || cur_page()->graph == GR_LFO2B) {   /* LFO > LFO 2A / 2B (ui_crv.c) */
+        int p2 = cur_page()->graph == GR_LFO2B;
+        for (c = 0; c < 4u; c++) {
+            const char *lb, *u;
+            int32_t r;
+            char val[8];
+            int on = lfo2u_card(p2, c, &lb, val, &u, &r);
+            draw_column(c, lb, val, u, on ? VAL(c) : T_DIM, r, ICON_NONE);
+        }
+        return;
+    }
+    if (cur_page()->graph == GR_CEXT) {                  /* SCL > EXT: SRC EXT OCT MODE (ui_crv.c) */
+        for (c = 0; c < 4u; c++) {
+            const char *lb, *u;
+            int32_t r;
+            char val[8];
+            int on = cextu_card(c, &lb, val, &u, &r);
+            draw_column(c, lb, val, u, on ? VAL(c) : T_DIM, r, ICON_NONE);
+        }
+        return;
+    }
+    if (cur_page()->graph == GR_CAP) {                   /* SEQ > CAPTURE: LEN QUANT LOOP WIPE (ui_crv.c) */
+        for (c = 0; c < 4u; c++) {
+            const char *lb, *u;
+            int32_t r;
+            char val[8];
+            int on = capu_card(c, &lb, val, &u, &r);
+            draw_column(c, lb, val, u, on ? VAL(c) : T_DIM, r, ICON_NONE);
+        }
+        return;
+    }
     if (cur_page()->graph == GR_GEN || cur_page()->graph == GR_GEN2) {   /* SEQ > GEN / GEN 2 (ui_gen.c) */
         int p2 = cur_page()->graph == GR_GEN2;
         for (c = 0; c < 4u; c++) {
@@ -1378,6 +1419,15 @@ static void draw_columns(void)
             draw_act_column(1, "ERASE", graph_project_used((uint32_t)song.g[G_SLOT] - 1u) ? T_THEME : T_DIM, ICON_AUTO);
             continue;
         }
+#if FELUCCA_UNLEASHED
+        if (cur_page()->graph == GR_INS && cur_page()->id[0] == P_IMIX && c == 3u) {
+            const char *lb, *u;
+            int32_t r;
+            crv_filt_card(&lb, val, &u, &r);
+            draw_column(3, lb, val, u, crv_filt[song.sel % NTRK] ? VAL(3u) : T_DIM, r, ICON_NONE);
+            continue;
+        }
+#endif
         if (!d || !d->label || d->label[0] == '-') {
             draw_column(c, "", "", "", T_THEME, -1, ICON_AUTO);
             continue;

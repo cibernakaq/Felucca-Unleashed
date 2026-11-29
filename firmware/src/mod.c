@@ -50,7 +50,11 @@
  * presets read and write t->p from the main loop, which the ISR preempts; TIMER5 only fills the MIDI rings),
  * and the engines read t->p as before. An engine reads its parameters in note_on (events_block) unmodulated.
  * Nothing active (every slot with SRC, DST or AMT at 0): no work, and the sound is bit-identical. */
-enum { MS_OFF, MS_LFO, MS_ENV, MS_VEL, MS_KEY, MS_RAND, MS_MODW, MS_AT, MS_EXPR, MS_SH, MS_SLEW, MS_N };
+enum { MS_OFF, MS_LFO, MS_ENV, MS_VEL, MS_KEY, MS_RAND, MS_MODW, MS_AT, MS_EXPR, MS_SH, MS_SLEW,
+#if FELUCCA_UNLEASHED
+       MS_LFO2, MS_SH2, MS_SLEW2,
+#endif
+       MS_N };
 enum { MD_OFF, MD_PITCH, MD_CUT, MD_SHP, MD_AMP, MD_PAN, MD_DIST, MD_CHO, MD_DLY, MD_REV, MD_RATE, MD_VIB, MD_E1,
        MD_DEPTH = MD_E1 + 8, MD_VEL, MD_TIME, MD_N };   /* (append-only: the stored values keep their meaning) */
 _Static_assert(NELEM(N_MSRC) == MS_N && NELEM(N_MDST) == MD_N, "N_MSRC / N_MDST == MS_* / MD_*");
@@ -110,6 +114,16 @@ static int32_t mod_key(uint32_t note) { return clamp(((int32_t)note - 60) * 512,
 /* S&H: the value of the LFO's cycle (voice.c lfo_rand; 0 before its first one ends), bipolar */
 static int32_t mod_sh(const track_t *t) { return t->lfo_rnd ? (int32_t)(t->lfo_rnd >> 16) - 32768 : 0; }
 
+#if FELUCCA_UNLEASHED
+static int32_t lfo2_val_of(uint32_t ti);
+static int32_t lfo2_sh_of(uint32_t ti);
+static int32_t lfo2_slew_of(uint32_t ti);
+static int lfo2_is_uni(uint32_t ti);
+#define MS_IS_UNI_LFO(t, s) (((s) == MS_LFO && (t)->p[P_LPOL]) || ((s) == MS_LFO2 && lfo2_is_uni((uint32_t)((t) - trk))))
+#else
+#define MS_IS_UNI_LFO(t, s) ((s) == MS_LFO && (t)->p[P_LPOL])
+#endif
+
 /* source s of the track: the per-track ones, the per-voice ones of the latest note-on */
 static int32_t mod_tsrc(const track_t *t, uint32_t s, int32_t lfo)
 {
@@ -118,6 +132,14 @@ static int32_t mod_tsrc(const track_t *t, uint32_t s, int32_t lfo)
         return mod_sh(t);
     case MS_SLEW:                                       /* the cycle before's value .. this one's, by the phase */
         return t->lfo_prev + (((mod_sh(t) - t->lfo_prev) * (int32_t)(t->lfo_ph >> 17)) >> 15);
+#if FELUCCA_UNLEASHED
+    case MS_LFO2:
+        return lfo2_val_of((uint32_t)(t - trk));
+    case MS_SH2:
+        return lfo2_sh_of((uint32_t)(t - trk));
+    case MS_SLEW2:
+        return lfo2_slew_of((uint32_t)(t - trk));
+#endif
     case MS_LFO:
         return lfo;
     case MS_ENV:
@@ -169,7 +191,7 @@ static __attribute__((noinline)) int32_t mod_depth(const track_t *t, int32_t lfo
     for (k = 0; k < NMSLOT; k++) {
         uint32_t s = (uint32_t)p[P_M1SRC + 3u * k];
         if (p[P_M1DST + 3u * k] == MD_DEPTH && p[P_M1AMT + 3u * k] && s && s < MS_N)
-            g = mulq15(g, mod_gain(s == MS_LFO && p[P_LPOL] ? MS_ENV : s, mod_tsrc(t, s, lfo), p[P_M1AMT + 3u * k]));
+            g = mulq15(g, mod_gain(MS_IS_UNI_LFO(t, s) ? MS_ENV : s, mod_tsrc(t, s, lfo), p[P_M1AMT + 3u * k]));
     }
     if (p[P_ATDST] == MD_DEPTH && p[P_ATAMT])           /* 1.8: AFTERTOUCH's */
         g = mulq15(g, mod_gain(MS_AT, mod_tsrc(t, MS_AT, lfo), p[P_ATAMT]));
@@ -192,7 +214,7 @@ static inline __attribute__((always_inline)) void mod_slot(track_t *t, modw_t *m
             mw->vdst[mw->nv] = (uint8_t)d;
             mw->vamt[mw->nv++] = (int8_t)a;
         } else {                                        /* (a UNI LFO, 0..1, takes AMP as ENV does) */
-            mod_voice_add(s == MS_LFO && p[P_LPOL] ? MS_ENV : s, d, mod_tsrc(t, s, lfo), a, &mw->pit, &mw->cut,
+            mod_voice_add(MS_IS_UNI_LFO(t, s) ? MS_ENV : s, d, mod_tsrc(t, s, lfo), a, &mw->pit, &mw->cut,
                           &mw->shp, &mw->gain);
         }
         return;
@@ -319,7 +341,7 @@ static __attribute__((noinline)) int32_t mod_at_note(const track_t *t, uint32_t 
         if (d == MD_VEL) {
             sum += (((x * a) >> 6) * 127) >> 15;
         } else {
-            int32_t u = MS_BIPOLAR(s) && !(s == MS_LFO && p[P_LPOL]) ? (x + 32768) >> 1 : x;
+            int32_t u = MS_BIPOLAR(s) && !MS_IS_UNI_LFO(t, s) ? (x + 32768) >> 1 : x;
             u = clamp(u, 0, 32767);
             sum += a > 0 ? (u * a) >> 6 : ((32767 - u) * -a) >> 6;
         }

@@ -1,0 +1,131 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 bonszaimusic (Caravel), Felucca Unleashed Contributors
+ *
+ * Independent per-track LFO 2 (LFO > LFO 2A & LFO 2B, plus MOD sources LFO2 / S&H2 / SLEW2):
+ *   - Lives outside track_t.p[] so P_COUNT and project formats remain 100% compatible.
+ *   - Own xorshift32 RNG (never disturbs Felucca's shared rng() or golden renders). */
+#ifndef UNLEASHED_CARAVEL_LFO2_H
+#define UNLEASHED_CARAVEL_LFO2_H
+
+enum { L2_RATE, L2_WAVE, L2_PHASE, L2_FADE, L2_SYNC, L2_TRIG, L2_POL, L2_N };
+
+typedef struct {
+    uint8_t p[L2_N]; /* RATE 0..127, WAVE 0..4, PHASE 0..127, FADE 0..127, SYNC 0..10, TRIG 0..1, POL 0..1 */
+} lfo2_cfg_t;
+
+typedef struct {
+    uint32_t ph, rnd;
+    int32_t val, fade;
+    int16_t prev;
+} lfo2_st_t;
+
+static lfo2_cfg_t lfo2_cfg[NTRK];
+static lfo2_st_t lfo2_st[NTRK];
+static uint8_t lfo2_inited;
+
+static void lfo2_ensure_defaults(void)
+{
+    if (!lfo2_inited) {
+        uint32_t i;
+        for (i = 0; i < NTRK; i++) {
+            memset(&lfo2_cfg[i], 0, sizeof(lfo2_cfg_t));
+            lfo2_cfg[i].p[L2_RATE] = 48u;
+            lfo2_st[i].ph = 0;
+            lfo2_st[i].rnd = 0x517CC1B7u ^ ((i + 1u) * 0x9E3779B9u);
+            lfo2_st[i].val = 0;
+            lfo2_st[i].fade = 32767;
+            lfo2_st[i].prev = 0;
+        }
+        lfo2_inited = 1u;
+    }
+}
+
+static int32_t lfo2_sh_of(uint32_t ti)
+{
+    uint32_t r = lfo2_st[ti % NTRK].rnd;
+    return r ? (int32_t)(r >> 16) - 32768 : 0;
+}
+
+static int32_t lfo2_val_of(uint32_t ti)
+{
+    const lfo2_st_t *s = &lfo2_st[ti % NTRK];
+    return mulq15(s->val, s->fade);
+}
+
+static int32_t lfo2_slew_of(uint32_t ti)
+{
+    const lfo2_st_t *s = &lfo2_st[ti % NTRK];
+    int32_t sh = lfo2_sh_of(ti);
+    return s->prev + (((sh - s->prev) * (int32_t)(s->ph >> 17)) >> 15);
+}
+
+static int lfo2_is_uni(uint32_t ti)
+{
+    return lfo2_cfg[ti % NTRK].p[L2_POL] != 0u;
+}
+
+static void lfo2_retrig(uint32_t ti)
+{
+    lfo2_cfg_t *c;
+    lfo2_st_t *s;
+    lfo2_ensure_defaults();
+    if (ti >= NTRK)
+        return;
+    c = &lfo2_cfg[ti];
+    if (c->p[L2_TRIG]) /* FREE */
+        return;
+    s = &lfo2_st[ti];
+    s->ph = (uint32_t)c->p[L2_PHASE] << 25;
+    s->fade = c->p[L2_FADE] ? 0 : 32767;
+}
+
+static uint32_t lfo2_sync_inc(uint32_t sync_val)
+{
+    uint32_t cyc = div_samples(LSYNC_DIV[sync_val % NELEM(LSYNC_DIV)]);
+    uint32_t q, r;
+    cyc = cyc ? cyc : 1u;
+    q = 0xFFFFFFFFu / cyc;
+    r = 0xFFFFFFFFu % cyc;
+    return q * CTL + (r * CTL + CTL) / cyc;
+}
+
+static void lfo2_tick(uint32_t ti)
+{
+    lfo2_cfg_t *c;
+    lfo2_st_t *s;
+    uint32_t old, inc;
+    int32_t v;
+
+    lfo2_ensure_defaults();
+    if (ti >= NTRK)
+        return;
+    c = &lfo2_cfg[ti];
+    s = &lfo2_st[ti];
+    old = s->ph;
+    inc = c->p[L2_SYNC] ? lfo2_sync_inc(c->p[L2_SYNC]) : LFO_INC[c->p[L2_RATE] & 127u];
+    s->ph += inc;
+    if (s->ph < old) {
+        uint32_t r = s->rnd ? s->rnd : 0x9E3779B9u;
+        s->prev = (int16_t)lfo2_sh_of(ti);
+        r ^= r << 13;
+        r ^= r >> 17;
+        r ^= r << 5;
+        s->rnd = r;
+    }
+    switch (c->p[L2_WAVE]) {
+    case 1u: v = osc_tri(s->ph); break;
+    case 2u: v = (int32_t)(s->ph >> 16) - 32768; break;
+    case 3u: v = s->ph < 0x80000000u ? 32767 : -32767; break;
+    case 4u: v = lfo2_sh_of(ti); break;
+    default: v = osc_sine(s->ph); break;
+    }
+    if (c->p[L2_POL])
+        v = (v + 32768) >> 1;
+    s->val = v;
+    if (s->fade < 32767) {
+        int32_t step = (int32_t)(ENV_LIN[c->p[L2_FADE] & 127u] >> 9);
+        s->fade = c->p[L2_FADE] ? clamp(s->fade + (step ? step : 1), 0, 32767) : 32767;
+    }
+}
+
+#endif /* UNLEASHED_CARAVEL_LFO2_H */

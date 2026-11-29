@@ -77,6 +77,10 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "unleashed/mi/eng_macro_mi.c"           /* 38 MACRO: Mutable Instruments Braids 48 shapes 2x OS (MIT) */
 #include "unleashed/mi/eng_beads_mi.c"           /* 39 BEADS: Mutable Instruments Beads Wavetable Granular Synth (MIT) */
 #include "unleashed/gen/eng_hex.c"               /* 40 HEX: 8-lane digital drum synth (LXR DSP / KARMA, GPL-3.0-only) */
+#include "unleashed/caravel/va_blocks.c"         /* Caravel fixed-point VA blocks (bonszaimusic, GPL-3.0-only) */
+#include "unleashed/caravel/eng_sem_crv.c"       /* 41 SEM: Oberheim SEM 2-osc + STATE LP-Notch-HP SVF (Caravel) */
+#include "unleashed/caravel/eng_hades_crv.c"     /* 42 HADES: Dreadbox Hades 2-sub + 3-pole LP + BODY/DRV (Caravel) */
+#include "unleashed/caravel/eng_ensemble_crv.c"  /* 43 ENSEMB: String/Choir/Dark + 6-tap stereo ensemble (Caravel) */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -131,6 +135,9 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_MACRO_MI,               /* 38 (ENGI_MACRO) */
     &ENG_BEADS_MI,               /* 39 (ENGI_BEADS) */
     &ENG_HEX,                    /* 40 (ENGI_HEX) */
+    &ENG_SEM,                    /* 41 (ENGI_SEM) */
+    &ENG_HADES,                  /* 42 (ENGI_HADES) */
+    &ENG_ENSEMBLE,               /* 43 (ENGI_ENSEMBLE) */
 #endif
 };
 
@@ -201,6 +208,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_PLAITS, ENGI_JUNO, ENGI_CZ, ENGI_ACID,
     ENGI_WAVE, ENGI_STRETCH, ENGI_TONE, ENGI_P5, ENGI_ADDTV, ENGI_DRUMX,
     ENGI_PRISM, ENGI_ELEM, ENGI_RINGS, ENGI_MACRO, ENGI_BEADS, ENGI_HEX,
+    ENGI_SEM, ENGI_HADES, ENGI_ENSEMBLE,
 #endif
 };
 

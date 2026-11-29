@@ -18,6 +18,7 @@ static int32_t graph_ht = 100;
 #include "unleashed/qg/ui_qg.c"                      /* FX > DLY 2: Quantum GammaWave extended delay */
 #include "unleashed/mi/ui_mi.c"                      /* FX > MI FX: Mutable Instruments Clouds/Beads deep controls */
 #include "unleashed/gen/ui_gen.c"                    /* SEQ > GEN / GEN 2: Grids, Marbles, TB-3PO, Harmony */
+#include "unleashed/caravel/ui_crv.c"                /* FX > AFTER & INSERT 2 FILT (Caravel) */
 #endif
 
 /* Matches voice.c: attack is linear, decay and release are exponential
@@ -72,6 +73,36 @@ static void graph_lfo(const track_t *t, uint16_t c)
         py = y;
     }
 }
+#if FELUCCA_UNLEASHED
+static void graph_lfo2(uint16_t c)
+{
+    uint32_t ti = song.sel % NTRK;
+    const lfo2_cfg_t *cfg;
+    int32_t x, cy = graph_ht / 2, a = 38 * graph_ht / 100, py = cy, uni, z;
+    uint32_t ph;
+    lfo2_ensure_defaults();
+    cfg = &lfo2_cfg[ti];
+    uni = cfg->p[L2_POL] != 0u;
+    ph = (uint32_t)cfg->p[L2_PHASE] << 25;
+    z = uni ? cy + a : cy;
+    cv_rect(PANEL_X0, z, PANEL_W, 1, T_RAISE);
+    for (x = 0; x < PANEL_W; x++) {
+        uint32_t p = ph + (uint32_t)x * (0xFFFFFFFFu / (PANEL_W / 2u));
+        int32_t w, y;
+        switch (cfg->p[L2_WAVE]) {
+        case 1u: w = osc_tri(p); break;
+        case 2u: w = (int32_t)(p >> 16) - 32768; break;
+        case 3u: w = p < 0x80000000u ? 32767 : -32767; break;
+        case 4u: w = (int32_t)((x / 20 * 2654435761u) >> 16) - 32768; break;
+        default: w = osc_sine(p); break;
+        }
+        y = uni ? z - (w + 32768) * a / 32768 : cy - w * a / 32768;
+        if (x)
+            cv_line_t(PANEL_X0 + x - 1, py, PANEL_X0 + x, y, c, 2);
+        py = y;
+    }
+}
+#endif
 
 /* step bar x of step i of a 16-step row: 4 groups, as the footer (9 px bars, 13 px apart, 4 px between groups),
  * the row centred: x 12 .. 228 */
@@ -1265,6 +1296,26 @@ static uint32_t graph_signature(void)
     if (pg->graph == GR_MIFX)
         h ^= (((uint32_t)(uint8_t)(mifx.pitch + 24) << 16) ^ ((uint32_t)mifx.dens << 8) ^
               (uint32_t)mifx.pos ^ ((uint32_t)mifx.freeze << 24)) * 40503u;
+    if (pg->graph == GR_AFTER)
+        h ^= (((uint32_t)afb_cfg.on << 24) ^ ((uint32_t)afb_cfg.time << 16) ^
+              ((uint32_t)afb_cfg.amt << 8) ^ (uint32_t)afb_cfg.damp) * 40503u;
+    if (pg->graph == GR_LFO2A || pg->graph == GR_LFO2B) {
+        const lfo2_cfg_t *c2 = &lfo2_cfg[song.sel % NTRK];
+        h ^= (((uint32_t)c2->p[L2_WAVE] << 24) ^ ((uint32_t)c2->p[L2_PHASE] << 16) ^
+              ((uint32_t)c2->p[L2_POL] << 8) ^ (uint32_t)c2->p[L2_RATE]) * 40503u;
+    }
+    if (pg->graph == GR_CEXT) {
+        uint32_t ti = song.sel % NTRK;
+        h ^= (((uint32_t)cext_cfg[ti].src << 24) ^ ((uint32_t)cext_cfg[ti].ext << 16) ^
+              ((uint32_t)(uint8_t)(cext_cfg[ti].oct + 2) << 8) ^ (uint32_t)cext_st[ti].nactive) * 40503u;
+    }
+    if (pg->graph == GR_CAP) {
+        uint32_t ti = song.sel % NTRK;
+        h ^= (((uint32_t)cap.state[ti] << 24) ^ ((uint32_t)cap.len_idx[ti] << 16) ^
+              ((uint32_t)cap.quant[ti] << 8) ^ (uint32_t)cap.ln[ti]) * 40503u;
+    }
+    if (pg->graph == GR_INS && pg->id[0] == P_IMIX)
+        h ^= (uint32_t)(uint8_t)(crv_filt[song.sel % NTRK] + 64) * 7919u;
     if (pg->graph == GR_GEN || pg->graph == GR_GEN2) {
         h ^= steps_hash(t) ^ ((uint32_t)sgen.mode * 7919u) ^ ((uint32_t)sgen.g_x << 8) ^
              ((uint32_t)sgen.g_y << 16) ^ ((uint32_t)sgen.m_seed << 20) ^ ((uint32_t)sgen.t_seed << 12) ^
@@ -2367,6 +2418,10 @@ static void draw_graph(void)
             graph_events();
             break;
 #if FELUCCA_UNLEASHED
+        case GR_LFO2A:
+        case GR_LFO2B:
+            graph_lfo2(c);
+            break;
         case GR_GEN:
         case GR_GEN2:
             cv_oy = 0;

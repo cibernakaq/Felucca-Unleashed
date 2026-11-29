@@ -152,7 +152,7 @@ static uint32_t drum_swaps(const track_t *t)
 {
     uint32_t kit;
 #if FELUCCA_UNLEASHED
-    if (t->engine == ENGI_DRUMX)
+    if (t->engine == ENGI_DRUMX || t->engine == ENGI_HEX)
         return 0u;
 #endif
     kit = drum_kit_plays(t->p[P_E0]);

@@ -46,7 +46,8 @@ static void at_turn_on(track_t *t)
 {
     if (!t->p[P_ATDST]) {
 #if FELUCCA_UNLEASHED
-        t->p[P_ATDST] = (int16_t)((t->eng_req % NENGINES == ENGI_DRUM || t->eng_req % NENGINES == ENGI_DRUMX) ? MD_DIST : MD_CUT);
+        t->p[P_ATDST] = (int16_t)((t->eng_req % NENGINES == ENGI_DRUM || t->eng_req % NENGINES == ENGI_DRUMX ||
+                                   t->eng_req % NENGINES == ENGI_HEX) ? MD_DIST : MD_CUT);
 #else
         t->p[P_ATDST] = (int16_t)(t->eng_req % NENGINES == ENGI_DRUM ? MD_DIST : MD_CUT);
 #endif
@@ -1100,6 +1101,14 @@ static void edit_param(uint32_t slot, int32_t steps)
         qgu_knob(slot, steps);
         return;
     }
+    if (pg->graph == GR_MIFX) {                          /* FX > MI FX: PITCH DENS POS FREZ (ui_mi.c) */
+        mifxu_knob(slot, steps);
+        return;
+    }
+    if (pg->graph == GR_GEN || pg->graph == GR_GEN2) {   /* SEQ > GEN / GEN 2: Generative Sequencers (ui_gen.c) */
+        sgenu_knob(pg->graph == GR_GEN2, slot, steps);
+        return;
+    }
     if (p5u_page(pg->graph)) {                           /* P5 REV4 deep edit: KNOB 1 SEC, 2..4 native bytes (ui_p5.c) */
         p5u_knob(slot, steps);
         return;
@@ -1902,7 +1911,8 @@ static void ui_input(void)
             ((pg->graph == GR_USER || pg->graph == GR_MOD || pg->graph == GR_PATS) && k == 0u)
             || pg->graph == GR_SONG || (pg->graph == GR_SLICES && k < 2u) || fop_page(pg->graph)
 #if FELUCCA_UNLEASHED
-            || p5u_page(pg->graph) || pg->graph == GR_QGDLY
+            || p5u_page(pg->graph) || pg->graph == GR_QGDLY || pg->graph == GR_MIFX
+            || pg->graph == GR_GEN || pg->graph == GR_GEN2
 #endif
             ) {   /* (not an empty
                                                                                                           * column) */

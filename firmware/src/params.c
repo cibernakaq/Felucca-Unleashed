@@ -55,7 +55,9 @@ static const char *const N_NOTE[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", 
 static const char *const N_DASH[] = {"--"};
 #if FELUCCA_UNLEASHED
 static const char *const N_RTYPE[] = {"ROOM", "SPRING", "HALL", "PLATE", "FDN8", "VTINY",
-                                      "SHIMR", "RESO", "CLOUD"};   /* G_RTYPE */
+                                      "SHIMR", "RESO", "CLOUD",
+                                      "CLD:GR", "CLD:ST", "CLD:LP", "CLD:SP",
+                                      "BDS:DT", "BDS:CT", "BDS:VN", "BDS:DG"};   /* G_RTYPE */
 static const char *const N_MCOMP[] = {"OFF", "GLUE", "PUNCH", "PUMP", "LIMIT", "MAX"};        /* G_DRLVL */
 #else
 static const char *const N_RTYPE[] = {"ROOM", "SPRING", "HALL"};   /* G_RTYPE: the reverb bus's model (fx.c) */
@@ -73,9 +75,11 @@ static const char *const N_ITYPE[] = {
     "SFLD", "RECT", "HARM", "RING", "SUB", "SLEW", "FRMT", "TAPE", "SPIT",
     "JUNO", "EQ3", "WIDE", "COMP",
     "HRTH", "FLUX", "COMB", "SCRM", "NTCH", "APAN",
+    "WARPS", "FREQS",
 };
 static const char *const N_JMODE[] = {"I", "II", "I+II", 0};
 static const char *const N_APWAVE[] = {"SIN", "TRI", "SQR", "RND", 0};
+static const char *const N_WCARR[] = {"SELF", "SIN", "TRI", "SAW", 0};
 #else
 static const char *const N_ITYPE[] = {"OFF", "SOFT", "HARD", "FOLD", "FUZZ", "CRUSH", "PHASR", "FLANG", "CHOR"};
 #endif
@@ -106,6 +110,7 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "TERRAIN", "VECTOR", "SID", "PROPHET",
                                              "PLAITS", "JUNO", "CZ", "ACID",
                                              "WAVE", "STRETCH", "TONE", "P5 REV4", "ADDTV", "DRUM-X",
+                                             "PRISM", "ELEM", "RINGS", "MACRO", "BEADS", "HEX",
 #endif
 };
 
@@ -226,6 +231,8 @@ static const param_desc_t INS_DESC[][3] = {
     {PU("CUT", F_CUTOFF, 64, 0, 0), PU("RES", F_PCT, 72, 0, 0), PU("DRIVE", F_PCT, 48, 0, 0)},        /* 13 SCRM */
     {PU("FREQ", F_CUTOFF, 64, 0, 0), PU("RES", F_PCT, 64, 0, 0), PU("SHLF", F_PCT, 0, 0, 0)},         /* 14 NTCH */
     {PU("RATE", F_LFOHZ, 48, 0, 0), PU("DEPTH", F_PCT, 96, 0, 0), PU("WAVE", F_INT, 0, N_APWAVE, 0)}, /* 15 APAN */
+    {PU("ALGO", F_PCT, 36, 0, 0), PU("TIMB", F_PCT, 64, 0, 0), PU("CARR", F_INT, 48, N_WCARR, 0)},    /* 16 WARPS */
+    {PU("SHFT", F_PCT, 80, 0, 0), PU("SIDE", F_PCT, 64, 0, 0), PU("FDBK", F_PCT, 24, 0, 0)},          /* 17 FREQS */
 #endif
 };
 #undef PU
@@ -249,6 +256,8 @@ static const param_desc_t *ins_desc(int32_t type, uint32_t k)
     if (type == 25) return &INS_DESC[13][k];
     if (type == 26) return &INS_DESC[14][k];
     if (type == 27) return &INS_DESC[15][k];
+    if (type == 28) return &INS_DESC[16][k];
+    if (type == 29) return &INS_DESC[17][k];
 #endif
     return &INS_DESC[type < 5 ? 0 : type == 5 ? 1 : 2][k];   /* (IT_SOFT .. IT_FUZZ, IT_CRUSH, the swept ones) */
 }
@@ -534,7 +543,7 @@ enum { SC_TRACK, SC_GLOBAL, SC_ENGINE, SC_STEP, SC_TRK };   /* SC_TRK: the TRACK
 enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_BROWSE, GR_SLOTS, GR_USER, GR_TRK,
        GR_SLCR, GR_MOD, GR_PATS, GR_SONG, GR_TOOLS, GR_CHORD, GR_SLICES, GR_EVENTS,
        GR_FMOP, GR_FMOP2, GR_FMENV, GR_INS,
-       GR_P5OSC, GR_P5FLT, GR_P5ENV, GR_P5MOD, GR_QGDLY };   /* (GR_P5*: ui_p5.c; GR_QGDLY: FX > DLY 2) */
+       GR_P5OSC, GR_P5FLT, GR_P5ENV, GR_P5MOD, GR_QGDLY, GR_MIFX, GR_GEN, GR_GEN2 };   /* (GR_P5*: ui_p5.c; GR_QGDLY: FX > DLY 2; GR_MIFX: FX > MI FX; GR_GEN*: SEQ > GEN) */
 
 typedef struct {
     const char *title;
@@ -562,6 +571,7 @@ static const page_t PAGES[] = {
     {"CHORUS", FAM_FX, SC_GLOBAL, GR_NONE, {G_CRATE, G_CDEPTH, 0xFF, 0xFF}},
 #if FELUCCA_UNLEASHED
     {"MASTER", FAM_FX, SC_GLOBAL, GR_NONE, {G_DRLVL, G_DRREV, 0xFF, 0xFF}},
+    {"MI FX", FAM_FX, SC_GLOBAL, GR_MIFX, {0xFF, 0xFF, 0xFF, 0xFF}},     /* PITCH DENS POS FREZ (fx_mi.c) */
 #endif
     {"SCL", FAM_SCL, SC_TRACK, GR_SCALE, {P_ROOT, P_SCALE, P_QUANT, P_TRANS}},
     {"CHORD", FAM_SCL, SC_TRACK, GR_CHORD, {P_CHRD, P_VOIC, 0xFF, 0xFF}},   /* SCL again: the chord keys (chord.c) */
@@ -605,6 +615,10 @@ static const page_t PAGES[] = {
                                                              * (ui.c detail_on, ui_input.c sd_turn) */
     {"AUTOMATION", FAM_SEQ, SC_TRACK, GR_EVENTS, {0xFF, 0xFF, 0xFF, 0xFF}},  /* the locks, events, CHANCE and RATCH as a
                                                                              * list, PLAY and CLEAR (ui_events.c) */
+#if FELUCCA_UNLEASHED
+    {"GEN", FAM_SEQ, SC_TRACK, GR_GEN, {0xFF, 0xFF, 0xFF, 0xFF}},            /* GRIDS / MARBL / TB3PO / HARM (ui_gen.c) */
+    {"GEN 2", FAM_SEQ, SC_TRACK, GR_GEN2, {0xFF, 0xFF, 0xFF, 0xFF}},         /* CHAOS/STEPS/SLIDE/OCT + APPLY GO */
+#endif
     /* HOME's pages (1.2): HOME tapped on HOME the MIXER (up to 1.1.5 GLO's; LEVEL PAN REV MUTE), again CLOCK (up to 1.1.5
      * GLO > GLOBAL; its TUNE is MENU > AUDIO's now), again HOME (ui.c home_tap) */
     {"MIXER", FAM_TRK, SC_TRK, GR_TRK, {0, 1, 2, 3}},

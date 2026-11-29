@@ -71,6 +71,12 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "unleashed/p5_saadet/eng_p5_saadet.c"   /* 32 P5 REV4: full Prophet-5 Rev 4 engine (Saadet, MPL-2.0) */
 #include "unleashed/qg/eng_addtv_qg.c"           /* 33 ADDTV: 32v 8-partial additive synth (Quantum GammaWave) */
 #include "unleashed/qg/eng_drumx_qg.c"           /* 34 DRUM-X: Microtonic A/B morphable drums (Quantum GammaWave) */
+#include "unleashed/mi/eng_prism_mi.c"           /* 35 PRISM: Mutable Instruments Plaits 24 models (MIT / KARMA) */
+#include "unleashed/mi/eng_elem_mi.c"            /* 36 ELEM: Mutable Instruments Elements + Ominous Voice (MIT / KARMA) */
+#include "unleashed/mi/eng_rings_mi.c"           /* 37 RINGS: Mutable Instruments Rings 6 official modes (MIT) */
+#include "unleashed/mi/eng_macro_mi.c"           /* 38 MACRO: Mutable Instruments Braids 48 shapes 2x OS (MIT) */
+#include "unleashed/mi/eng_beads_mi.c"           /* 39 BEADS: Mutable Instruments Beads Wavetable Granular Synth (MIT) */
+#include "unleashed/gen/eng_hex.c"               /* 40 HEX: 8-lane digital drum synth (LXR DSP / KARMA, GPL-3.0-only) */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -119,6 +125,12 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_P5_SAADET,              /* 32 (ENGI_P5) */
     &ENG_ADDTV,                  /* 33 (ENGI_ADDTV) */
     &ENG_DRUMX,                  /* 34 (ENGI_DRUMX) */
+    &ENG_PRISM_MI,               /* 35 (ENGI_PRISM) */
+    &ENG_ELEM_MI,                /* 36 (ENGI_ELEM) */
+    &ENG_RINGS_MI,               /* 37 (ENGI_RINGS) */
+    &ENG_MACRO_MI,               /* 38 (ENGI_MACRO) */
+    &ENG_BEADS_MI,               /* 39 (ENGI_BEADS) */
+    &ENG_HEX,                    /* 40 (ENGI_HEX) */
 #endif
 };
 
@@ -188,6 +200,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_TERRAIN, ENGI_VECTOR, ENGI_SID, ENGI_PROPHET,
     ENGI_PLAITS, ENGI_JUNO, ENGI_CZ, ENGI_ACID,
     ENGI_WAVE, ENGI_STRETCH, ENGI_TONE, ENGI_P5, ENGI_ADDTV, ENGI_DRUMX,
+    ENGI_PRISM, ENGI_ELEM, ENGI_RINGS, ENGI_MACRO, ENGI_BEADS, ENGI_HEX,
 #endif
 };
 

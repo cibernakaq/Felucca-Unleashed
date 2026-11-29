@@ -357,6 +357,8 @@ static int ed_flash_stop(void)
 #if FELUCCA_UNLEASHED
 #include "unleashed/p5_saadet/editor_p5.c"   /* P5 REV4: cmd 95 (ED_P5) + raw Prophet-5 Rev 4 SysEx */
 #include "unleashed/qg/editor_qg.c"          /* Quantum GammaWave: cmd 96 (ED_QG) DLY 2 & PFX */
+#include "unleashed/mi/editor_mi.c"          /* Mutable Instruments: cmd 97 (ED_MI) MI FX Clouds/Beads */
+#include "unleashed/gen/editor_gen.c"        /* Generative Sequencers: cmd 98 (ED_GEN) Grids/Marbles/TB-3PO/Harmony */
 #endif
 
 /* MOTION's reply: the records of track k as (step, id, v14), a lock's id without its MOTION_LOCK bit (a 7-bit SysEx
@@ -452,6 +454,8 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
 #if FELUCCA_UNLEASHED
     if (ed_p5_handle(cmd, a, na)) { ed_send(); return; }
     if (ed_qg_handle(cmd, a, na)) { ed_send(); return; }
+    if (ed_mi_handle(cmd, a, na)) { ed_send(); return; }
+    if (ed_gen_handle(cmd, a, na)) { ed_send(); return; }
 #endif
     switch (cmd) {
     case ED_MOTION: {

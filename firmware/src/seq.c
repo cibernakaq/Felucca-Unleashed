@@ -84,7 +84,7 @@ static uint32_t trk_midi_ch(uint32_t i)
 #if FELUCCA_UNLEASHED
 static int drum_track(const track_t *t) {
     const engine_t *e = ENGINES[eng_idx(t->eng_req)];
-    return e == &ENG_DRUM || e == &ENG_DRUMX;
+    return e == &ENG_DRUM || e == &ENG_DRUMX || e == &ENG_HEX;
 }
 #else
 static int drum_track(const track_t *t) { return ENGINES[eng_idx(t->eng_req)] == &ENG_DRUM; }
@@ -1682,3 +1682,7 @@ static void events_block(uint32_t n)
     if (song.playing)
         song.tick++;
 }
+
+#if FELUCCA_UNLEASHED
+#include "unleashed/gen/seq_gen.c"
+#endif

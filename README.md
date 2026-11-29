@@ -1,16 +1,14 @@
 # Felucca Unleashed
 
-[![Version: v0.3 (Alpha 3)](https://img.shields.io/badge/version-v0.3%20(alpha%203)-orange.svg)](#development-status)
+[![Version: v0.6](https://img.shields.io/badge/version-v0.6-brightgreen.svg)](#development-status)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 [![Target: Remote FM-1 (Android)](https://img.shields.io/badge/target-Remote%20FM--1%20(Android)-brightgreen.svg)](#target-platform--requirements)
 
-> **v0.3 (Alpha 3) — Early Development.** Felucca Unleashed is in early alpha development (`v0.3`, Alpha 3). Features, DSP tuning, engine parameters, and UI pages are actively evolving and may change between builds.
+**Felucca Unleashed** (`v0.6`) is a **fantasy custom firmware** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments).
 
-**Felucca Unleashed** is a **fantasy custom firmware** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments).
+> **Documentation:** Read the full **[Felucca Unleashed User Manual](docs/MANUAL.md)** for detailed guides on 32-voice polyphony, 4-timbral `PARTS` modes, multi-track MIDI routing, all **26 new synthesis engines** (including **`P5 REV4`**, **`ADDTV`**, **`DRUM-X`**, **`HEX`**, and the **Mutable Instruments synthesis quintet `PRISM` / `ELEM` / `RINGS` / `MACRO` / `BEADS`**), **4 Generative Sequencers (`SEQ > GEN` / `GEN 2`: `GRIDS`, `MARBL`, `TB3PO`, `HARM`)**, expanded libraries, **29 track insert FX** (incl. **`WARPS`** 20-Band Vocoder & **`FREQS`** Bode Frequency Shifter), **17 stereo reverbs/granular processors** (incl. **Clouds 4-mode** `CLD:GR..SP` & **Beads 4-media** `BDS:DT..DG`), **`FX > MI FX`**, **`FX > DLY 2`**, **`FX > MASTER`**, and 9 live MIDI Punch-In FX.
 
-> **Documentation:** Read the full **[Felucca Unleashed User Manual](docs/MANUAL.md)** for detailed guides on 32-voice polyphony, 4-timbral `PARTS` modes, multi-track MIDI routing, all 20 new synthesis engines (including **`P5 REV4`**, **`ADDTV`**, and **`DRUM-X`**), expanded libraries, 27 track insert FX, 9 stereo reverbs, **`FX > DLY 2`**, **`FX > MASTER`**, and 9 live MIDI Punch-In FX.
-
-Instead of shrinking features to fit the physical M-VAVE FM-1's microcontroller flash, SRAM, and CPU ceiling, Felucca Unleashed asks: *what would Felucca look like with no embedded hardware bottleneck?* It preserves Felucca 1.8.4's workflow, UI, sequencer, modulation matrix, project format, and stock sound character while expanding the instrument to **32 voices**, **4-timbral performance modes**, **34 synthesis engines**, **44 `DRUM` + 12 morphable `DRUM-X` kits**, **10 sample sets**, **+80 DX7 FM6 voices**, **27 track insert FX**, **9 stereo reverbs** (incl. `SHIMR`, `RESO`, `CLOUD`), **`FX > DLY 2`** stereo/analog/grain delay, **9 live MIDI Punch-In FX**, and a **master bus compressor/limiter with kick ducking**.
+Instead of shrinking features to fit the physical M-VAVE FM-1's microcontroller flash, SRAM, and CPU ceiling, Felucca Unleashed asks: *what would Felucca look like with no embedded hardware bottleneck?* It preserves Felucca 1.8.4's workflow, UI, sequencer, modulation matrix, project format, and stock sound character while expanding the instrument to **32 voices**, **4-timbral performance modes**, **40 selectable synthesis engines**, **44 `DRUM` + 12 morphable `DRUM-X` + 5 `HEX` digital drum kits**, **4 Generative Sequencers (`GRIDS`, `MARBL`, `TB3PO`, `HARM`)**, **10 sample sets**, **+80 DX7 FM6 voices**, **29 track insert FX**, **17 stereo send reverbs & granular processors** (incl. **Clouds 4-mode** & **Beads 4-media**), **`FX > MI FX`** & **`FX > DLY 2`**, **9 live MIDI Punch-In FX**, and a **master bus compressor/limiter with kick ducking**.
 
 ---
 
@@ -37,9 +35,10 @@ Felucca Unleashed runs **exclusively** as a `.rfm1` WebAssembly core inside **Re
 - Expanded per-engine polyphony caps backed by a 34 KiB/part engine memory pool:
   - **32 voices:** `ANALOG`, `PHASE`, `LOFI`, `SAMPLE`, `TRIO`, `WHEEL`, `NOISE`, `SLICE`, `ADPCM`, `VPS`, `STRINGS`, `WSEQ`, `SUPER`, `TERRAIN`, `VECTOR`, `CZ`, `WAVE`, `TONE`, **`ADDTV`**
   - **16 voices:** `FM6`, `VOICE`, `CS80`, `JUNO`, `PROPHET`, `P5 REV4` (with 2× oversampling)
-  - **12 voices:** `PLAITS`, `SID` (expanded from the classic 3-voice SID limit for rich chords and layering)
-  - **8 voices:** `GRAIN` (24 simultaneous grains), `STRETCH` (4096-pt spectral FFT), `DRUM` & **`DRUM-X`** (8 fixed GM lanes each)
+  - **12 voices:** `PLAITS`, `SID`, **`PRISM`** (8–12v across all 24 MI Plaits models), **`MACRO`** (48 MI Braids shapes at 2× OS)
+  - **8 voices:** `GRAIN` (24 simultaneous grains), `STRETCH` (4096-pt spectral FFT), **`ELEM`** (all 5 MI Elements models incl. Ominous Voice at 8v), **`BEADS`** (Beads hidden 12-bank Wavetable Granular Synth + stereo reverb at 8v), `DRUM`, **`DRUM-X`** & **`HEX`** (8 fixed GM lanes each)
   - **6 voices:** `PHYS` (modal, Karplus-Strong, membrane, sympathetic strings)
+  - **4 voices:** **`RINGS`** (all 6 official MI `rings::Part` polyphonic resonator modes + integrated reverb)
   - **1 voice:** `ACID`, `DRONE`
 
 ### 4-Timbral Performance Modes (`PARTS`) & Multi-Track MIDI
@@ -55,27 +54,36 @@ Inspired by bitimbral FM-1 firmwares (such as Saadet and Duell) and extended to 
   - **`SPLIT`**: adjustable split point from `C1` to `C7` (default `C4 = 60`).
 - **Stuck-note immune routing:** Both the local keyboard and MIDI IN track per-note 4-bit track ownership masks, so changing `MODE`, `SPLIT`, `OCT`, `CHRD`, or `G_ROUTE` while holding notes or sustain pedal releases cleanly with zero stuck notes.
 - **Shared MIDI channels (`G_ROUTE = TRACK`):** Multiple tracks assigned to the same MIDI channel (or `OMNI`) now trigger simultaneously, with multi-track CC64 sustain pedal, pitch bend, mod wheel (CC1), expression (CC11), aftertouch, mapped CCs, CC120/121/123, and Program Change propagation.
-- **MIDI CC74 / CC71 support** mapped across all 20 Unleashed engines.
+- **MIDI CC74 / CC71 support** mapped across all 26 Unleashed engines.
 - **Backwards-compatible project format:** Keeps `G_COUNT = 27` intact by reusing inert `G_SYNC`, `G_INFO`, and `G_MIDI` slots, so existing Felucca 1.8.4 projects load cleanly with `MODE = SINGLE`, `SPLIT = C4`, and `DLY 2 = STD`.
 
-### 34 Selectable Synthesis Engines
-All **13 stock Felucca 1.8.4 engines** + **`ADPCM`** enabled by default + **20 engines** ported from Quantum GammaWave, Saadet, Optimist, and the FM-1 CFW ecosystem:
+### 40 Selectable Synthesis Engines
+All **13 stock Felucca 1.8.4 engines** + **`ADPCM`** enabled by default + **26 engines** ported from Mutable Instruments (`pichenettes/eurorack` + KARMA), Erica Synths LXR-02 DSP, Quantum GammaWave, Saadet, Optimist, and the FM-1 CFW ecosystem:
 
 | Category | Engines |
 | --- | --- |
 | **Stock Felucca + ADPCM (14)** | `ANALOG`, `PHASE`, `LOFI`, `SAMPLE`, `VOICE`, `TRIO`, `WHEEL`, `GRAIN`, `PHYS`, `DRUM`, `NOISE`, `FM6`, `SLICE`, `ADPCM` |
+| **Mutable Instruments Synthesis Quintet (95+ algorithms)** | **`PRISM`** (all **24 Plaits models** incl. `SWARM`, `WAVE` 8×8, `CHORD`, `6OP A/B/C`, `SPECH` LPC/SAM speech & live `AUX` blend at 8–12 voices), **`ELEM`** (Elements `BOUNC`/`PICK`/`BOW`/`BLOW` at 44.1 kHz + **8-voice polyphonic Ominous Voice**), **`RINGS`** (all **6 official Rings modes**: `MODAL`, `SYMP`, `STRNG`, `FM`, `SYMPQ`, `STRRV`), **`MACRO`** (all **48 Braids shapes** at 2× OS `88.2 kHz → 44.1 kHz`, 12 voices), **`BEADS`** (hidden **12-bank Beads Wavetable Granular Synth**, 4 bit-depth qualities `4BIT`/`16+6`/`7BIT`/`16BT`, 8 voices + built-in Beads stereo reverb) |
 | **Analog / Classic Polysynths** | **`P5 REV4`** (Saadet Prophet-5 Rev 4 port: dual SSI Rev 1/2 + Curtis Rev 3/4 filters, 2× OS, `VINTAGE` drift, full Poly-Mod, thermal self-osc, 32 native presets, 4 deep-edit UI pages & raw Rev-4 SysEx import), `CS80` (dual-channel HPF+LPF + ring mod), `JUNO` (DCO + 4-pole OTA ladder + HPF), `PROPHET` (dual-osc + Poly-Mod + Curtis 4-pole), `SUPER` (7-saw JP-8000 style), `STRINGS` (divide-down ensemble), `ACID` (TB-303 style) |
 | **Digital / Wavetable / Additive / FM** | **`ADDTV`** (Quantum GammaWave 32-voice 8-partial additive synth with morphable spectral profiles, per-partial decay, inharmonic `STRC`, sub-osc, SVF & 16 presets), `CZ` (phase distortion), `WAVE` (PPG/wavetable), `VPS` (vector phase shaping), `VECTOR` (4-wave joystick blend), `WSEQ` (wave sequencer), `TONE` (3-op FM), `SID` (reSID 6581/8580) |
-| **Experimental / Granular / Percussion** | **`DRUM-X`** (Quantum GammaWave Microtonic-style 8-lane A↔B morphable drum synth + GW-1 full-rate Trap `SNARE`/`CLAP`, 12 curated kits, full grid/lane-level/lane-mute integration), `PLAITS` (4 Mutable Instruments models: waveshaper, additive, formant/grain, particle), `TERRAIN` (2D wave-terrain orbit), `DRONE` (coupled network), `STRETCH` (4096-pt PaulStretch FFT) |
+| **Experimental / Granular / Percussion** | **`HEX`** (8-lane digital drum synthesizer built on Erica Synths LXR-02 open-source voice DSP — 5 kits `BOOM`/`ACID`/`METL`/`GLCH`/`ROOM`, 8 presets, transient clicks, per-voice SVF, distortion, bit-crusher, hat choke, kick ducking, `LANES` & `LYR ALL` auto-skip), **`DRUM-X`** (Quantum GammaWave Microtonic-style 8-lane A↔B morphable drum synth + GW-1 full-rate Trap `SNARE`/`CLAP`, 12 curated kits), `PLAITS` (4 fixed-point models), `TERRAIN` (2D wave-terrain orbit), `DRONE` (coupled network), `STRETCH` (4096-pt PaulStretch FFT) |
+
+### Generative Sequencer Suite (`SEQ > GEN` & `SEQ > GEN 2`)
+Tap `SEQ` past `AUTOMATION` (`STEP → DETAIL → AUTOMATION → GEN → GEN 2`) to generate musical patterns directly into Felucca's 64-step sequencer (with live drum-grid / piano-roll preview and Editor SysEx `ED_GEN` cmd `98`):
+- **`GRIDS`** *(Mutable Instruments Grids)* — authentic 5×5 bilinear topographic drum map (`MAP X`, `MAP Y`, `FILL`, `CHAOS`) driving multi-lane beats (`KICK`, `SNARE`, `CLAP`, `HATC`/`HATO` with accents) on `DRUM`/`DRUM-X`/`HEX` or percussive melodic lines on synths.
+- **`MARBL`** *(Mutable Instruments Marbles)* — stochastic Deja Vu loop melody & rhythm generator (`DEJA`, `BIAS`, `STEPS`, `SEED`) locked to your track's `ROOT` & `SCALE`.
+- **`TB3PO`** *(Acid 303 Generator)* — classic acid bassline generator (`DENS`, `ACC`, `SLIDE`, `OCT 1..3`, `SEED`) with automatic rest-safe slides, ready for `#28 ACID` or any synth.
+- **`HARM`** *(Multi-Track Harmony Composer)* — 6 musical chord progressions (`DRONE`, `SWAY`, `DEEP`, `EPIC`, `POP`, `MOOD`) composing coordinated Track 1 `BASS`, Track 2 voice-led 3-note polyphonic `CHRD`, and Track 3 motif `LEAD` (`SCOPE = ALL` or single `TRK`).
 
 ### Expanded Sound Libraries
 - **FM6 DX7 Voice Packs:** **+80 curated 6-op FM voices** (`KEYS`, `BASS`, `BELLS`, `PADS`, `80S`) added alongside Felucca's factory FM6 slots.
 - **SAMPLE Sets (10 total):** Felucca's built-in sets plus 5 additional CC0 multi-zone sets (`BASS`, `VIBES`, `HORNS`, `STRGS`, `SCRCH`).
 - **DRUM & DRUM-X Kits (56 total):** Felucca's 44 `DRUM` kits (stock + 32 synth kits + `KAWA`/`PLAITS`/`X909`/`X808` + 8 X0X styles) plus **12 A↔B morphable `DRUM-X` synth kits** (leaving `DRUM` 100% untouched).
 
-### Expanded Insert FX, Reverbs, Stereo/Grain Delay & Live Punch-In FX
-- **27 Per-Track Insert FX (`FX > INSERT`):** Felucca's 8 stock inserts (`SOFT`, `HARD`, `FOLD`, `FUZZ`, `CRUSH`, `PHASR`, `FLANG`, `CHOR`) plus **19 Unleashed inserts**: `SFLD`, `RECT`, `HARM`, `RING`, `SUB`, `SLEW`, `FRMT`, `TAPE`, `SPIT`, `JUNO` (I / II / I+II chorus), `EQ3`, `WIDE`, `COMP`, and **6 Quantum GammaWave inserts** (`HRTH`, `FLUX`, `COMB`, `SCRM`, `NTCH`, `APAN`).
-- **9 Stereo Send Reverbs (`FX > REVERB`):** `ROOM`, `SPRING`, `HALL`, `PLATE`, `FDN8`, `VTINY` (Airwindows VerbTiny), plus **3 Quantum GammaWave spatial reverbs**: **`SHIMR`** (octave-up shimmer), **`RESO`** (4-comb scale/note-tracking chord resonator), and **`CLOUD`** (12-grain stereo granular wash with `SIZE=127` freeze).
+### Expanded Insert FX, Reverbs, MI Granular FX, Stereo/Grain Delay & Live Punch-In FX
+- **29 Per-Track Insert FX (`FX > INSERT`):** Felucca's 8 stock inserts (`SOFT`, `HARD`, `FOLD`, `FUZZ`, `CRUSH`, `PHASR`, `FLANG`, `CHOR`) plus **21 Unleashed inserts**: `SFLD`, `RECT`, `HARM`, `RING`, `SUB`, `SLEW`, `FRMT`, `TAPE`, `SPIT`, `JUNO` (I / II / I+II chorus), `EQ3`, `WIDE`, `COMP`, **6 Quantum GammaWave inserts** (`HRTH`, `FLUX`, `COMB`, `SCRM`, `NTCH`, `APAN`), and **2 official Mutable Instruments Warps inserts**: **`WARPS`** (6×-OS cross-modulation XFADE/FOLD/Diode Ring/XOR/Compare + **20-Band Analog-Modelled Vocoder** tracking track pitch!) and **`FREQS`** (Warps Easter Egg Hilbert quadrature stereo **Bode Frequency Shifter**).
+- **17 Stereo Send Reverbs & Granular Processors (`FX > REVERB`):** `ROOM`, `SPRING`, `HALL`, `PLATE`, `FDN8`, `VTINY` (Airwindows VerbTiny), **3 Quantum GammaWave spatial reverbs** (`SHIMR`, `RESO`, `CLOUD`), **all 4 official Mutable Instruments Clouds modes** (**`CLD:GR`** Granular, **`CLD:ST`** WSOLA Stretch, **`CLD:LP`** Looping Delay, **`CLD:SP`** ***Spectral Madness*** 4096-pt STFT Phase Vocoder), and **all 4 official Mutable Instruments Beads media qualities** (**`BDS:DT`** Dirty Tape w/ Wow & Flutter, **`BDS:CT`** Clean Tape, **`BDS:VN`** Vintage Digital, **`BDS:DG`** Digital, with `SIZE = 127` unlocking Beads' Delay Mode).
+- **Dedicated Mutable Instruments Granular Control (`FX > MI FX`):** 4 dedicated real-time controls for Clouds & Beads (`PITCH -24..+24 st`, `DENS`, `POS`, and live `FREZ` buffer freeze) + Editor SysEx `ED_MI` (cmd 97).
 - **Advanced Stereo/Grain Delay (`FX > DLY 2`):** Adds `MODE` (`STD` / `PING` ping-pong / `ANLG` saturating wow & flutter / `A+PP`), grain `PITCH` (`-12..+12` st), grain `SPRAY`, and stereo `WIDE` (bit-identical to stock delay when set to `STD / 0 / 0 / 0`).
 - **9 Live MIDI Punch-In FX (`FX` Hold Layer):** Appended to Felucca's `FX` performance layer: **`VIBRATO`** (`F5`) and **`PITCH DIVE`** (`G5`) mapped by default, plus **`STUT 1/8`**, **`STUT 1/16`**, **`HALF TEMPO`**, **`DEC-`**, **`DEC+`**, **`ATK+`**, and **`RANDOM`** assignable to any of the 16 white keys via `FX + PRESETS`.
 - **Master Bus Dynamics (`FX > MASTER`):**
@@ -91,10 +99,9 @@ All **13 stock Felucca 1.8.4 engines** + **`ADPCM`** enabled by default + **20 e
 
 ## Development Status
 
-**Current version: `v0.3` (`felucca_unleashed-0.3.rfm1` — Alpha 3)**
+**Current version: `v0.6` (`felucca_unleashed-0.6.rfm1`)**
 
-- Core audio, 32-voice polyphony, 4-timbral `PARTS` routing, all 34 engines (including `P5 REV4`, `ADDTV`, and `DRUM-X`), sample/FM6/drum libraries, 27 inserts, 9 reverbs, `FX > DLY 2`, 9 live MIDI Punch-In FX, and master bus FX are implemented and verified under `wasm3` (`136/136` automated tests passing across `86` engine/FX regression checks, `25` 32-voice & 4-timbral tests, `10` `P5 REV4` tests, and `15` dedicated Quantum GammaWave DSP/UI/SysEx tests).
-- As an **Alpha 3 (`v0.3`)** release, expect rough edges, ongoing DSP level/gain calibration across newly ported engines, and potential changes to experimental features before Beta.
+- Core audio, 32-voice polyphony, 4-timbral `PARTS` routing, all **40 selectable engines** (including `P5 REV4`, `ADDTV`, `DRUM-X`, **`HEX`**, and the Mutable Instruments synthesis quintet `PRISM`, `ELEM`, `RINGS`, `MACRO`, `BEADS`), **4 Generative Sequencers** (`GRIDS`, `MARBL`, `TB3PO`, `HARM` on `SEQ > GEN` / `GEN 2`), sample/FM6/drum libraries, **29 track inserts** (incl. `WARPS` & `FREQS`), **17 stereo reverbs/granular processors** (incl. Clouds 4-mode & Beads 4-media + `FX > MI FX`), `FX > DLY 2`, 9 live MIDI Punch-In FX, and master bus FX are implemented and verified under `wasm3` (**`195/195`** automated tests passing across `109` engine/FX regression checks, `25` 32-voice & 4-timbral tests, `10` `P5 REV4` tests, `15` Quantum GammaWave tests, `13` MI synthesis tests, `12` MI FX & Beads tests, and `11` Lote 12 `HEX` & Generative Sequencer tests).
 - Real-device testing focuses exclusively on **Remote FM-1 for Android** on flagship tablets and smartphones.
 
 ---
@@ -105,7 +112,7 @@ Felucca Unleashed is free software licensed under **[GPL-3.0-only](LICENSE)**.
 
 - **Upstream firmware:** Forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (`@kurogedelic`, Hügelton Instruments).
 - **Submodules:** Uses [Felucca-Engines](https://github.com/hugelton/Felucca-Engines) (MIT) and [felucca-bsp](https://github.com/hugelton/felucca-bsp) (MPL-2.0).
-- **Ported engines, kits, samples, and DSP FX:** Built upon the work of Quantum GammaWave / GW-1 / JIANT FM (`Guillermo Lauria`, `Frederic Valente`, GPL-3.0-only — `ADDTV`, `DRUM-X`, `SHIMR`/`RESO`/`CLOUD`, `DLY 2`, inserts `HRTH..APAN`, Punch-In MIDI FX), Saadet (`Kerem Kilic` / Ellic Studio, MPL-2.0 — `P5 REV4`), Optimist (`w0ts`), Clipper (`3dSam`), CS-1 (`twochannels`), Caravel (`bonszaimusic`), Jangada (`Thiago Goncalves`), Mini-Tone (`Stephane Schmitz` / reSID 0.16 data by `Dag Lem`), Melodee (`Kerem Kilic` / uPD933 model by `Devin Acker`), Mutable Instruments Plaits / Hortator (`Emilie Gillet` / `DEADACTIVE`), fm-106 / KR-106 (`PatttF` / Kayrock Screenprinting), Kawa Tracker (`Guizmoh`), Airwindows VerbTiny (`Chris Johnson`), X0X / Open303 / 9W9 / 8W8 / ER-99 / sc808 (`Charles Vestal`, `Robin Schmidt`, `athousanddetails`, `Matthew Cieplak`, `Yoshinosuke Horiuchi`), MSFA (Apache-2.0), DaisySP (MIT), Rings (MIT), and `snes_spc` (LGPL-2.1+).
+- **Ported engines, kits, samples, generative sequencers, and DSP FX:** Built upon the work of Mutable Instruments (`Émilie Gillet`, MIT / GPL-3.0-or-later — `PRISM` 24-model Plaits, `ELEM` Elements+Ominous, `RINGS` 6-mode, `MACRO` 48-shape Braids, `BEADS` 12-bank Wavetable Granular Synth & 4-media processor, Clouds 4-mode incl. Spectral Madness, Warps 6×-OS Xmod/20-band Vocoder/Bode Freq Shifter, Grids 5×5 drum map & Marbles Deja Vu), Erica Synths (`LXR-02` open-source drum DSP for `#40 HEX`, GPL-3.0-only, see [LICENSES/LXR-NOTICE.md](LICENSES/LXR-NOTICE.md)), KARMA (`Ariel Muchnik`, GPL-3.0-only), Quantum GammaWave / GW-1 / JIANT FM (`Guillermo Lauria`, `Frederic Valente`, `Juan Ignacio Antonucci`, GPL-3.0-only), Saadet (`Kerem Kilic` / Ellic Studio, MPL-2.0 — `P5 REV4`), Optimist (`w0ts`), Clipper (`3dSam`), CS-1 (`twochannels`), Caravel (`bonszaimusic`), Jangada (`Thiago Goncalves`), Mini-Tone (`Stephane Schmitz` / reSID 0.16 data by `Dag Lem`), Melodee (`Kerem Kilic` / uPD933 model by `Devin Acker`), Hortator (`DEADACTIVE`), fm-106 / KR-106 (`PatttF` / Kayrock Screenprinting), Kawa Tracker (`Guizmoh`), Airwindows VerbTiny (`Chris Johnson`), X0X / TB-3PO / Open303 / 9W9 / 8W8 / ER-99 / sc808 (`Charles Vestal`, `djphazer`, `Robin Schmidt`, `athousanddetails`, `Matthew Cieplak`, `Yoshinosuke Horiuchi`), MSFA (Apache-2.0), DaisySP (MIT), Rings (MIT), and `snes_spc` (LGPL-2.1+).
 - Full notices and licence texts are included in [CREDITS.md](CREDITS.md), [LICENSING.md](LICENSING.md), and `LICENSES/`.
 
 M-VAVE and FM-1 are trademarks of their respective owners. Felucca Unleashed is an independent community fantasy custom firmware project and is not affiliated with, endorsed by, or supported by M-VAVE or Hügelton Instruments.

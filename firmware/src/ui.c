@@ -431,7 +431,8 @@ static int page_visible(uint32_t i)
 {
     if (PAGES[i].scope == SC_TRACK && PAGES[i].id[0] >= P_LN0 && PAGES[i].id[0] <= P_LN7)
 #if FELUCCA_UNLEASHED
-        return TSEL->eng_req % NENGINES == ENGI_DRUM || TSEL->eng_req % NENGINES == ENGI_DRUMX;
+        return TSEL->eng_req % NENGINES == ENGI_DRUM || TSEL->eng_req % NENGINES == ENGI_DRUMX ||
+               TSEL->eng_req % NENGINES == ENGI_HEX;
 #else
         return TSEL->eng_req % NENGINES == ENGI_DRUM;
 #endif

@@ -234,6 +234,11 @@ static voice_t *voice_alloc(track_t *t, uint32_t note)
         if (v)
             return voice_reuse(t, v);
     }
+    if (t->engine == ENGI_HEX) {
+        voice_t *v = hex_reuse(t, note);
+        if (v)
+            return voice_reuse(t, v);
+    }
 #endif
     for (i = 0; i < np; i++) {
         if (t->v[i].active && t->v[i].note == note)

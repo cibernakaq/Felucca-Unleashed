@@ -16,6 +16,8 @@ static int32_t graph_ht = 100;
 #if FELUCCA_UNLEASHED
 #include "unleashed/p5_saadet/ui_p5.c"               /* EDIT > P5 OSC, P5 FLT, P5 ENV, P5 MOD: P5 REV4 deep edit */
 #include "unleashed/qg/ui_qg.c"                      /* FX > DLY 2: Quantum GammaWave extended delay */
+#include "unleashed/mi/ui_mi.c"                      /* FX > MI FX: Mutable Instruments Clouds/Beads deep controls */
+#include "unleashed/gen/ui_gen.c"                    /* SEQ > GEN / GEN 2: Grids, Marbles, TB-3PO, Harmony */
 #endif
 
 /* Matches voice.c: attack is linear, decay and release are exponential
@@ -1260,6 +1262,14 @@ static uint32_t graph_signature(void)
 #if FELUCCA_UNLEASHED
     if (pg->graph == GR_QGDLY)
         h ^= (uint32_t)(uint16_t)song.g[G_MIDI] * 40503u;
+    if (pg->graph == GR_MIFX)
+        h ^= (((uint32_t)(uint8_t)(mifx.pitch + 24) << 16) ^ ((uint32_t)mifx.dens << 8) ^
+              (uint32_t)mifx.pos ^ ((uint32_t)mifx.freeze << 24)) * 40503u;
+    if (pg->graph == GR_GEN || pg->graph == GR_GEN2) {
+        h ^= steps_hash(t) ^ ((uint32_t)sgen.mode * 7919u) ^ ((uint32_t)sgen.g_x << 8) ^
+             ((uint32_t)sgen.g_y << 16) ^ ((uint32_t)sgen.m_seed << 20) ^ ((uint32_t)sgen.t_seed << 12) ^
+             ((uint32_t)sgen.h_seed << 4) ^ ((uint32_t)sgen.h_prog * 104723u);
+    }
     if (p5u_page(pg->graph) && t->eng_req % NENGINES == ENGI_P5) {
         const uint8_t *rp = p5s_patch_of(t)->raw;
         uint32_t pi = pg->graph - GR_P5OSC, k;
@@ -2356,6 +2366,16 @@ static void draw_graph(void)
             cv_oy = 0;
             graph_events();
             break;
+#if FELUCCA_UNLEASHED
+        case GR_GEN:
+        case GR_GEN2:
+            cv_oy = 0;
+            if (drum_track(t))
+                graph_grid(t, c);
+            else
+                graph_roll(t, c);
+            break;
+#endif
         case GR_TOOLS:
             cv_oy = 0;
             panel_note("TURN TO PICK", "[OCT+] CONFIRM", 0);

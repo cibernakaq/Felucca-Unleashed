@@ -629,7 +629,7 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
     }
     rt = song.g[G_RTYPE];
 #if FELUCCA_UNLEASHED
-    rt = rt >= 0 && rt <= 8 ? rt : 0;
+    rt = rt >= 0 && rt <= 16 ? rt : 0;
 #else
     rt = rt == 1 || rt == 2 ? rt : 0;
 #endif
@@ -688,7 +688,8 @@ static __attribute__((noinline)) void rev_side_mix(int32_t *l, int32_t *r, uint3
 enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANGER, IT_CHORUS,
        IT_SFLD, IT_RECT, IT_HARM, IT_RING, IT_SUB, IT_SLEW, IT_FRMT, IT_TAPE, IT_SPIT,
        IT_JUNO, IT_EQ3, IT_WIDE, IT_COMP,
-       IT_HRTH, IT_FLUX, IT_COMB, IT_SCRM, IT_NTCH, IT_APAN, IT_N };
+       IT_HRTH, IT_FLUX, IT_COMB, IT_SCRM, IT_NTCH, IT_APAN,
+       IT_WARPS, IT_FREQS, IT_N };
 #else
 enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANGER, IT_CHORUS, IT_N };
 #endif
@@ -966,6 +967,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
                                              165, 175, 230, 240,             /* TERRAIN VECTOR SID PROPHET */
                                              250, 220, 210, 260,             /* PLAITS JUNO CZ ACID */
                                              210, 240, 150, 280, 160, 120,   /* WAVE STRETCH TONE P5 REV4 ADDTV DRUM-X */
+                                             250, 280, 300, 190, 260, 130,   /* PRISM ELEM RINGS MACRO BEADS HEX */
 #endif
 };
 #endif
@@ -1014,7 +1016,7 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
         if ((pf.mute >> (t - trk)) & 1u)
             perf_mute((uint32_t)(t - trk), b, n);       /* perform.c: a black key in the FX layer */
 #if FELUCCA_UNLEASHED
-        if (ul_duck_gain < 32768 && t->engine != ENGI_DRUM && t->engine != ENGI_DRUMX) {
+        if (ul_duck_gain < 32768 && t->engine != ENGI_DRUM && t->engine != ENGI_DRUMX && t->engine != ENGI_HEX) {
             for (i = 0; i < n; i++)
                 b[i] = mulq15(b[i], ul_duck_gain);
         }
@@ -1054,7 +1056,7 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
             if (ins_ul_sd[pk_i]) {
                 for (i = 0; i < n; i++) {
                     int32_t y = ((ins_ul_side[pk_i][i] >> 2) * lvl) >> 10;
-                    if (ul_duck_gain < 32768 && t->engine != ENGI_DRUM && t->engine != ENGI_DRUMX)
+                    if (ul_duck_gain < 32768 && t->engine != ENGI_DRUM && t->engine != ENGI_DRUMX && t->engine != ENGI_HEX)
                         y = mulq15(y, ul_duck_gain);
                     SM(l)[i] += (y * gl) >> 12;
                     SM(r)[i] -= (y * gr) >> 12;

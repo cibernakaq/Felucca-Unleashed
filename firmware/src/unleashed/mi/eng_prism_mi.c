@@ -1,0 +1,296 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 Felucca Unleashed Contributors
+ * Portions adapted from KARMA (Ariel Muchnik, GPL-3.0-only).
+ * Wraps Emilie Gillet's Mutable Instruments Plaits (MIT):
+ *   - Models 0..4 (FOLD, SWARM, WAVE, HARM, CHORD): fixed-point prism_dsp.c
+ *   - Models 5..23 (VA..HIHAT, incl. 6OP A/B/C & SPEECH): official C++ via mi_plx_*
+ * Unlocked polyphony for Felucca Unleashed (8..12 voices per part in private BSS pool)
+ * with live AUX output blend (EDIT 2 > AUX). */
+#include "mi_synth.h"
+#include "prism_tables.h"
+#define plx_waves mi_plx_waves
+#include "prism_dsp.c"
+#undef plx_waves
+
+enum {
+    MIP_FOLD, MIP_SWARM, MIP_WAVE, MIP_HARM, MIP_CHORD,
+    MIP_PLX0,
+    MIP_COUNT = MIP_PLX0 + MI_PLX_COUNT
+};
+
+static const char *const N_MIP_MODEL[] = {
+    "FOLD", "SWARM", "WAVE", "HARM", "CHORD",
+    "VA", "VCF", "PHDIS", "FM", "6OP A", "6OP B", "6OP C", "GRAIN", "TERRN",
+    "STRMC", "CHIP", "STRNG", "MODAL", "NOISE", "SPECH", "PARTC", "KICK",
+    "SNARE", "HIHAT"
+};
+
+/* Unleashed polyphony caps per C++ model (KARMA had 1..4; Unleashed runs 8..12!) */
+static const uint8_t MIP_PLX_POLY[MI_PLX_COUNT] = {
+    12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 8, 12, 12, 8, 8, 12, 12, 12
+};
+static const uint8_t MIP_PLX_BOOST[MI_PLX_COUNT] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 0, 0
+};
+
+#define MIP_POLY_MAX 12u
+#define MIP_ARENA_SZ (164u * 1024u)
+
+typedef union {
+    pr_swarm_t swarm;
+    pr_wave_t wave;
+    pr_harm_t harm;
+    pr_chord_t chord;
+} mip_fp_slot_t;
+
+static struct {
+    uint8_t arena[NPART][MIP_ARENA_SZ] __attribute__((aligned(8)));
+    uint8_t ready[NPART][MIP_POLY_MAX];      /* 1 + C++ model index when C++ slot active */
+    uint8_t fp_ready[NPART][MIP_POLY_MAX];   /* 1 + FP model index when FP slot active */
+    uint8_t mode_is_cxx[NPART];              /* 1 = arena holds C++ slots, 0 = FP slots */
+} mip;
+
+static inline uint32_t mip_model(const track_t *t)
+{
+    return (uint32_t)clamp(t->p[P_E0], 0, (int32_t)MIP_COUNT - 1);
+}
+
+static inline uint32_t mip_plx_stride(uint32_t k)
+{
+    return (mi_plx_size((int)k) + 7u) & ~7u;
+}
+
+static mip_fp_slot_t *mip_fp_slot(track_t *t, voice_t *v, uint32_t model)
+{
+    uint32_t p = (uint32_t)(t - trk), vi = (uint32_t)(v - t->v);
+    mip_fp_slot_t *sl;
+    if (p >= NPART || vi >= MIP_POLY_MAX)
+        return 0;
+    if (mip.mode_is_cxx[p]) {
+        memset(mip.ready[p], 0, sizeof(mip.ready[p]));
+        memset(mip.fp_ready[p], 0, sizeof(mip.fp_ready[p]));
+        mip.mode_is_cxx[p] = 0;
+    }
+    if ((vi + 1u) * sizeof(mip_fp_slot_t) > MIP_ARENA_SZ)
+        return 0;
+    sl = &((mip_fp_slot_t *)mip.arena[p])[vi];
+    if (mip.fp_ready[p][vi] != model + 1u) {
+        memset(sl, 0, sizeof(*sl));
+        if (model == MIP_SWARM) pr_swarm_init(&sl->swarm);
+        else if (model == MIP_WAVE) pr_wave_init(&sl->wave);
+        else if (model == MIP_HARM) pr_harm_init(&sl->harm);
+        else if (model == MIP_CHORD) pr_chord_init(&sl->chord);
+        mip.fp_ready[p][vi] = (uint8_t)(model + 1u);
+    }
+    return sl;
+}
+
+static void *mip_cxx_slot(track_t *t, voice_t *v, uint32_t k)
+{
+    uint32_t p = (uint32_t)(t - trk), vi = (uint32_t)(v - t->v);
+    uint32_t st = mip_plx_stride(k), fit, n;
+    void *slot;
+    if (p >= NPART || !st)
+        return 0;
+    fit = MIP_ARENA_SZ / st;
+    n = MIP_PLX_POLY[k] < fit ? MIP_PLX_POLY[k] : fit;
+    if (!n)
+        return 0;
+    vi %= n;
+    if (!mip.mode_is_cxx[p]) {
+        memset(mip.ready[p], 0, sizeof(mip.ready[p]));
+        memset(mip.fp_ready[p], 0, sizeof(mip.fp_ready[p]));
+        mip.mode_is_cxx[p] = 1;
+    }
+    slot = mip.arena[p] + vi * st;
+    if (mip.ready[p][vi] != k + 1u) {
+        uint32_t j;
+        for (j = 0; j < MIP_POLY_MAX; j++)
+            if (mip.ready[p][j] && mip.ready[p][j] != k + 1u)
+                mip.ready[p][j] = 0;
+        memset(slot, 0, st);
+        if (mi_plx_init((int)k, slot, st) != 0)
+            return 0;
+        mip.ready[p][vi] = (uint8_t)(k + 1u);
+    }
+    return slot;
+}
+
+static void mip_note_on(track_t *t, voice_t *v)
+{
+    uint32_t p = (uint32_t)(t - trk), vi = (uint32_t)(v - t->v);
+    uint32_t model = mip_model(t);
+    v->ph[0] = 0x80000000u;
+    v->ph[2] = 0;
+    v->s[0] = 0;
+    v->s[3] = 1;
+    v->s[4] = 0;
+    v->s[6] = 1;  /* trigger edge for C++ models */
+    v->s[7] = 0;  /* LPG / tone one-pole state */
+    if (p < NPART && vi < MIP_POLY_MAX && model < MIP_PLX0) {
+        if (!(model == MIP_SWARM && (v->env || v->env_out) && mip.fp_ready[p][vi] == MIP_SWARM + 1u))
+            mip.fp_ready[p][vi] = 0;
+    }
+}
+
+static void mip_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+{
+    const int16_t *p = t->p;
+    uint32_t model = mip_model(t), ph2 = v->ph[2], done = 0;
+    int32_t timb = (p[P_E2] << 8) + m->cutoff + mulq15(m->envq15, p[P_E5] * 256);
+    int32_t mrph = (p[P_E3] << 8) + m->shape - (64 << 8);
+    int32_t auxm = clamp(p[P_E4], 0, 127);
+    int32_t lpg = clamp(p[P_E6], 0, 127), lp = v->s[7];
+    int32_t sub = p[P_E7] * 200;
+    int32_t lpg_a = lpg ? clamp(400 + ((127 - lpg) * 180) + ((m->envq15 * lpg) >> 10), 400, 32767) : 32767;
+
+    if (n > CTL)
+        n = CTL;
+
+    if (model >= MIP_PLX0) {
+        uint32_t k_id = model - MIP_PLX0;
+        void *in = mip_cxx_slot(t, v, k_id);
+        mi_plx_params_t q;
+        float aux_f = (float)auxm * (1.0f / 127.0f);
+        uint32_t boost = MIP_PLX_BOOST[k_id];
+        if (!in)
+            return;
+        q.note = (float)m->pitch16 * (1.0f / 16.0f);
+        q.harmonics = (float)clamp(p[P_E1], 0, 127) * (1.0f / 127.0f);
+        q.timbre = (float)clamp(timb, 0, 127 << 8) * (1.0f / (127 << 8));
+        q.morph = (float)clamp(mrph, 0, 127 << 8) * (1.0f / (127 << 8));
+        q.accent = (float)v->vel * (1.0f / 127.0f);
+        while (done < n) {
+            float b[MI_PLX_MAX_BLOCK], ax[MI_PLX_MAX_BLOCK];
+            uint32_t k = n - done < MI_PLX_MAX_BLOCK ? n - done : MI_PLX_MAX_BLOCK, i;
+            q.trigger = v->s[6] ? (MI_PLX_TRIG_RISE | MI_PLX_TRIG_HIGH) : (v->gate ? MI_PLX_TRIG_HIGH : MI_PLX_TRIG_LOW);
+            v->s[6] = 0;
+            mi_plx_render(in, &q, b, ax, k);
+            for (i = 0; i < k; i++) {
+                float s = auxm ? (b[i] * (1.0f - aux_f) + ax[i] * aux_f) : b[i];
+                float f = s * 32767.0f;
+                int32_t x = f > 32767.0f ? 32767 : (f < -32767.0f ? -32767 : (int32_t)f);
+                if (sub) {
+                    ph2 += m->inc >> 1;
+                    x += mulq15(osc_sine(ph2), sub);
+                }
+                if (lpg) {
+                    lp += mulq15(x - lp, lpg_a);
+                    x = lp;
+                }
+                out[done + i] += (voice_amp(x, m, done + i) << boost);
+            }
+            done += k;
+        }
+        v->ph[2] = ph2;
+        v->s[7] = lp;
+        return;
+    }
+
+    /* Models 0..4: fixed-point Plaits (prism_dsp.c) */
+    {
+        mip_fp_slot_t *sl = model == MIP_FOLD ? 0 : mip_fp_slot(t, v, model);
+        pr_fold_t s;
+        int16_t b[CTL];
+        uint32_t i;
+        timb = clamp(timb, 0, 127 << 8) * 32767 / (127 << 8);
+        mrph = clamp(mrph, 0, 127 << 8) * 32767 / (127 << 8);
+        s.phase = v->ph[0];
+        s.next = v->s[0];
+        s.shape = v->s[1];
+        s.gain = v->s[2];
+        s.high = (uint8_t)v->s[3];
+        s.on = (uint8_t)v->s[4];
+        if (sl && model == MIP_SWARM)
+            pr_swarm_render(&sl->swarm, m->inc, p[P_E1] * 258, timb, mrph, b, n);
+        else if (sl && model == MIP_WAVE)
+            pr_wave_render(&sl->wave, m->inc, p[P_E1] * 258, timb, mrph, b, n);
+        else if (sl && model == MIP_HARM)
+            pr_harm_render(&sl->harm, m->inc, p[P_E1] * 258, timb, mrph, b, n);
+        else if (sl && model == MIP_CHORD)
+            pr_chord_render(&sl->chord, m->inc, (2 * (p[P_E1] * 11 / 128) + 1) * 1460, timb, mrph, b, n, 0);
+        else
+            pr_fold_render(&s, m->inc, p[P_E1] * 258, timb, mrph, b, n);
+        for (i = 0; i < n; i++) {
+            int32_t x = b[i];
+            if (sub) {
+                ph2 += m->inc >> 1;
+                x += mulq15(osc_sine(ph2), sub);
+            }
+            if (lpg) {
+                lp += mulq15(x - lp, lpg_a);
+                x = lp;
+            }
+            out[i] += voice_amp(x, m, i);
+        }
+        v->ph[0] = s.phase;
+        v->ph[2] = ph2;
+        v->s[0] = s.next;
+        v->s[1] = s.shape;
+        v->s[2] = s.gain;
+        v->s[3] = s.high;
+        v->s[4] = s.on;
+        v->s[7] = lp;
+    }
+}
+
+static const param_desc_t *mip_desc(const track_t *t, uint32_t k)
+{
+    static const param_desc_t CH_D[3] = {
+        {"CHRD", F_PCT, 0, 127, 64, 0, 0},
+        {"INVR", F_PCT, 0, 127, 40, 0, 0},
+        {"SND",  F_PCT, 0, 127, 64, 0, 0},
+    };
+    return mip_model(t) == MIP_CHORD && k >= 1u && k <= 3u ? &CH_D[k - 1u] : 0;
+}
+
+static const preset_t MIP_PRESETS[] = {
+    /* 24 presets: one curated voice per Plaits model (0..23)
+     * name, {MODL, HARM, TIMB, MRPH, AUX, ENV, LPG, SUB}, {A D S R}, fenv, mono */
+    {"FOLD LEAD",   { 0,  64, 48, 64,  0, 60,  0,  0}, { 0, 70,  96, 36}, 0, 0, FX( 0, 12, 18, 22), PAT(1)},
+    {"SUPER SWARM", { 1,  40, 56, 98,  0,  0,  0,  0}, { 6, 80, 118, 52}, 0, 0, FX( 0, 24, 16, 36), PAT(5)},
+    {"WAVE 8X8",    { 2,  36, 48, 64,  0, 36,  0,  0}, {16, 86, 116, 62}, 0, 0, FX( 0, 30, 18, 42), PAT(4)},
+    {"HARM ORGAN",  { 3,  32, 34, 72,  0, 24,  0,  0}, { 4, 80, 120, 42}, 0, 0, FX( 0, 28, 12, 36), PAT(5)},
+    {"CHORD SOLIN", { 4,  51, 40, 24,  0,  0,  0,  0}, {42, 90, 120, 76}, 0, 0, FX( 0, 52, 14, 48), PAT(5)},
+    {"VA SAW POLY", { 5,  44, 34, 96, 20, 32,  0,  0}, { 0, 72, 108, 38}, 0, 0, FX( 0, 18, 18, 24), PAT(1)},
+    {"VCF ACID",    { 6,  42, 46, 36,  0, 76,  0, 36}, { 0, 62,  56, 24}, 0, 0, FX( 8,  0, 12, 12), PAT(2)},
+    {"PD KEYS",     { 7,  34, 62, 42, 16, 64,  0,  0}, { 0, 76,  48, 48}, 0, 0, FX( 0, 22, 18, 32), PAT(3)},
+    {"FM BELL",     { 8,  96, 68, 26, 24, 76,  0,  0}, { 0, 88,  20, 74}, 0, 0, FX( 0, 14, 24, 48), PAT(3)},
+    {"6OP BANK A",  { 9,  16, 64, 64,  0,  0,  0,  0}, { 0,  0, 127, 52}, 0, 0, FX( 0, 14, 16, 32), PAT(6)},
+    {"6OP BANK B",  {10,  40, 64, 64,  0,  0,  0,  0}, { 0,  0, 127, 52}, 0, 0, FX( 0, 14, 16, 32), PAT(6)},
+    {"6OP BANK C",  {11,  72, 64, 64,  0,  0,  0,  0}, { 0,  0, 127, 52}, 0, 0, FX( 0, 14, 16, 32), PAT(6)},
+    {"GRAIN VOX",   {12,  50, 60, 44, 18, 32,  0,  0}, {16, 82, 114, 58}, 0, 0, FX( 0, 28, 18, 40), PAT(4)},
+    {"WAVE TERRN",  {13,  48, 56, 62, 24, 34,  0,  0}, {18, 84, 112, 60}, 0, 0, FX( 0, 30, 20, 44), PAT(4)},
+    {"STR MACHINE", {14,  54, 62, 44, 20,  0,  0,  0}, {46, 90, 120, 80}, 0, 0, FX( 0, 38, 14, 48), PAT(5)},
+    {"CHIP ARP",    {15,  56, 48, 46, 20,  0,  0,  0}, { 0, 70, 108, 24}, 0, 0, FX( 0,  0, 22, 16), PAT(6)},
+    {"KS PLUCK",    {16,  32, 66, 78, 16,  0,  0,  0}, { 0,  0, 127, 64}, 0, 0, FX( 0, 16, 20, 38), PAT(3)},
+    {"MODAL BELL",  {17,  88, 70, 88, 18,  0,  0,  0}, { 0,  0, 127, 76}, 0, 0, FX( 0, 12, 22, 48), PAT(7)},
+    {"NOISE SWEEP", {18,  52, 70, 88, 20, 56,  0,  0}, {26, 90, 108, 68}, 0, 0, FX( 0, 20, 24, 44), PAT(4)},
+    {"SPEECH VOX",  {19,  36, 52, 50,  0,  0,  0,  0}, { 0, 74, 114, 32}, 0, 0, FX( 0, 10, 16, 24), PAT(1)},
+    {"PARTICLES",   {20,  60, 70, 62, 24,  0,  0,  0}, { 0,  0, 127, 72}, 0, 0, FX( 0, 14, 22, 46), PAT(7)},
+    {"MI KICK",     {21,  50, 52, 60,  0,  0,  0,  0}, { 0,  0, 127, 30}, 0, 0, FX( 4,  0,  0,  8), PAT(2)},
+    {"MI SNARE",    {22,  60, 62, 52,  0,  0,  0,  0}, { 0,  0, 127, 30}, 0, 0, FX( 0,  0,  0, 12), PAT(2)},
+    {"MI HIHAT",    {23,  52, 72, 44,  0,  0,  0,  0}, { 0,  0, 127, 22}, 0, 0, FX( 0,  0,  0, 10), PAT(2)},
+};
+
+static const engine_t ENG_PRISM_MI = {
+    .name = "PRISM",
+    .page_title = {"MODEL", "OUT"},
+    .edit = {
+        {"MODL", F_ENUM, 0, MIP_COUNT - 1, 0, N_MIP_MODEL, 0},
+        {"HARM", F_PCT,  0, 127, 64, 0, 0},
+        {"TIMB", F_PCT,  0, 127, 48, 0, 0},
+        {"MRPH", F_PCT,  0, 127, 64, 0, 0},
+        {"AUX",  F_PCT,  0, 127,  0, 0, 0},
+        {"ENV",  F_PCT,  0, 127, 48, 0, 0},
+        {"LPG",  F_PCT,  0, 127,  0, 0, 0},
+        {"SUB",  F_PCT,  0, 127,  0, 0, 0},
+    },
+    .presets = MIP_PRESETS,
+    .npresets = NELEM(MIP_PRESETS),
+    .note_on = mip_note_on,
+    .render = mip_render,
+    .knob = {P_E1, P_E2, P_E3, P_E4},
+    .poly = MIP_POLY_MAX,
+    .desc = mip_desc,
+};

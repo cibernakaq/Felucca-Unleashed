@@ -585,6 +585,7 @@ static const eqa_set_t EQA[] = {
     {ENGI_DRUM, NLANE, EQA_DRUM},
 #if FELUCCA_UNLEASHED
     {ENGI_DRUMX, NLANE, EQA_DRUM},
+    {ENGI_HEX, NLANE, EQA_DRUM},
 #endif
 };
 typedef char eqa_fits[NLANE <= 11 ? 1 : -1];       /* (11 black keys) */

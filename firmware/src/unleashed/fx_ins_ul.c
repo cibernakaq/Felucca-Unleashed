@@ -97,6 +97,7 @@ static void ins_ul_reset(uint32_t ti)
     ins_ul_cw[ti] = 0;
     ins_ul[ti].jc.ln = ins_ul_jbuf[ti];
     ins_ul[ti].comp.g13 = 8192;
+    mi_wrp_reset(ti);
     if (ti < NPART)
         ins_ul_sd[ti] = 0;
 }
@@ -479,6 +480,26 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             sd = mulq16(mulq15(x, pan), (uint32_t)s->w << 1);
             if (ti < NPART)
                 ins_ul_side[ti][i] = sd;
+        }
+        if (ti < NPART)
+            ins_ul_sd[ti] = 1;
+        break;
+    }
+    case 28:   /* WARPS (Mutable Instruments Warps: 6x-OS Xmod + 20-Band Vocoder) */
+    case 29: { /* FREQS (Mutable Instruments Warps Easter Egg: Bode Frequency Shifter) */
+        int32_t mid[CTL], sd[CTL];
+        float note = (t->m_key >= 24u && t->m_key <= 96u) ? (float)t->m_key : 60.0f;
+        mi_wrp_process(ti, ty == 29u ? 1 : 0, b, mid, sd, n,
+                       (float)a * (1.0f / 127.0f),
+                       (float)pb * (1.0f / 127.0f),
+                       (float)pc * (1.0f / 127.0f),
+                       note);
+        for (i = 0; i < n; i++) {
+            int32_t x = b[i];
+            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+            b[i] = pf_mix(x, mid[i], s->w);
+            if (ti < NPART)
+                ins_ul_side[ti][i] = mulq16(sd[i], (uint32_t)s->w << 1);
         }
         if (ti < NPART)
             ins_ul_sd[ti] = 1;

@@ -1,10 +1,10 @@
 # Felucca Unleashed
 
-[![Status: Alpha 1](https://img.shields.io/badge/status-alpha%201-orange.svg)](#development-status)
+[![Version: v0.1 (Alpha 1)](https://img.shields.io/badge/version-v0.1%20(alpha%201)-orange.svg)](#development-status)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 [![Target: Remote FM-1 (Android)](https://img.shields.io/badge/target-Remote%20FM--1%20(Android)-brightgreen.svg)](#target-platform--requirements)
 
-> **Alpha 1 — Early Development.** Felucca Unleashed is in an initial alpha stage of development (`alpha 1`). Features, DSP tuning, engine parameters, and UI pages are actively evolving and may change between builds.
+> **v0.1 (Alpha 1) — Early Development.** Felucca Unleashed is in an initial alpha stage of development (`v0.1`, Alpha 1). Features, DSP tuning, engine parameters, and UI pages are actively evolving and may change between builds.
 
 **Felucca Unleashed** is a **fantasy custom firmware** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments).
 
@@ -87,10 +87,10 @@ All **13 stock Felucca 1.8.4 engines** + **`ADPCM`** enabled by default + **17 e
 
 ## Development Status
 
-**Current stage: `Alpha 1`**
+**Current version: `v0.1` (`felucca_unleashed-0.1.rfm1` — Alpha 1)**
 
 - Core audio, 32-voice polyphony, 4-timbral `PARTS` routing, all 31 engines, sample/FM6/drum libraries, inserts, reverbs, and master bus FX are implemented and verified under `wasm3` (`96/96` automated tests passing across engine regression, 16/32-voice stress, `UNISON`, `LAYER`/`SPLIT`, live `SPLIT` movement, multi-track CC64 sustain, shared MIDI channels, and UI navigation).
-- As an **Alpha 1** release, expect rough edges, ongoing DSP level/gain calibration across newly ported engines, and potential changes to experimental features before Beta.
+- As an **Alpha 1 (`v0.1`)** release, expect rough edges, ongoing DSP level/gain calibration across newly ported engines, and potential changes to experimental features before Beta.
 - Real-device testing focuses exclusively on **Remote FM-1 for Android** on flagship tablets and smartphones.
 
 ---

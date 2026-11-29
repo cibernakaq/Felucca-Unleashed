@@ -8,6 +8,8 @@
 
 **Felucca Unleashed** is a **fantasy custom firmware** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments).
 
+> **Documentation:** Read the full **[Felucca Unleashed User Manual](docs/MANUAL.md)** for detailed guides on 32-voice polyphony, 4-timbral `PARTS` modes, multi-track MIDI routing, all 17 new synthesis engines, expanded libraries, insert FX, stereo reverbs, and `FX > MASTER`.
+
 Instead of shrinking features to fit the physical M-VAVE FM-1's microcontroller flash, SRAM, and CPU ceiling, Felucca Unleashed asks: *what would Felucca look like with no embedded hardware bottleneck?* It preserves Felucca 1.8.4's workflow, UI, sequencer, modulation matrix, project format, and stock sound character while expanding the instrument to **32 voices**, **4-timbral performance modes**, **31 synthesis engines**, **44 drum kits**, **10 sample sets**, **+80 DX7 FM6 voices**, **21 track insert FX**, **6 stereo reverbs**, and a **master bus compressor/limiter with kick ducking**.
 
 ---
@@ -75,7 +77,7 @@ All **13 stock Felucca 1.8.4 engines** + **`ADPCM`** enabled by default + **17 e
 - **21 Per-Track Insert FX (`FX > INSERT`):** Felucca's 8 stock inserts (`SOFT`, `HARD`, `FOLD`, `FUZZ`, `CRUSH`, `PHASR`, `FLANG`, `CHOR`) plus **13 new inserts**: `SFLD`, `RECT`, `HARM`, `RING`, `SUB`, `SLEW`, `FRMT`, `TAPE`, `SPIT`, `JUNO` (I / II / I+II chorus), `EQ3`, `WIDE`, and `COMP`.
 - **6 Stereo Send Reverbs (`FX > REVERB`):** `ROOM`, `SPRING`, `HALL`, plus **3 new stereo reverbs**: `PLATE`, `FDN8`, and `VTINY` (Airwindows VerbTiny).
 - **Master Bus Dynamics (`FX > MASTER`):**
-  - `COMP`: Bus glue compressor + lookahead brickwall limiter (`OFF`, `GLUE`, `TIGHT`, `PUMP`, `LIM`, `MAX`).
+  - `COMP`: Bus glue compressor + lookahead brickwall limiter (`OFF`, `GLUE`, `PUNCH`, `PUMP`, `LIMIT`, `MAX`).
   - `DUCK`: Kick sidechain ducking applied cleanly to melodic synth tracks.
 
 ### Preserved Felucca 1.8.4 Core

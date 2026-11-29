@@ -1,0 +1,235 @@
+# Felucca Unleashed — User Manual (`v0.1` Alpha)
+
+> **Alpha 1 Notice:** Felucca Unleashed (`v0.1`) is in early alpha development. Controls, DSP gain staging, and engine parameters may evolve in future builds.
+>
+> **Target Platform:** Felucca Unleashed is a **fantasy custom firmware** based on **Felucca 1.8.4**. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 on powerful Android tablets and smartphones**.
+
+---
+
+## Table of Contents
+
+1. [Getting Started on Remote FM-1](#1-getting-started-on-remote-fm-1)
+2. [32-Voice Shared Polyphony](#2-32-voice-shared-polyphony)
+3. [4-Timbral Performance Modes (`PARTS`)](#3-4-timbral-performance-modes-parts)
+4. [MIDI Multi-Track Routing & CC Reference](#4-midi-multi-track-routing--cc-reference)
+5. [Unleashed Synthesis Engines (+ ADPCM)](#5-unleashed-synthesis-engines--adpcm)
+6. [Expanded Sound Libraries (FM6, SAMPLE, DRUM)](#6-expanded-sound-libraries-fm6-sample-drum)
+7. [Expanded Track Insert FX, Reverbs & Master Bus](#7-expanded-track-insert-fx-reverbs--master-bus)
+8. [Intact Felucca 1.8.4 Core & Resources](#8-intact-felucca-184-core--resources)
+
+---
+
+## 1. Getting Started on Remote FM-1
+
+1. Download the latest `felucca_unleashed-0.1.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **Remote FM-1** and import `felucca_unleashed-0.1.rfm1`.
+3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)** plus all Unleashed pages:
+   - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `HOME`**.
+   - **`FX` cycle:** tap `FX` repeatedly to step through **`FX` → `SLICER` → `INSERT` → `INSERT 2` → `DLY` → `REVERB` → `CHORUS` → `MASTER`**.
+   - **`SAVE` cycle:** tap `SAVE` twice (`USER` → **`PRESETS`**) to browse all **31 engines** and their factory presets.
+   - **`EDIT` cycle:** tap `EDIT` to access **`EDIT 1`**, **`EDIT 2`**, engine-specific pages (e.g., `FILTER`, `LANES`, `SLICES`, `OPERATOR`), and **`VOICE` / `VOICE 2` / `VOICE 3`**.
+
+> **Performance Tip:** Because Felucca Unleashed runs inside `wasm3` with up to 32 simultaneous voices, 4-timbral layering, and stereo algorithmic reverbs, flagship Android devices (such as Snapdragon 8 Elite / 8-series tablets and phones) are strongly recommended.
+
+---
+
+## 2. 32-Voice Shared Polyphony
+
+Stock Felucca shares an 8-voice global budget across its 4 tracks. **Felucca Unleashed expands the shared pool to 32 voices (`NVOICE = 32`)**, backed by a 34 KiB per-track engine memory region so heavy multi-track layers and sustained chords play without premature voice stealing.
+
+### `UNISON` Behavior
+When a track's `VOICE` mode (`EDIT → VOICE → VOICE`) is set to **`UNISON`**, Felucca Unleashed caps unison stacking to **8 voices (`UNISON_MAX = 8`)**:
+- Preserves Felucca's original detune spread (`±40 cents`) and level scaling.
+- Leaves **24 voices free** in the shared pool for your other 3 tracks (for example, an 8-voice `UNISON` bass on `T1` alongside lush layered chords on `T2` + `T3`).
+
+### Per-Engine Polyphony Limits
+
+| Polyphony Cap | Engines | Notes |
+| --- | --- | --- |
+| **32 voices** | `ANALOG`, `PHASE`, `LOFI`, `SAMPLE`, `TRIO`, `WHEEL`, `NOISE`, `SLICE`, `ADPCM`, `VPS`, `STRINGS`, `WSEQ`, `SUPER`, `TERRAIN`, `VECTOR`, `CZ`, `WAVE`, `TONE` | Full shared pool available on a single track or spread across tracks. `SUPER` relaxes its saw-copy throttling to `> 12` / `> 20` active voices. |
+| **16 voices** | `FM6`, `VOICE`, `CS80`, `JUNO`, `PROPHET` | Plenty of headroom for two-handed chords with long sustain/release tails. |
+| **12 voices** | `PLAITS`, `SID` | `SID` is intentionally unlocked beyond the classic 3-voice MOS 6581/8580 limit for rich chiptune pads and layering. |
+| **8 voices** | `GRAIN` (24 grains), `STRETCH`, `DRUM` (8 GM lanes) | `GRAIN` scales up to 24 simultaneous grains with normalized overlap; `STRETCH` caps FFT mapping passes at 24 for consistent CPU load. |
+| **6 voices** | `PHYS` | Each physical-model voice holds full delay-line resonators (`MODAL`, `STRNG`, `MEMB`, `SYMP`). |
+| **1 voice** | `ACID`, `DRONE` | Monophonic TB-303 engine (`ACID`) and coupled oscillator network (`DRONE`). |
+
+---
+
+## 3. 4-Timbral Performance Modes (`PARTS`)
+
+Felucca Unleashed brings Saadet/Duell-style live performance layering and keyboard splitting to all **4 tracks**.
+
+### Opening the `PARTS` Page
+Tap **`HOME`** three times:
+
+```text
+HOME  ──▶  MIXER  ──▶  CLOCK  ──▶  PARTS  ──▶  HOME
+```
+
+| Knob | Parameter | Range / Values | Default | Description |
+| --- | --- | --- | --- | --- |
+| **Knob 1** | `MODE` | `SINGLE`, `LYR 1+2`, `LYR 1-3`, `LYR ALL`, `SPL 1\|2`, `SPL 12\|3` | `SINGLE` | Performance routing across Tracks 1–4. |
+| **Knob 2** | `SPLIT` | `C1` .. `C7` (`-36..+36` semitones around `C4`) | `C4` | Split point used by `SPL 1\|2` and `SPL 12\|3`. |
+
+### Performance Modes Explained
+
+| `MODE` | Tracks Triggered | Best Used For |
+| --- | --- | --- |
+| **`SINGLE`** | Selected track only (`T1..T4`) | Standard Felucca workflow; zero change to single-track playing. |
+| **`LYR 1+2`** | `T1` + `T2` | Classic bitimbral stacks (e.g., `JUNO` pad + `FM6` electric piano). |
+| **`LYR 1-3`** | `T1` + `T2` + `T3` | Massive 3-layer leads/pads while keeping `T4` independent for `DRUM` sequences. |
+| **`LYR ALL`** | All non-`DRUM` tracks (`T1..T4`) | Full 4-timbral stacks (up to 8-note chords × 4 engines = **32 simultaneous voices**). Automatically skips any track running `DRUM` so drum kits are never accidentally triggered by melodic chords (if all 4 tracks are `DRUM`, falls back to all 4). |
+| **`SPL 1\|2`** | Note `< SPLIT` → **`T2`** (left hand)<br>Note `≥ SPLIT` → **`T1`** (right hand) | Bass/chords in the left hand (`T2`) + lead/melody in the right hand (`T1`). |
+| **`SPL 12\|3`** | Note `< SPLIT` → **`T3`** (left hand)<br>Note `≥ SPLIT` → **`T1` + `T2`** (right hand) | Bass in the left hand (`T3`) + layered dual-synth chords in the right hand (`T1 + T2`), with `T4` free for drums. |
+
+### Practical Performance Details
+- **Zero Stuck Notes:** Every pressed key and MIDI note records the exact 4-bit track mask and chord notes it started. You can freely change `MODE`, sweep `SPLIT`, shift `OCT`, or toggle `CHRD` while holding notes or pressing the sustain pedal — releasing the key or pedal always releases the exact tracks and voices that started.
+- **Per-Track Scales, Transposition & Chords:** In `LAYER` / `SPLIT` modes, each triggered track still honors its own `SCL` (`ROOT`, `SCALE`, `QNT`, `TRN`), `CHRD`, `ARP`, `PAN`, `LEVEL`, `MUTE`, `INSERT`, and FX sends. Use `MIXER` (`HOME` × 1) to balance your layered tracks on the fly.
+- **DRUM Grid Safe:** When editing the DRUM grid (`song.grid == 1`), local keys always stay locked to the selected drum track.
+- **Project Compatibility:** `MODE` and `SPLIT` are saved inside projects without changing Felucca's project format (`G_COUNT = 27`). Older Felucca 1.8.4 projects automatically load with `MODE = SINGLE` and `SPLIT = C4`.
+
+---
+
+## 4. MIDI Multi-Track Routing & CC Reference
+
+Felucca Unleashed upgrades Felucca's MIDI engine to full multi-track 4-bit ownership (1 compact byte per `(channel, note)` storing 4 active track bits + 4 sustain-pedal track bits).
+
+### How `PARTS` Interacts with `MENU > MIDI > MIDI IN` (`G_ROUTE`)
+
+| `MIDI IN` Setting | Behavior in `SINGLE` | Behavior when `PARTS MODE ≠ SINGLE` |
+| --- | --- | --- |
+| **`CH1-4`** *(default)*<br>*(also `CH5-8`, `CH9-12`, `CH13-16`)* | Channels 1..4 trigger Tracks 1..4 individually. | **Base channel (`CH1`, or `CH5`/`CH9`/`CH13`)** triggers your active **`PARTS`** layer/split! Channels `+1..+3` (`CH2..CH4`) remain individually addressable for external sequencers/DAWs. |
+| **`SEL`** | Every MIDI channel plays the selected track. | Every MIDI channel triggers your active **`PARTS`** layer/split. |
+| **`TRACK`** | Each track listens to its own channel in `MENU > MIDI > T1..T4 CHANNEL`. | **Shared MIDI channels:** Assign any combination of tracks (`T1..T4`) to the **same channel** (or `OMNI`) to build custom multi-track MIDI layers independently of `PARTS MODE` (e.g., `T1 + T3` on `CH1`, `T2 + T4` on `CH2`). |
+
+### Multi-Track Controllers
+All channel performance messages automatically broadcast to every track owned by that channel (including both sides of a `SPLIT` and any notes currently held by the sustain pedal):
+- **CC64 (Sustain Pedal):** Holds notes cleanly across all layered/split non-`DRUM` tracks; `DRUM` tracks ignore sustain.
+- **Pitch Bend (`0xE0`) & RPN 0 (Bend Range):** Broadcast to all target tracks.
+- **CC1 (Mod Wheel), CC11 (Expression), Channel Aftertouch (`0xD0`):** Routed to every target track's modulation matrix.
+- **Standard CCs:** `CC5` (Glide), `CC7` (Level), `CC10` (Pan), `CC71` (Resonance), `CC72` (Release), `CC73` (Attack), `CC74` (Cutoff/Brightness), `CC75` (Decay), `CC91` (Reverb), `CC93` (Chorus), `CC94` (Delay).
+- **Program Change (`0xC0`) & Panic (`CC120` All Sound Off, `CC121` Reset All Controllers, `CC123` All Notes Off):** Applied cleanly to all target tracks on the channel.
+
+### CC74 (Cutoff / Brightness) & CC71 (Resonance) on Unleashed Engines
+
+| Engine | CC74 Target | CC71 Target | Engine | CC74 Target | CC71 Target |
+| --- | --- | --- | --- | --- | --- |
+| **`VPS`** | `CUT` (`E5`) | `RES` (`E6`) | **`PROPHET`** | `CUT` (`E5`) | `RES` (`E6`) |
+| **`STRINGS`** | `CUT` (`E5`) | `RES` (`E8`) | **`PLAITS`** | `TONE` (`E6`) | — |
+| **`WSEQ`** | `CUT` (`E7`) | `RES` (`E8`) | **`JUNO`** | `CUT` (`E5`) | `RES` (`E6`) |
+| **`CS80`** | `LPF` (`E6`) | `RES` (`E7`) | **`CZ`** | `DCW` (`E2`) | — |
+| **`DRONE`** | `TONE` (`E6`) | — | **`ACID`** | `CUT` (`E1`) | `RESO` (`E2`) |
+| **`SUPER`** | `CUT` (`E6`) | `RES` (`E7`) | **`WAVE`** | `CUT` (`E5`) | `RES` (`E6`) |
+| **`TERRAIN`** | `CUT` (`E7`) | `RES` (`E8`) | **`STRETCH`** | `TONE` (`E5`) | — |
+| **`VECTOR`** | `CUT` (`E8`) | — | **`TONE`** | `A LEV` (`E5`) | `FDBK` (`E7`) |
+| **`SID`** | `CUT` (`E6`) | `RES` (`E7`) | | | |
+
+---
+
+## 5. Unleashed Synthesis Engines (+ ADPCM)
+
+Browse engines via **`SAVE` → `PRESETS`** (or turn Knob 1 / `PRESETS` on the browser page). In addition to all **13 stock Felucca 1.8.4 engines**, Felucca Unleashed enables **`ADPCM`** by default and adds **17 new synthesis engines**:
+
+| Engine | Poly | `EDIT 1` (Knobs 1–4) | `EDIT 2` (Knobs 1–4) | Character / Architecture |
+| --- | --- | --- | --- | --- |
+| **`ADPCM`** | 32 | `WAVE`, `NOIS`, `SR`, `ECHO` | `EDL`, `EFB`, `FIR`, `EVOL` | SNES SPC700-style 32 kHz 4-bit BRR Gaussian interpolator with 8-tap FIR echo. |
+| **`VPS`** | 32 | `D`, `V`, `VENV`, `OSC2` | `CUT`, `RES`, `DTN`, `SUB` | Vector Phase Shaping oscillator with shape envelope, second oscillator, and sub. |
+| **`STRINGS`** | 32 | `16'`, `8'`, `4'`, `ENS` | `CUT`, `RATE`, `SHP`, `RES` | Classic divide-down analog string machine with built-in ensemble chorus. |
+| **`WSEQ`** | 32 | `SEQ`, `RATE`, `XFADE`, `LOOP` | `START`, `PITCH`, `CUT`, `RES` | Korg Wavestation-inspired crossfading wave sequencer. |
+| **`CS80`** | 16 | `I`, `II`, `II FT`, `MIX` | `HPF`, `LPF`, `RES`, `RING` | Dual-channel Yamaha CS-80 style synth with series HPF+LPF per channel and ring mod. |
+| **`DRONE`** | 1 | `SPREAD`, `COUPLE`, `TOPO`, `CHAR` | `DRIFT`, `TONE`, `BEAT`, `HOLD` | Self-evolving coupled oscillator network for ambient beds and textures. |
+| **`SUPER`** | 32 | `SUPR`, `SDTN`, `MIX`, `DRFT` | `SUB`, `CUT`, `RES`, `FTYP` | Polyphonic 7-saw JP-8000 style superwave with sub-oscillator and multi-mode filter (`LP12`/`LP24`/`BP`/`HP`). |
+| **`TERRAIN`** | 32 | `TERR`, `RAD`, `X`, `Y` | `ORB`, `DRIFT`, `CUT`, `RES` | 2D wave-terrain synthesis scanning orbital paths across mathematical surfaces. |
+| **`VECTOR`** | 32 | `A`, `B`, `C`, `D` | `X`, `Y`, `MOVE`, `CUT` | 4-wave vector synthesizer with automated `X`/`Y` joystick morphing. |
+| **`SID`** | 12 | `WAVE`, `PW`, `MOD`, `RATIO` | `MODE`, `CUT`, `RES`, `MODEL` | reSID-based Commodore 64 **6581 / 8580** voice with combined waveforms, ring/sync, and multi-mode SID filter. |
+| **`PROPHET`** | 16 | `A`, `B`, `B FRQ`, `MIX` | `CUT`, `RES`, `PMOD`, `PW` | Prophet-5 Rev 4 style dual oscillator with Poly-Mod, hard sync, and Curtis 4-pole ladder filter. |
+| **`PLAITS`** | 12 | `MODEL`, `HARM`, `TIMB`, `MORPH` | `AUX`, `TONE`, `LPG`, `VEL` | 4 Mutable Instruments Plaits models in fixed point: Waveshaper, Additive, Formant/Grain, and Particle, with LPG and AUX blend. |
+| **`JUNO`** | 16 | `WAVE`, `PW`, `SUB`, `NOIS` | `CUT`, `RES`, `KEY`, `HPF` | Roland Juno-106 style DCO + IR3109/BA662 4-pole OTA low-pass ladder + high-pass filter. Pairs naturally with the `JUNO` track insert chorus. |
+| **`CZ`** | 32 | `TONE`, `DCW`, `W.TIM`, `DTN` | `A.TIM`, `LINE`, `MOD`, `VIB` | Casio CZ-101 / uPD933-style Phase Distortion synthesizer with dual lines and ring/noise mod. |
+| **`ACID`** | 1 | `CUT`, `RESO`, `ENV`, `DEC` | `ACC`, `WAVE`, `DRV`, `SLD` | Dedicated monophonic TB-303 bassline synth with diode ladder filter, accent, drive, and slide. |
+| **`WAVE`** | 32 | `TABL`, `POS`, `DTN`, `SUB` | `CUT`, `RES`, `DRV`, `KTR` | PPG / wavetable synthesizer with smooth table-position scanning, detune, sub, and filter drive. |
+| **`STRETCH`** | 8 | `SRC`, `POS`, `STRCH`, `SMEAR` | `TONE`, `SUB`, `SHIM`, `BLUR` | Real-time 4096-point PaulStretch FFT spectral time-stretcher over any `SAMPLE` set (including the 5 new Unleashed sets and `USR1..3`), with octave `SUB` and `SHIM` shimmer. |
+| **`TONE`** | 32 | `ALG`, `C`, `A`, `B` | `A LEV`, `B LEV`, `FDBK`, `MIX` | 3-operator FM synthesizer with clean macro control over carrier/modulator ratios and feedback. |
+
+---
+
+## 6. Expanded Sound Libraries (FM6, SAMPLE, DRUM)
+
+### FM6: +80 Curated DX7 Voices
+On top of Felucca's 8 factory FM6 patches (`F1..F8`) and 32 user bank slots (`B1..B32`), Felucca Unleashed adds **80 classic 6-operator DX7 voices** organized into 5 packs:
+- **`KEYS`** (electric pianos, clavinets, organs)
+- **`BASS`** (slap, woody, synth basses)
+- **`BELLS`** (tubular bells, vibes, marimbas, metallic chimes)
+- **`PADS`** (warm FM strings, choirs, evolving sweeps)
+- **`80S`** (brass, leads, iconic 80s synth patches)
+
+Browse them directly under **`SAVE → PRESETS → FM6`** or dial through **`EDIT 2 → SLOT`**. All 8 FM6 macro controls (`ALG`, `FB`, `MLVL`, `MRAT`, `MEG`, `VMOD`, `DTUN`, `SLOT`) and Felucca's operator editor pages work on every pack voice, now with **16-voice polyphony**.
+
+### SAMPLE: 5 New Multi-Zone CC0 Sets (10 Sets Total)
+In addition to Felucca's stock sets (`PIANO`, `FLUTE`, `SAX` + user slots `USR1..3`), **`SAMPLE`** (and by extension **`GRAIN`** and **`STRETCH`**) includes 5 new multi-zone CC0 instrument sets:
+
+| `SET` / `SRC` | Instrument | Great Pairing |
+| --- | --- | --- |
+| **`BASS`** | Upright / Acoustic Bass | Left hand in `SPL 1\|2` (`T2`) with `FM6` or `PIANO` on `T1`. |
+| **`VIBES`** | Vibraphone | Layered with `JUNO` pad in `LYR 1+2` + `PLATE` reverb. |
+| **`HORNS`** | Brass / Horns | Layered with `PROPHET` or `CS80` brass. |
+| **`STRGS`** | Orchestra Strings | Fed into `STRETCH` or `GRAIN` for huge ambient pads. |
+| **`SCRCH`** | Scratch / FX hits | Rhythmic slicing, percussion accents, or `SLICER` stutter. |
+
+### DRUM: 44 Drum Kits
+Felucca's 8-lane General MIDI `DRUM` engine expands to **44 selectable kits** via **`EDIT 1 → KIT`** (with 16 curated presets in `PRESETS → DRUM`):
+- **Felucca stock kits:** `STD`, `DEEP`, `TIGHT`, `PERC`.
+- **X0X analog/sample kits:** `X909`, `X808`, plus **8 X0X style kits** (Techno 909, Trap 808, Boom 808, etc.).
+- **Specialized DSP kits:** `KAWA` (Kawa Tracker crunch), `PLAITS` (Mutable Instruments percussion synthesis).
+- **32 Synth Drum Kits:** covering `606 ACID`, `BOOMBAP`, `LO-FI`, `HOUSE`, `SYNTHWAVE`, electro, industrial, chiptune, and experimental percussion.
+
+---
+
+## 7. Expanded Track Insert FX, Reverbs & Master Bus
+
+### 13 New Per-Track Insert FX (`FX → INSERT` & `INSERT 2`)
+Each track can run its own insert effect (`INSERT`: Type + 3 effect-specific controls; `INSERT 2`: `MIX` dry/wet). Alongside Felucca's 8 stock inserts (`SOFT`, `HARD`, `FOLD`, `FUZZ`, `CRUSH`, `PHASR`, `FLANG`, `CHOR`), Felucca Unleashed adds **13 new inserts**:
+
+| Insert | Knob 2 | Knob 3 | Knob 4 | What It Does |
+| --- | --- | --- | --- | --- |
+| **`SFLD`** | `DRIVE` | `TONE` | `LEVEL` | Smooth wavefolder saturation for harmonic richness. |
+| **`RECT`** | `DRIVE` | `TONE` | `LEVEL` | Full-wave rectifier (octave-up fuzz/buzz). |
+| **`HARM`** | `DRIVE` | `TONE` | `LEVEL` | Asymmetric harmonic exciter / tube-style warmth. |
+| **`RING`** | `FREQ` | `TONE` | `LEVEL` | Built-in carrier ring modulator for metallic/bell textures. |
+| **`SUB`** | `SUB` | `TONE` | `LEVEL` | Sub-octave divider / bass enhancer. |
+| **`SLEW`** | `SLEW` | `TONE` | `LEVEL` | Slew-rate limiter (tames harsh transients into dark lo-fi curves). |
+| **`FRMT`** | `VOWEL` | `TONE` | `LEVEL` | Vocal formant filter sweep (`A-E-I-O-U`). |
+| **`TAPE`** | `CHAR` | `RATE` | `TONE` | Tape saturation with wow/flutter pitch drift and HF rolloff. |
+| **`SPIT`** | `CHAR` | `RATE` | `TONE` | Gritty gated/spitty vintage distortion texture. |
+| **`JUNO`** | `MODE` (`I` / `II` / `I+II`) | `DEPTH` | `LEVEL` | Authentic Roland Juno-106 BBD stereo chorus (pairs with `JUNO` or any synth!). |
+| **`EQ3`** | `LOW` | `MID` | `HIGH` | 3-band track equalizer (`64` = flat). |
+| **`WIDE`** | `WIDE` | `RATE` | `LEVEL` | Stereo widener / Haas-style dimensional enhancer. |
+| **`COMP`** | `THRS` | `RATIO` | `GAIN` | Per-track dynamics compressor with makeup gain. |
+
+### 3 New Stereo Send Reverbs (`FX → REVERB`)
+Select the global reverb algorithm with **Knob 1 (`TYPE`)** on `FX → REVERB` (shaped by `SIZE` and `DAMP`, fed by each track's `REV` send):
+- Stock Felucca: `ROOM`, `SPRING`, `HALL`.
+- **New in Unleashed:**
+  - **`PLATE`** — Dense, bright stereo studio plate reverb (ideal for vocals, snares, `FM6`, and `PROPHET`).
+  - **`FDN8`** — 8-line Feedback Delay Network stereo hall/cathedral reverb (lush, long ambient tails).
+  - **`VTINY`** — Airwindows VerbTiny algorithmic stereo reverb (vivid, musical spatial sheen).
+
+### Master Bus Dynamics (`FX → MASTER`)
+Tap `FX` past `CHORUS` to open the new **`MASTER`** page:
+
+| Knob | Parameter | Values | Description |
+| --- | --- | --- | --- |
+| **Knob 1** | `COMP` | `OFF`, `GLUE`, `PUNCH`, `PUMP`, `LIMIT`, `MAX` | Stereo master bus compressor + lookahead brickwall limiter.<br>• **`OFF`**: bypassed (stock Felucca master bus).<br>• **`GLUE`**: gentle 2:1 mix cohesion.<br>• **`PUNCH`**: slower attack for transient snap.<br>• **`PUMP`**: energetic dance/house compression.<br>• **`LIMIT`**: transparent brickwall peak protection.<br>• **`MAX`**: loud, hot master maximization. |
+| **Knob 2** | `DUCK` | `0%` .. `100%` | **Kick sidechain ducking**: detects kick hits from any track running `DRUM` and automatically ducks melodic synth tracks in sync for effortless club/electronic groove pumping. |
+
+---
+
+## 8. Intact Felucca 1.8.4 Core & Resources
+
+Everything from upstream Felucca 1.8.4 remains intact and works the same way:
+- **64-step polymetric sequencer** per track (independent `LEN`, `DIV`, `SWING`, `GATE`, `RATCH`, `CHANCE`, step `CONDITION` `a:b` / `FILL`, `NUDGE`, `SLIDE`, `TIE`, live recording, step preview, and motion automation).
+- **Song Chain (`GLO → SONG`)** for arranging multi-section songs across slots `A..D`.
+- **Arpeggiator (`ARP` / `ARP 2`)**, **Scale & Chord Keys (`SCL` / `CHORD`)**, **4-slot Modulation Matrix (`LFO → MOD`)**, **Slicer (`FX → SLICER`)**, and **Aftertouch (`VOICE 3`)**.
+- **Web Editor SysEx compatibility** (`ED_TRACK`, `ED_PRESET`, `ED_SET`, `ED_TRACK_PARAM`, `ED_MENU_SET`).
+
+For full documentation of the base Felucca 1.8.4 controls, sequencer shortcuts, and button combos, see the [upstream Felucca Manual](https://github.com/hugelton/Felucca/wiki/Home) and [docs/controls.jpg](controls.jpg).

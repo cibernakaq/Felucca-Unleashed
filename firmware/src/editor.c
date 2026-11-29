@@ -354,6 +354,9 @@ static int ed_flash_stop(void)
 #include "editor_menu.c"
 #include "editor_learn.c"                    /* 1.5: MIDI LEARN's map (cmds 78, 79) */
 #include "editor_palette.c"                  /* 1.6: CUSTOM, the user's palette (cmds 80, 81) */
+#if FELUCCA_UNLEASHED
+#include "unleashed/p5_saadet/editor_p5.c"   /* P5 REV4: cmd 95 (ED_P5) + raw Prophet-5 Rev 4 SysEx */
+#endif
 
 /* MOTION's reply: the records of track k as (step, id, v14), a lock's id without its MOTION_LOCK bit (a 7-bit SysEx
  * byte); kinds (1.1: the ops 5..7): then one byte per record, in the same order, 0 automation, 1 lock. The query and
@@ -445,6 +448,9 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
     if (ed_menu_handle(cmd, a, na)) { ed_send(); return; }
     if (ed_learn_handle(cmd, a, na)) { ed_send(); return; }
     if (ed_palette_handle(cmd, a, na)) { ed_send(); return; }
+#if FELUCCA_UNLEASHED
+    if (ed_p5_handle(cmd, a, na)) { ed_send(); return; }
+#endif
     switch (cmd) {
     case ED_MOTION: {
         track_t *t = &trk[a[0]]; uint32_t rc = 0;
@@ -916,6 +922,12 @@ static int ed_service(void)
     ed_sync();                                             /* v2 pushes (while watched) */
     if (!ota_frame_get(&p, &n))
         return 0;
+#if FELUCCA_UNLEASHED
+    if (p5s_native_frame(p, n)) {
+        ota_frame_done();
+        return 0;
+    }
+#endif
     if (n < 4u || p[0] != ED_HDR0 || p[1] != ED_HDR1 || p[2] != ED_HDR2)
         return 1;                                         /* sx_ready holds this frame for OTA */
     ed_w.last_ms = fm1_ms;                                 /* any request keeps WATCH alive */

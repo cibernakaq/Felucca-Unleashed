@@ -940,7 +940,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
                                              170, 190, 145, 220, 160, 210,   /* VPS STRINGS WSEQ CS80 DRONE SUPER */
                                              165, 175, 230, 240,             /* TERRAIN VECTOR SID PROPHET */
                                              250, 220, 210, 260,             /* PLAITS JUNO CZ ACID */
-                                             210, 240, 150,                  /* WAVE STRETCH TONE */
+                                             210, 240, 150, 280,             /* WAVE STRETCH TONE P5 REV4 */
 #endif
 };
 #endif

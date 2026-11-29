@@ -1,6 +1,6 @@
-# Felucca Unleashed — User Manual (`v0.1` Alpha)
+# Felucca Unleashed — User Manual (`v0.2` Alpha)
 
-> **Alpha 1 Notice:** Felucca Unleashed (`v0.1`) is in early alpha development. Controls, DSP gain staging, and engine parameters may evolve in future builds.
+> **Alpha 2 Notice:** Felucca Unleashed (`v0.2`) is in early alpha development. Controls, DSP gain staging, and engine parameters may evolve in future builds.
 >
 > **Target Platform:** Felucca Unleashed is a **fantasy custom firmware** based on **Felucca 1.8.4**. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 on powerful Android tablets and smartphones**.
 
@@ -21,13 +21,13 @@
 
 ## 1. Getting Started on Remote FM-1
 
-1. Download the latest `felucca_unleashed-0.1.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **Remote FM-1** and import `felucca_unleashed-0.1.rfm1`.
+1. Download the latest `felucca_unleashed-0.2.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **Remote FM-1** and import `felucca_unleashed-0.2.rfm1`.
 3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)** plus all Unleashed pages:
    - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `HOME`**.
    - **`FX` cycle:** tap `FX` repeatedly to step through **`FX` → `SLICER` → `INSERT` → `INSERT 2` → `DLY` → `REVERB` → `CHORUS` → `MASTER`**.
-   - **`SAVE` cycle:** tap `SAVE` twice (`USER` → **`PRESETS`**) to browse all **31 engines** and their factory presets.
-   - **`EDIT` cycle:** tap `EDIT` to access **`EDIT 1`**, **`EDIT 2`**, engine-specific pages (e.g., `FILTER`, `LANES`, `SLICES`, `OPERATOR`), and **`VOICE` / `VOICE 2` / `VOICE 3`**.
+   - **`SAVE` cycle:** tap `SAVE` twice (`USER` → **`PRESETS`**) to browse all **32 engines** and their factory presets.
+   - **`EDIT` cycle:** tap `EDIT` to access **`EDIT 1`**, **`EDIT 2`**, engine-specific pages (e.g., `FILTER`, `LANES`, `SLICES`, `OPERATOR`, or **`P5 OSC` / `P5 FLT` / `P5 ENV` / `P5 MOD`** on `P5 REV4`), and **`VOICE` / `VOICE 2` / `VOICE 3`**.
 
 > **Performance Tip:** Because Felucca Unleashed runs inside `wasm3` with up to 32 simultaneous voices, 4-timbral layering, and stereo algorithmic reverbs, flagship Android devices (such as Snapdragon 8 Elite / 8-series tablets and phones) are strongly recommended.
 
@@ -47,7 +47,7 @@ When a track's `VOICE` mode (`EDIT → VOICE → VOICE`) is set to **`UNISON`**,
 | Polyphony Cap | Engines | Notes |
 | --- | --- | --- |
 | **32 voices** | `ANALOG`, `PHASE`, `LOFI`, `SAMPLE`, `TRIO`, `WHEEL`, `NOISE`, `SLICE`, `ADPCM`, `VPS`, `STRINGS`, `WSEQ`, `SUPER`, `TERRAIN`, `VECTOR`, `CZ`, `WAVE`, `TONE` | Full shared pool available on a single track or spread across tracks. `SUPER` relaxes its saw-copy throttling to `> 12` / `> 20` active voices. |
-| **16 voices** | `FM6`, `VOICE`, `CS80`, `JUNO`, `PROPHET` | Plenty of headroom for two-handed chords with long sustain/release tails. |
+| **16 voices** | `FM6`, `VOICE`, `CS80`, `JUNO`, `PROPHET`, **`P5 REV4`** | Plenty of headroom for two-handed chords with long sustain/release tails. `P5 REV4` runs full 2× oversampled SSI & Curtis filters on all 16 voices. |
 | **12 voices** | `PLAITS`, `SID` | `SID` is intentionally unlocked beyond the classic 3-voice MOS 6581/8580 limit for rich chiptune pads and layering. |
 | **8 voices** | `GRAIN` (24 grains), `STRETCH`, `DRUM` (8 GM lanes) | `GRAIN` scales up to 24 simultaneous grains with normalized overlap; `STRETCH` caps FFT mapping passes at 24 for consistent CPU load. |
 | **6 voices** | `PHYS` | Each physical-model voice holds full delay-line resonators (`MODAL`, `STRNG`, `MEMB`, `SYMP`). |
@@ -122,13 +122,13 @@ All channel performance messages automatically broadcast to every track owned by
 | **`SUPER`** | `CUT` (`E6`) | `RES` (`E7`) | **`WAVE`** | `CUT` (`E5`) | `RES` (`E6`) |
 | **`TERRAIN`** | `CUT` (`E7`) | `RES` (`E8`) | **`STRETCH`** | `TONE` (`E5`) | — |
 | **`VECTOR`** | `CUT` (`E8`) | — | **`TONE`** | `A LEV` (`E5`) | `FDBK` (`E7`) |
-| **`SID`** | `CUT` (`E6`) | `RES` (`E7`) | | | |
+| **`SID`** | `CUT` (`E6`) | `RES` (`E7`) | **`P5 REV4`** | `CUT` (`E1`) | `RES` (`E2`) |
 
 ---
 
 ## 5. Unleashed Synthesis Engines (+ ADPCM)
 
-Browse engines via **`SAVE` → `PRESETS`** (or turn Knob 1 / `PRESETS` on the browser page). In addition to all **13 stock Felucca 1.8.4 engines**, Felucca Unleashed enables **`ADPCM`** by default and adds **17 new synthesis engines**:
+Browse engines via **`SAVE` → `PRESETS`** (or turn Knob 1 / `PRESETS` on the browser page). In addition to all **13 stock Felucca 1.8.4 engines**, Felucca Unleashed enables **`ADPCM`** by default and adds **18 new synthesis engines**:
 
 | Engine | Poly | `EDIT 1` (Knobs 1–4) | `EDIT 2` (Knobs 1–4) | Character / Architecture |
 | --- | --- | --- | --- | --- |
@@ -150,6 +150,20 @@ Browse engines via **`SAVE` → `PRESETS`** (or turn Knob 1 / `PRESETS` on the b
 | **`WAVE`** | 32 | `TABL`, `POS`, `DTN`, `SUB` | `CUT`, `RES`, `DRV`, `KTR` | PPG / wavetable synthesizer with smooth table-position scanning, detune, sub, and filter drive. |
 | **`STRETCH`** | 8 | `SRC`, `POS`, `STRCH`, `SMEAR` | `TONE`, `SUB`, `SHIM`, `BLUR` | Real-time 4096-point PaulStretch FFT spectral time-stretcher over any `SAMPLE` set (including the 5 new Unleashed sets and `USR1..3`), with octave `SUB` and `SHIM` shimmer. |
 | **`TONE`** | 32 | `ALG`, `C`, `A`, `B` | `A LEV`, `B LEV`, `FDBK`, `MIX` | 3-operator FM synthesizer with clean macro control over carrier/modulator ratios and feedback. |
+| **`P5 REV4`** | 16 | `CUT`, `RES`, `ENV`, `VINT` | `POLY`, `REV`, `REL`, `GLID` | Authentic Prophet-5 Rev 4 engine ported from Saadet (MPL-2.0): switchable Rev 1/2 **SSI** (per-stage tanh saturation) & Rev 3/4 **Curtis** 4-pole filters at **2× oversampling**, `VINTAGE` per-voice drift, full Poly-Mod, hard sync, thermal self-oscillation, 32 native presets, 4 deep-edit pages, and raw Prophet-5 Rev 4 SysEx import. |
+
+### 5.1 Deep Dive: `P5 REV4` Engine, Deep-Edit Pages & Raw SysEx
+
+`P5 REV4` (Engine `#32`, coexisting alongside `#24 PROPHET`) runs the complete Prophet-5 Rev 4 synthesis architecture from Saadet at **16 voices** and **2× oversampling**:
+
+- **Live Performance Macros (`EDIT 1` / `EDIT 2`):** Non-destructive bipolar offsets (`-63..+63`) over the loaded patch's cutoff (`CUT`), resonance (`RES`), filter envelope amount (`ENV`), vintage drift (`VINT`), Poly-Mod depth (`POLY`), filter revision override (`REV`: `PATCH` / `SSI` / `CURTIS`), release scaling (`REL`), and glide (`GLID`).
+- **4 Deep-Edit Pages (visible only on `P5 REV4`):** Tap `EDIT` past `EDIT 2` to edit all **56 native Prophet-5 Rev 4 parameters** directly on the screen (turn **Knob 1** to select a row, **Knob 2** to edit the value, **Knob 3** to jump categories, **Knob 4** to toggle switches):
+  - **`P5 OSC`:** Osc A/B frequency, Fine B, Saw/Tri/Pulse waveforms, PW A/B, Hard Sync, Lo-Freq B, Keyboard track B, Glide, Osc A/B/Noise mixer levels.
+  - **`P5 FLT`:** Cutoff, Resonance (thermal self-oscillation at high resonance even with oscillators muted), Filter Key Track (`0` / `HALF` / `FULL`), Filter Revision (`REV 1/2 SSI` vs `REV 3/4 CURTIS`), Filter Env Amount, Velocity to Filter/Amp, `VINTAGE` drift (`0` stable Rev 4 .. `127` loose Rev 1).
+  - **`P5 ENV`:** Dual ADSR (SSM-style filter envelope + exponential amp envelope), Release On/Off switch, Unison mode/count/detune, Pitch Bend range, and Retrigger mode.
+  - **`P5 MOD`:** Full Poly-Mod (`FILT ENV` and `OSC B` source amounts → `FREQ A`, `PW A`, `FILTER`), LFO rate/initial/waveforms (`SAW`/`TRI`/`PULSE`), Wheel Mix (LFO ↔ Noise), Wheel destinations, and Aftertouch to Filter/LFO.
+- **32 Original Native Presets:** Built from scratch to highlight Rev 1/2 SSI warmth, Rev 3/4 Curtis punch, Hard Sync leads, audio-rate Poly-Mod bells/rings, Lo-Freq B sweeps, thermal self-oscillation percussion, and `VINTAGE` drift pads.
+- **Raw Prophet-5 Rev 4 SysEx Import:** Send standard Sequential Prophet-5 Rev 4 `.syx` program/edit-buffer dumps (`F0 01 32/31 02/03 ... F7`) directly over MIDI IN to load patches bit-for-bit onto the selected track (switches to `P5 REV4` automatically). Also supports Editor Command `95` (`ED_P5`: `GET`, `PUT`, `FIELD EDIT`, `SET NAME`, `SEND DUMP`).
 
 ---
 

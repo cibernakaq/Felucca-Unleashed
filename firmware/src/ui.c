@@ -435,6 +435,10 @@ static int page_visible(uint32_t i)
         return ENGINES[TSEL->eng_req % NENGINES] == &ENG_ANALOG;
     if (PAGES[i].graph >= GR_FMOP && PAGES[i].graph <= GR_FMENV)
         return TSEL->eng_req % NENGINES == ENGI_FM6;
+#if FELUCCA_UNLEASHED
+    if (PAGES[i].graph >= GR_P5OSC && PAGES[i].graph <= GR_P5MOD)
+        return TSEL->eng_req % NENGINES == ENGI_P5;
+#endif
 #if FELUCCA_SLICE
     if (PAGES[i].graph == GR_SLICES)
         return ENGINES[TSEL->eng_req % NENGINES] == &ENG_SLICE;
@@ -1384,6 +1388,10 @@ static void apply_preset_to(track_t *t, uint32_t pi)
             t->p[P_DIST + i] = (int16_t)(pr->fx[i] ? pr->fx[i] - 1 : FX_DEF[i]);
     }
     fm6_track_loaded(t);                              /* FM6: the preset's patch (its SLOT) */
+#if FELUCCA_UNLEASHED
+    if (t->eng_req % NENGINES == ENGI_P5)
+        p5s_load_preset(trk_index(t), pi);
+#endif
     load_end(t);
 }
 
@@ -1454,6 +1462,10 @@ static void clean_engine_of(track_t *t)
         fm6_set_patch(trk_index(t), v);
         fm6_adopt(trk_index(t));
     }
+#if FELUCCA_UNLEASHED
+    if (ei == ENGI_P5)
+        p5s_load_preset(trk_index(t), 0);
+#endif
     load_end(t);
 }
 static void clean_engine(void) { clean_engine_of(TSEL); }

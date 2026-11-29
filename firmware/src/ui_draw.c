@@ -1200,6 +1200,23 @@ static void draw_columns(void)
         }
         return;
     }
+#if FELUCCA_UNLEASHED
+    if (p5u_page(cur_page()->graph)) {                   /* P5 REV4: SEC, then three native patch fields (ui_p5.c) */
+        for (c = 0; c < 4u; c++) {
+            const char *lb, *u;
+            int32_t r;
+            uint32_t ic;
+            int on;
+            if (!p5u_ok()) {
+                draw_column(c, "", "", "", T_THEME, -1, ICON_NONE);
+                continue;
+            }
+            on = p5u_card(c, &lb, val, &u, &r, &ic);
+            draw_column(c, lb, val, u, on ? VAL(c) : T_DIM, r, ic);
+        }
+        return;
+    }
+#endif
     if (cur_page()->graph == GR_MOD) {                   /* SLOT, then that slot's SRC DST AMT */
         const track_t *t = TSEL;
         uint32_t id = P_M1SRC + 3u * mod_ui_slot;

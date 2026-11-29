@@ -13,6 +13,9 @@
 /* the height ADSR and LFO are drawn on: 100 px, or (MENU > LARGE's strip: draw_graph) the strip's ~ 56 */
 static int32_t graph_ht = 100;
 #include "ui_fm6op.c"                                /* EDIT > OPERATOR, OP ENV, OPERATOR 2: FM6's operators (their charts below) */
+#if FELUCCA_UNLEASHED
+#include "unleashed/p5_saadet/ui_p5.c"               /* EDIT > P5 OSC, P5 FLT, P5 ENV, P5 MOD: P5 REV4 deep edit */
+#endif
 
 /* Matches voice.c: attack is linear, decay and release are exponential
  * (env += (target - env) * k each tick, ~99 % after the set time). Time
@@ -1253,6 +1256,15 @@ static uint32_t graph_signature(void)
     if ((pg->scope == SC_ENGINE || fop_page(pg->graph)) && t->eng_req % NENGINES == ENGI_FM6)   /* the patch (PAT's algorithm,
                                                      * levels, FB; the operator pages: the operator, the stage) */
         h ^= (fm6_pgen[(t - trk) % NTRK] + 1u) * 2246822519u + (fop_op + 1u) * 40503u + (fop_stg + 1u) * 7919u;
+#if FELUCCA_UNLEASHED
+    if (p5u_page(pg->graph) && t->eng_req % NENGINES == ENGI_P5) {
+        const uint8_t *rp = p5s_patch_of(t)->raw;
+        uint32_t pi = pg->graph - GR_P5OSC, k;
+        h ^= (p5u_sec[pi] + 1u) * 40503u;
+        for (k = 0; k < 56u; k++)
+            h = (h ^ rp[k]) * 16777619u;
+    }
+#endif
     if (pg->scope == SC_ENGINE && ENGINES[t->eng_req % NENGINES] == &ENG_SAMPLE) h ^= sample_wave.pos * 13u + sample_wave.key;
     if (pg->graph == GR_ROLL) {
         uint32_t ph = song.playing ? t->seq_idx : 0xFFFFu;

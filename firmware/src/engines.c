@@ -68,6 +68,7 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "unleashed/eng_wave.c"      /* 29 WAVE: band-limited wavetable synthesis (Clipper) */
 #include "unleashed/eng_stretch.c"   /* 30 STRETCH: PaulStretch-style real-FFT time stretcher (Optimist) */
 #include "unleashed/eng_tone.c"      /* 31 TONE: 4-op FM with X/Y dual-output routings (Optimist) */
+#include "unleashed/p5_saadet/eng_p5_saadet.c"   /* 32 P5 REV4: full Prophet-5 Rev 4 engine (Saadet, MPL-2.0) */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -113,6 +114,7 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_WAVE,                   /* 29 (ENGI_WAVE) */
     &ENG_STRETCH,                /* 30 (ENGI_STRETCH) */
     &ENG_TONE,                   /* 31 (ENGI_TONE) */
+    &ENG_P5_SAADET,              /* 32 (ENGI_P5) */
 #endif
 };
 
@@ -181,7 +183,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_VPS, ENGI_STRINGS, ENGI_WSEQ, ENGI_CS80, ENGI_DRONE, ENGI_SUPER,
     ENGI_TERRAIN, ENGI_VECTOR, ENGI_SID, ENGI_PROPHET,
     ENGI_PLAITS, ENGI_JUNO, ENGI_CZ, ENGI_ACID,
-    ENGI_WAVE, ENGI_STRETCH, ENGI_TONE,
+    ENGI_WAVE, ENGI_STRETCH, ENGI_TONE, ENGI_P5,
 #endif
 };
 

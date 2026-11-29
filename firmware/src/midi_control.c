@@ -342,7 +342,7 @@ static const uint8_t MIDI_CC_ENG[NENGINES] = {
 #if FELUCCA_UNLEASHED
     0x56, 0x58, 0x78, 0x67, 0x60, 0x67, 0x78, 0x80,   /* VPS, STRINGS, WSEQ, CS80, DRONE, SUPER, TERRAIN, VECTOR */
     0x67, 0x56, 0x60, 0x56, 0x20, 0x12, 0x56, 0x50,   /* SID, PROPHET, PLAITS, JUNO, CZ, ACID, WAVE, STRETCH */
-    0x57, 0x12,                                       /* TONE, P5 REV4 (E0=CUT, E1=RES) */
+    0x57, 0x12, 0x56, 0x31,                           /* TONE, P5 REV4, ADDTV (CUT/RES), DRUM-X (TONE/MRPH) */
 #endif
 };
 /* a CC sets parameter id of track t as a knob would: 0..127 over its range */

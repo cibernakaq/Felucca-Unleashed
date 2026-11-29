@@ -15,6 +15,7 @@ static int32_t graph_ht = 100;
 #include "ui_fm6op.c"                                /* EDIT > OPERATOR, OP ENV, OPERATOR 2: FM6's operators (their charts below) */
 #if FELUCCA_UNLEASHED
 #include "unleashed/p5_saadet/ui_p5.c"               /* EDIT > P5 OSC, P5 FLT, P5 ENV, P5 MOD: P5 REV4 deep edit */
+#include "unleashed/qg/ui_qg.c"                      /* FX > DLY 2: Quantum GammaWave extended delay */
 #endif
 
 /* Matches voice.c: attack is linear, decay and release are exponential
@@ -1257,6 +1258,8 @@ static uint32_t graph_signature(void)
                                                      * levels, FB; the operator pages: the operator, the stage) */
         h ^= (fm6_pgen[(t - trk) % NTRK] + 1u) * 2246822519u + (fop_op + 1u) * 40503u + (fop_stg + 1u) * 7919u;
 #if FELUCCA_UNLEASHED
+    if (pg->graph == GR_QGDLY)
+        h ^= (uint32_t)(uint16_t)song.g[G_MIDI] * 40503u;
     if (p5u_page(pg->graph) && t->eng_req % NENGINES == ENGI_P5) {
         const uint8_t *rp = p5s_patch_of(t)->raw;
         uint32_t pi = pg->graph - GR_P5OSC, k;

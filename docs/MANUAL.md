@@ -1,6 +1,6 @@
-# Felucca Unleashed — User Manual (`v0.2` Alpha)
+# Felucca Unleashed — User Manual (`v0.3` Alpha)
 
-> **Alpha 2 Notice:** Felucca Unleashed (`v0.2`) is in early alpha development. Controls, DSP gain staging, and engine parameters may evolve in future builds.
+> **Alpha 3 Notice:** Felucca Unleashed (`v0.3`) is in early alpha development. Controls, DSP gain staging, and engine parameters may evolve in future builds.
 >
 > **Target Platform:** Felucca Unleashed is a **fantasy custom firmware** based on **Felucca 1.8.4**. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 on powerful Android tablets and smartphones**.
 
@@ -13,21 +13,21 @@
 3. [4-Timbral Performance Modes (`PARTS`)](#3-4-timbral-performance-modes-parts)
 4. [MIDI Multi-Track Routing & CC Reference](#4-midi-multi-track-routing--cc-reference)
 5. [Unleashed Synthesis Engines (+ ADPCM)](#5-unleashed-synthesis-engines--adpcm)
-6. [Expanded Sound Libraries (FM6, SAMPLE, DRUM)](#6-expanded-sound-libraries-fm6-sample-drum)
-7. [Expanded Track Insert FX, Reverbs & Master Bus](#7-expanded-track-insert-fx-reverbs--master-bus)
+6. [Expanded Sound Libraries (FM6, SAMPLE, DRUM, DRUM-X)](#6-expanded-sound-libraries-fm6-sample-drum-drum-x)
+7. [Expanded Track Insert FX, Reverbs, `DLY 2`, Live Punch-In FX & Master Bus](#7-expanded-track-insert-fx-reverbs-dly-2-live-punch-in-fx--master-bus)
 8. [Intact Felucca 1.8.4 Core & Resources](#8-intact-felucca-184-core--resources)
 
 ---
 
 ## 1. Getting Started on Remote FM-1
 
-1. Download the latest `felucca_unleashed-0.2.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **Remote FM-1** and import `felucca_unleashed-0.2.rfm1`.
+1. Download the latest `felucca_unleashed-0.3.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **Remote FM-1** and import `felucca_unleashed-0.3.rfm1`.
 3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)** plus all Unleashed pages:
    - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `HOME`**.
-   - **`FX` cycle:** tap `FX` repeatedly to step through **`FX` → `SLICER` → `INSERT` → `INSERT 2` → `DLY` → `REVERB` → `CHORUS` → `MASTER`**.
-   - **`SAVE` cycle:** tap `SAVE` twice (`USER` → **`PRESETS`**) to browse all **32 engines** and their factory presets.
-   - **`EDIT` cycle:** tap `EDIT` to access **`EDIT 1`**, **`EDIT 2`**, engine-specific pages (e.g., `FILTER`, `LANES`, `SLICES`, `OPERATOR`, or **`P5 OSC` / `P5 FLT` / `P5 ENV` / `P5 MOD`** on `P5 REV4`), and **`VOICE` / `VOICE 2` / `VOICE 3`**.
+   - **`FX` cycle:** tap `FX` repeatedly to step through **`FX` → `SLICER` → `INSERT` → `INSERT 2` → `DLY` → `DLY 2` → `REVERB` → `CHORUS` → `MASTER`**.
+   - **`SAVE` cycle:** tap `SAVE` twice (`USER` → **`PRESETS`**) to browse all **34 engines** and their factory presets.
+   - **`EDIT` cycle:** tap `EDIT` to access **`EDIT 1`**, **`EDIT 2`**, engine-specific pages (e.g., `FILTER`, `LANES` on `DRUM`/`DRUM-X`, `SLICES`, `OPERATOR`, or **`P5 OSC` / `P5 FLT` / `P5 ENV` / `P5 MOD`** on `P5 REV4`), and **`VOICE` / `VOICE 2` / `VOICE 3`**.
 
 > **Performance Tip:** Because Felucca Unleashed runs inside `wasm3` with up to 32 simultaneous voices, 4-timbral layering, and stereo algorithmic reverbs, flagship Android devices (such as Snapdragon 8 Elite / 8-series tablets and phones) are strongly recommended.
 
@@ -46,10 +46,10 @@ When a track's `VOICE` mode (`EDIT → VOICE → VOICE`) is set to **`UNISON`**,
 
 | Polyphony Cap | Engines | Notes |
 | --- | --- | --- |
-| **32 voices** | `ANALOG`, `PHASE`, `LOFI`, `SAMPLE`, `TRIO`, `WHEEL`, `NOISE`, `SLICE`, `ADPCM`, `VPS`, `STRINGS`, `WSEQ`, `SUPER`, `TERRAIN`, `VECTOR`, `CZ`, `WAVE`, `TONE` | Full shared pool available on a single track or spread across tracks. `SUPER` relaxes its saw-copy throttling to `> 12` / `> 20` active voices. |
+| **32 voices** | `ANALOG`, `PHASE`, `LOFI`, `SAMPLE`, `TRIO`, `WHEEL`, `NOISE`, `SLICE`, `ADPCM`, `VPS`, `STRINGS`, `WSEQ`, `SUPER`, `TERRAIN`, `VECTOR`, `CZ`, `WAVE`, `TONE`, **`ADDTV`** | Full shared pool available on a single track or spread across tracks. `SUPER` relaxes its saw-copy throttling to `> 12` / `> 20` active voices. |
 | **16 voices** | `FM6`, `VOICE`, `CS80`, `JUNO`, `PROPHET`, **`P5 REV4`** | Plenty of headroom for two-handed chords with long sustain/release tails. `P5 REV4` runs full 2× oversampled SSI & Curtis filters on all 16 voices. |
 | **12 voices** | `PLAITS`, `SID` | `SID` is intentionally unlocked beyond the classic 3-voice MOS 6581/8580 limit for rich chiptune pads and layering. |
-| **8 voices** | `GRAIN` (24 grains), `STRETCH`, `DRUM` (8 GM lanes) | `GRAIN` scales up to 24 simultaneous grains with normalized overlap; `STRETCH` caps FFT mapping passes at 24 for consistent CPU load. |
+| **8 voices** | `GRAIN` (24 grains), `STRETCH`, `DRUM` & **`DRUM-X`** (8 GM lanes) | `GRAIN` scales up to 24 simultaneous grains with normalized overlap; `STRETCH` caps FFT mapping passes at 24 for consistent CPU load. |
 | **6 voices** | `PHYS` | Each physical-model voice holds full delay-line resonators (`MODAL`, `STRNG`, `MEMB`, `SYMP`). |
 | **1 voice** | `ACID`, `DRONE` | Monophonic TB-303 engine (`ACID`) and coupled oscillator network (`DRONE`). |
 
@@ -123,12 +123,13 @@ All channel performance messages automatically broadcast to every track owned by
 | **`TERRAIN`** | `CUT` (`E7`) | `RES` (`E8`) | **`STRETCH`** | `TONE` (`E5`) | — |
 | **`VECTOR`** | `CUT` (`E8`) | — | **`TONE`** | `A LEV` (`E5`) | `FDBK` (`E7`) |
 | **`SID`** | `CUT` (`E6`) | `RES` (`E7`) | **`P5 REV4`** | `CUT` (`E1`) | `RES` (`E2`) |
+| **`ADDTV`** | `CUT` (`E5`) | `RES` (`E6`) | **`DRUM-X`** | `TONE` (`E3`) | `MRPH` (`E1`) |
 
 ---
 
 ## 5. Unleashed Synthesis Engines (+ ADPCM)
 
-Browse engines via **`SAVE` → `PRESETS`** (or turn Knob 1 / `PRESETS` on the browser page). In addition to all **13 stock Felucca 1.8.4 engines**, Felucca Unleashed enables **`ADPCM`** by default and adds **18 new synthesis engines**:
+Browse engines via **`SAVE` → `PRESETS`** (or turn Knob 1 / `PRESETS` on the browser page). In addition to all **13 stock Felucca 1.8.4 engines**, Felucca Unleashed enables **`ADPCM`** by default and adds **20 new synthesis engines**:
 
 | Engine | Poly | `EDIT 1` (Knobs 1–4) | `EDIT 2` (Knobs 1–4) | Character / Architecture |
 | --- | --- | --- | --- | --- |
@@ -151,6 +152,8 @@ Browse engines via **`SAVE` → `PRESETS`** (or turn Knob 1 / `PRESETS` on the b
 | **`STRETCH`** | 8 | `SRC`, `POS`, `STRCH`, `SMEAR` | `TONE`, `SUB`, `SHIM`, `BLUR` | Real-time 4096-point PaulStretch FFT spectral time-stretcher over any `SAMPLE` set (including the 5 new Unleashed sets and `USR1..3`), with octave `SUB` and `SHIM` shimmer. |
 | **`TONE`** | 32 | `ALG`, `C`, `A`, `B` | `A LEV`, `B LEV`, `FDBK`, `MIX` | 3-operator FM synthesizer with clean macro control over carrier/modulator ratios and feedback. |
 | **`P5 REV4`** | 16 | `CUT`, `RES`, `ENV`, `VINT` | `POLY`, `REV`, `REL`, `GLID` | Authentic Prophet-5 Rev 4 engine ported from Saadet (MPL-2.0): switchable Rev 1/2 **SSI** (per-stage tanh saturation) & Rev 3/4 **Curtis** 4-pole filters at **2× oversampling**, `VINTAGE` per-voice drift, full Poly-Mod, hard sync, thermal self-oscillation, 32 native presets, 4 deep-edit pages, and raw Prophet-5 Rev 4 SysEx import. |
+| **`ADDTV`** | 32 | `SPCT`, `TILT`, `DECY`, `STRC` | `CUT`, `RES`, `DRV`, `SUB` | Quantum GammaWave 8-partial additive synthesizer at full 32-voice polyphony: morphable harmonic profiles (`ORGAN` → `SAW` → `SQUARE` → `BELL` → `GLASS` → `REED` → `HOLLOW` → `METAL`), spectral `TILT`, per-partial exponential `DECY` (higher partials decay faster), inharmonic `STRC` bell/metallic stretch, sub-octave sine, soft-clip drive, SVF filter, and 16 factory presets. |
+| **`DRUM-X`** | 8 | `MRPH`, `TUNE`, `TONE`, `DECY` | `NOIS`, `FM`, `FOLD`, `DRV` | Quantum GammaWave Microtonic-style 8-lane A↔B morphable drum synthesizer + GW-1 full-rate Trap `SNARE`/`CLAP` models, 12 curated A/B kits, closed-hat → open-hat choke, `EDIT > LANES` per-lane levels, `EDIT` hold-layer black-key per-lane mutes, full SEQ 8-lane grid compatibility, kick sidechain ducking trigger, and automatic `LYR ALL` skip — coexisting cleanly alongside `#10 DRUM`. |
 
 ### 5.1 Deep Dive: `P5 REV4` Engine, Deep-Edit Pages & Raw SysEx
 
@@ -167,7 +170,7 @@ Browse engines via **`SAVE` → `PRESETS`** (or turn Knob 1 / `PRESETS` on the b
 
 ---
 
-## 6. Expanded Sound Libraries (FM6, SAMPLE, DRUM)
+## 6. Expanded Sound Libraries (FM6, SAMPLE, DRUM, DRUM-X)
 
 ### FM6: +80 Curated DX7 Voices
 On top of Felucca's 8 factory FM6 patches (`F1..F8`) and 32 user bank slots (`B1..B32`), Felucca Unleashed adds **80 classic 6-operator DX7 voices** organized into 5 packs:
@@ -197,12 +200,15 @@ Felucca's 8-lane General MIDI `DRUM` engine expands to **44 selectable kits** vi
 - **Specialized DSP kits:** `KAWA` (Kawa Tracker crunch), `PLAITS` (Mutable Instruments percussion synthesis).
 - **32 Synth Drum Kits:** covering `606 ACID`, `BOOMBAP`, `LO-FI`, `HOUSE`, `SYNTHWAVE`, electro, industrial, chiptune, and experimental percussion.
 
+### DRUM-X: 12 Morphable A↔B Drum Synth Kits
+Select **`DRUM-X`** (`#34`) via `SAVE → PRESETS` to access 12 dedicated Microtonic-style A↔B morphable kits (`QUANTUM X`, `MICRO 808`, `TECHNO 9X`, `INDUSTRIAL`, `TRAP GW-1`, `ELECTRO FM`, `GLITCH LAB`, `ACID PERC`, `LASER ZAP`, `DUB TECH`, `LOFI CRUNCH`, `AMBIENT PRC`). Sweeping **`MRPH` (Knob 1)** smoothly interpolates pitch, pitch-envelope depth, decay, noise mix, and brightness across all 8 GM drum lanes simultaneously (and can be modulated by the track LFO `SHP` destination or motion-automated in the sequencer).
+
 ---
 
-## 7. Expanded Track Insert FX, Reverbs & Master Bus
+## 7. Expanded Track Insert FX, Reverbs, `DLY 2`, Live Punch-In FX & Master Bus
 
-### 13 New Per-Track Insert FX (`FX → INSERT` & `INSERT 2`)
-Each track can run its own insert effect (`INSERT`: Type + 3 effect-specific controls; `INSERT 2`: `MIX` dry/wet). Alongside Felucca's 8 stock inserts (`SOFT`, `HARD`, `FOLD`, `FUZZ`, `CRUSH`, `PHASR`, `FLANG`, `CHOR`), Felucca Unleashed adds **13 new inserts**:
+### 19 New Per-Track Insert FX (`FX → INSERT` & `INSERT 2`)
+Each track can run its own insert effect (`INSERT`: Type + 3 effect-specific controls; `INSERT 2`: `MIX` dry/wet). Alongside Felucca's 8 stock inserts (`SOFT`, `HARD`, `FOLD`, `FUZZ`, `CRUSH`, `PHASR`, `FLANG`, `CHOR`), Felucca Unleashed adds **19 new inserts** (13 Unleashed + 6 ported from Quantum GammaWave, available on every engine):
 
 | Insert | Knob 2 | Knob 3 | Knob 4 | What It Does |
 | --- | --- | --- | --- | --- |
@@ -219,14 +225,46 @@ Each track can run its own insert effect (`INSERT`: Type + 3 effect-specific con
 | **`EQ3`** | `LOW` | `MID` | `HIGH` | 3-band track equalizer (`64` = flat). |
 | **`WIDE`** | `WIDE` | `RATE` | `LEVEL` | Stereo widener / Haas-style dimensional enhancer. |
 | **`COMP`** | `THRS` | `RATIO` | `GAIN` | Per-track dynamics compressor with makeup gain. |
+| **`HRTH`** | `DRIVE` | `TONE` | `SUB` | *Quantum GammaWave Hearth:* asymmetric warm tube saturation + crackling spark harmonics + sub-octave glue. |
+| **`FLUX`** | `FLUX` | `DRIFT` | `TONE` | *Quantum GammaWave Flux:* slow organic thermal drift + soft analog high-frequency roll-off. |
+| **`COMB`** | `FREQ` | `FDBK` | `DAMP` | *Quantum GammaWave Comb:* tuned Karplus-style resonant comb filter (`22 Hz .. 4.4 kHz`) with negative/positive damping. |
+| **`SCRM`** | `CUT` | `RES` | `DRIVE` | *Quantum GammaWave Scream:* self-saturating 2-pole SVF with feedback overdrive that screams musically at high resonance. |
+| **`NTCH`** | `CUT` | `RES` | `MORPH` | *Quantum GammaWave Notch/Shelf:* continuous morph from resonant band-reject notch (`0`) to resonant high/low tilt shelf (`127`). |
+| **`APAN`** | `RATE` | `DEPTH` | `WAVE` | *Quantum GammaWave Auto-Pan:* true stereo L/R panning LFO (`SINE` / `TRI` / `SQR` / `S&H`). |
 
-### 3 New Stereo Send Reverbs (`FX → REVERB`)
+### 6 New Stereo Send Reverbs (`FX → REVERB`)
 Select the global reverb algorithm with **Knob 1 (`TYPE`)** on `FX → REVERB` (shaped by `SIZE` and `DAMP`, fed by each track's `REV` send):
 - Stock Felucca: `ROOM`, `SPRING`, `HALL`.
-- **New in Unleashed:**
+- **New in Unleashed (9 reverbs total):**
   - **`PLATE`** — Dense, bright stereo studio plate reverb (ideal for vocals, snares, `FM6`, and `PROPHET`).
   - **`FDN8`** — 8-line Feedback Delay Network stereo hall/cathedral reverb (lush, long ambient tails).
   - **`VTINY`** — Airwindows VerbTiny algorithmic stereo reverb (vivid, musical spatial sheen).
+  - **`SHIMR`** — *Quantum GammaWave Shimmer:* hall reverb with dual-tap octave-up pitch-shifter fed back into the tank (`SIZE` controls decay & shimmer intensity, `DAMP` tames brightness).
+  - **`RESO`** — *Quantum GammaWave Chord Resonator:* 4 tuned comb resonators (`root`, `3rd`, `5th`, `octave`) that automatically track your active track scale (`SCL`) and latest played MIDI note!
+  - **`CLOUD`** — *Quantum GammaWave Granular Cloud:* 12-grain stereo half-rate granular wash (`0.74 s` circular buffer) with true L/R spatial dispersion and infinite **`FREEZE`** when `SIZE = 127`.
+
+### Advanced Stereo / Grain Delay (`FX → DLY 2`)
+Tap `FX` once past `DLY` to open **`FX → DLY 2`** (packed into `G_MIDI` without changing `G_COUNT = 27`; when set to `STD / 0 / 0 / 0`, output is 100% bit-identical to stock Felucca delay):
+
+| Knob | Parameter | Range / Values | Description |
+| --- | --- | --- | --- |
+| **Knob 1** | `MODE` | `STD`, `PING`, `ANLG`, `A+PP` | `STD`: classic Felucca mono delay · `PING`: alternating L/R stereo ping-pong · `ANLG`: warm BBD/tape saturation with wow & flutter · `A+PP`: analog saturation + stereo ping-pong. |
+| **Knob 2** | `PITCH` | `-12` .. `+12` st | Dual-grain Hann-windowed pitch-shifter inside the delay feedback path (e.g., `+12` for shimmering octave echoes, `-12` for dark sub-echoes). |
+| **Knob 3** | `SPRAY` | `0%` .. `100%` | Randomized grain start-time jitter for diffused, textured delay clouds. |
+| **Knob 4** | `WIDE` | `0%` .. `100%` | Stereo Haas/allpass widening applied to the delay wet return. |
+
+### 9 Live MIDI Punch-In FX (`FX` Hold Layer)
+Alongside Felucca's 14 audio master performance effects on the **`FX`** hold layer (press and hold `FX`, then hold any white key `F3..G5`), Felucca Unleashed appends **9 live MIDI/Note Punch-In FX** ported from Quantum GammaWave (`FX + PRESETS` lets you assign any of the 23 effects to any of the 16 white keys):
+
+| Default Key | Effect | What It Does While Held |
+| --- | --- | --- |
+| **`F5` (Key 14)** | **`VIBRATO`** | Instant expressive `~5.5 Hz` pitch vibrato (`±55 cents`) on melodic tracks. |
+| **`G5` (Key 15)** | **`PITCH DIVE`** | Smooth downward tape/whammy pitch dive (`-12` semitones) that snaps back on release. |
+| *Assignable* | **`STUT 1/8`** / **`STUT 1/16`** | Tempo-synced MIDI re-trigger stutter (`1/8` or `1/16`) on currently held notes. |
+| *Assignable* | **`HALF TEMPO`** | Instant half-time sequencer playback (`0.5×` speed) while held, returning cleanly in sync on release. |
+| *Assignable* | **`DEC-`** / **`DEC+`** | Live non-destructive envelope shortening (tight staccato) or lengthening (washy sustain). |
+| *Assignable* | **`ATK+`** | Live slow-attack pad swell override on newly triggered notes. |
+| *Assignable* | **`RANDOM`** | Musical live pitch scatter (`0`, `±12`, `+7`, `-5` st on synths; `±3` st on drums) on new notes. |
 
 ### Master Bus Dynamics (`FX → MASTER`)
 Tap `FX` past `CHORUS` to open the new **`MASTER`** page:
@@ -234,7 +272,7 @@ Tap `FX` past `CHORUS` to open the new **`MASTER`** page:
 | Knob | Parameter | Values | Description |
 | --- | --- | --- | --- |
 | **Knob 1** | `COMP` | `OFF`, `GLUE`, `PUNCH`, `PUMP`, `LIMIT`, `MAX` | Stereo master bus compressor + lookahead brickwall limiter.<br>• **`OFF`**: bypassed (stock Felucca master bus).<br>• **`GLUE`**: gentle 2:1 mix cohesion.<br>• **`PUNCH`**: slower attack for transient snap.<br>• **`PUMP`**: energetic dance/house compression.<br>• **`LIMIT`**: transparent brickwall peak protection.<br>• **`MAX`**: loud, hot master maximization. |
-| **Knob 2** | `DUCK` | `0%` .. `100%` | **Kick sidechain ducking**: detects kick hits from any track running `DRUM` and automatically ducks melodic synth tracks in sync for effortless club/electronic groove pumping. |
+| **Knob 2** | `DUCK` | `0%` .. `100%` | **Kick sidechain ducking**: detects kick hits from any track running `DRUM` or `DRUM-X` and automatically ducks melodic synth tracks in sync for effortless club/electronic groove pumping. |
 
 ---
 

@@ -82,6 +82,8 @@ typedef struct {
 
 static ins_ul_t ins_ul[NTRK];
 static juno_cho_s ins_ul_jbuf[NTRK][JUNO_CHO_LEN];
+static int16_t ins_ul_comb[NTRK][512];
+static uint16_t ins_ul_cw[NTRK];
 static int32_t ins_ul_side[NPART][CTL];
 static uint8_t ins_ul_sd[NPART];
 
@@ -91,6 +93,8 @@ static void ins_ul_reset(uint32_t ti)
         return;
     memset(&ins_ul[ti], 0, sizeof(ins_ul_t));
     memset(ins_ul_jbuf[ti], 0, sizeof(ins_ul_jbuf[ti]));
+    memset(ins_ul_comb[ti], 0, sizeof(ins_ul_comb[ti]));
+    ins_ul_cw[ti] = 0;
     ins_ul[ti].jc.ln = ins_ul_jbuf[ti];
     ins_ul[ti].comp.g13 = 8192;
     if (ti < NPART)
@@ -341,6 +345,143 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
             b[i] = pf_mix(b[i], wetb[i], s->w);
         }
+        break;
+    }
+    case 22: { /* HRTH (Quantum GammaWave Hearth): tube heat + HF sparks + sub weight */
+        int32_t g = 4096 + a * a * 3, b0 = softclip(4800);
+        int32_t k = ins_lpk(pb), lvl = LEVEL_Q12[pc & 127];
+        for (i = 0; i < n; i++) {
+            int32_t x = b[i], v, h, dx, sp, ax, wt, y, f;
+            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+            s->hp += ((x << 8) - s->hp) >> 8;
+            v = clamp(x - (s->hp >> 8), -230000, 230000);
+            h = softclip((((v >> 3) * g) >> 9) + 4800) - b0;
+            dx = v - u->l1;
+            u->l1 = v;
+            sp = softclip(((dx >> 2) * g) >> 10) >> 2;
+            ax = v < 0 ? -v : v;
+            u->env += (ax - u->env) >> 7;
+            wt = (v >= 0 ? u->env : -u->env) >> 3;
+            y = clamp(h + sp + wt, -28000, 28000) << 4;
+            f = mulq16(y - s->lp1, (uint32_t)k);
+            y = f + s->lp1; s->lp1 = y + f;
+            f = mulq16(y - s->lp2, (uint32_t)k);
+            y = f + s->lp2; s->lp2 = y + f;
+            y = (((y + 8) >> 4) * lvl) >> 12;
+            s->dc += ((y << 8) - s->dc) >> 9;
+            y -= s->dc >> 8;
+            b[i] = pf_mix(x, y, s->w);
+        }
+        break;
+    }
+    case 23: { /* FLUX (Quantum GammaWave Flux): thermal bias drift + stochastic quantization + tape roll-off */
+        int32_t g = 4096 + a * a * 2, k = ins_lpk(pb), lvl = LEVEL_Q12[pc & 127];
+        uint32_t qm = (1u << (3u + (uint32_t)a / 20u)) - 1u;
+        if (!u->rnd)
+            u->rnd = 0x2545F491;
+        for (i = 0; i < n; i++) {
+            int32_t x = b[i], v, jit, q, y, f;
+            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+            s->hp += ((x << 8) - s->hp) >> 8;
+            v = clamp(((x - (s->hp >> 8)) >> 3) * g >> 9, -65000, 65000);
+            if (((u->ph++) & 7u) == 0u)
+                u->rnd = (int32_t)((uint32_t)u->rnd * 1664525u + 1013904223u);
+            jit = (u->rnd >> 19) * a >> 6;
+            q = (v + jit) & ~(int32_t)qm;
+            y = softclip(q + (jit >> 1)) << 4;
+            f = mulq16(y - s->lp1, (uint32_t)k);
+            y = f + s->lp1; s->lp1 = y + f;
+            f = mulq16(y - s->lp2, (uint32_t)k);
+            y = f + s->lp2; s->lp2 = y + f;
+            y = (((y + 8) >> 4) * lvl) >> 12;
+            s->dc += ((y << 8) - s->dc) >> 9;
+            y -= s->dc >> 8;
+            b[i] = pf_mix(x, y, s->w);
+        }
+        break;
+    }
+    case 24: { /* COMB (Quantum Comb Filter): A = FREQ (pitch/delay), B = FDBK, C = DAMP */
+        uint32_t inc = pitch_inc((uint32_t)clamp((36 + (a * 60 / 127)) * 16, 0, 2047));
+        uint32_t dl = clamp((int32_t)(0xFFFFFFFFu / ((inc >> 4) | 1u)) >> 4, 16, 500);
+        int32_t fb = (pb * 30400) / 127, dk = 32767 - pc * 220;
+        int16_t *cb = ins_ul_comb[ti];
+        uint16_t wp = ins_ul_cw[ti];
+        for (i = 0; i < n; i++) {
+            int32_t x = b[i], o = cb[(wp - dl) & 511u], v;
+            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+            u->lo = o + mulq15(u->lo - o, 32767 - dk);
+            v = clamp((x >> 1) + mulq15(u->lo, fb), -32767, 32767);
+            cb[wp] = (int16_t)v;
+            wp = (uint16_t)((wp + 1u) & 511u);
+            b[i] = pf_mix(x, clamp((x >> 1) + o, -32767, 32767), s->w);
+        }
+        ins_ul_cw[ti] = wp;
+        break;
+    }
+    case 25: { /* SCRM (Quantum Scream SVF): A = CUT, B = RES, C = DRIVE (self-saturating integrator) */
+        tsvf_t c;
+        int32_t drv = 4096 + (pc * pc * 2), ic1 = u->z[0][0], ic2 = u->z[0][1];
+        tsvf_coef(&c, a << 8, pb);
+        for (i = 0; i < n; i++) {
+            int32_t x = b[i], xi = clamp(((x >> 2) * drv) >> 10, -100000, 100000);
+            int32_t v3 = xi - ic2;
+            int32_t v1 = (c.a1 * ic1 + c.a2 * v3) >> 13;
+            int32_t v2 = ic2 + ((c.a2 * ic1 + c.a3 * v3) >> 13);
+            int32_t s1 = softclip((2 * v1 - ic1) >> 1) << 1;
+            int32_t y;
+            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+            ic1 = clamp(s1, -150000, 150000);
+            ic2 = clamp(2 * v2 - ic2, -150000, 150000);
+            y = soft_knee(v2 + (softclip(v1) >> 1), 28000);
+            b[i] = pf_mix(x, y, s->w);
+        }
+        u->z[0][0] = ic1; u->z[0][1] = ic2;
+        break;
+    }
+    case 26: { /* NTCH (Quantum Notch <-> Shelf SVF): A = FREQ, B = RES, C = SHLF morph (0=notch, 127=shelf) */
+        tsvf_t c;
+        int32_t k = 8192 - pb * 7600 / 127, ic1 = u->z[0][0], ic2 = u->z[0][1], sh = pc * 258;
+        tsvf_coef_k(&c, a << 8, k);
+        for (i = 0; i < n; i++) {
+            int32_t x = b[i], v3 = x - ic2;
+            int32_t v1 = (c.a1 * ic1 + c.a2 * v3) >> 13;
+            int32_t v2 = ic2 + ((c.a2 * ic1 + c.a3 * v3) >> 13);
+            int32_t bp = (k * v1) >> 12;
+            int32_t yn = x - bp, ys = soft_knee(x + v2, 30000);
+            int32_t y = yn + mulq15(ys - yn, sh);
+            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+            ic1 = clamp(2 * v1 - ic1, -150000, 150000);
+            ic2 = clamp(2 * v2 - ic2, -150000, 150000);
+            b[i] = pf_mix(x, y, s->w);
+        }
+        u->z[0][0] = ic1; u->z[0][1] = ic2;
+        break;
+    }
+    case 27: { /* APAN (Quantum Auto-Pan): A = RATE, B = DEPTH, C = WAVE (SIN/TRI/SQR/RND) */
+        uint32_t inc = LFO_INC[a & 127] >> CTL_LOG2, wv = (uint32_t)pc >> 5;
+        int32_t dep = pb * 258;
+        if (!u->rnd)
+            u->rnd = 0x517CC1B7;
+        for (i = 0; i < n; i++) {
+            uint32_t old = u->ph;
+            int32_t x = b[i], lv, pan, sd;
+            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+            u->ph += inc;
+            if (wv == 3u && u->ph < old) {
+                u->rnd = (int32_t)((uint32_t)u->rnd * 1664525u + 1013904223u);
+                u->r = u->rnd >> 16;
+            }
+            lv = wv == 0u ? osc_sine(u->ph)
+               : wv == 1u ? osc_tri(u->ph)
+               : wv == 2u ? (u->ph < 0x80000000u ? 32767 : -32767)
+               : u->r;
+            pan = mulq15(lv, dep);
+            sd = mulq16(mulq15(x, pan), (uint32_t)s->w << 1);
+            if (ti < NPART)
+                ins_ul_side[ti][i] = sd;
+        }
+        if (ti < NPART)
+            ins_ul_sd[ti] = 1;
         break;
     }
     default:

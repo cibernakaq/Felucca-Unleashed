@@ -1201,6 +1201,16 @@ static void draw_columns(void)
         return;
     }
 #if FELUCCA_UNLEASHED
+    if (cur_page()->graph == GR_QGDLY) {                 /* FX > DLY 2: MODE PITCH SPRAY WIDE (ui_qg.c) */
+        for (c = 0; c < 4u; c++) {
+            const char *lb, *u;
+            int32_t r;
+            char val[8];
+            qgu_card(c, &lb, val, &u, &r);
+            draw_column(c, lb, val, u, VAL(c), r, ICON_NONE);
+        }
+        return;
+    }
     if (p5u_page(cur_page()->graph)) {                   /* P5 REV4: SEC, then three native patch fields (ui_p5.c) */
         for (c = 0; c < 4u; c++) {
             const char *lb, *u;

@@ -228,6 +228,10 @@ static uint32_t div_samples(uint32_t div)
 }
 
 #include "perform.c"                                 /* the FX hold layer's effects (the master) */
+#if FELUCCA_UNLEASHED
+#include "unleashed/qg/pfx_qg.c"                     /* Quantum GammaWave live MIDI Punch-In FX */
+#include "unleashed/qg/dly_qg.c"                     /* Quantum GammaWave DLY 2 (Ping-Pong/Analog/Grain/Wide) */
+#endif
 #include "click.c"                                   /* the metronome's click (after the master: audio.c) */
 
 /* the delay's TIME (params.c N_DTIME): N_DIV's ten (div_samples), then 1.5.1's dotted 1/8D 1/16D 1/4D (10, 11, 12: 3/4,
@@ -581,6 +585,26 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
     if (pf.ew1 && fb < THR_FB)
         fb += mulq16(THR_FB - fb, (uint32_t)pf.ew1 << 1);   /* ECHO THROW (perform.c): more feedback while held, 0.7
                                                              * at most (the loop's gain below 1: it never runs away) */
+#if FELUCCA_UNLEASHED
+    qgd.has_side = 0;
+    if (song.g[G_MIDI] != 0) {
+        for (i = 0; i < n; i++) {
+            int32_t r;
+            uint32_t ri;
+            int32_t f, c0, c1;
+            cho_buf[fx.cho_w & (CHO_LEN - 1u)] = (int16_t)clamp(cho_in[i] >> 1, -32768, 32767);
+            fx.cho_ph += cinc;
+            r = (400 << 8) + ((osc_sine(fx.cho_ph) + 32768) * cdepth >> 8);
+            ri = (uint32_t)r >> 8;
+            f = r & 255;
+            c0 = cho_buf[(fx.cho_w - ri) & (CHO_LEN - 1u)];
+            c1 = cho_buf[(fx.cho_w - ri - 1u) & (CHO_LEN - 1u)];
+            wet[i] = (c0 + (((c1 - c0) * f) >> 8)) << 1;
+            fx.cho_w++;
+        }
+        qgd_block(dly_in, wet, n, dl, fb, col, dmix);
+    } else
+#endif
     for (i = 0; i < n; i++) {
         int32_t y = 0, x, r;
         /* chorus: modulated short delay, 5..15 ms */
@@ -605,7 +629,7 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
     }
     rt = song.g[G_RTYPE];
 #if FELUCCA_UNLEASHED
-    rt = rt >= 0 && rt <= 5 ? rt : 0;
+    rt = rt >= 0 && rt <= 8 ? rt : 0;
 #else
     rt = rt == 1 || rt == 2 ? rt : 0;
 #endif
@@ -663,7 +687,8 @@ static __attribute__((noinline)) void rev_side_mix(int32_t *l, int32_t *r, uint3
 #if FELUCCA_UNLEASHED
 enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANGER, IT_CHORUS,
        IT_SFLD, IT_RECT, IT_HARM, IT_RING, IT_SUB, IT_SLEW, IT_FRMT, IT_TAPE, IT_SPIT,
-       IT_JUNO, IT_EQ3, IT_WIDE, IT_COMP, IT_N };
+       IT_JUNO, IT_EQ3, IT_WIDE, IT_COMP,
+       IT_HRTH, IT_FLUX, IT_COMB, IT_SCRM, IT_NTCH, IT_APAN, IT_N };
 #else
 enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANGER, IT_CHORUS, IT_N };
 #endif
@@ -940,7 +965,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
                                              170, 190, 145, 220, 160, 210,   /* VPS STRINGS WSEQ CS80 DRONE SUPER */
                                              165, 175, 230, 240,             /* TERRAIN VECTOR SID PROPHET */
                                              250, 220, 210, 260,             /* PLAITS JUNO CZ ACID */
-                                             210, 240, 150, 280,             /* WAVE STRETCH TONE P5 REV4 */
+                                             210, 240, 150, 280, 160, 120,   /* WAVE STRETCH TONE P5 REV4 ADDTV DRUM-X */
 #endif
 };
 #endif
@@ -989,7 +1014,7 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
         if ((pf.mute >> (t - trk)) & 1u)
             perf_mute((uint32_t)(t - trk), b, n);       /* perform.c: a black key in the FX layer */
 #if FELUCCA_UNLEASHED
-        if (ul_duck_gain < 32768 && t->engine != ENGI_DRUM) {
+        if (ul_duck_gain < 32768 && t->engine != ENGI_DRUM && t->engine != ENGI_DRUMX) {
             for (i = 0; i < n; i++)
                 b[i] = mulq15(b[i], ul_duck_gain);
         }
@@ -1029,7 +1054,7 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
             if (ins_ul_sd[pk_i]) {
                 for (i = 0; i < n; i++) {
                     int32_t y = ((ins_ul_side[pk_i][i] >> 2) * lvl) >> 10;
-                    if (ul_duck_gain < 32768 && t->engine != ENGI_DRUM)
+                    if (ul_duck_gain < 32768 && t->engine != ENGI_DRUM && t->engine != ENGI_DRUMX)
                         y = mulq15(y, ul_duck_gain);
                     SM(l)[i] += (y * gl) >> 12;
                     SM(r)[i] -= (y * gr) >> 12;
@@ -1143,6 +1168,7 @@ static void mix_block(int32_t *out, uint32_t n)
         send_c[i] = send_d[i] = send_r[i] = mix_l[i] = mix_r[i] = 0;
     events_block(n);
 #if FELUCCA_UNLEASHED
+    qgp_block(n);
     ul_duck_block(n);
 #endif
     perf = perf_begin(n);                               /* the FX hold layer at work (perform.c) */
@@ -1172,11 +1198,22 @@ static void mix_block(int32_t *out, uint32_t n)
     for (i = 0; i < NPART; i++)                         /* (one core: as 1.6) */
         mix_part(&trk[i], n);
 #endif
+#if FELUCCA_UNLEASHED
+    qgp_end();
+#endif
     if (perf)
         perf_pre(mix_l, mix_r, send_d, send_r, n);
     fx_buses(send_c, send_d, send_r, wet, n);
     if (hl.side)
         rev_side_mix(mix_l, mix_r, n);                  /* HALL: stereo */
+#if FELUCCA_UNLEASHED
+    if (qgd.has_side) {
+        for (i = 0; i < n; i++) {
+            mix_l[i] += qgd.side[i];
+            mix_r[i] -= qgd.side[i];
+        }
+    }
+#endif
     if (scope_mix)
         scope_take_mix(n);
     if (perf) {

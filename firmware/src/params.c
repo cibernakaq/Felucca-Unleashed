@@ -54,7 +54,8 @@ static const char *const N_ROUTE[] = {"CH1-4", "SEL", "CH5-8", "CH9-12", "CH13-1
 static const char *const N_NOTE[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 static const char *const N_DASH[] = {"--"};
 #if FELUCCA_UNLEASHED
-static const char *const N_RTYPE[] = {"ROOM", "SPRING", "HALL", "PLATE", "FDN8", "VTINY"};   /* G_RTYPE */
+static const char *const N_RTYPE[] = {"ROOM", "SPRING", "HALL", "PLATE", "FDN8", "VTINY",
+                                      "SHIMR", "RESO", "CLOUD"};   /* G_RTYPE */
 static const char *const N_MCOMP[] = {"OFF", "GLUE", "PUNCH", "PUMP", "LIMIT", "MAX"};        /* G_DRLVL */
 #else
 static const char *const N_RTYPE[] = {"ROOM", "SPRING", "HALL"};   /* G_RTYPE: the reverb bus's model (fx.c) */
@@ -71,8 +72,10 @@ static const char *const N_ITYPE[] = {
     "OFF", "SOFT", "HARD", "FOLD", "FUZZ", "CRUSH", "PHASR", "FLANG", "CHOR",
     "SFLD", "RECT", "HARM", "RING", "SUB", "SLEW", "FRMT", "TAPE", "SPIT",
     "JUNO", "EQ3", "WIDE", "COMP",
+    "HRTH", "FLUX", "COMB", "SCRM", "NTCH", "APAN",
 };
 static const char *const N_JMODE[] = {"I", "II", "I+II", 0};
+static const char *const N_APWAVE[] = {"SIN", "TRI", "SQR", "RND", 0};
 #else
 static const char *const N_ITYPE[] = {"OFF", "SOFT", "HARD", "FOLD", "FUZZ", "CRUSH", "PHASR", "FLANG", "CHOR"};
 #endif
@@ -102,7 +105,7 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "VPS", "STRINGS", "WSEQ", "CS80", "DRONE", "SUPER",
                                              "TERRAIN", "VECTOR", "SID", "PROPHET",
                                              "PLAITS", "JUNO", "CZ", "ACID",
-                                             "WAVE", "STRETCH", "TONE", "P5 REV4",
+                                             "WAVE", "STRETCH", "TONE", "P5 REV4", "ADDTV", "DRUM-X",
 #endif
 };
 
@@ -219,6 +222,10 @@ static const param_desc_t INS_DESC[][3] = {
     {PU("LOW", F_PCT, 64, 0, 0), PU("MID", F_PCT, 64, 0, 0), PU("HIGH", F_PCT, 64, 0, 0)},            /* 9 EQ3 */
     {PU("WIDE", F_PCT, 80, 0, 0), PU("RATE", F_PCT, 40, 0, 0), PU("LEVEL", F_DB, 112, 0, 0)},         /* 10 WIDE */
     {PU("THRS", F_PCT, 48, 0, 0), PU("RATIO", F_PCT, 54, 0, 0), PU("GAIN", F_PCT, 32, 0, 0)},         /* 11 COMP */
+    {PU("FREQ", F_PCT, 56, 0, 0), PU("FDBK", F_PCT, 86, 0, 0), PU("DAMP", F_PCT, 40, 0, 0)},          /* 12 COMB */
+    {PU("CUT", F_CUTOFF, 64, 0, 0), PU("RES", F_PCT, 72, 0, 0), PU("DRIVE", F_PCT, 48, 0, 0)},        /* 13 SCRM */
+    {PU("FREQ", F_CUTOFF, 64, 0, 0), PU("RES", F_PCT, 64, 0, 0), PU("SHLF", F_PCT, 0, 0, 0)},         /* 14 NTCH */
+    {PU("RATE", F_LFOHZ, 48, 0, 0), PU("DEPTH", F_PCT, 96, 0, 0), PU("WAVE", F_INT, 0, N_APWAVE, 0)}, /* 15 APAN */
 #endif
 };
 #undef PU
@@ -227,7 +234,7 @@ static const param_desc_t *ins_desc(int32_t type, uint32_t k)
     if (type <= 0 || type >= (int32_t)NELEM(N_ITYPE))
         return &TP[P_IA + k];
 #if FELUCCA_UNLEASHED
-    if (type >= 9 && type <= 11)
+    if ((type >= 9 && type <= 11) || type == 22 || type == 23)
         return &INS_DESC[0][k];
     if (type == 12) return &INS_DESC[3][k];
     if (type == 13) return &INS_DESC[4][k];
@@ -238,6 +245,10 @@ static const param_desc_t *ins_desc(int32_t type, uint32_t k)
     if (type == 19) return &INS_DESC[9][k];
     if (type == 20) return &INS_DESC[10][k];
     if (type == 21) return &INS_DESC[11][k];
+    if (type == 24) return &INS_DESC[12][k];
+    if (type == 25) return &INS_DESC[13][k];
+    if (type == 26) return &INS_DESC[14][k];
+    if (type == 27) return &INS_DESC[15][k];
 #endif
     return &INS_DESC[type < 5 ? 0 : type == 5 ? 1 : 2][k];   /* (IT_SOFT .. IT_FUZZ, IT_CRUSH, the swept ones) */
 }
@@ -523,7 +534,7 @@ enum { SC_TRACK, SC_GLOBAL, SC_ENGINE, SC_STEP, SC_TRK };   /* SC_TRK: the TRACK
 enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_BROWSE, GR_SLOTS, GR_USER, GR_TRK,
        GR_SLCR, GR_MOD, GR_PATS, GR_SONG, GR_TOOLS, GR_CHORD, GR_SLICES, GR_EVENTS,
        GR_FMOP, GR_FMOP2, GR_FMENV, GR_INS,
-       GR_P5OSC, GR_P5FLT, GR_P5ENV, GR_P5MOD };   /* (GR_P5*: P5 REV4 deep-edit pages, ui_p5.c) */
+       GR_P5OSC, GR_P5FLT, GR_P5ENV, GR_P5MOD, GR_QGDLY };   /* (GR_P5*: ui_p5.c; GR_QGDLY: FX > DLY 2) */
 
 typedef struct {
     const char *title;
@@ -544,6 +555,9 @@ static const page_t PAGES[] = {
     {"INSERT", FAM_FX, SC_TRACK, GR_INS, {P_ITYPE, P_IA, P_IB, P_IC}},   /* 1.5: the track's INSERT (fx.c) */
     {"INSERT 2", FAM_FX, SC_TRACK, GR_INS, {P_IMIX, 0xFF, 0xFF, 0xFF}},  /* .. its dry / wet */
     {"DLY", FAM_FX, SC_GLOBAL, GR_NONE, {G_DTIME, G_DFDBK, G_DCOLOR, G_DMIX}},
+#if FELUCCA_UNLEASHED
+    {"DLY 2", FAM_FX, SC_GLOBAL, GR_QGDLY, {0xFF, 0xFF, 0xFF, 0xFF}},   /* MODE PITCH SPRAY WIDE (dly_qg.c) */
+#endif
     {"REVERB", FAM_FX, SC_GLOBAL, GR_NONE, {G_RTYPE, G_RSIZE, G_RDAMP, 0xFF}},   /* TYPE: ROOM / SPRING / HALL */
     {"CHORUS", FAM_FX, SC_GLOBAL, GR_NONE, {G_CRATE, G_CDEPTH, 0xFF, 0xFF}},
 #if FELUCCA_UNLEASHED

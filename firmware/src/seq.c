@@ -81,7 +81,14 @@ static uint32_t trk_midi_ch(uint32_t i)
     return (b > 0 ? (uint32_t)b : 0u) + i % NTRK;
 }
 
+#if FELUCCA_UNLEASHED
+static int drum_track(const track_t *t) {
+    const engine_t *e = ENGINES[eng_idx(t->eng_req)];
+    return e == &ENG_DRUM || e == &ENG_DRUMX;
+}
+#else
 static int drum_track(const track_t *t) { return ENGINES[eng_idx(t->eng_req)] == &ENG_DRUM; }
+#endif
 
 /* the 27 keys from F: black or white, and the key's place among the keys of its colour (white 0..15, black
  * 0..10). The DRUM grid: white keys are steps, black keys 1..8 lanes, 9 ACC, 10 / 11 the page */
@@ -1372,6 +1379,10 @@ static void seq_tick(track_t *t, uint32_t n)
     uint32_t period, len, top;
     if (song.g[G_CLOCK])
         n = midi_grid_advance(&midi_seq_grid[trk_index(t)], n, (uint32_t)t->p[P_SDIV]);
+#if FELUCCA_UNLEASHED
+    if (qgp.half_on)
+        n >>= 1;
+#endif
     if (t->seq_n && !t->seq_hold) {
         if (t->seq_off <= n)
             seq_release(t);

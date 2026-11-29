@@ -24,6 +24,7 @@
 #include "rev_math.c"
 #include "reverb_alt.c"
 #include "reverb_airwin.c"
+#include "qg/rev_qg.c"
 
 static struct {
     int32_t xp, mp, sp, hp, he;   /* half-rate decimation/upsampling + ~110 Hz input lowcut */
@@ -34,18 +35,24 @@ static void rev_ul_clear(void)
     memset(rev_line, 0, sizeof rev_line);
     rv_cells_clear();
     rva_clear();
+    rev_qg_clear();
     rv.size = -1;
     rv.damp = -1;
     rvu.xp = rvu.mp = rvu.sp = rvu.hp = rvu.he = 0;
 }
 
-/* Run extra stereo reverb rt (3 PLATE, 4 FDN8, 5 VTINY) at 22.05 kHz.
+/* Run extra stereo reverb rt (3 PLATE, 4 FDN8, 5 VTINY, 6 SHIMR, 7 RESO, 8 CLOUD).
  * Adds mono mid (L+R)/2 to wet[0..n-1] and writes stereo side (L-R)/2 to side[0..n-1]. */
 static __attribute__((noinline)) void rev_ul_run(int32_t rt, const int32_t *rev_in, int32_t *wet, int32_t *side, uint32_t n)
 {
     uint32_t i, nh = n >> 1;
     int32_t wr = 0, xp = rvu.xp, mp = rvu.mp, sp = rvu.sp, hp = rvu.hp, he = rvu.he;
     int32_t sz = song.g[G_RSIZE], dp = song.g[G_RDAMP];
+
+    if (rt >= 6) {
+        rev_qg_run(rt, rev_in, wet, side, n);
+        return;
+    }
 
     if (rv.size != sz || rv.damp != dp) {
         if (rt == 3)

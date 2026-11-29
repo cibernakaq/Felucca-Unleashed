@@ -150,7 +150,12 @@ static uint32_t drum_lane(uint32_t note)
 /* KIT's swaps of lanes 6..8 (1 TOM -> CONGA, 2 RIM -> CLAVE, 4 BELL -> CYM) */
 static uint32_t drum_swaps(const track_t *t)
 {
-    uint32_t kit = drum_kit_plays(t->p[P_E0]);
+    uint32_t kit;
+#if FELUCCA_UNLEASHED
+    if (t->engine == ENGI_DRUMX)
+        return 0u;
+#endif
+    kit = drum_kit_plays(t->p[P_E0]);
 #if FELUCCA_UNLEASHED
     return kit >= DK_80 && kit < DK_UL0 ? DK_SWAP[kit - DK_80] : 0u;
 #else

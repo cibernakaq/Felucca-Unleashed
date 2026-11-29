@@ -356,6 +356,7 @@ static int ed_flash_stop(void)
 #include "editor_palette.c"                  /* 1.6: CUSTOM, the user's palette (cmds 80, 81) */
 #if FELUCCA_UNLEASHED
 #include "unleashed/p5_saadet/editor_p5.c"   /* P5 REV4: cmd 95 (ED_P5) + raw Prophet-5 Rev 4 SysEx */
+#include "unleashed/qg/editor_qg.c"          /* Quantum GammaWave: cmd 96 (ED_QG) DLY 2 & PFX */
 #endif
 
 /* MOTION's reply: the records of track k as (step, id, v14), a lock's id without its MOTION_LOCK bit (a 7-bit SysEx
@@ -450,6 +451,7 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
     if (ed_palette_handle(cmd, a, na)) { ed_send(); return; }
 #if FELUCCA_UNLEASHED
     if (ed_p5_handle(cmd, a, na)) { ed_send(); return; }
+    if (ed_qg_handle(cmd, a, na)) { ed_send(); return; }
 #endif
     switch (cmd) {
     case ED_MOTION: {

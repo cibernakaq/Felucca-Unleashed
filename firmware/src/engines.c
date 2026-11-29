@@ -69,6 +69,8 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "unleashed/eng_stretch.c"   /* 30 STRETCH: PaulStretch-style real-FFT time stretcher (Optimist) */
 #include "unleashed/eng_tone.c"      /* 31 TONE: 4-op FM with X/Y dual-output routings (Optimist) */
 #include "unleashed/p5_saadet/eng_p5_saadet.c"   /* 32 P5 REV4: full Prophet-5 Rev 4 engine (Saadet, MPL-2.0) */
+#include "unleashed/qg/eng_addtv_qg.c"           /* 33 ADDTV: 32v 8-partial additive synth (Quantum GammaWave) */
+#include "unleashed/qg/eng_drumx_qg.c"           /* 34 DRUM-X: Microtonic A/B morphable drums (Quantum GammaWave) */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -115,6 +117,8 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_STRETCH,                /* 30 (ENGI_STRETCH) */
     &ENG_TONE,                   /* 31 (ENGI_TONE) */
     &ENG_P5_SAADET,              /* 32 (ENGI_P5) */
+    &ENG_ADDTV,                  /* 33 (ENGI_ADDTV) */
+    &ENG_DRUMX,                  /* 34 (ENGI_DRUMX) */
 #endif
 };
 
@@ -183,7 +187,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_VPS, ENGI_STRINGS, ENGI_WSEQ, ENGI_CS80, ENGI_DRONE, ENGI_SUPER,
     ENGI_TERRAIN, ENGI_VECTOR, ENGI_SID, ENGI_PROPHET,
     ENGI_PLAITS, ENGI_JUNO, ENGI_CZ, ENGI_ACID,
-    ENGI_WAVE, ENGI_STRETCH, ENGI_TONE, ENGI_P5,
+    ENGI_WAVE, ENGI_STRETCH, ENGI_TONE, ENGI_P5, ENGI_ADDTV, ENGI_DRUMX,
 #endif
 };
 

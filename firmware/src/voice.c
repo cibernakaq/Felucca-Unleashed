@@ -12,6 +12,12 @@
  * declicks it); one of the part's own is restarted in place, as before. Extra UNISON
  * voices only start when there is room. */
 static uint32_t vage;                                   /* voice ages: one clock for every part */
+#if FELUCCA_UNLEASHED
+static void qg_reso_track_note(uint32_t note);
+static int32_t qgp_pit_of(uint32_t ti);
+static int qgp_holds(void);
+static int32_t qgp_on_note(track_t *t, uint32_t note, uint32_t vel);
+#endif
 static int32_t lfo_wave(track_t *t, uint32_t ph)
 {
     switch (t->p[P_LWAVE]) {
@@ -222,6 +228,13 @@ static voice_t *voice_alloc(track_t *t, uint32_t note)
         if (v)
             return voice_reuse(t, v);
     }
+#if FELUCCA_UNLEASHED
+    if (t->engine == ENGI_DRUMX) {
+        voice_t *v = drumx_reuse(t, note);
+        if (v)
+            return voice_reuse(t, v);
+    }
+#endif
     for (i = 0; i < np; i++) {
         if (t->v[i].active && t->v[i].note == note)
             return voice_reuse(t, &t->v[i]);
@@ -415,6 +428,15 @@ static void trk_note_on(track_t *t, uint32_t note, uint32_t vel)
     }
     vel = mod_note(t, note, vel);                       /* the matrix's VEL / KEY / RAND (1.5.6: VEL as a destination) */
 #if FELUCCA_UNLEASHED
+    if (qgp_holds())
+        return;
+    {
+        int32_t rpit = qgp_on_note(t, note, vel);
+        if (rpit)
+            note = (uint32_t)clamp((int32_t)note + rpit, 0, 127);
+    }
+    if (!ENGINES[eng_idx(t->eng_req)]->oneshot)
+        qg_reso_track_note(note);
     if (t->engine == ENGI_DRONE && drone_latch_toggle(t, note))
         return;
 #endif
@@ -686,7 +708,7 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
     int32_t tune_fine = (song.g[G_TUNE] * 16 - tune * 100) * 2367 / 16000;   /* rest, in 1/4096 (1 ct = 2.367) */
     int32_t bend, bend16, bend_fine;
     uint32_t ti = (uint32_t)(t - trk);
-    if (ENGINES[eng_idx(t->eng_req)] == &ENG_DRUM) {
+    if (ENGINES[eng_idx(t->eng_req)]->oneshot) {
         midi_bend_q8[ti] = midi_bend_target[ti] = 0;
     } else {
         int32_t d = midi_bend_target[ti] - midi_bend_q8[ti];
@@ -755,7 +777,11 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
         }
         if (!env && !m.amp0 && v->stage == 2 && !e->sampled)
             continue;                                   /* held at a silent sustain (SUS 0): nothing to render */
-        pitch = v->pitch_cur + tune + bend16 + ((lfo * p[P_LD_PIT] * 3) >> 15) + ((m.envq15 * p[P_ED_PIT] * 3) >> 15);
+        pitch = v->pitch_cur + tune + bend16 + ((lfo * p[P_LD_PIT] * 3) >> 15) + ((m.envq15 * p[P_ED_PIT] * 3) >> 15)
+#if FELUCCA_UNLEASHED
+                + qgp_pit_of(ti)
+#endif
+                ;
         m.pitch16 = clamp(pitch, 0, 2047);
         m.inc = pitch_inc(m.pitch16);
         m.fine = v->fine + tune_fine + bend_fine;

@@ -486,6 +486,20 @@ typedef struct {
 } ul_duell_trk_t;
 
 typedef struct {
+    uint8_t yoin;        /* 0 = OFF, 1..100 = 20ms..8s uniform post-release decay */
+    uint8_t hikiiro;     /* 0 = OFF, 1..100 = -40c pluck dip recovering over 150 ms */
+    uint8_t atooshi;     /* 0 = OFF, 1..100 = +100c delayed upward pitch push */
+    uint8_t oshide;      /* 0..127 = +200c smoothed S-curve finger squeeze */
+    uint8_t bend_tgt;    /* 0 = SEMI (+100c), 1 = WHOLE (+200c), 2 = NEXT SCALE DEGREE */
+    uint8_t bend_time;   /* 0 => 90 ms default; else 20 + bend_time * 2 ms */
+    uint8_t pair_gap;    /* 0 => 42% default; else 30..50 */
+    uint8_t ta_lvl;      /* 0 => 64 default; else 30..100 */
+    uint8_t jitter;      /* 0 => 5% default; else 1..21 -> 0..20% */
+    uint8_t oro_len;     /* 0 = AUTO, 1 = NONE, 2 = SHORT, 3 = MED, 4 = LONG */
+    uint8_t rsv[2];
+} ul_fumi_trk_t;
+
+typedef struct {
     ul_ins2_cfg_t ins2[NTRK];
     uint8_t cmem[NTRK][3];        /* CHORD MEM: 3 learned intervals (1..31 st, 0 = unused) */
     ul_p6_cfg_t p6[NTRK];         /* P600 per-track extended parameters */
@@ -499,6 +513,13 @@ typedef struct {
     uint8_t bass_mono, duck_src, duck_ch, duck_note;
     uint8_t dly_ev, lyr_xfade, parts_duel, mph_wild;
     uint8_t mph_smart_flags, duell_rsv[3];
+    /* FuMi-1 Suite (v0.15): zero-initialized = 100% neutral/bypass */
+    ul_fumi_trk_t fumi[NTRK];
+    uint8_t fumi_temper;          /* 0 = EQUAL, 1 = SUIKO, 2 = KOTO, 3 = USER */
+    uint8_t fumi_depth_raw;       /* 0 => 100%, 1..151 => v - 1 (0..150%) */
+    int8_t  fumi_a4_off;          /* 0 => 440 Hz (-10..+5 => 430..445 Hz) */
+    uint8_t fumi_rsv;
+    int8_t  fumi_user_cents[12];  /* USER temperament offsets per degree (-50..+50 cents) */
 } ul_proj_ext_t;
 
 static ul_proj_ext_t ul_ext;
@@ -521,6 +542,7 @@ static volatile uint8_t ul_mknobs_off;       /* MENU > MIDI > MIDI KNOBS: 0 = ON
 static int16_t panel_mknob[7];               /* CC16..19 -> KNOB 1..4 delta accumulator (panel.c) */
 #include "unleashed/curves_ul.h"
 #include "unleashed/parts_ul.c"
+#include "unleashed/fumi_suite.c"
 #endif
 
 /* SWING of a track's step clock: the track's own plus the global one, at most 100 (#31). The sequencer

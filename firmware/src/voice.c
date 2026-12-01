@@ -418,6 +418,7 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
     }                                                   /* sounding: the attack starts from the current level */
     e->note_on(t, v);
 #if FELUCCA_UNLEASHED
+    fumi_voice_start((uint32_t)(t - trk), (uint32_t)(v - t->v), (uint8_t)note);
     if (!sounding)
         duell_chain_voice_start(t, v);
     else
@@ -851,6 +852,7 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
 #if FELUCCA_UNLEASHED
     if (ul_ext.duell[ti % NTRK].drift > 0)
         drift_clk[ti % NTRK]++;
+    fumi_track_block(ti % NTRK, t);
 #endif
     if (e->block)                                       /* the engine's per-part work (WHEEL: bars, rotor) */
         e->block(t);
@@ -871,9 +873,16 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
         }
 #endif
         {
+#if FELUCCA_UNLEASHED
+            float yo_m = fumi_voice_yoin_mult(ti % NTRK, i, v->gate);
+#endif
             env = env_tick(t, v, def);
             if (e->ownenv && v->active) {               /* the engine's envelopes (FM6): they end the voice */
-                if (e->done(t, v)) {
+                if (e->done(t, v)
+#if FELUCCA_UNLEASHED
+                    || (yo_m < 0.0005f)
+#endif
+                ) {
                     v->active = v->gate = 0;
                     v->stage = 0;
                     v->env = v->env_out = 0;
@@ -886,6 +895,10 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
                 env = e->amp(t, v, env);
             m.envq15 = e->ownenv ? 0 : env;
             m.amp1 = e->ownenv ? env : mulq15(env, v->vel * 258);
+#if FELUCCA_UNLEASHED
+            if (yo_m < 0.9999f)
+                m.amp1 = (int32_t)((float)m.amp1 * yo_m);
+#endif
             if (p[P_LD_AMP])
                 m.amp1 = mulq15(m.amp1, 32767 - mulq15(p[P_LPOL] ? lfo : (lfo + 32768) >> 1, p[P_LD_AMP] * 258));
             if (fade)                                   /* linear to 0 over the fade */
@@ -907,6 +920,17 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
                 + qgp_pit_of(ti)
 #endif
                 ;
+#if FELUCCA_UNLEASHED
+        {
+            int32_t fc10 = fumi_voice_pitch_c10(ti % NTRK, i, t, v->note, e->oneshot);
+            if (fc10 != 0) {
+                int32_t fp16 = fc10 >= 0 ? fc10 * 16 / 1000 : -((-fc10 * 16 + 999) / 1000);
+                int32_t ffine = (fc10 * 16 - fp16 * 1000) * 2367 / 160000;
+                pitch += fp16;
+                dfine += ffine;
+            }
+        }
+#endif
         m.pitch16 = clamp(pitch, 0, 2047);
         m.inc = pitch_inc(m.pitch16);
         m.fine = v->fine + tune_fine + bend_fine + dfine;

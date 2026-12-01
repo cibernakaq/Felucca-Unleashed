@@ -12,9 +12,10 @@
 #include "eng_fm6_pk_bells.h"
 #include "eng_fm6_pk_pads.h"
 #include "eng_fm6_pk_80s.h"
+#include "eng_fm6_pk_fumi.h"
 
 #define FM6_PACK0 (FM6_OWN + FM6_NBANK + 1u)   /* 41 */
-#define FM6_NPACK 80u                           /* 5 packs x 16 voices = 80 (slots 41..120) */
+#define FM6_NPACK (80u + FM6_FUMI_N)            /* 5 packs x 16 voices + 21 FuMi-1 Japanese/shigin = 101 (slots 41..141) */
 
 typedef struct {
     const uint8_t *z;
@@ -30,17 +31,26 @@ static const fm6_ul_pack_t FM6_UL_PACKS[5] = {
     {FM6_PK_80S_Z,   FM6_PK_80S_AT,   FM6_PK_80S_N},
 };
 
-/* SLOT value s is an Unleashed pack slot (41..120): its 0..79 index, else -1 */
+/* SLOT value s is an Unleashed pack slot (41..141): its 0..100 index, else -1 */
 static inline int32_t fm6_pack_slot(int32_t s)
 {
     return s >= (int32_t)FM6_PACK0 && s < (int32_t)(FM6_PACK0 + FM6_NPACK) ? s - (int32_t)FM6_PACK0 : -1;
 }
 
-/* Decompress pack voice k (0..79) into 128-byte DX7 VMEM record pk (118 synth bytes + 10-byte name) */
+/* Decompress pack voice k (0..100) into 128-byte DX7 VMEM record pk (118 synth bytes + 10-byte name) */
 static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
 {
-    const fm6_ul_pack_t *p = &FM6_UL_PACKS[(k >> 4) % 5u];
-    const uint8_t *b = p->z + p->at[k & 15u];
+    const uint8_t *b;
+    const char *nm;
+    if (k >= 80u && k < 80u + FM6_FUMI_N) {
+        uint32_t fi = k - 80u;
+        b = FM6_PK_FUMI_Z + FM6_PK_FUMI_AT[fi];
+        nm = FM6_PK_FUMI_N[fi];
+    } else {
+        const fm6_ul_pack_t *p = &FM6_UL_PACKS[(k >> 4) % 5u];
+        b = p->z + p->at[k & 15u];
+        nm = p->n[k & 15u];
+    }
     uint32_t n = 0, t, c, l, d;
     while (n < 118u) {
         t = *b++;
@@ -63,7 +73,7 @@ static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
         for (; l && n < 118u; l--, n++)
             pk[n] = n >= d ? pk[n - d] : FM6_PK_DICT[sizeof FM6_PK_DICT + n - d];
     }
-    memcpy(pk + 118u, p->n[k & 15u], 10u);
+    memcpy(pk + 118u, nm, 10u);
 }
 
 #define FM6_PACK_NAMES \
@@ -71,7 +81,9 @@ static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
     "BS1", "BS2", "BS3", "BS4", "BS5", "BS6", "BS7", "BS8", "BS9", "BS10","BS11","BS12","BS13","BS14","BS15","BS16", \
     "BL1", "BL2", "BL3", "BL4", "BL5", "BL6", "BL7", "BL8", "BL9", "BL10","BL11","BL12","BL13","BL14","BL15","BL16", \
     "PD1", "PD2", "PD3", "PD4", "PD5", "PD6", "PD7", "PD8", "PD9", "PD10","PD11","PD12","PD13","PD14","PD15","PD16", \
-    "80-1","80-2","80-3","80-4","80-5","80-6","80-7","80-8","80-9","8010","8011","8012","8013","8014","8015","8016"
+    "80-1","80-2","80-3","80-4","80-5","80-6","80-7","80-8","80-9","8010","8011","8012","8013","8014","8015","8016", \
+    "JP1", "JP2", "JP3", "JP4", "JP5", "JP6", "JP7", "JP8", "JP9", "JP10","JP11","JP12","JP13","JP14","JP15","JP16", \
+    "JP17","JP18","JP19","JP20","JP21"
 
 #define FM6_PK_P(nm, sl, mo, fx_, pt) {nm, {0, 0, 0, 0, 0, 0, 0, (int8_t)(FM6_PACK0 + (sl))}, {0, 0, 127, 0}, 0, mo, fx_, PAT(pt)}
 
@@ -160,6 +172,28 @@ static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
     FM6_PK_P("FM STAB",   76, 0, FX(8, 25, 20, 30), 6), \
     FM6_PK_P("FRETLESS80",77, 1, FX(0, 15, 10, 15), 2), \
     FM6_PK_P("SMOOTH SAX",78, 0, FX(0, 20, 25, 45), 4), \
-    FM6_PK_P("BRIGHT EP", 79, 0, FX(0, 45, 25, 40), 6)
+    FM6_PK_P("BRIGHT EP", 79, 0, FX(0, 45, 25, 40), 6), \
+    /* FUMI / JAPANESE SHIGIN (80..100: FuMi-1 21 curated voices) */ \
+    FM6_PK_P("JP KOTO",   80, 0, FX(0,  0, 18, 45), 3), \
+    FM6_PK_P("JP KOTO 2", 81, 0, FX(0,  0, 20, 50), 3), \
+    FM6_PK_P("KOTO PLUCK",82, 0, FX(0,  0, 16, 40), 3), \
+    FM6_PK_P("KOTO RING", 83, 0, FX(0,  5, 22, 55), 3), \
+    FM6_PK_P("KOTO WARM", 84, 0, FX(0,  8, 18, 45), 3), \
+    FM6_PK_P("KUGO HARP", 85, 0, FX(0, 15, 25, 55), 5), \
+    FM6_PK_P("JP CHIMES", 86, 0, FX(0, 15, 30, 70), 7), \
+    FM6_PK_P("RIN BELL",  87, 0, FX(0, 10, 25, 70), 7), \
+    FM6_PK_P("ST BELL",   88, 0, FX(0, 10, 28, 65), 7), \
+    FM6_PK_P("ICE BELLS", 89, 0, FX(0, 20, 32, 75), 7), \
+    FM6_PK_P("SHAKUHACHI",90, 0, FX(0,  0, 22, 55), 4), \
+    FM6_PK_P("BAMB FLUTE",91, 0, FX(0,  5, 20, 50), 4), \
+    FM6_PK_P("DRAGON FLT",92, 0, FX(0,  8, 22, 55), 4), \
+    FM6_PK_P("SHO REED",  93, 0, FX(0, 20, 20, 60), 5), \
+    FM6_PK_P("KOKYU BOW", 94, 0, FX(0, 15, 22, 55), 4), \
+    FM6_PK_P("JP CLARINT",95, 0, FX(0, 10, 18, 45), 4), \
+    FM6_PK_P("JP STRINGS",96, 0, FX(0, 45, 20, 60), 5), \
+    FM6_PK_P("FAIRYTALE", 97, 0, FX(0, 40, 28, 70), 5), \
+    FM6_PK_P("JP TAIKO",  98, 0, FX(0,  0, 12, 45), 2), \
+    FM6_PK_P("HYOSHIGI",  99, 0, FX(0,  0, 15, 35), 2), \
+    FM6_PK_P("MOKUGYO",  100, 0, FX(0,  0, 12, 30), 2)
 
 #endif /* UNLEASHED_FM6_PACKS_H */

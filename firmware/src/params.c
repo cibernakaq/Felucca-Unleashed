@@ -16,7 +16,7 @@ static const char *const N_LPOL[] = {"BI", "UNI"};
 static const char *const N_AMODE[] = {"OFF", "UP", "DN", "UPDN", "RND", "ORD", "REPEAT",   /* (append-only: seq.c AM_*) */
                                        "DNUP", "UP+8", "CONV", "DIVG", "PINKY", "THUMB", "WALK", "CHORD"
 #if FELUCCA_UNLEASHED
-                                       , "TURING", "INCL"
+                                       , "TURING", "INCL", "TRILL", "OROSHI"
 #endif
 };
 static const char *const N_DIV[] = {"1/4", "1/8", "1/16", "1/32", "8T", "16T", "1/2", "1/1", "2BAR", "4BAR"};
@@ -30,7 +30,11 @@ static const char *const N_DTIME[] = {"1/4", "1/8", "1/16", "1/32", "8T", "16T",
 #endif
 };
 static const char *const N_SCALE[] = {"CHR", "MAJ", "MIN", "DOR", "MIX", "PEN", "MPEN", "HARM",
-                                    "PHRY", "LYD", "LOC", "MEL", "BLUES", "WHOLE", "DIMHW", "DIMWH"};
+                                    "PHRY", "LYD", "LOC", "MEL", "BLUES", "WHOLE", "DIMHW", "DIMWH"
+#if FELUCCA_UNLEASHED
+                                    , "IN", "YO", "MINYO"
+#endif
+};
 static const char *const N_ONOFF[] = {"OFF", "ON"};
 /* ANALOG's filter TYPE (1.5, #104; eng_analog.c): the SVF's low-pass (as always), band-pass, high-pass output */
 static const char *const N_FTYPE[] = {"LP", "BP", "HP"};
@@ -649,7 +653,8 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_LFO2A, GR_LFO2B, GR_CEXT, GR_CAP, GR_PARTS, GR_PARTS2,
        GR_FILES, GR_INS2, GR_INS2M, GR_MORPH,
        GR_SUB, GR_TWIN1, GR_TWIN2, GR_VOICE4, GR_CYC1, GR_CYC2,
-       GR_DLY3, GR_MAS2, GR_MAC1, GR_MAC2 };   /* (Lote 14..18 + Fantasy CFW + Morph + DUELL 1.5.1) */
+       GR_DLY3, GR_MAS2, GR_MAC1, GR_MAC2,
+       GR_FUMI_TUN, GR_FUMI_MIC, GR_FUMI_ART, GR_FUMI_BND, GR_FUMI_ARP };   /* (Lote 14..18 + Fantasy + DUELL + FuMi-1) */
 
 typedef struct {
     const char *title;
@@ -698,6 +703,8 @@ static const page_t PAGES[] = {
 #if FELUCCA_UNLEASHED
     {"CHORD", FAM_SCL, SC_TRACK, GR_CHORD, {P_CHRD, P_VOIC, P_LATCH, 0xFF}}, /* SCL again: chords + LATCH (Caravel) */
     {"EXT", FAM_SCL, SC_TRACK, GR_CEXT, {0xFF, 0xFF, 0xFF, 0xFF}},           /* Live CHORD EXT detector (chord_ext_crv.c) */
+    {"TUNING", FAM_SCL, SC_TRACK, GR_FUMI_TUN, {0xFF, 0xFF, 0xFF, 0xFF}},    /* FuMi-1 Temperament, Depth, A4, Fine */
+    {"MICRO", FAM_SCL, SC_TRACK, GR_FUMI_MIC, {0xFF, 0xFF, 0xFF, 0xFF}},     /* FuMi-1 Per-Degree +-50ct Microtuning */
 #else
     {"CHORD", FAM_SCL, SC_TRACK, GR_CHORD, {P_CHRD, P_VOIC, 0xFF, 0xFF}},   /* SCL again: the chord keys (chord.c) */
 #endif
@@ -742,6 +749,8 @@ static const page_t PAGES[] = {
     {"TWIN FLT", FAM_EDIT, SC_TRACK, GR_TWIN1, {0xFF, 0xFF, 0xFF, 0xFF}},   /* DUELL Twin Filter */
     {"TWIN 2/2", FAM_EDIT, SC_TRACK, GR_TWIN2, {0xFF, 0xFF, 0xFF, 0xFF}},   /* DUELL Twin Filter 2 */
     {"VOICE 4", FAM_EDIT, SC_TRACK, GR_VOICE4, {0xFF, 0xFF, 0xFF, 0xFF}},   /* DUELL Drift, Trim, KTrk */
+    {"FUMI ART", FAM_EDIT, SC_TRACK, GR_FUMI_ART, {0xFF, 0xFF, 0xFF, 0xFF}}, /* FuMi-1 Yoin, Hikiiro, Atooshi, Oshide */
+    {"FUMI BND", FAM_EDIT, SC_TRACK, GR_FUMI_BND, {0xFF, 0xFF, 0xFF, 0xFF}}, /* FuMi-1 S-Curve Sprung Bend */
 #endif
     /* 1.2 (Discussion #153): a family's pages go round in this order, a tap of its button each (ui.c open_family) */
     {"SONG", FAM_GLO, SC_GLOBAL, GR_SONG, {0xFF, 0xFF, 0xFF, 0xFF}},        /* GLO's only page (1.2; up to 1.1.5 SEQ's) */
@@ -761,6 +770,9 @@ static const page_t PAGES[] = {
 #endif
     {"ARP", FAM_ARP, SC_TRACK, GR_ARP, {P_AMODE, P_ARATE, P_AOCT, P_AGATE}},
     {"ARP 2", FAM_ARP, SC_TRACK, GR_NONE, {P_ASWING, P_APROB, P_AHOLD, P_AORDER}},
+#if FELUCCA_UNLEASHED
+    {"ARP 3", FAM_ARP, SC_TRACK, GR_FUMI_ARP, {0xFF, 0xFF, 0xFF, 0xFF}},     /* FuMi-1 Oroshi, KA-ta Pair, Ta, Jitter */
+#endif
     {"STEP", FAM_SEQ, SC_STEP, GR_ROLL, {0, 1, 2, 3}},
     {"DETAIL", FAM_SEQ, SC_STEP, GR_ROLL, {0, 1, 2, 3}},   /* 1.5.1 (#199): the cursor step's CHANCE RATCH NUDGE VEL
                                                              * (ui.c detail_on, ui_input.c sd_turn) */

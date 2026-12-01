@@ -1,6 +1,6 @@
-# Felucca Unleashed — User Manual (`v0.14`)
+# Felucca Unleashed — User Manual (`v0.15`)
 
-> **Target Platform:** Felucca Unleashed (`v0.14`) is a **fantasy custom firmware** based on **Felucca 1.8.4**. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones**.
+> **Target Platform:** Felucca Unleashed (`v0.15`) is a **fantasy custom firmware** based on **Felucca 1.8.4**. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones**.
 
 ---
 
@@ -19,20 +19,21 @@
 11. [Intact Felucca 1.8.4 Core & Resources](#11-intact-felucca-184-core--resources)
 12. [Fantasy CFW Expanded Limits, `/data/` Storage & Guru-600 Suite (`v0.13`)](#12-fantasy-cfw-expanded-limits-data-storage--guru-600-suite-v013)
 13. [DUELL 1.5.1 Suite: `DWAVE`, Universal Voice Chain, Mastering FX & Performance (`v0.14`)](#13-duell-151-suite-dwave-universal-voice-chain-mastering-fx--performance-v014)
+14. [FuMi-1 Suite: Japanese FM6 Voices, Microtuning, Articulations & `Oroshi` (`v0.15`)](#14-fumi-1-suite-japanese-fm6-voices-microtuning-articulations--oroshi-v015)
 
 ---
 
 ## 1. Getting Started on Remote FM-1
 
-1. Download the latest `felucca_unleashed-0.14.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **Remote FM-1 (`v0.3.0+`)** and import `felucca_unleashed-0.14.rfm1` (granting/attaching the `/data/` folder for `fs1` storage if prompted).
+1. Download the latest `felucca_unleashed-0.15.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **Remote FM-1 (`v0.3.0+`)** and import `felucca_unleashed-0.15.rfm1` (granting/attaching the `/data/` folder for `fs1` storage if prompted).
 3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)** plus all Unleashed pages:
    - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `PARTS 2` → `HOME`**.
    - **`FX` cycle:** tap `FX` repeatedly to step through **`FX` → `SLICER` → `INSERT` → `INSERT 2` (Mix) → `DLY` → `DLY 2` → `REVERB` (`LOCUT`) → `CHORUS` (`BBD`/`HISS`) → `MASTER` (`WARM`/`BMONO`) → `MI FX` → `AFTER` → `INSERT 2` (Serial 2nd Insert) → `INSRT 2M` (`MIX` + DJ `FILT`) → `DLY 3` (`EV`) → `MASTER 2` (`DUCK`)**.
    - **`SEQ` cycle:** tap `SEQ` repeatedly to step through **`STEP` → `DETAIL` → `AUTOMATION` → `GEN` → `GEN 2` → `CAPTURE`** (with pattern lengths up to **512 steps** and **1,024 motion events**).
-   - **`SCL` cycle:** tap `SCL` for **`SCL`** → **`CHORD`** (`CHRD`, `VOIC`, **`LATCH`** `OFF`/`NEW`/`STACK`, **`MEM`** `LEARN`/`KEEP`) → **`EXT`** (`CHORD EXT`).
+   - **`SCL` cycle:** tap `SCL` for **`SCL`** → **`CHORD`** (`CHRD`, `VOIC`, **`LATCH`** `OFF`/`NEW`/`STACK`, **`MEM`** `LEARN`/`KEEP`) → **`EXT`** (`CHORD EXT`) → **`TUNING`** (`TEMPER`/`DEPTH`/`A4`/`FINE`) → **`MICRO`** (`USER` ±50 ct per-degree).
    - **`ENV` cycle:** tap `ENV` through **`ENV` → `ENV DEST` → `CYCLE` → `CYCLE 2`**.
-   - **`SAVE` cycle:** tap `SAVE` repeatedly to step through **`USER` → `PRESETS` → `PHRASES` → `PROJECT` → `TOOLS` → `FILES` (`/data/`, incl. `WTAB`) → `MORPH` → `MACROS` → `MACROS 2`**, browsing all **49 engines**, **1,214 factory presets**, **49/49 universal `INIT`** patches (`LIST = INIT`), `/data/` files, Smart **`MORPH` / `ROLL CHAINED`**, **5 Universal Macros**, and **`XFADE` / `DUEL`**.
+   - **`SAVE` cycle:** tap `SAVE` repeatedly to step through **`USER` → `PRESETS` → `PHRASES` → `PROJECT` → `TOOLS` → `FILES` (`/data/`, incl. `WTAB`) → `MORPH` → `MACROS` → `MACROS 2`**, browsing all **49 engines**, **1,235 factory presets**, **49/49 universal `INIT`** patches (`LIST = INIT`), `/data/` files, Smart **`MORPH` / `ROLL CHAINED`**, **5 Universal Macros**, and **`XFADE` / `DUEL`**.
    - **`EDIT` cycle:** tap `EDIT` to access **`EDIT 1`**, **`EDIT 2`**, engine-specific pages (e.g., `FILTER`, `LANES`, `SLICES`, `OPERATOR`, **`P5 OSC` / `P5 FLT` / `P5 ENV` / `P5 MOD`**, or **`P600`**'s pages), **`VOICE` / `VOICE 2` / `VOICE 3`**, plus **`SUB OSC` → `TWIN FLT` → `TWIN 2/2` → `VOICE 4`**.
 
 > **Performance Tip:** Because Felucca Unleashed runs inside `wasm3` with up to 32 simultaneous voices, 4-timbral layering, and stereo algorithmic reverbs, flagship Android devices (such as Snapdragon 8 Elite / 8-series tablets and phones) are strongly recommended.
@@ -475,3 +476,34 @@ Version **`v0.14`** integrates the non-redundant synthesis, per-voice chain, fin
 - **Smart `MORPH` & `ROLL CHAINED` (`SAVE > MACROS 2` K4 `MPH: SMART/WILD`):** `SMART` rules enforce safe attack ceilings, sustain floors, minimum LP cutoffs, send caps, and staggered discrete switching (`MK_FADE`) — plus **`ROLL CHAINED`** when rolling from an active morph blend and Matrix **`MRPH` (`MD_MRPH`)** modulation of the live morph fader.
 - **`PARTS` `XFADE` & `DUEL` (`SAVE > MACROS 2` K2 `XFADE`, K3 `DUEL`):** Smooth velocity crossfading (`0..100%`) across active `LAYER` tracks, plus **`DUEL`** hard L/R dual-mono track isolation across enabled parts.
 - **`ED_CRV` Ops `25..29`:** Full programmatic access for DUELL voice chain (`op 25`), finishing FX/performance (`op 26`), 5 macros (`op 27`), `STOP ALL` FX flush (`op 28`), and `DWAVE` custom harmonic wavetables (`op 29`).
+
+---
+
+## 14. FuMi-1 Suite: Japanese FM6 Voices, Microtuning, Articulations & `Oroshi` (`v0.15`)
+
+Version **`v0.15`** integrates the expressive acoustic/shigin innovations from **[FuMi-1](https://github.com/cartesive/fumi-1) (`v1.1.1`, `cartesive`, GPL-3.0-only)** across `ENG_FM6`, all 49 synthesis engines' tuning path, and the arpeggiator (all parameters initialize at `0`/neutral defaults for bit-identical `v0.14` compatibility):
+
+### 14.1 Pack 6 `FUMI` — 21 Curated Japanese / Shigin `FM6` Voices (Slots `121..141`, Presets `88..108`)
+- **Kotos & Harp (6):** `JP KOTO`, `JP KOTO 2`, `KOTO PLUCK` (velocity `kvs` brightness sculpted), `KOTO RING`, `KOTO WARM`, `KUGO HARP`.
+- **Bells & Chimes (4):** `JP CHIMES`, `RIN BELL`, `ST BELL`, `ICE BELLS`.
+- **Traditional Winds (4):** `SHAKUHACHI`, `BAMB FLUTE`, `DRAGON FLT`, `SHO REED`.
+- **Sustained Strings & Pads (4):** `KOKYU BOW`, `JP CLARINT`, `JP STRINGS`, `FAIRYTALE`.
+- **Percussion (3):** `JP TAIKO`, `HYOSHIGI` (fixed-frequency dual hardwood clack), `MOKUGYO` (hollow pitched temple woodblock).
+
+### 14.2 Japanese Scales & Microtonal Temperaments Across All 49 Engines
+- **3 New Japanese Pentatonic Scales (`SCL` → `SCL`):** Appended to `N_SCALE` (`16 = IN 陰`, `17 = YO 陽`, `18 = MINYO 民謡`), automatically supported by quantizers, chord modes, and scale-degree bend.
+- **`SCL > TUNING` (`TEMPER`, `DEPTH`, `A4 REF`, `FINE`) & `MENU > AUDIO > TEMPER`:** Choose **`EQUAL`**, **`SUIKO`** (*純正律* measured from the Suiko ST-50: `fa -20.8 ct`, `do -16.0 ct`, `sib -25.0 ct`), **`KOTO`** (Pythagorean pure fifths/fourths), or **`USER`**, scale the temperament intensity with **`DEPTH` (`0..150 %`)**, set **`A4 REF` (`430..445 Hz`)**, and trim **`FINE`** (`-50..+50 ct`).
+- **`SCL > MICRO` (`DEG`, `CENT`, `COPY`, `ACTV`):** Inspect live per-degree cent offsets or edit all 12 chromatic degrees relative to `ROOT` (`-50..+50 ct`) with one-knob template copy from `SUIKO` or `KOTO`.
+
+### 14.3 Expressive String / Wind Articulations & Sprung Hermite S-Curve Bend (`EDIT` Cycle)
+- **`EDIT > FUMI ART` (`YOIN`, `HIKIRO`, `ATOOSH`, `OSHIDE`):**
+  - **`YOIN` (余韻):** Uniform exponential ring-out decay after key release (`OFF`, `20 ms .. 8 s`), active across `FM6` (`ownenv`) and ADSR engines alike.
+  - **`HIKIRO` (引き色):** Instant `-40 ct` pluck attack dip recovering cleanly over `150 ms`.
+  - **`ATOOSH` (後押し):** Delayed `+100 ct` expressive string push rising `200 ms` after note-on.
+  - **`OSHIDE` (押し手):** Smoothed `+200 ct` continuous finger squeeze (`~80 ms` S-feel settle).
+- **`EDIT > FUMI BND` (`TGT`, `TIME`, `UP`, `DN`):** Sprung **cubic Hermite S-curve** pitch bend (`SEMI +100 ct`, `WHOLE +200 ct`, or next **`SCALE`** degree; down `-40 ct`) with adjustable duration (`20..274 ms`, default `90 ms`) and hold / tap-flick spring-back.
+
+### 14.4 Arpeggiator `TRILL` (*KA-ta*) & `OROSHI` (`颪` Accelerando)
+- **Two New `ARP > MODE` Choices:** **`17 = TRILL`** (humanized *KA-ta* pair-trill rhythm and velocity accent) and **`18 = OROSHI`** (traditional exponential accelerando roll).
+- **`ARP > ARP 3` (`OROSHI`, `PAIR`, `TA LVL`, `JITTER`):** Configure `OROSHI` ramp length (`AUTO` / `NONE` / `SHORT 1.5s` / `MED 3.0s` / `LONG 5.0s`), **`PAIR`** asymmetry (`30..50 %` w/ `45 ms` anti-flam floor), **`TA LVL`** (`30..100` weak-beat velocity contrast for FM6 `kvs` brightness), and micro-**`JITTER`** (`0..20 %`).
+- **`ED_CRV` Ops `30..32`:** Full programmatic SysEx access for FuMi-1 global tuning (`op 30`), per-track articulation & trill settings (`op 31`), and Hermite S-curve sprung bend triggers (`op 32`).

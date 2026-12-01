@@ -20,13 +20,17 @@ static void duell_fmt_signed(char *val, int32_t v)
     }
 }
 
+#include "fumi_ui.c"
+
 static int duell_ui_page(uint32_t g)
 {
-    return g >= GR_SUB && g <= GR_MAC2;
+    return (g >= GR_SUB && g <= GR_MAC2) || fumi_ui_page(g);
 }
 
 static int duell_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const char **unit, int32_t *ratio)
 {
+    if (fumi_ui_page(g))
+        return fumi_ui_card(g, c, lb, val, unit, ratio);
     uint32_t ti = song.sel % NTRK;
     const ul_duell_trk_t *d = &ul_ext.duell[ti];
     *lb = "";
@@ -227,6 +231,10 @@ static int duell_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, con
 
 static void duell_ui_knob(uint32_t g, uint32_t c, int32_t s)
 {
+    if (fumi_ui_page(g)) {
+        fumi_ui_knob(g, c, s);
+        return;
+    }
     uint32_t ti = song.sel % NTRK;
     ul_duell_trk_t *d = &ul_ext.duell[ti];
     if (!s)
@@ -352,6 +360,10 @@ static void duell_inline_knob(const page_t *pg, uint32_t c, int32_t s)
 
 static void graph_duell(uint32_t g, uint32_t c)
 {
+    if (fumi_ui_page(g)) {
+        graph_fumi(g, c);
+        return;
+    }
     uint32_t ti = song.sel % NTRK;
     const ul_duell_trk_t *d = &ul_ext.duell[ti];
     int32_t h = (int32_t)graph_h(), mid = h / 2, x;

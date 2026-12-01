@@ -542,6 +542,71 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(DWV_NT);
         return 1;
     }
+    if (op == 30u) { /* GET/SET FuMi-1 Global Tuning: [30, sub(0=get,1=set), temper(0..3), depth_lo7, depth_hi1, a4_hz-430, u0+50..u11+50] */
+        uint32_t sub = n >= 2u ? a[1] : 0u, k;
+        if (sub == 1u && n >= 6u) {
+            ul_ext.fumi_temper = (uint8_t)(a[2] % FUMI_TN_N);
+            fumi_depth_set((int32_t)(a[3] & 127u) | ((int32_t)(a[4] & 1u) << 7));
+            fumi_a4_set(430 + clamp((int32_t)(a[5] & 127u), 0, 15));
+            for (k = 0; k < 12u && 6u + k < n; k++)
+                ul_ext.fumi_user_cents[k] = (int8_t)clamp((int32_t)(a[6u + k] & 127u) - 50, -50, 50);
+            ui.force = 1;
+        }
+        int32_t dp = fumi_depth_pct();
+        ed_b(30u);
+        ed_b(ul_ext.fumi_temper % FUMI_TN_N);
+        ed_b((uint32_t)dp & 127u);
+        ed_b(((uint32_t)dp >> 7) & 1u);
+        ed_b((uint32_t)(fumi_a4_hz() - 430));
+        for (k = 0; k < 12u; k++)
+            ed_b((uint32_t)(clamp((int32_t)ul_ext.fumi_user_cents[k] + 50, 0, 100)));
+        return 1;
+    }
+    if (op == 31u) { /* GET/SET FuMi-1 Per-Track Art/Trill: [31, sub(0=get,1=set), trk, yoin, hikiiro, atooshi, oshide, b_tgt, b_time_ms/2-10, pair, ta, jit, oro] */
+        uint32_t sub = n >= 2u ? a[1] : 0u;
+        uint32_t trk_i = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_fumi_trk_t *ft = &ul_ext.fumi[trk_i];
+        if (sub == 1u && n >= 13u) {
+            ft->yoin = (uint8_t)clamp((int32_t)(a[3] & 127u), 0, 100);
+            ft->hikiiro = (uint8_t)clamp((int32_t)(a[4] & 127u), 0, 100);
+            ft->atooshi = (uint8_t)clamp((int32_t)(a[5] & 127u), 0, 100);
+            ft->oshide = (uint8_t)clamp((int32_t)(a[6] & 127u), 0, 127);
+            ft->bend_tgt = (uint8_t)(a[7] % FUMI_BT_N);
+            int32_t bms = clamp((int32_t)(a[8] & 127u) * 2 + 20, 20, 274);
+            ft->bend_time = (bms == 90) ? 0u : (uint8_t)((bms - 20) / 2);
+            ft->pair_gap = (uint8_t)clamp((int32_t)(a[9] & 127u), 30, 50);
+            ft->ta_lvl = (uint8_t)clamp((int32_t)(a[10] & 127u), 30, 100);
+            ft->jitter = (uint8_t)(clamp((int32_t)(a[11] & 127u), 0, 20) + 1);
+            ft->oro_len = (uint8_t)(a[12] % FUMI_ORO_N);
+            ui.force = 1;
+        }
+        ed_b(31u);
+        ed_b(trk_i);
+        ed_b(ft->yoin);
+        ed_b(ft->hikiiro);
+        ed_b(ft->atooshi);
+        ed_b(ft->oshide);
+        ed_b(ft->bend_tgt % FUMI_BT_N);
+        ed_b((uint32_t)((fumi_bend_time_ms(ft) - 20) / 2));
+        ed_b((uint32_t)fumi_pair_gap(ft));
+        ed_b((uint32_t)fumi_ta_lvl(ft));
+        ed_b((uint32_t)fumi_jitter_pct(ft));
+        ed_b(ft->oro_len % FUMI_ORO_N);
+        return 1;
+    }
+    if (op == 32u) { /* Trigger FuMi-1 Sprung Hermite S-Curve Bend: [32, trk, dir_up(0/1), down(0/1), flick(0/1)] */
+        uint32_t trk_i = (n >= 2u ? a[1] : song.sel) % NTRK;
+        int dir_up = n >= 3u ? (a[2] != 0u) : 1;
+        int down = n >= 4u ? (a[3] != 0u) : 1;
+        int flick = n >= 5u ? (a[4] != 0u) : 0;
+        fumi_bend_trigger(trk_i, dir_up, down, flick);
+        ed_b(32u);
+        ed_b(trk_i);
+        ed_b((uint32_t)dir_up);
+        ed_b((uint32_t)down);
+        ed_b((uint32_t)flick);
+        return 1;
+    }
 
     ed_b(op);
     ed_b(1u);

@@ -1398,9 +1398,13 @@ static uint32_t graph_signature(void)
              ((uint32_t)trk[0].eng_req | ((uint32_t)trk[1].eng_req << 8) | ((uint32_t)trk[2].eng_req << 16) | ((uint32_t)trk[3].eng_req << 24));
     if (duell_ui_page(pg->graph) || pg->id[0] == G_CRATE || pg->id[0] == G_RTYPE || pg->id[0] == G_DRLVL) {
         const ul_duell_trk_t *dt = &ul_ext.duell[song.sel % NTRK];
+        const ul_fumi_trk_t *ft = &ul_ext.fumi[song.sel % NTRK];
         h ^= ((uint32_t)dt->sub_lvl << 24) ^ ((uint32_t)dt->f2_type << 16) ^ ((uint32_t)(uint8_t)dt->f2_cut_off << 8) ^
              ((uint32_t)dt->cyc_mode << 4) ^ ((uint32_t)ul_ext.bbd_on << 1) ^ ((uint32_t)ul_ext.warm_amt << 10) ^
-             ((uint32_t)ul_ext.bass_mono << 18) ^ ((uint32_t)(uint8_t)ul_mac_v[song.sel % NTRK][0] << 2);
+             ((uint32_t)ul_ext.bass_mono << 18) ^ ((uint32_t)(uint8_t)ul_mac_v[song.sel % NTRK][0] << 2) ^
+             ((uint32_t)ul_ext.fumi_temper << 20) ^ ((uint32_t)ul_ext.fumi_depth_raw << 12) ^
+             ((uint32_t)ft->yoin << 3) ^ ((uint32_t)ft->hikiiro << 9) ^ ((uint32_t)ft->atooshi << 15) ^
+             ((uint32_t)ft->oshide << 22) ^ ((uint32_t)ft->oro_len << 27) ^ ((uint32_t)fumi_ui_deg << 19);
     }
     if (pg->scope != SC_GLOBAL && part_off(song.sel))
         h ^= 0x5A5A5A5Au;
@@ -2682,6 +2686,11 @@ static void draw_graph(void)
         case GR_MAS2:
         case GR_MAC1:
         case GR_MAC2:
+        case GR_FUMI_TUN:
+        case GR_FUMI_MIC:
+        case GR_FUMI_ART:
+        case GR_FUMI_BND:
+        case GR_FUMI_ARP:
             graph_duell(pg->graph, c);
             break;
 #endif

@@ -30,6 +30,11 @@ static const uint16_t SCALE_MASK[] = {
     (1 << 0) | (1 << 2) | (1 << 4) | (1 << 6) | (1 << 8) | (1 << 10),              /* WHOLE */
     (1 << 0) | (1 << 1) | (1 << 3) | (1 << 4) | (1 << 6) | (1 << 7) | (1 << 9) | (1 << 10), /* DIMHW */
     (1 << 0) | (1 << 2) | (1 << 3) | (1 << 5) | (1 << 6) | (1 << 8) | (1 << 9) | (1 << 11), /* DIMWH */
+#if FELUCCA_UNLEASHED
+    (1 << 0) | (1 << 1) | (1 << 5) | (1 << 7) | (1 << 8),                          /* IN (陰: mi fa la ti do) */
+    (1 << 0) | (1 << 2) | (1 << 5) | (1 << 7) | (1 << 9),                          /* YO (陽: mi fa# la ti do#) */
+    (1 << 0) | (1 << 3) | (1 << 5) | (1 << 7) | (1 << 10),                         /* MINYO (民謡: mi sol la ti re) */
+#endif
 };
 
 #define KB_SILENT 255u
@@ -214,6 +219,9 @@ static void arp_add(track_t *t, uint32_t note)
     if (t->nheld == 1u) {
         t->arp_pos = 0xFFFFFFF;                     /* fire on this block */
         t->arp_idx = 0xFFFFFFFFu;
+#if FELUCCA_UNLEASHED
+        fumi_oro_reset(trk_index(t));
+#endif
     }
 }
 
@@ -255,7 +263,7 @@ static int rec_on(const track_t *t) { return (((song.rec & ~step_record_mask) >>
 enum { AM_OFF, AM_UP, AM_DN, AM_UPDN, AM_RND, AM_ORD, AM_REPEAT, AM_DNUP, AM_UP8, AM_CONV, AM_DIVG, AM_PINKY,
        AM_THUMB, AM_WALK, AM_CHORD
 #if FELUCCA_UNLEASHED
-       , AM_TURING, AM_INCL
+       , AM_TURING, AM_INCL, AM_TRILL, AM_OROSHI
 #endif
 };
 #if FELUCCA_UNLEASHED
@@ -496,19 +504,27 @@ static __attribute__((noinline)) void arp_fire(track_t *t, uint32_t period)
             return;
         }
         t->arp_note = (uint8_t)list[j];
-        if (rec_on(t))
-            rec_note(t, t->arp_note, 100);           /* recording: what the arp plays */
-        trk_note_on(t, t->arp_note, 100);
+        {
+#if FELUCCA_UNLEASHED
+            uint32_t vel = (t->p[P_AMODE] == AM_TRILL || t->p[P_AMODE] == AM_OROSHI) ? fumi_arp_vel(t) : 100u;
+#else
+            uint32_t vel = 100u;
+#endif
+            if (rec_on(t))
+                rec_note(t, t->arp_note, vel);       /* recording: what the arp plays */
+            trk_note_on(t, t->arp_note, vel);
+        }
     }
 }
 
 static __attribute__((noinline)) void arp_external_due(track_t *t, uint32_t period, int32_t sw)
 {
-    uint32_t duration = period + (uint32_t)((t->arp_idx & 1u) ? sw : -sw);
+    uint32_t is_ft = (t->p[P_AMODE] == AM_TRILL || t->p[P_AMODE] == AM_OROSHI);
+    uint32_t duration = is_ft ? fumi_arp_dur(t, period, sw, 0) : period + (uint32_t)((t->arp_idx & 1u) ? sw : -sw);
     while (t->arp_pos >= duration) {
         t->arp_pos -= duration;
-        arp_fire(t, period);
-        duration = period + (uint32_t)((t->arp_idx & 1u) ? sw : -sw);
+        arp_fire(t, duration);
+        duration = is_ft ? fumi_arp_dur(t, period, sw, 1) : period + (uint32_t)((t->arp_idx & 1u) ? sw : -sw);
     }
     if (t->arp_note) {
         if (t->arp_off <= t->arp_pos) arp_off(t);
@@ -518,7 +534,7 @@ static __attribute__((noinline)) void arp_external_due(track_t *t, uint32_t peri
 
 static void arp_step(track_t *t, uint32_t n, uint32_t gate_n)
 {
-    uint32_t period;
+    uint32_t period, dur;
     int32_t sw;
 #if FELUCCA_UNLEASHED
     if (part_off(trk_index(t)))
@@ -537,8 +553,15 @@ static void arp_step(track_t *t, uint32_t n, uint32_t gate_n)
     }
     period = div_samples((uint32_t)t->p[P_ARATE]);
     sw = t->p[P_ASWING] * (int32_t)period / 250;
+#if FELUCCA_UNLEASHED
+    dur = (t->p[P_AMODE] == AM_TRILL || t->p[P_AMODE] == AM_OROSHI)
+              ? fumi_arp_dur(t, period, sw, 0)
+              : period + (uint32_t)((t->arp_idx & 1u) ? sw : -sw);
+#else
+    dur = period + (uint32_t)((t->arp_idx & 1u) ? sw : -sw);
+#endif
     t->arp_pos += n;
-    if (t->arp_pos < period + (uint32_t)((t->arp_idx & 1u) ? sw : -sw) && t->arp_pos != 0xFFFFFFF + n)
+    if (t->arp_pos < dur && t->arp_pos != 0xFFFFFFF + n)
         return;
     if (song.g[G_CLOCK] && t->arp_pos != 0xFFFFFFFu + n) {
         arp_external_due(t, period, sw);
@@ -546,6 +569,12 @@ static void arp_step(track_t *t, uint32_t n, uint32_t gate_n)
     }
     if (song.g[G_CLOCK]) midi_arp_grid[trk_index(t)].remainder = 0;
     t->arp_pos = 0;
+#if FELUCCA_UNLEASHED
+    if (t->p[P_AMODE] == AM_TRILL || t->p[P_AMODE] == AM_OROSHI) {
+        arp_fire(t, dur ? dur : period);
+        (void)fumi_arp_dur(t, period, sw, 1);
+    } else
+#endif
     arp_fire(t, period);
 }
 

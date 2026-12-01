@@ -97,7 +97,7 @@ static const char *const N_ITYPE[] = {
     "JUNO", "EQ3", "WIDE", "COMP",
     "HRTH", "FLUX", "COMB", "SCRM", "NTCH", "APAN",
     "WARPS", "FREQS",
-    "PITCH", "PIT2", "PHAS6", "DELAY", "LOCMP",
+    "PITCH", "PIT2", "PHAS6", "DELAY", "LOCMP", "VINYL",
 };
 static const char *const N_JMODE[] = {"I", "II", "I+II", 0};
 static const char *const N_APWAVE[] = {"SIN", "TRI", "SQR", "RND", 0};
@@ -115,11 +115,15 @@ static const char *const N_IRATE[] = {"689", "919", "1.1k", "1.4k", "1.8k", "2.2
  * (1.5.6, #213: at the note) after DEPTH */
 static const char *const N_MSRC[] = {"OFF", "LFO", "ENV", "VEL", "KEY", "RAND", "MODW", "AT", "EXPR", "S&H", "SLEW"
 #if FELUCCA_UNLEASHED
-                                     , "LFO2", "S&H2", "SLEW2"
+                                     , "LFO2", "S&H2", "SLEW2", "CYCLE"
 #endif
 };
 static const char *const N_MDST[] = {"OFF", "PITCH", "CUT", "SHP", "AMP", "PAN", "DIST", "CHO", "DLY", "REV", "RATE",
-                                     "VIB", "E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8", "DEPTH", "VEL", "TIME"};
+                                     "VIB", "E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8", "DEPTH", "VEL", "TIME"
+#if FELUCCA_UNLEASHED
+                                     , "TWIN C", "TWIN R", "MORPH"
+#endif
+};
 /* 1.8: AFTERTOUCH SENS, the keys' pressure (keytouch.c): OFF (the keys send none; the routing still takes MIDI's), 1 the
  * firmest lean for full pressure .. 10 the lightest */
 static const char *const N_ATSNS[] = {"OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"};
@@ -138,7 +142,7 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "WAVE", "STRETCH", "TONE", "P5 REV4", "ADDTV", "DRUM-X",
                                              "PRISM", "ELEM", "RINGS", "MACRO", "BEADS", "HEX",
                                              "SEM", "HADES", "ENSEMB",
-                                             "RODEO", "MARE", "FMX", "HYBRID", "P600",
+                                             "RODEO", "MARE", "FMX", "HYBRID", "P600", "DWAVE",
 #endif
 };
 
@@ -273,6 +277,7 @@ static const param_desc_t INS_DESC[][3] = {
     {PU("INT1", F_PCT, 76, 0, 0), PU("INT2", F_PCT, 84, 0, 0), PU("BAL", F_PCT, 64, 0, 0)},           /* 19 PIT2 */
     {PU("TIME", F_PCT, 48, 0, 0), PU("FDBK", F_PCT, 48, 0, 0), PU("TONE", F_CUTOFF, 96, 0, 0)},       /* 20 DELAY */
     {PU("COMP", F_PCT, 64, 0, 0), PU("LOFI", F_PCT, 48, 0, 0), PU("TONE", F_CUTOFF, 96, 0, 0)},       /* 21 LOCMP */
+    {PU("DUST", F_PCT, 32, 0, 0), PU("NOIS", F_PCT, 36, 0, 0), PU("WARP", F_PCT, 24, 0, 0)},          /* 22 VINYL */
 #endif
 };
 #undef PU
@@ -303,6 +308,7 @@ static const param_desc_t *ins_desc(int32_t type, uint32_t k)
     if (type == 32) return &INS_DESC[2][k];  /* PHAS6: RATE / DEPTH / FDBK */
     if (type == 33) return &INS_DESC[20][k];
     if (type == 34) return &INS_DESC[21][k];
+    if (type == 35) return &INS_DESC[22][k];
 #endif
     return &INS_DESC[type < 5 ? 0 : type == 5 ? 1 : 2][k];   /* (IT_SOFT .. IT_FUZZ, IT_CRUSH, the swept ones) */
 }
@@ -641,7 +647,9 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_FMOP, GR_FMOP2, GR_FMENV, GR_INS,
        GR_P5OSC, GR_P5FLT, GR_P5ENV, GR_P5MOD, GR_QGDLY, GR_MIFX, GR_GEN, GR_GEN2, GR_AFTER,
        GR_LFO2A, GR_LFO2B, GR_CEXT, GR_CAP, GR_PARTS, GR_PARTS2,
-       GR_FILES, GR_INS2, GR_INS2M, GR_MORPH };   /* (Lote 14..18 + Fantasy CFW + Morph) */
+       GR_FILES, GR_INS2, GR_INS2M, GR_MORPH,
+       GR_SUB, GR_TWIN1, GR_TWIN2, GR_VOICE4, GR_CYC1, GR_CYC2,
+       GR_DLY3, GR_MAS2, GR_MAC1, GR_MAC2 };   /* (Lote 14..18 + Fantasy CFW + Morph + DUELL 1.5.1) */
 
 typedef struct {
     const char *title;
@@ -654,6 +662,10 @@ static const page_t PAGES[] = {
     {"ENV", FAM_ENV, SC_TRACK, GR_ADSR, {P_ATK, P_DEC, P_SUS, P_REL}},
     {"ENV DEST", FAM_ENV, SC_TRACK, GR_NONE, {P_ED_FLT, P_ED_PIT, P_ED_SHP, P_ESYNC}},   /* (P_ED_FX: nothing reads it);
                                                                              * 1.5: ESYNC, ENV's times as note values */
+#if FELUCCA_UNLEASHED
+    {"CYCLE", FAM_ENV, SC_TRACK, GR_CYC1, {0xFF, 0xFF, 0xFF, 0xFF}},        /* DUELL Per-Voice Cycle Env */
+    {"CYCLE 2", FAM_ENV, SC_TRACK, GR_CYC2, {0xFF, 0xFF, 0xFF, 0xFF}},      /* DUELL Cycle Env Sync */
+#endif
     {"LFO", FAM_LFO, SC_TRACK, GR_LFO, {P_LRATE, P_LWAVE, P_LPHASE, P_LFADE}},
     {"LFO 2", FAM_LFO, SC_TRACK, GR_LFO, {P_LSYNC, P_LTRIG, P_LPOL, 0xFF}},   /* 1.2: SYNC TRIG POL */
     {"LFO DEST", FAM_LFO, SC_TRACK, GR_NONE, {P_LD_PIT, P_LD_FLT, P_LD_SHP, P_LD_AMP}},
@@ -679,6 +691,8 @@ static const page_t PAGES[] = {
     {"AFTER", FAM_FX, SC_GLOBAL, GR_AFTER, {0xFF, 0xFF, 0xFF, 0xFF}},    /* AFTERBURNER post-rev 10..60s (afterburner_crv.c) */
     {"INSERT 2", FAM_FX, SC_TRACK, GR_INS2, {0xFF, 0xFF, 0xFF, 0xFF}},   /* Second serial per-track insert */
     {"INSRT 2M", FAM_FX, SC_TRACK, GR_INS2M, {0xFF, 0xFF, 0xFF, 0xFF}},  /* INSERT 2 dry/wet MIX */
+    {"DLY 3", FAM_FX, SC_GLOBAL, GR_DLY3, {0xFF, 0xFF, 0xFF, 0xFF}},     /* EV RAND / OCT+ */
+    {"MASTER 2", FAM_FX, SC_GLOBAL, GR_MAS2, {0xFF, 0xFF, 0xFF, 0xFF}},  /* DUCK SRC / CH / NOTE */
 #endif
     {"SCL", FAM_SCL, SC_TRACK, GR_SCALE, {P_ROOT, P_SCALE, P_QUANT, P_TRANS}},
 #if FELUCCA_UNLEASHED
@@ -723,6 +737,12 @@ static const page_t PAGES[] = {
     {"VOICE", FAM_EDIT, SC_TRACK, GR_NONE, {P_VOICE, P_GLIDE, P_GLMODE, P_PRIO}},
     {"VOICE 2", FAM_EDIT, SC_TRACK, GR_NONE, {P_ALLOC, P_DETUNE, P_PAN, P_MUTE}},
     {"VOICE 3", FAM_EDIT, SC_TRACK, GR_NONE, {P_SPRD, P_ATSNS, P_ATDST, P_ATAMT}},   /* #148: SPREAD; 1.8: AFTERTOUCH */
+#if FELUCCA_UNLEASHED
+    {"SUB OSC", FAM_EDIT, SC_TRACK, GR_SUB, {0xFF, 0xFF, 0xFF, 0xFF}},      /* DUELL Sub Osc */
+    {"TWIN FLT", FAM_EDIT, SC_TRACK, GR_TWIN1, {0xFF, 0xFF, 0xFF, 0xFF}},   /* DUELL Twin Filter */
+    {"TWIN 2/2", FAM_EDIT, SC_TRACK, GR_TWIN2, {0xFF, 0xFF, 0xFF, 0xFF}},   /* DUELL Twin Filter 2 */
+    {"VOICE 4", FAM_EDIT, SC_TRACK, GR_VOICE4, {0xFF, 0xFF, 0xFF, 0xFF}},   /* DUELL Drift, Trim, KTrk */
+#endif
     /* 1.2 (Discussion #153): a family's pages go round in this order, a tap of its button each (ui.c open_family) */
     {"SONG", FAM_GLO, SC_GLOBAL, GR_SONG, {0xFF, 0xFF, 0xFF, 0xFF}},        /* GLO's only page (1.2; up to 1.1.5 SEQ's) */
     /* SAVE's taps (1.5, #173): USER (SAVE from another page: the quick save, SAVE OCT+ OCT+), PRESETS (the engines and
@@ -736,6 +756,8 @@ static const page_t PAGES[] = {
 #if FELUCCA_UNLEASHED
     {"FILES", FAM_SAVE, SC_GLOBAL, GR_FILES, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"MORPH", FAM_SAVE, SC_TRACK, GR_MORPH, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"MACROS", FAM_SAVE, SC_TRACK, GR_MAC1, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"MACROS 2", FAM_SAVE, SC_TRACK, GR_MAC2, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif
     {"ARP", FAM_ARP, SC_TRACK, GR_ARP, {P_AMODE, P_ARATE, P_AOCT, P_AGATE}},
     {"ARP 2", FAM_ARP, SC_TRACK, GR_NONE, {P_ASWING, P_APROB, P_AHOLD, P_AORDER}},

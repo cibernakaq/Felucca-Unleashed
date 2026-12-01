@@ -1207,8 +1207,8 @@ static void draw_columns(void)
     }
 #if FELUCCA_UNLEASHED
     if (cur_page()->graph == GR_FILES) {
-        static const char *const KT[4] = {"PROJ", "PAT", "SONG", "P600"};
-        uint32_t cnt = fs1_ui_count(), cur = fs1_ui_cur(), kind = fs1_ui_kind() % 4u;
+        static const char *const KT[5] = {"PROJ", "PAT", "SONG", "P600", "WTAB"};
+        uint32_t cnt = fs1_ui_count(), cur = fs1_ui_cur(), kind = fs1_ui_kind() % 5u;
         char u[8];
         if (cur < cnt) {
             fmt_int(val, (int32_t)cur + 1);
@@ -1219,7 +1219,7 @@ static void draw_columns(void)
             u[0] = 0;
         }
         draw_column(0, "FILE", val, u, VAL(0u), -1, ICON_X_FOLDER);
-        draw_column(1, "TYPE", KT[kind], "", VAL(1u), (int32_t)kind * 333, ICON_AUTO);
+        draw_column(1, "TYPE", KT[kind], "", VAL(1u), (int32_t)kind * 250, ICON_AUTO);
         draw_act_column(2, "LOAD", fs1_ui_avail() && cur < cnt ? T_THEME : T_DIM, ICON_AUTO);
         draw_act_column(3, "SAVE", fs1_ui_avail() ? T_THEME : T_DIM, ICON_AUTO);
         return;
@@ -1342,6 +1342,16 @@ static void draw_columns(void)
             int32_t r;
             char val[8];
             int on = partsu_card(p2, c, &lb, val, &u, &r);
+            draw_column(c, lb, val, u, on ? VAL(c) : T_DIM, r, ICON_NONE);
+        }
+        return;
+    }
+    if (duell_ui_page(cur_page()->graph)) {
+        for (c = 0; c < 4u; c++) {
+            const char *lb, *u;
+            int32_t r;
+            char val[8];
+            int on = duell_ui_card(cur_page()->graph, c, &lb, val, &u, &r);
             draw_column(c, lb, val, u, on ? VAL(c) : T_DIM, r, ICON_NONE);
         }
         return;
@@ -1522,6 +1532,13 @@ static void draw_columns(void)
             int32_t r;
             crv_filt_card(&lb, val, &u, &r);
             draw_column(3, lb, val, u, crv_filt[song.sel % NTRK] ? VAL(3u) : T_DIM, r, ICON_NONE);
+            continue;
+        }
+        if (duell_inline_slot(cur_page(), c)) {
+            const char *lb, *u;
+            int32_t r;
+            int on = duell_inline_card(cur_page(), c, &lb, val, &u, &r);
+            draw_column(c, lb, val, u, on ? VAL(c) : T_DIM, r, ICON_NONE);
             continue;
         }
 #endif

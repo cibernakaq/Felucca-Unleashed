@@ -83,6 +83,9 @@ typedef struct {
     int32_t lc_cp, lc_cg, lc_lp1, lc_lp2, lc_hd;
     uint16_t ps_wp;
     uint8_t lc_cnt;
+    /* DUELL VINYL (#35) */
+    uint32_t vn_rng, vn_ph;
+    int32_t vn_lp, vn_hp, vn_dcx, vn_dcy, vn_clk, vn_dhp, vn_dep;
     uint8_t init;            /* nonzero once initialised for current type */
 } ins_ul_t;
 
@@ -709,6 +712,66 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
             b[i] = ul_ins_mix(x, (y + 8) >> 4, w);
         }
         s->w = w; u->lc_cg = g1; u->lc_lp1 = lp1; u->lc_lp2 = lp2; u->lc_hd = hd; u->lc_cnt = (uint8_t)cnt;
+        break;
+    }
+    case 35: { /* VINYL (DUELL 0.2.14): A = DUST (clicks/s), B = NOIS (hiss), C = WARP (0.556 Hz) */
+        int32_t w = s->w, dep_t = pc << 8, dep = u->vn_dep, lp = u->vn_lp, hp = u->vn_hp;
+        int32_t dcx = u->vn_dcx, dcy = u->vn_dcy, clk = u->vn_clk, dhp = u->vn_dhp;
+        uint32_t ph = u->vn_ph, rng = u->vn_rng ? u->vn_rng : (0x6D2B79F5u ^ (slot + ti * 131u));
+        uint32_t thr = 0, cw = s->ph;
+        int32_t namp = (pb * pb) >> 5;
+        int32_t k_lp = ins_lpk(107);
+        int32_t warp_step = (dep >> 8) * 141 / 127;
+        uint32_t dd0, dd1, ni = n ? n : 1u;
+        if (a) {
+            uint32_t q = (16u + ((uint32_t)a & 15u)) << ((uint32_t)a >> 4);
+            thr = q * 6087u;
+        }
+        dep += ((dep_t - dep) * (int32_t)ni) >> 10;
+        {
+            int32_t s0 = (osc_sine(ph) * warp_step) >> 15;
+            uint32_t ph1 = ph + (uint32_t)(54120u * ni);
+            int32_t s1 = (osc_sine(ph1) * warp_step) >> 15;
+            dd0 = (uint32_t)((4 << 8) + ((s0 + warp_step) >> 1));
+            dd1 = (uint32_t)((4 << 8) + ((s1 + warp_step) >> 1));
+            ph = ph1;
+        }
+        for (i = 0; i < n; i++) {
+            int32_t x = b[i], y, dcur, c0, c1, nz, ns;
+            uint32_t di, f, r;
+            w += clamp(tw - w, -SL_SLOPE, SL_SLOPE);
+            s->line[cw & (IL_LEN - 1u)] = (int16_t)clamp(x >> 3, -32767, 32767);
+            dcur = (int32_t)dd0 + (((int32_t)(dd1 - dd0) * (int32_t)i) / (int32_t)ni);
+            if (dcur < (2 << 8)) dcur = 2 << 8;
+            if (dcur > (160 << 8)) dcur = 160 << 8;
+            di = (uint32_t)dcur >> 8;
+            f = (uint32_t)dcur & 255u;
+            c0 = s->line[(cw - di) & (IL_LEN - 1u)];
+            c1 = s->line[(cw - di - 1u) & (IL_LEN - 1u)];
+            y = (c0 + (((c1 - c0) * (int32_t)f) >> 8)) << 3;
+            hp += ((y - hp) >> 6);
+            y -= hp;
+            lp += mulq16(y - lp, (uint32_t)k_lp);
+            y = lp;
+            rng = rng * 1664525u + 1013904223u;
+            r = rng;
+            if (thr && r < thr) {
+                int32_t mag = (int32_t)(4000u + ((r >> 12) & 8191u));
+                clk += (r & 0x400u) ? mag : -mag;
+            }
+            clk -= clk >> 4;
+            nz = ((int32_t)(rng >> 16) - 32768) * namp >> 12;
+            dhp += (nz - dhp) >> 3;
+            ns = nz - dhp + clk;
+            y += ns;
+            y = y - dcx + dcy - (dcy >> 10);
+            dcx = lp + ns;
+            dcy = y;
+            cw++;
+            b[i] = ul_ins_mix(x, clamp(y, -65535, 65535), w);
+        }
+        s->w = w; s->ph = cw; u->vn_ph = ph; u->vn_rng = rng; u->vn_dep = dep;
+        u->vn_lp = lp; u->vn_hp = hp; u->vn_dcx = dcx; u->vn_dcy = dcy; u->vn_clk = clk; u->vn_dhp = dhp;
         break;
     }
     default:

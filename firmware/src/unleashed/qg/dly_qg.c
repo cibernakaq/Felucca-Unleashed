@@ -117,18 +117,22 @@ static __attribute__((noinline)) void qgd_block(const int32_t *dly_in, int32_t *
 {
     int32_t mode = qgd_mode(), pitch = qgd_pitch(), spray = qgd_spray(), wide = qgd_wide();
     int32_t anlg = (mode == 2 || mode == 3);
-    int32_t grain = (pitch != 0 || spray != 0);
-    int32_t ping = ((mode == 1 || mode == 3) && !grain);
+    int32_t rand_ev = (ul_ext.dly_ev == 1u), oct_ev = (ul_ext.dly_ev == 2u);
+    int32_t eff_pitch = oct_ev && pitch == 0 ? 12 : pitch;
+    int32_t grain = (eff_pitch != 0 || spray != 0 || rand_ev);
+    int32_t eff_spray = rand_ev && spray < 48 ? 64 : spray;
+    int32_t ping = ((mode == 1 || mode == 3 || oct_ev) && !grain);
     int32_t fb_eff = anlg ? (song.g[G_DFDBK] <= 80 ? song.g[G_DFDBK] * 255
                                                    : clamp(20400 + (song.g[G_DFDBK] - 80) * 410, 0, 36864))
                           : fb;
     int32_t fb2 = (int32_t)(((int64_t)fb_eff * fb_eff) >> 15);
     uint32_t dl_p = ping && dl > (DLY_LEN - QG_DLY_EDGE) / 2u ? (DLY_LEN - QG_DLY_EDGE) / 2u : dl;
-    uint32_t dr = dl_p + (wide && !ping ? (div_samples(3) * (uint32_t)wide) / 127u : 0u);
+    uint32_t eff_wide = (oct_ev || rand_ev) && wide < 48 ? 72u : (uint32_t)wide;
+    uint32_t dr = dl_p + (eff_wide && !ping ? (div_samples(3) * eff_wide) / 127u : 0u);
     uint32_t i;
     if (dr > DLY_LEN - QG_DLY_EDGE)
         dr = DLY_LEN - QG_DLY_EDGE;
-    qgd.has_side = (uint8_t)(ping || wide > 0);
+    qgd.has_side = (uint8_t)(ping || eff_wide > 0u);
     for (i = 0; i < n; i++) {
         int32_t wow = 0, xl, xr, fb_tap, u, mid, sd;
         if (anlg) {
@@ -137,8 +141,8 @@ static __attribute__((noinline)) void qgd_block(const int32_t *dly_in, int32_t *
             wow = ((osc_sine(qgd.dw_ph) * 28) >> 12) + ((osc_sine(qgd.df_ph) * 28) >> 15);
         }
         if (grain) {
-            xl = qgd_grain_sample(dl_p, pitch, spray);
-            xr = wide ? qgd_rd_lin((uint32_t)((int32_t)(dr << 8) + wow)) : xl;
+            xl = qgd_grain_sample(dl_p, eff_pitch, eff_spray);
+            xr = eff_wide ? qgd_rd_lin((uint32_t)((int32_t)(dr << 8) + wow)) : xl;
             fb_tap = xl;
         } else if (ping) {
             /* Left tap at TIME, right tap at 2*TIME (loop feeds back at 2*TIME with fb^2 -> L, R, L, R...) */

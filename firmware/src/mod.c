@@ -52,17 +52,26 @@
  * Nothing active (every slot with SRC, DST or AMT at 0): no work, and the sound is bit-identical. */
 enum { MS_OFF, MS_LFO, MS_ENV, MS_VEL, MS_KEY, MS_RAND, MS_MODW, MS_AT, MS_EXPR, MS_SH, MS_SLEW,
 #if FELUCCA_UNLEASHED
-       MS_LFO2, MS_SH2, MS_SLEW2,
+       MS_LFO2, MS_SH2, MS_SLEW2, MS_CYC,
 #endif
        MS_N };
 enum { MD_OFF, MD_PITCH, MD_CUT, MD_SHP, MD_AMP, MD_PAN, MD_DIST, MD_CHO, MD_DLY, MD_REV, MD_RATE, MD_VIB, MD_E1,
-       MD_DEPTH = MD_E1 + 8, MD_VEL, MD_TIME, MD_N };   /* (append-only: the stored values keep their meaning) */
+       MD_DEPTH = MD_E1 + 8, MD_VEL, MD_TIME,
+#if FELUCCA_UNLEASHED
+       MD_CUT2, MD_RES2, MD_MRPH,
+#endif
+       MD_N };   /* (append-only: the stored values keep their meaning) */
 _Static_assert(NELEM(N_MSRC) == MS_N && NELEM(N_MDST) == MD_N, "N_MSRC / N_MDST == MS_* / MD_*");
 _Static_assert(P_M2SRC == P_M1SRC + 3 && P_M4AMT == P_M1SRC + 11 && P_M4AMT + 1 == P_FM1_ATK, "matrix slots: 3 ids each");
 #define NMSLOT 4u
 #define NMSLOT_ALL (NMSLOT + 1u)  /* + 1.8's AFTERTOUCH (VOICE 3): a slot of its own, its source AT (P_ATDST, P_ATAMT) */
+#if FELUCCA_UNLEASHED
+#define MS_VOICE(s) (((s) >= MS_ENV && (s) <= MS_RAND) || (s) == MS_CYC)
+#define MS_BIPOLAR(s) ((s) == MS_LFO || (s) == MS_KEY || (s) == MS_RAND || ((s) >= MS_SH && (s) != MS_CYC))
+#else
 #define MS_VOICE(s) ((s) >= MS_ENV && (s) <= MS_RAND)             /* a value per voice */
 #define MS_BIPOLAR(s) ((s) == MS_LFO || (s) == MS_KEY || (s) == MS_RAND || (s) >= MS_SH)
+#endif
 #define MD_ENGINE(d) ((d) >= MD_E1 && (d) < MD_E1 + 8)           /* E1..E8: P_E0..P_E7 */
 
 /* slot k's source, destination, amount (k == NMSLOT: AFTERTOUCH's) */
@@ -139,6 +148,8 @@ static int32_t mod_tsrc(const track_t *t, uint32_t s, int32_t lfo)
         return lfo2_sh_of((uint32_t)(t - trk));
     case MS_SLEW2:
         return lfo2_slew_of((uint32_t)(t - trk));
+    case MS_CYC:
+        return t->v[t->m_vi].active ? duell_cycle_value(t, (voice_t *)&t->v[t->m_vi]) : 0;
 #endif
     case MS_LFO:
         return lfo;
@@ -205,8 +216,21 @@ static inline __attribute__((always_inline)) void mod_slot(track_t *t, modw_t *m
 {
     const int16_t *p = t->p;
     uint32_t j;
-    if (!s || !d || !a || s >= MS_N || d >= MD_DEPTH)
+    if (!s || !d || !a || s >= MS_N || d == MD_DEPTH || d == MD_VEL || d == MD_TIME || d >= MD_N)
         return;
+#if FELUCCA_UNLEASHED
+    if (d >= MD_CUT2) {
+        uint32_t ti = (uint32_t)(t - trk) % NTRK;
+        int32_t x = mod_tsrc(t, MS_IS_UNI_LFO(t, s) ? MS_ENV : s, lfo);
+        if (d == MD_CUT2)
+            ul_f2_mod_cut[ti] = (int16_t)clamp((int32_t)ul_f2_mod_cut[ti] + ((x * a) >> 7), -127 << 8, 127 << 8);
+        else if (d == MD_RES2)
+            ul_f2_mod_res[ti] = (int16_t)clamp((int32_t)ul_f2_mod_res[ti] + (((x * a) >> 14) / 1), -127, 127);
+        else if (d == MD_MRPH)
+            ul_mac_block_mrph[ti] = (int8_t)clamp((int32_t)ul_mac_block_mrph[ti] + ((x * a * 100) >> 21), -100, 100);
+        return;
+    }
+#endif
     if (d <= MD_AMP) {                                  /* per voice */
         mw->amp |= d == MD_AMP;
         if (MS_VOICE(s)) {
@@ -241,11 +265,20 @@ static __attribute__((noinline)) int mod_begin(track_t *t)
 {
     const int16_t *p = t->p;
     int32_t lfo, off[NMSLOT_ALL];
-    uint32_t k, j, at = p[P_ATDST] && p[P_ATAMT] && p[P_ATDST] < MD_VEL;
+    uint32_t k, j, at = p[P_ATDST] && p[P_ATAMT] && (p[P_ATDST] < MD_VEL || p[P_ATDST] >= MD_CUT2);
     modw_t *mw = &MOD(t);
+#if FELUCCA_UNLEASHED
+    {
+        uint32_t ti = (uint32_t)(t - trk) % NTRK;
+        ul_f2_mod_cut[ti] = 0;
+        ul_f2_mod_res[ti] = 0;
+        ul_mac_block_mrph[ti] = 0;
+    }
+#endif
     mw->on = 0;
     for (k = 0; k < NMSLOT; k++)                        /* (VEL and TIME: at the notes, not here) */
-        if (p[P_M1SRC + 3u * k] && p[P_M1DST + 3u * k] && p[P_M1AMT + 3u * k] && p[P_M1DST + 3u * k] < MD_VEL)
+        if (p[P_M1SRC + 3u * k] && p[P_M1DST + 3u * k] && p[P_M1AMT + 3u * k] &&
+            (p[P_M1DST + 3u * k] < MD_VEL || p[P_M1DST + 3u * k] >= MD_CUT2))
             break;
     if (k == NMSLOT && !at)
         return 0;
@@ -292,7 +325,11 @@ static __attribute__((noinline)) void mod_voice(track_t *t, voice_t *v, vmod_t *
         t->m_env = env;                                 /* ENV of the latest note, for per-block destinations */
     for (k = 0; k < mw->nv; k++) {
         uint32_t s = mw->vsrc[k];
-        int32_t x = s == MS_ENV ? env : s == MS_VEL ? v->mvel * 258 : s == MS_KEY ? mod_key(v->note) : v->mrnd;
+        int32_t x = s == MS_ENV ? env : s == MS_VEL ? v->mvel * 258 : s == MS_KEY ? mod_key(v->note)
+#if FELUCCA_UNLEASHED
+                  : s == MS_CYC ? duell_cycle_value(t, v)
+#endif
+                  : v->mrnd;
         mod_voice_add(s, mw->vdst[k], x, mw->vamt[k], &pit, &cut, &shp, &gain);
     }
     if (pit) {

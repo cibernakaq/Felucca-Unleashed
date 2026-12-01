@@ -22,6 +22,7 @@ static int32_t graph_ht = 100;
 static const char *eng_abbr(const char *name);
 static void trk_short_name(uint32_t c, char *b);
 #include "unleashed/ui_parts.c"                      /* HOME > PARTS / PARTS 2 (Lote 18) */
+#include "unleashed/duell_ui.c"                      /* DUELL 1.5.1 Suite (v0.14) */
 #endif
 
 /* Matches voice.c: attack is linear, decay and release are exponential
@@ -1395,6 +1396,12 @@ static uint32_t graph_signature(void)
         h ^= ((uint32_t)(uint16_t)song.g[G_ENGGO] << 16) ^ ((uint32_t)(uint8_t)song.g[G_SYNC] << 8) ^
              ((uint32_t)(uint8_t)(song.g[G_INFO] + 64)) ^ ((uint32_t)parts_ui_part << 28) ^ (song.sel * 7919u) ^
              ((uint32_t)trk[0].eng_req | ((uint32_t)trk[1].eng_req << 8) | ((uint32_t)trk[2].eng_req << 16) | ((uint32_t)trk[3].eng_req << 24));
+    if (duell_ui_page(pg->graph) || pg->id[0] == G_CRATE || pg->id[0] == G_RTYPE || pg->id[0] == G_DRLVL) {
+        const ul_duell_trk_t *dt = &ul_ext.duell[song.sel % NTRK];
+        h ^= ((uint32_t)dt->sub_lvl << 24) ^ ((uint32_t)dt->f2_type << 16) ^ ((uint32_t)(uint8_t)dt->f2_cut_off << 8) ^
+             ((uint32_t)dt->cyc_mode << 4) ^ ((uint32_t)ul_ext.bbd_on << 1) ^ ((uint32_t)ul_ext.warm_amt << 10) ^
+             ((uint32_t)ul_ext.bass_mono << 18) ^ ((uint32_t)(uint8_t)ul_mac_v[song.sel % NTRK][0] << 2);
+    }
     if (pg->scope != SC_GLOBAL && part_off(song.sel))
         h ^= 0x5A5A5A5Au;
 #endif
@@ -1441,7 +1448,7 @@ static const char *eng_abbr(const char *name)
                                        {"ADDTV", "ADDT"}, {"DRUM-X", "DRMX"}, {"PRISM", "PRSM"},
                                        {"RINGS", "RNGS"}, {"MACRO", "MACR"}, {"BEADS", "BEDS"},
                                        {"HADES", "HADS"}, {"ENSEMB", "ENSM"},
-                                       {"RODEO", "RODO"}, {"HYBRID", "HYBR"}, {"P600", "P600"}
+                                       {"RODEO", "RODO"}, {"HYBRID", "HYBR"}, {"P600", "P600"}, {"DWAVE", "DWAV"}
 #endif
     };
     uint32_t i;
@@ -2664,6 +2671,18 @@ static void draw_graph(void)
         case GR_MORPH:
             cv_oy = 0;
             graph_morph(4, T_SURF, T_THEME);
+            break;
+        case GR_SUB:
+        case GR_TWIN1:
+        case GR_TWIN2:
+        case GR_VOICE4:
+        case GR_CYC1:
+        case GR_CYC2:
+        case GR_DLY3:
+        case GR_MAS2:
+        case GR_MAC1:
+        case GR_MAC2:
+            graph_duell(pg->graph, c);
             break;
 #endif
         case GR_TOOLS:

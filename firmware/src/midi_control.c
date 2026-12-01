@@ -192,12 +192,14 @@ static void midi_note_event(uint32_t ch, uint32_t note, uint32_t vel)
     uint32_t owned = midi_notes[ch][note] & 0x0Fu, ti;
     if (vel) {
         uint32_t mask = midi_mask(ch, (int32_t)note);
+        duell_duck_midi(ch, note);
         if (owned)
             midi_release(ch, note);
         if (!mask)
             return;
         for (ti = 0; ti < NTRK; ti++) {
             track_t *t;
+            uint32_t v;
             if (!((mask >> ti) & 1u))
                 continue;
             t = &trk[ti];
@@ -206,7 +208,8 @@ static void midi_note_event(uint32_t ch, uint32_t note, uint32_t vel)
                 midi_hint = (uint8_t)(ti + 1u);
             midi_seen |= (uint8_t)(1u << ti);
             c->targets |= (uint8_t)(1u << ti);
-            midi_play(t, ch, note, vel);
+            v = duell_xfade_vel(mask, ti, vel);
+            midi_play(t, ch, note, v);
             midi_notes[ch][note] |= (uint8_t)(1u << ti);
             midi_owners[ti]++;
             c->owned[ti]++;
@@ -346,7 +349,7 @@ static const uint8_t MIDI_CC_ENG[NENGINES] = {
     0x34, 0x34, 0x34, 0x23, 0x73, 0x45,               /* PRISM, ELEM, RINGS, MACRO, BEADS (CUT/GRN), HEX (CUT/RES) */
     0x56, 0x56, 0x32,                                 /* SEM (CUT/RES), HADES (CUT/RES), ENSEMB (TONE/MORPH) */
     0x67, 0x56, 0x34, 0x12,                           /* RODEO (CUT/RES), MARE (CUT/RES), FMX (MOD/FB), HYBRID (CUT/RES) */
-    0x56,                                             /* P600 (CUT/RES) */
+    0x56, 0x78,                                       /* P600 (CUT/RES), DWAVE (CUT/RES) */
 #endif
 };
 static volatile uint16_t cc_hit;
@@ -541,6 +544,14 @@ static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
 #if FELUCCA_UNLEASHED
     if ((cc - 16u < 4u || cc - 80u < 4u) && midi_knob_cc(cc, value))
         return;
+    if (cc >= 56u && cc <= 60u) {
+        int32_t mv = clamp(((int32_t)value - 64) * 100 / 63, -100, 100);
+        uint32_t mask2 = midi_targets(ch), k;
+        for (k = 0; k < NTRK; k++)
+            if ((mask2 >> k) & 1u)
+                ul_mac_v[k][cc - 56u] = (int8_t)mv;
+        return;
+    }
 #endif
     switch (cc) {
     case 1:
@@ -644,6 +655,10 @@ static volatile uint8_t *const mpc_io;
  * channel aftertouch, Program Change, so they stay free for other instruments. */
 static void __attribute__((noinline)) midi_event(uint32_t st, uint32_t ch, uint32_t d1, uint32_t d2)
 {
+#if FELUCCA_UNLEASHED
+    if (st == 0x90u && d2)
+        duell_duck_midi(ch, d1);
+#endif
     if (song.g[G_ROUTE] != 1 && !midi_in_block(ch))
         return;
     if (st == 0x90u || st == 0x80u)

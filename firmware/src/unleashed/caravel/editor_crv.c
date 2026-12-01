@@ -429,6 +429,119 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b((h >> 21) & 0x7Fu);
         return 1;
     }
+    if (op == 25u) { /* GET/SET DUELL Voice Chain: [25, subop(0=get,1=set), trk, sub_lvl, sub_w, sub_oct, sub_harm, f2_ty, f2_cut, f2_res, f2_drv, f2_rte, f2_bld+64, f2_lnk, f2_env+64, f2_ktr, drift, trim+64, cyc_m, cyc_r, cyc_f, cyc_c+64, cyc_s] */
+        uint32_t sub = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_duell_trk_t *d = &ul_ext.duell[ti];
+        if (sub == 1u && n >= 23u) {
+            d->sub_lvl = a[3] & 127u;
+            d->sub_wave = a[4] & 3u;
+            d->sub_oct = a[5] <= 2u ? a[5] : 2u;
+            d->sub_harm = a[6] & 127u;
+            d->f2_type = a[7] < F2_N ? a[7] : 0u;
+            duell_f2_cut_set(d, (int32_t)(a[8] & 127u));
+            d->f2_res = a[9] & 127u;
+            d->f2_drv = a[10] & 127u;
+            d->f2_route = a[11] & 1u;
+            d->f2_blend = (int8_t)(clamp((int32_t)a[12] - 64, -64, 63) - 63);
+            d->f2_link = a[13] & 1u;
+            d->f2_env = (int8_t)clamp((int32_t)a[14] - 64, -64, 63);
+            d->f2_ktrk = a[15] & 127u;
+            d->drift = a[16] & 127u;
+            duell_trim_set(d, (int32_t)(a[17] & 127u));
+            d->cyc_mode = a[18] & 1u;
+            duell_cyc_rise_set(d, (int32_t)(a[19] & 127u));
+            duell_cyc_fall_set(d, (int32_t)(a[20] & 127u));
+            d->cyc_curve = (int8_t)clamp((int32_t)a[21] - 64, -64, 63);
+            d->cyc_sync = a[22] & 1u;
+            ui.force = 1;
+        }
+        ed_b(25u);
+        ed_b(ti);
+        ed_b(d->sub_lvl); ed_b(d->sub_wave); ed_b(d->sub_oct); ed_b(d->sub_harm);
+        ed_b(d->f2_type); ed_b((uint32_t)duell_f2_cut_get(d)); ed_b(d->f2_res); ed_b(d->f2_drv);
+        ed_b(d->f2_route); ed_b((uint32_t)(63 + (int32_t)d->f2_blend + 64)); ed_b(d->f2_link); ed_b((uint32_t)((int32_t)d->f2_env + 64));
+        ed_b(d->f2_ktrk); ed_b(d->drift); ed_b((uint32_t)duell_trim_get(d));
+        ed_b(d->cyc_mode); ed_b((uint32_t)duell_cyc_rise_get(d)); ed_b((uint32_t)duell_cyc_fall_get(d));
+        ed_b((uint32_t)((int32_t)d->cyc_curve + 64)); ed_b(d->cyc_sync);
+        return 1;
+    }
+    if (op == 26u) { /* GET/SET DUELL FX/Perf: [26, sub(0=get,1=set), bbd_on, bbd_hiss, rev_lc, warm, bmono, dk_src, dk_ch, dk_not, dly_ev, xfade, duel, wild] */
+        if (n >= 2u && a[1] == 1u && n >= 14u) {
+            ul_ext.bbd_on = a[2] & 1u;
+            ul_ext.bbd_hiss = a[3] & 1u;
+            ul_ext.rev_locut = a[4] & 127u;
+            ul_ext.warm_amt = a[5] <= 100u ? a[5] : 100u;
+            ul_ext.bass_mono = a[6] <= 100u ? a[6] : 100u;
+            ul_ext.duck_src = a[7] & 3u;
+            ul_ext.duck_ch = a[8] <= 16u ? a[8] : 16u;
+            ul_ext.duck_note = a[9] <= 128u ? a[9] : 128u;
+            ul_ext.dly_ev = a[10] <= 2u ? a[10] : 2u;
+            ul_ext.lyr_xfade = a[11] <= 100u ? a[11] : 100u;
+            ul_ext.parts_duel = a[12] & 1u;
+            ul_ext.mph_wild = a[13] & 1u;
+            ui.force = 1;
+        }
+        ed_b(26u);
+        ed_b(ul_ext.bbd_on); ed_b(ul_ext.bbd_hiss); ed_b(ul_ext.rev_locut); ed_b(ul_ext.warm_amt);
+        ed_b(ul_ext.bass_mono); ed_b(ul_ext.duck_src); ed_b(ul_ext.duck_ch); ed_b(ul_ext.duck_note);
+        ed_b(ul_ext.dly_ev); ed_b(ul_ext.lyr_xfade); ed_b(ul_ext.parts_duel); ed_b(ul_ext.mph_wild);
+        return 1;
+    }
+    if (op == 27u) { /* GET/SET DUELL 5 Macros: [27, sub(0=get,1=set,2=reset), trk, lo0..lo4, hi_mask] (7-bit SysEx: u = mv + 100 in 0..200) */
+        uint32_t sub = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        uint32_t k, hi = 0;
+        if (sub == 1u && n >= 9u) {
+            uint32_t hm = a[8];
+            for (k = 0; k < 5u; k++) {
+                int32_t u = (int32_t)(a[3u + k] & 0x7Fu) | (int32_t)(((hm >> k) & 1u) << 7);
+                ul_mac_v[ti][k] = (int8_t)clamp(u - 100, -100, 100);
+            }
+            ui.force = 1;
+        } else if (sub == 2u) {
+            ul_duell_reset_macros(ti);
+            ui.force = 1;
+        }
+        ed_b(27u);
+        ed_b(ti);
+        for (k = 0; k < 5u; k++) {
+            uint32_t u = (uint32_t)((int32_t)ul_mac_v[ti][k] + 100);
+            ed_b(u & 0x7Fu);
+            if (u & 0x80u) hi |= 1u << k;
+        }
+        ed_b(hi);
+        return 1;
+    }
+    if (op == 28u) { /* STOP ALL FX Tail Flush trigger [28] -> [28, 1] */
+        fx_flush_req = 1u;
+        transport_req = 2u;
+        ed_b(28u);
+        ed_b(1u);
+        return 1;
+    }
+    if (op == 29u) { /* DWAVE user harmonic wavetable inspect/load: [29, sub(0=get,1=set_harm), slot(0..2), harm0..15] */
+        uint32_t sub = n >= 2u ? a[1] : 0u;
+        uint32_t slot = (n >= 3u ? a[2] : 0u) % DWV_NU;
+        if (sub == 1u && n >= 19u) {
+            dwv_wt_obj_t obj;
+            uint32_t f, i;
+            memset(&obj, 0, sizeof obj);
+            obj.ver = DWV_WT_VER;
+            obj.nf = DWV_F;
+            obj.nh = DWV_H;
+            str_cpy(obj.name, "USRWT", sizeof obj.name);
+            for (f = 0; f < DWV_F; f++)
+                for (i = 0; i < 16u; i++)
+                    obj.amp[f * DWV_H + i] = (uint8_t)clamp((int32_t)(a[3u + i] & 127u) * 2, 0, 255);
+            dwv_set_user_wt(slot, (const uint8_t *)&obj, (uint32_t)sizeof obj);
+        }
+        ed_b(29u);
+        ed_b(slot);
+        ed_b((dwv_used >> slot) & 1u);
+        ed_b(DWV_NT);
+        return 1;
+    }
 
     ed_b(op);
     ed_b(1u);

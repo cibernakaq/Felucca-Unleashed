@@ -587,6 +587,11 @@ static __attribute__((noinline)) void rev_switch(const int32_t *rev_in, int32_t 
     fx.rtype = (uint8_t)rt;
 }
 
+#if FELUCCA_UNLEASHED
+#include "unleashed/duell_fx.c"
+#include "unleashed/duell_perf.c"
+#endif
+
 /* process the three buses for one block; sends in, wet stereo-equal out */
 static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t *rev_in, int32_t *wet,
                      uint32_t n)
@@ -596,27 +601,45 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
     int32_t dmix = song.g[G_DMIX] * 258;
     int32_t cdepth = song.g[G_CDEPTH] * 6, rt;
     uint32_t cinc = LFO_INC[song.g[G_CRATE] & 127] / CTL;
+#if FELUCCA_UNLEASHED
+    int32_t pre_rev[CTL];
+#endif
     if (pf.ew1 && fb < THR_FB)
         fb += mulq16(THR_FB - fb, (uint32_t)pf.ew1 << 1);   /* ECHO THROW (perform.c): more feedback while held, 0.7
                                                              * at most (the loop's gain below 1: it never runs away) */
 #if FELUCCA_UNLEASHED
     qgd.has_side = 0;
-    if (song.g[G_MIDI] != 0) {
-        for (i = 0; i < n; i++) {
-            int32_t r;
-            uint32_t ri;
-            int32_t f, c0, c1;
-            cho_buf[fx.cho_w & (CHO_LEN - 1u)] = (int16_t)clamp(cho_in[i] >> 1, -32768, 32767);
-            fx.cho_ph += cinc;
-            r = (400 << 8) + ((osc_sine(fx.cho_ph) + 32768) * cdepth >> 8);
-            ri = (uint32_t)r >> 8;
-            f = r & 255;
-            c0 = cho_buf[(fx.cho_w - ri) & (CHO_LEN - 1u)];
-            c1 = cho_buf[(fx.cho_w - ri - 1u) & (CHO_LEN - 1u)];
-            wet[i] = (c0 + (((c1 - c0) * f) >> 8)) << 1;
-            fx.cho_w++;
+    duell_bbd.has_side = 0;
+    if (song.g[G_MIDI] != 0 || ul_ext.dly_ev != 0) {
+        if (ul_ext.bbd_on) {
+            duell_bbd_block(cho_in, wet, n, cdepth, cinc, 0);
+        } else {
+            for (i = 0; i < n; i++) {
+                int32_t r;
+                uint32_t ri;
+                int32_t f, c0, c1;
+                cho_buf[fx.cho_w & (CHO_LEN - 1u)] = (int16_t)clamp(cho_in[i] >> 1, -32768, 32767);
+                fx.cho_ph += cinc;
+                r = (400 << 8) + ((osc_sine(fx.cho_ph) + 32768) * cdepth >> 8);
+                ri = (uint32_t)r >> 8;
+                f = r & 255;
+                c0 = cho_buf[(fx.cho_w - ri) & (CHO_LEN - 1u)];
+                c1 = cho_buf[(fx.cho_w - ri - 1u) & (CHO_LEN - 1u)];
+                wet[i] = (c0 + (((c1 - c0) * f) >> 8)) << 1;
+                fx.cho_w++;
+            }
         }
         qgd_block(dly_in, wet, n, dl, fb, col, dmix);
+    } else if (ul_ext.bbd_on) {
+        duell_bbd_block(cho_in, wet, n, cdepth, cinc, 0);
+        for (i = 0; i < n; i++) {
+            int32_t x = dly_buf[(fx.dly_w - dl) & (DLY_LEN - 1u)];
+            fx.dly_lp += mulq15(x - fx.dly_lp, col);
+            dly_buf[fx.dly_w & (DLY_LEN - 1u)] =
+                (int16_t)clamp((dly_in[i] >> 1) + mulq15(fx.dly_lp, fb), -32768, 32767);
+            fx.dly_w++;
+            wet[i] += mulq15(x << 1, dmix);
+        }
     } else
 #endif
     for (i = 0; i < n; i++) {
@@ -650,6 +673,10 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
     hl.side = 0;
 #if FELUCCA_UNLEASHED
     afb_ensure_defaults();
+    if (ul_ext.rev_locut) {
+        for (i = 0; i < n; i++)
+            pre_rev[i] = wet[i];
+    }
     if ((afb_cfg.on && afb_cfg.amt) || afb.active) {
         for (i = 0; i < n; i++)
             afb_pre[i] = wet[i];
@@ -679,6 +706,11 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
         }
         afb_process(wet, rev_side, afb_pre, n, had_side);
     }
+    if (ul_ext.rev_locut)
+        duell_rev_locut_apply(wet, hl.side ? rev_side : 0, pre_rev, n);
+    else
+        duell_rlc.lp_m = duell_rlc.lp_s = 0;
+    duell_fx_flush_apply(wet, hl.side ? rev_side : 0, duell_bbd.has_side ? duell_bbd.side : 0, n);
 #endif
 }
 
@@ -722,7 +754,7 @@ enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANG
        IT_JUNO, IT_EQ3, IT_WIDE, IT_COMP,
        IT_HRTH, IT_FLUX, IT_COMB, IT_SCRM, IT_NTCH, IT_APAN,
        IT_WARPS, IT_FREQS,
-       IT_PITCH, IT_PIT2, IT_PHAS6, IT_DELAY, IT_LOCMP, IT_N };
+       IT_PITCH, IT_PIT2, IT_PHAS6, IT_DELAY, IT_LOCMP, IT_VINYL, IT_N };
 #else
 enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANGER, IT_CHORUS, IT_N };
 #endif
@@ -1031,6 +1063,25 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
 #endif
     int32_t xmax = c > dl ? c : dl;
     xmax = 0x7FFFFFFF / ((xmax > r ? xmax : r) | 1);
+#if FELUCCA_UNLEASHED
+    {
+        uint32_t ti = (uint32_t)(t - trk) % NTRK;
+        int8_t tr = ul_ext.duell[ti].trim_off;
+        if (tr)
+            lvl = (lvl * duell_trim_q12(tr)) >> 12;
+        if (ul_ext.parts_duel) {
+            uint32_t on = parts_on_mask(), rk = 0, j;
+            if (parts_pop4(on) >= 2u && ((on >> ti) & 1u)) {
+                for (j = 0; j < ti; j++)
+                    if ((on >> j) & 1u) rk++;
+                if (rk & 1u) { glm = 0; grm = 4096; }
+                else { glm = 4096; grm = 0; }
+                gld = grd = 0;
+                c = dl = r = 0;
+            }
+        }
+    }
+#endif
     for (i = 0; i < n; i++)
         d[i] = (d[i] << 1) - b[i];                      /* left - right */
     track_dist(t, b, n);
@@ -1082,7 +1133,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
                                              250, 280, 300, 190, 260, 130,   /* PRISM ELEM RINGS MACRO BEADS HEX */
                                              175, 165, 210,                  /* SEM HADES ENSEMB */
                                              210, 290, 240, 280,             /* RODEO MARE FMX HYBRID */
-                                             240,                            /* P600 */
+                                             240, 210,                       /* P600, DWAVE */
 #endif
 };
 #endif
@@ -1124,10 +1175,13 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
     }
 #endif
     mod_begin(t);                                       /* the matrix's per-block values into t->p (mod.c) */
+#if FELUCCA_UNLEASHED
+    duell_macro_begin(t);
+#endif
     T_SPREAD(t) = t->p[P_SPRD] > 0 && (trk_vmode(t) == V_POLY || trk_vmode(t) == V_UNISON);   /* (SPREAD, mix_spread) */
 #if FELUCCA_UNLEASHED
     {
-        uint32_t res_slot = (ul_curve_pro && t->engine < 48u) ? ENG_RES_SLOT[t->engine] : 0xFFu;
+        uint32_t res_slot = (ul_curve_pro && t->engine < NELEM(ENG_RES_SLOT)) ? ENG_RES_SLOT[t->engine] : 0xFFu;
         int16_t res_saved = 0;
         if (res_slot < 8u) {
             res_saved = t->p[P_E0 + res_slot];
@@ -1153,6 +1207,7 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
 #if FELUCCA_UNLEASHED
         if (crv_tf[(uint32_t)(t - trk) % NTRK].mode && !crv_filt[(uint32_t)(t - trk) % NTRK])
             crv_tf_rest((uint32_t)(t - trk) % NTRK);
+        duell_macro_end(t);
 #endif
         if (MOD(t).on)
             mod_end(t);
@@ -1190,6 +1245,22 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
         int32_t lvl = ul_level_q12(t->p[P_LEVEL]), pan = t->p[P_PAN];
         int32_t gl = 4096 - (pan > 0 ? pan * 64 : 0), gr = 4096 + (pan < 0 ? pan * 64 : 0);
         int32_t c = ul_send_q15(t->p[P_CHOR]), d = ul_send_q15(t->p[P_DLY]), r = ul_send_q15(t->p[P_REV]), pk = t->peak;
+        {
+            uint32_t ti = (uint32_t)(t - trk) % NTRK;
+            int8_t tr = ul_ext.duell[ti].trim_off;
+            if (tr)
+                lvl = (lvl * duell_trim_q12(tr)) >> 12;
+            if (ul_ext.parts_duel) {
+                uint32_t on = parts_on_mask(), rk = 0, j;
+                if (parts_pop4(on) >= 2u && ((on >> ti) & 1u)) {
+                    for (j = 0; j < ti; j++)
+                        if ((on >> j) & 1u) rk++;
+                    if (rk & 1u) { gl = 0; gr = 4096; }
+                    else { gl = 4096; gr = 0; }
+                    c = d = r = 0;
+                }
+            }
+        }
 #else
         int32_t lvl = LEVEL_Q12[t->p[P_LEVEL] & 127], pan = t->p[P_PAN];
         int32_t gl = 4096 - (pan > 0 ? pan * 64 : 0), gr = 4096 + (pan < 0 ? pan * 64 : 0);
@@ -1254,6 +1325,9 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
     }
     if (pf.thr)
         perf_throw(t, b, SM(d), SM(v), n);              /* perform.c: REV / ECHO THROW (1.5.1), the sends towards full */
+#if FELUCCA_UNLEASHED
+    duell_macro_end(t);
+#endif
     if (MOD(t).on)
         mod_end(t);                                     /* the stored values back */
 }
@@ -1405,6 +1479,12 @@ static void mix_block(int32_t *out, uint32_t n)
             mix_r[i] -= qgd.side[i];
         }
     }
+    if (duell_bbd.has_side) {
+        for (i = 0; i < n; i++) {
+            mix_l[i] += duell_bbd.side[i];
+            mix_r[i] -= duell_bbd.side[i];
+        }
+    }
 #endif
     if (scope_mix)
         scope_take_mix(n);
@@ -1419,6 +1499,8 @@ static void mix_block(int32_t *out, uint32_t n)
             mix_l[i] = (((mix_l[i] + wet[i]) >> 2) * mg) >> 10;
             mix_r[i] = (((mix_r[i] + wet[i]) >> 2) * mg) >> 10;
         }
+        duell_bass_mono(mix_l, mix_r, n);
+        duell_warm_stage(mix_l, mix_r, n);
         lim_on = ul_master_comp_block(mix_l, mix_r, n);
         for (i = 0; i < n; i++) {
             int32_t l = mix_l[i], r = mix_r[i];
@@ -1437,6 +1519,21 @@ static void mix_block(int32_t *out, uint32_t n)
             } else {
                 master_out(&l, &r);
             }
+            out[2u * i] = l;
+            out[2u * i + 1u] = r;
+        }
+        return;
+    }
+    if (ul_ext.bass_mono || ul_ext.warm_amt || duell_aw.a) {
+        for (i = 0; i < n; i++) {
+            mix_l[i] = (((mix_l[i] + wet[i]) >> 2) * mg) >> 10;
+            mix_r[i] = (((mix_r[i] + wet[i]) >> 2) * mg) >> 10;
+        }
+        duell_bass_mono(mix_l, mix_r, n);
+        duell_warm_stage(mix_l, mix_r, n);
+        for (i = 0; i < n; i++) {
+            int32_t l = mix_l[i], r = mix_r[i];
+            master_out(&l, &r);
             out[2u * i] = l;
             out[2u * i + 1u] = r;
         }

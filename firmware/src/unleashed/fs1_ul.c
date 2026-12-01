@@ -37,30 +37,34 @@ enum {
     FS1_KIND_PAT  = 1,
     FS1_KIND_SONG = 2,
     FS1_KIND_P600 = 3,
-    FS1_KIND_N    = 4
+    FS1_KIND_WTAB = 4,
+    FS1_KIND_N    = 5
 };
 
 #define FS1_MAX_FILES 64u
 #define FS1_NAME_LEN  24u
-#define FS1_BUF_CAP   (40u * 1024u)
+#define FS1_BUF_CAP   (128u * 1024u)
 
 static const char *const FS1_DIRS[FS1_KIND_N] = {
     "/data/projects",
     "/data/patterns",
     "/data/songs",
-    "/data/p600"
+    "/data/p600",
+    "/data/wavetables"
 };
 static const char *const FS1_EXTS[FS1_KIND_N] = {
     ".f11",
     ".fpt",
     ".fsg",
-    ".syx"
+    ".syx",
+    ".wt"
 };
 static const char *const FS1_KIND_SHORT[FS1_KIND_N] = {
     "PROJ",
     "PAT",
     "SONG",
-    "P600"
+    "P600",
+    "WTAB"
 };
 
 #if defined(__wasm32__) && defined(FM1CORE_RFM1)
@@ -146,7 +150,17 @@ static void fs1_build_path(char *out, uint32_t cap, uint32_t kind, const char *n
     const char *ext = FS1_EXTS[kind % FS1_KIND_N];
     uint32_t i = 0, j = 0, dl = fs1_str_len(dir), nl = fs1_str_len(name), el = fs1_str_len(ext);
     int has_ext = nl >= el;
-    if (has_ext) {
+    if (kind == FS1_KIND_WTAB && nl >= 4u) {
+        char e0 = name[nl - 4], e1 = name[nl - 3], e2 = name[nl - 2], e3 = name[nl - 1];
+        if (e1 >= 'A' && e1 <= 'Z') e1 = (char)(e1 + 32);
+        if (e2 >= 'A' && e2 <= 'Z') e2 = (char)(e2 + 32);
+        if (e3 >= 'A' && e3 <= 'Z') e3 = (char)(e3 + 32);
+        if (e0 == '.' && e1 == 'w' && e2 == 'a' && e3 == 'v')
+            has_ext = 1;
+    }
+    if (has_ext && nl >= el && ext[2] != name[nl - 1]) {
+        /* keep explicit .wav extension for WTAB */
+    } else if (has_ext) {
         for (j = 0; j < el; j++) {
             char a = name[nl - el + j], b = ext[j];
             if (a >= 'A' && a <= 'Z') a = (char)(a + 32);
@@ -200,10 +214,10 @@ static void fs1_queue_boot_op(uint8_t op, uint32_t kind, const char *name)
 
 static int fs1_start_mkdir(uint32_t step)
 {
-    static const char *const DIRS[4] = {
-        "/data/projects", "/data/patterns", "/data/songs", "/data/p600"
+    static const char *const DIRS[5] = {
+        "/data/projects", "/data/patterns", "/data/songs", "/data/p600", "/data/wavetables"
     };
-    if (step >= 4u) {
+    if (step >= 5u) {
         uint8_t pop = fs1.pend_op, pk = fs1.pend_kind;
         fs1.job = FS1_JOB_NONE;
         fs1.ready = 1;
@@ -620,6 +634,18 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
                 ok = 1;
                 ui_message("P600 SYX LOADED");
             }
+        } else if (fs1.job_kind == FS1_KIND_WTAB) {
+            uint32_t slot = (TSEL->eng_req % NENGINES == ENGI_DWAVE && (uint32_t)TSEL->p[P_E0] >= DWV_NTF)
+                          ? ((uint32_t)TSEL->p[P_E0] - DWV_NTF) % DWV_NU : 0u;
+            const char *base = fs1.job_path, *q = fs1.job_path;
+            while (*q) { if (*q == '/') base = q + 1; q++; }
+            if (dwv_set_user_wt(slot, fs1.buf, bytes) || dwv_import_wav(slot, fs1.buf, bytes, base)) {
+                if (TSEL->eng_req % NENGINES != ENGI_DWAVE)
+                    set_engine(ENGI_DWAVE);
+                TSEL->p[P_E0] = (int16_t)(DWV_NTF + slot);
+                ok = 1;
+                ui_message("WAVETABLE LOADED");
+            }
         }
     }
     if (!ok)
@@ -630,7 +656,7 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
 
 static void fs1_auto_name(uint32_t kind, char *out, uint32_t cap)
 {
-    static const char *const PFX[FS1_KIND_N] = {"PROJ_", "PAT_", "SONG_", "P600_"};
+    static const char *const PFX[FS1_KIND_N] = {"PROJ_", "PAT_", "SONG_", "P600_", "WTAB_"};
     uint32_t n = fs1.count[kind % FS1_KIND_N] + 1u, i = 0;
     const char *p = PFX[kind % FS1_KIND_N];
     if (kind == FS1_KIND_PROJ && proj_name[0]) {
@@ -710,6 +736,16 @@ static int fs1_save_named(uint32_t kind, const char *name)
         bytes = fs1_pack_song(staging, sizeof staging);
     } else if (kind == FS1_KIND_P600 && fs1_p600_export_fn) {
         bytes = fs1_p600_export_fn(staging, sizeof staging);
+    } else if (kind == FS1_KIND_WTAB) {
+        uint32_t slot = (TSEL->eng_req % NENGINES == ENGI_DWAVE && (uint32_t)TSEL->p[P_E0] >= DWV_NTF)
+                      ? ((uint32_t)TSEL->p[P_E0] - DWV_NTF) % DWV_NU : 0u;
+        if (dwv_used & (1u << slot)) {
+            bytes = (uint32_t)sizeof(dwv_wt_obj_t);
+            if (bytes <= sizeof staging)
+                memcpy(staging, &dwv_utab[slot], bytes);
+            else
+                bytes = 0u;
+        }
     }
     if (!bytes) {
         ui_message(kind == FS1_KIND_P600 ? "P600 NOT LOADED" : "NOTHING TO SAVE");

@@ -1003,14 +1003,23 @@ static void keyboard_block(void)
                         key_on_trk(k, song.sel % NTRK, mn);
                 } else {
                     mask = parts_perf_mask(53 + (int32_t)k + 12 * song.octave);
-                    for (ti = 0; ti < NTRK; ti++) {
-                        uint32_t mn;
-                        if (!((mask >> ti) & 1u))
-                            continue;
-                        mn = kb_map(&trk[ti], k);
-                        if (mn == KB_SILENT)
-                            continue;
-                        key_on_trk(k, ti, mn);
+                    {
+                        uint32_t kmask = 0, saved_vel = kb_vel;
+                        for (ti = 0; ti < NTRK; ti++) {
+                            if (((mask >> ti) & 1u) && kb_map(&trk[ti], k) != KB_SILENT)
+                                kmask |= 1u << ti;
+                        }
+                        if (kmask) {
+                            for (ti = 0; ti < NTRK; ti++) {
+                                uint32_t mn;
+                                if (!((kmask >> ti) & 1u))
+                                    continue;
+                                mn = kb_map(&trk[ti], k);
+                                kb_vel = (uint8_t)duell_xfade_vel(kmask, ti, saved_vel);
+                                key_on_trk(k, ti, mn);
+                            }
+                            kb_vel = (uint8_t)saved_vel;
+                        }
                     }
                 }
                 if (!kb_tmask[k]) {

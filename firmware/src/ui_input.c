@@ -1101,6 +1101,10 @@ static void edit_param(uint32_t slot, int32_t steps)
         partsu_knob(pg->graph == GR_PARTS2, slot, steps);
         return;
     }
+    if (duell_ui_page(pg->graph)) {
+        duell_ui_knob(pg->graph, slot, steps);
+        return;
+    }
     if (part_off(song.sel) &&
         (pg->scope != SC_GLOBAL || (pg->graph == GR_BROWSE && slot < 3u))) {
         ui_message("PART OFF (PARTS 2)");
@@ -1237,9 +1241,13 @@ static void edit_param(uint32_t slot, int32_t steps)
         sgenu_knob(pg->graph == GR_GEN2, slot, steps);
         return;
     }
+    if (duell_inline_slot(pg, slot)) {
+        duell_inline_knob(pg, slot, steps);
+        return;
+    }
     if (pg->graph == GR_FILES) {
         if (slot == 0u) fs1_ui_move(steps);
-        else if (slot == 1u) fs1_ui_set_kind((fs1_ui_kind() + (steps > 0 ? 1u : 3u)) % 4u);
+        else if (slot == 1u) fs1_ui_set_kind((fs1_ui_kind() + (steps > 0 ? 1u : 4u)) % 5u);
         return;
     }
     if (pg->graph == GR_MORPH) {
@@ -2036,6 +2044,19 @@ static void ui_input(void)
         case B_PLAY:
             if (layer_play())                           /* (GLO held: RESTART) */
                 break;
+#if FELUCCA_UNLEASHED
+            {
+                static uint32_t play_last_ms;
+                if (play_last_ms && fm1_ms - play_last_ms <= 300u) {
+                    fx_flush_req = 1;
+                    transport_req = 2;
+                    play_last_ms = 0;
+                    ui_message("STOP ALL");
+                    break;
+                }
+                play_last_ms = fm1_ms ? fm1_ms : 1u;
+            }
+#endif
             if (song.playing || chain_busy() || seq_counting())   /* (a count-in: PLAY stops it) */
                 transport_req = 2;
             else if (!ui.home && cur_page()->graph == GR_SONG)
@@ -2203,6 +2224,8 @@ static void ui_input(void)
             || (pg->graph == GR_INS && pg->id[0] == P_IMIX && k == 3u)
             || pg->graph == GR_INS2 || (pg->graph == GR_INS2M && k == 0u)
             || pg->graph == GR_MORPH
+            || duell_ui_page(pg->graph)
+            || duell_inline_slot(pg, k)
 #endif
             ) {   /* (not an empty
                                                                                                           * column) */

@@ -48,7 +48,7 @@
 #if FELUCCA_UNLEASHED && !FELUCCA_ADPCM
 #error "FELUCCA_UNLEASHED needs FELUCCA_ADPCM (Unleashed engines start at index 15, after ADPCM)"
 #endif
-#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 34 : 0)
+#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 35 : 0)
 #define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + UNLEASHED_NENG)
 #define PRESET_INIT_SLOT 0xFFFEu
 #define ENGI_ADPCM   14u
@@ -86,6 +86,7 @@
 #define ENGI_FMX      46u
 #define ENGI_HYBRID   47u
 #define ENGI_P600     48u
+#define ENGI_DWAVE    49u
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */
 #define NENG_SHOWN (NENGINES - !FELUCCA_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
                                                 * in the display order of engines.c ENGINE_ORDER */
@@ -476,6 +477,15 @@ typedef struct {
 } ul_p6_cfg_t;
 
 typedef struct {
+    uint8_t sub_lvl, sub_wave, sub_oct, sub_harm;
+    uint8_t f2_type, f2_res, f2_drv, f2_route;
+    uint8_t f2_link, f2_ktrk, drift, cyc_mode;
+    uint8_t cyc_sync, rsv_b0, rsv_b1, rsv_b2;
+    int8_t  f2_cut_off, f2_blend, f2_env, trim_off;   /* offsets so 0 => def (cut=90, blend=0, env=0, trim=64) */
+    int8_t  cyc_rise_off, cyc_fall_off, cyc_curve, rsv_s;   /* offsets so 0 => def (rise=32, fall=48, curve=0) */
+} ul_duell_trk_t;
+
+typedef struct {
     ul_ins2_cfg_t ins2[NTRK];
     uint8_t cmem[NTRK][3];        /* CHORD MEM: 3 learned intervals (1..31 st, 0 = unused) */
     ul_p6_cfg_t p6[NTRK];         /* P600 per-track extended parameters */
@@ -483,9 +493,29 @@ typedef struct {
     uint8_t g3d;                  /* MENU > DISPLAY > 3D visualizer mode */
     uint8_t mknobs_off;           /* MENU > MIDI > MIDI KNOBS OFF */
     uint8_t rsv[7];
+    /* DUELL 1.5.1 Suite (v0.14): zero-initialized = 100% neutral/bypass */
+    ul_duell_trk_t duell[NTRK];
+    uint8_t bbd_on, bbd_hiss, rev_locut, warm_amt;
+    uint8_t bass_mono, duck_src, duck_ch, duck_note;
+    uint8_t dly_ev, lyr_xfade, parts_duel, mph_wild;
+    uint8_t mph_smart_flags, duell_rsv[3];
 } ul_proj_ext_t;
 
 static ul_proj_ext_t ul_ext;
+static volatile int8_t ul_mac_v[NTRK][5];     /* DUELL 5 transient macros (-100..+100: TIMBRE, ENV, FILTER, CHAR, MOTION) */
+static volatile int8_t ul_mac_block_mrph[NTRK];   /* matrix modulation offset for MORPH fader (per block) */
+static volatile int16_t ul_f2_mod_cut[NTRK], ul_f2_mod_res[NTRK];   /* matrix offsets for Twin Filter (MD_CUT2/RES2) */
+static volatile uint8_t fx_flush_req;         /* STOP ALL: smooth 25ms FX buffer flush request */
+static int32_t duell_cycle_value(track_t *t, voice_t *v);
+static void duell_cycle_start(track_t *t, voice_t *v);
+static void duell_chain_voice_start(track_t *t, voice_t *v);
+static void duell_duck_midi(uint32_t ch, uint32_t note);
+static inline void ul_duell_reset_macros(uint32_t ti)
+{
+    uint32_t k;
+    for (k = 0; k < 5u; k++)
+        ul_mac_v[ti % NTRK][k] = 0;
+}
 static volatile uint8_t ul_curve_pro = 1u;   /* MENU > AUDIO > CURVE: 1 = PRO (default), 0 = STOCK (bit-identical 1.8.4) */
 static volatile uint8_t ul_mknobs_off;       /* MENU > MIDI > MIDI KNOBS: 0 = ON (default), 1 = OFF */
 static int16_t panel_mknob[7];               /* CC16..19 -> KNOB 1..4 delta accumulator (panel.c) */

@@ -417,6 +417,12 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
         t->sp_alt ^= 1u;                                /* sounding voice keeps its side (no jump) */
     }                                                   /* sounding: the attack starts from the current level */
     e->note_on(t, v);
+#if FELUCCA_UNLEASHED
+    if (!sounding)
+        duell_chain_voice_start(t, v);
+    else
+        duell_cycle_start(t, v);
+#endif
     if (sounding && !e->sampled) {                     /* retrigger / steal: keep phases and filter */
         v->ph[0] = ph0;                                 /* states (resetting them clicks) */
         v->ph[1] = ph1;
@@ -715,24 +721,29 @@ static __attribute__((noinline)) void esync_coef(track_t *t)   /* (not inlined: 
     }
 }
 
+#if FELUCCA_UNLEASHED
+#include "unleashed/duell_chain.c"
+#endif
+
 /* one control tick (CTL samples) of the amplitude envelope; returns Q15 */
-static int32_t env_tick(track_t *t, voice_t *v)
+static int32_t env_tick(track_t *t, voice_t *v, int32_t ef)
 {
     const int16_t *p = t->p;
     int32_t sus = (int32_t)p[P_SUS] << 17;              /* Q24 */
+    (void)ef;
     switch (v->stage) {
     case 1:
-        v->env += (int32_t)T_ESYNC(t)[0];                  /* ATK's step (esync_coef: the table's, or ENV SYNC's) */
+        v->env += (int32_t)(ef == 4096 ? T_ESYNC(t)[0] : drift_scale_step(T_ESYNC(t)[0], (uint32_t)(8192 - ef)));
         if (v->env >= (1 << 24)) {
             v->env = 1 << 24;
             v->stage = 2;
         }
         break;
     case 2:
-        v->env += mulq16(sus - v->env, T_ESYNC(t)[1]);
+        v->env += mulq16(sus - v->env, ef == 4096 ? T_ESYNC(t)[1] : drift_scale_step(T_ESYNC(t)[1], (uint32_t)(8192 - ef)));
         break;
     case 3:
-        v->env -= mulq16(v->env, T_ESYNC(t)[2]);
+        v->env -= mulq16(v->env, ef == 4096 ? T_ESYNC(t)[2] : drift_scale_step(T_ESYNC(t)[2], (uint32_t)(8192 - ef)));
         if (v->env < (1 << 12)) {
             v->env = 0;
             v->stage = 0;
@@ -837,16 +848,30 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
     track_lfo_tick(t);
 #endif
     esync_coef(t);                                      /* this block's envelope steps for env_tick (ENV SYNC) */
+#if FELUCCA_UNLEASHED
+    if (ul_ext.duell[ti % NTRK].drift > 0)
+        drift_clk[ti % NTRK]++;
+#endif
     if (e->block)                                       /* the engine's per-part work (WHEEL: bars, rotor) */
         e->block(t);
     for (i = 0; i < NVOICE; i++) {
         voice_t *v = &t->v[i];
         vmod_t m;
         int32_t env, pitch;
+        int32_t dfine = 0, dcut = 0, def = 4096;
         if (!v->active)
             continue;
+#if FELUCCA_UNLEASHED
         {
-            env = env_tick(t, v);
+            const ul_duell_trk_t *d = &ul_ext.duell[ti % NTRK];
+            if (d->drift > 0)
+                duell_drift_voice(ti % NTRK, v, i, clamp(d->drift, 0, 127), &dfine, &dcut, &def);
+            if (cy_st[ti % NTRK][i])
+                duell_cycle_tick(t, v);
+        }
+#endif
+        {
+            env = env_tick(t, v, def);
             if (e->ownenv && v->active) {               /* the engine's envelopes (FM6): they end the voice */
                 if (e->done(t, v)) {
                     v->active = v->gate = 0;
@@ -884,16 +909,37 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
                 ;
         m.pitch16 = clamp(pitch, 0, 2047);
         m.inc = pitch_inc(m.pitch16);
-        m.fine = v->fine + tune_fine + bend_fine;
-        if (v->fine + tune_fine + bend_fine)             /* residual below 1/16 semitone */
-            m.inc += (uint32_t)((int32_t)(m.inc >> 12) * (v->fine + tune_fine + bend_fine));
-        m.cutoff = ((lfo * p[P_LD_FLT]) >> 7) + ((m.envq15 * p[P_ED_FLT]) >> 7);
+        m.fine = v->fine + tune_fine + bend_fine + dfine;
+        if (m.fine)                                      /* residual below 1/16 semitone */
+            m.inc += (uint32_t)((int32_t)(m.inc >> 12) * m.fine);
+        m.cutoff = ((lfo * p[P_LD_FLT]) >> 7) + ((m.envq15 * p[P_ED_FLT]) >> 7) + dcut;
         if (v->vel > 110)                               /* accent opens the filter with the env */
             m.cutoff += (m.envq15 * 24) >> 7;
         m.shape = (64 << 8) + ((lfo * p[P_LD_SHP]) >> 7) + ((m.envq15 * p[P_ED_SHP]) >> 7);
         if (MOD(t).on)                                  /* the modulation matrix (mod.c) */
-            mod_voice(t, v, &m, v->fine + tune_fine + bend_fine);
+            mod_voice(t, v, &m, m.fine);
+#if FELUCCA_UNLEASHED
+        {
+            const ul_duell_trk_t *d = &ul_ext.duell[ti % NTRK];
+            int32_t *vdst = T_SPREAD(t) > v->side ? SPREAD_BUF(t) : out;
+            if ((d->sub_lvl > 0 && !e->oneshot) || d->f2_type != F2_OFF) {
+                int32_t chain_tmp[CTL];
+                uint32_t ci;
+                memset(chain_tmp, 0, sizeof(int32_t) * n);
+                e->render(t, v, chain_tmp, n, &m);
+                if (d->sub_lvl > 0 && !e->oneshot)
+                    duell_sub_mix(t, v, chain_tmp, n, &m, e->ownenv);
+                if (d->f2_type != F2_OFF)
+                    duell_f2_block(t, v, chain_tmp, n, &m, dcut);
+                for (ci = 0; ci < n; ci++)
+                    vdst[ci] += chain_tmp[ci];
+            } else {
+                e->render(t, v, vdst, n, &m);
+            }
+        }
+#else
         e->render(t, v, T_SPREAD(t) > v->side ? SPREAD_BUF(t) : out, n, &m);   /* (SPREAD: the left ones) */
+#endif
         nr++;
     }
     if (T_SPREAD(t))

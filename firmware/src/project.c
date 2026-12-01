@@ -805,8 +805,13 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
         memcpy(q->name, n, proj_name_get(n, b + pos));
         pos += PROJ_NAME_LEN;
     }
-    if (pos + sizeof q->ext <= len - 4u)
-        memcpy(&q->ext, b + pos, sizeof q->ext);
+    {
+        uint32_t rem = len - 4u - pos;
+        if (rem) {
+            uint32_t cp = rem < (uint32_t)sizeof q->ext ? rem : (uint32_t)sizeof q->ext;
+            memcpy(&q->ext, b + pos, cp);
+        }
+    }
     q->sum = proj_sum(q);
     proj_drums_to_part(q);
     proj_phys(q);
@@ -1334,6 +1339,10 @@ static int project_restore_runtime(const project_t *input)
         }
     }
     song.sel = (uint8_t)(p->sel < NTRK ? p->sel : 0u);
+    for (k = 0; k < NTRK; k++)
+        ul_duell_reset_macros(k);
+    duell_mph_trk = 0;
+    duell_mph_pos = 0;
     fm1_irq_on();
     proj_name_get(proj_name, (const uint8_t *)p->name);
     proj_cur = PROJ_NO_SLOT;                            /* (project_load: its slot) */

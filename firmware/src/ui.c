@@ -1076,6 +1076,9 @@ static void load_end(track_t *t)
         load_mo = 0;
     }
     motion_rebase(t);
+#if FELUCCA_UNLEASHED
+    ul_duell_reset_macros(trk_index(t));
+#endif
     undo.after = track_sig(t);
     undo.keep = 1;
     undo.t_ms = fm1_ms;
@@ -1547,6 +1550,9 @@ static void clean_engine_of(track_t *t)
         t->p[P_M4DST] = MD_DEPTH;
         t->p[P_M4AMT] = 63;
     }
+    memset(&ul_ext.duell[trk_index(t)], 0, sizeof ul_ext.duell[0]);
+    if (duell_mph_trk == trk_index(t) + 1u)
+        duell_mph_trk = 0;
 #endif
     load_end(t);
 }
@@ -1632,12 +1638,18 @@ static void mph_set(uint32_t target, uint32_t pos)
         if (a == b)
             continue;
         d = track_desc(t, i);
-        if (mph_switch(i))
-            v = (int32_t)(pos < 20u + (i * 37u) % 61u ? a : b);
-        else
+        if (mph_switch(i)) {
+            uint32_t thr = ul_ext.mph_wild ? 50u : (20u + (i * 37u) % 61u);
+            v = (int32_t)(pos < thr ? a : b);
+        } else {
             v = a + (b - a) * (int32_t)pos / 100;
+        }
         t->p[i] = (int16_t)clamp(v, d->min, d->max);
     }
+    memcpy(duell_mph_a, mph_a, sizeof duell_mph_a);
+    memcpy(duell_mph_bp, mph_bp, sizeof duell_mph_bp);
+    duell_mph_trk = ui.mph_trk;
+    duell_mph_pos = ui.mph_pos;
     if (eng == ENGI_P600) {
         static const uint8_t F[5] = {P_E0, P_E0 + 2, P_FM2_REL, P_FM3_SUS, P_FM3_REL};
         p6m.t = 0;
@@ -1651,8 +1663,10 @@ static void mph_set(uint32_t target, uint32_t pos)
     } else {
         p6m.t = 0;
     }
-    if (!pos)
+    if (!pos) {
         ui.mph_trk = 0u;
+        duell_mph_trk = 0u;
+    }
 }
 static uint32_t mph_a_code(void)
 {
@@ -1684,12 +1698,39 @@ static void mph_label(char *t, uint32_t c)
     else
         fmt_int(t, (int32_t)c + 1);
 }
+static int32_t mph_smart_step(const track_t *t, uint32_t id, int32_t cur, int32_t orig, uint32_t amt, int wild)
+{
+    const param_desc_t *d = track_desc(t, id);
+    int32_t span = d->max - d->min, v = cur;
+    if (span <= 0)
+        return v;
+    if (mph_switch(id)) {
+        if (!wild)
+            return v;
+        if ((uint32_t)(mph_rng() % 384u) < amt)
+            v = d->min + (int32_t)(mph_rng() % (uint32_t)(span + 1));
+    } else {
+        int32_t r = span * (int32_t)amt / 381 + 1;
+        v += (int32_t)(mph_rng() % (uint32_t)(2 * r + 1)) - r;
+    }
+    v = clamp(v, d->min, d->max);
+    if (!wild) {
+        uint32_t eng = t->eng_req % NENGINES;
+        uint32_t cut_id = duell_eng_cut_id(eng);
+        if (id == P_ATK && v > (orig > 96 ? orig : 96)) v = orig > 96 ? orig : 96;
+        if (id == P_SUS && v < (orig < 24 ? orig : 24)) v = orig < 24 ? orig : 24;
+        if (id == P_DIST && v > orig + 40) v = orig + 40;
+        if ((id == P_CHOR || id == P_DLY || id == P_REV) && v > 114) v = orig > 114 ? orig : 114;
+        if (cut_id < P_COUNT && id == cut_id && v < (orig < 24 ? orig : 24)) v = orig < 24 ? orig : 24;
+    }
+    return v;
+}
 static void mph_mutate(void)
 {
     static const uint8_t GEN_MUT[] = {
         P_E0, P_E0 + 1, P_E0 + 2, P_E0 + 3, P_E0 + 4, P_E0 + 5, P_E0 + 6, P_E0 + 7,
         P_ATK, P_DEC, P_SUS, P_REL, P_ED_FLT, P_ED_PIT, P_ED_SHP,
-        P_LRATE, P_LD_PIT, P_LD_FLT, P_LD_SHP, P_LD_AMP
+        P_LRATE, P_LD_PIT, P_LD_FLT, P_LD_SHP, P_LD_AMP, P_DETUNE
     };
     static const uint8_t P6_MUT[] = {
         P_FM1_ATK, P_FM1_DEC, P_FM1_SUS, P_FM1_REL, P_FM2_ATK, P_FM2_DEC, P_FM2_SUS, P_FM2_REL,
@@ -1697,47 +1738,67 @@ static void mph_mutate(void)
     };
     track_t *t = TSEL;
     uint32_t k, eng = t->eng_req % NENGINES, amt = ui.mph_amt ? ui.mph_amt : 40u;
+    uint32_t ti = trk_index(t);
+    int wild = ul_ext.mph_wild != 0u;
+    int chained = (ui.mph_trk == song.sel + 1u && ui.mph_pos > 0u);
+    int16_t *dst = chained ? mph_bp : t->p;
+    const int16_t *ref = chained ? mph_a : t->p;
     ui.mph_amt = (uint8_t)amt;
-    load_begin(t, UNDO_SOUND);
+    if (!chained)
+        load_begin(t, UNDO_SOUND);
     for (k = 0; k < NELEM(GEN_MUT); k++) {
         uint32_t id = GEN_MUT[k];
-        const param_desc_t *d = track_desc(t, id);
-        int32_t span = d->max - d->min, v = t->p[id];
-        if (span <= 0)
-            continue;
-        if (mph_switch(id)) {
-            if ((uint32_t)(mph_rng() % 384u) < amt)
-                v = d->min + (int32_t)(mph_rng() % (uint32_t)(span + 1));
-        } else {
-            int32_t r = span * (int32_t)amt / 381 + 1;
-            v += (int32_t)(mph_rng() % (uint32_t)(2 * r + 1)) - r;
-        }
-        t->p[id] = (int16_t)clamp(v, d->min, d->max);
+        dst[id] = (int16_t)mph_smart_step(t, id, dst[id], ref[id], amt, wild);
+    }
+    for (k = 0; k < 4u; k++) {
+        uint32_t aid = P_M1AMT + 3u * k;
+        if (wild || ref[aid] != 0)
+            dst[aid] = (int16_t)mph_smart_step(t, aid, dst[aid], ref[aid], amt, wild);
     }
     if (eng == ENGI_P600) {
         for (k = 0; k < NELEM(P6_MUT); k++) {
             uint32_t id = P6_MUT[k];
-            const param_desc_t *d = track_desc(t, id);
-            int32_t span = d->max - d->min, v = t->p[id];
-            if (mph_switch(id)) {
-                if ((uint32_t)(mph_rng() % 384u) < amt)
-                    v = d->min + (int32_t)(mph_rng() % (uint32_t)(span + 1));
-            } else {
-                int32_t r = span * (int32_t)amt / 381 + 1;
-                v += (int32_t)(mph_rng() % (uint32_t)(2 * r + 1)) - r;
-            }
-            t->p[id] = (int16_t)clamp(v, d->min, d->max);
+            dst[id] = (int16_t)mph_smart_step(t, id, dst[id], ref[id], amt, wild);
         }
-        if (!t->p[P_E0] && !t->p[P_E0 + 2])
-            t->p[P_E0] = 1;
-        if (t->p[P_E0 + 4] < 24)
-            t->p[P_E0 + 4] = 24;
+        if (!dst[P_E0] && !dst[P_E0 + 2])
+            dst[P_E0] = 1;
+        if (dst[P_E0 + 4] < 24)
+            dst[P_E0 + 4] = 24;
+    }
+    {
+        ul_duell_trk_t *d = &ul_ext.duell[ti];
+        if (d->f2_type != F2_OFF) {
+            int32_t r = 127 * (int32_t)amt / 381 + 1;
+            int32_t c = duell_f2_cut_get(d) + (int32_t)(mph_rng() % (uint32_t)(2 * r + 1)) - r;
+            int32_t rs = (int32_t)d->f2_res + (int32_t)(mph_rng() % (uint32_t)(2 * r + 1)) - r;
+            if (!wild) { c = clamp(c, 24, 127); rs = clamp(rs, 0, 108); }
+            else { c = clamp(c, 0, 127); rs = clamp(rs, 0, 127); }
+            duell_f2_cut_set(d, c);
+            d->f2_res = (uint8_t)rs;
+        }
     }
     p6m.t = 0;
-    load_end(t);
-    ui.mph_pos = 0u;
-    ui.mph_trk = 0u;
-    ui_message("MUTATED");
+    if (chained) {
+        for (k = 0; k < P_COUNT; k++) {
+            const param_desc_t *pd = track_desc(t, k);
+            int32_t v;
+            if (param_kept(k) || (eng != ENGI_P600 && k >= P_FM1_ATK && k <= P_FM4_LEVEL))
+                continue;
+            if (mph_switch(k))
+                v = (int32_t)(ui.mph_pos < (wild ? 50u : (20u + (k * 37u) % 61u)) ? mph_a[k] : mph_bp[k]);
+            else
+                v = mph_a[k] + (mph_bp[k] - mph_a[k]) * (int32_t)ui.mph_pos / 100;
+            t->p[k] = (int16_t)clamp(v, pd->min, pd->max);
+        }
+        memcpy(duell_mph_bp, mph_bp, sizeof duell_mph_bp);
+        ui_message("ROLL CHAINED");
+    } else {
+        load_end(t);
+        ui.mph_pos = 0u;
+        ui.mph_trk = 0u;
+        duell_mph_trk = 0u;
+        ui_message(wild ? "MUTATED (WILD)" : "MUTATED (SMART)");
+    }
 }
 #endif
 

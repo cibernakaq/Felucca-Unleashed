@@ -265,21 +265,48 @@ static int ul_master_comp_block(int32_t *l, int32_t *r, uint32_t n)
     return ul_mlim.on;
 }
 
-/* Kick-triggered tempo-synced sidechain ducking (G_DRREV: 0..127) */
+/* Kick-triggered / MIDI Note / beat-PUMP tempo-synced sidechain ducking (G_DRREV: 0..127) */
 static uint8_t ul_duck_trig;
-static int32_t ul_duck_env;       /* 0..32768: 32768 at kick hit, decays to 0 over 1/8 note */
+static uint32_t ul_duck_pump_acc;
+static int32_t ul_duck_env;       /* 0..32768: 32768 at trigger, decays to 0 over 1/8 note */
 static int32_t ul_duck_gain = 32768;
 
-static void ul_duck_hit(void) { ul_duck_trig = 1; }
+static void ul_duck_hit(void)
+{
+    if (ul_ext.duck_src == 0u || ul_ext.duck_src == 2u)
+        ul_duck_trig = 1;
+}
+
+static void duell_duck_midi(uint32_t ch, uint32_t note)
+{
+    if (ul_ext.duck_src != 1u && ul_ext.duck_src != 2u)
+        return;
+    if (ul_ext.duck_ch && ul_ext.duck_ch != (uint8_t)((ch & 15u) + 1u))
+        return;
+    if (ul_ext.duck_note && ul_ext.duck_note != (uint8_t)((note & 127u) + 1u))
+        return;
+    ul_duck_trig = 1;
+}
 
 static void ul_duck_block(uint32_t n)
 {
     int32_t amt = clamp(song.g[G_DRREV], 0, 127);
     if (!amt) {
         ul_duck_trig = 0;
+        ul_duck_pump_acc = 0;
         ul_duck_env = 0;
         ul_duck_gain = 32768;
         return;
+    }
+    if (ul_ext.duck_src == 3u && song.playing) {
+        uint32_t q = beat_samples();
+        ul_duck_pump_acc += n;
+        if (ul_duck_pump_acc >= q) {
+            ul_duck_pump_acc -= q;
+            ul_duck_trig = 1;
+        }
+    } else if (!song.playing) {
+        ul_duck_pump_acc = 0;
     }
     if (ul_duck_trig) {
         ul_duck_trig = 0;

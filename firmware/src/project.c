@@ -135,6 +135,8 @@ typedef struct {
     char name[PROJ_NAME_LEN];                  /* the project's name: upper-case ASCII 32..126, 0-padded; "" = none */
 #if FELUCCA_UNLEASHED
     ul_proj_ext_t ext;
+    sk_step_ext_t sk_step[NTRK][NSTEP];
+    sk_song_snd_t sk_song_snd[CHAIN_ROWS][NTRK];
 #endif
     uint32_t sum;
 } project_t;
@@ -737,6 +739,88 @@ static int proj_pack(project_store_t *out, const project_t *q)
         pos += PROJ_NAME_LEN;
     }
     memcpy(b + pos, &q->ext, sizeof q->ext); pos += sizeof q->ext;
+#if FELUCCA_UNLEASHED
+    {
+        uint32_t sk_cnt = 0u, ss_cnt = 0u, r;
+        uint16_t max_u[NTRK];
+        for (t = 0; t < NTRK; t++) {
+            uint16_t u = 0;
+            for (i = NSTEP; i > 0u; i--)
+                if (!proj_step_is_empty(&q->t[t].step[i - 1u]) || q->sk_step[t][i - 1u]) { u = (uint16_t)i; break; }
+            max_u[t] = u;
+            for (i = 0; i < u; i++)
+                if (q->sk_step[t][i]) sk_cnt++;
+        }
+        for (r = 0; r < CHAIN_ROWS; r++)
+            for (t = 0; t < NTRK; t++)
+                if (q->sk_song_snd[r][t].on) ss_cnt++;
+        if (sk_cnt || ss_cnt) {
+            uint32_t ss_bytes = ss_cnt ? (2u + ss_cnt * 4u) : 0u;
+            uint32_t sparse_bytes = sk_cnt ? (2u + sk_cnt * 4u) : 0u;
+            uint32_t total_u = max_u[0] + max_u[1] + max_u[2] + max_u[3];
+            uint32_t dense_bytes = sk_cnt ? (8u + ((total_u + 1u) / 2u) * 3u) : 0u;
+            uint32_t rem_cap = (pos + 10u < cap) ? (cap - 8u - pos) : 0u;
+            uint16_t sk_flags = 0u;
+            uint32_t step_bytes = 0u;
+            if (sk_cnt) {
+                if (sparse_bytes + ss_bytes + 6u <= rem_cap) { sk_flags |= 1u; step_bytes = sparse_bytes; }
+                else if (dense_bytes + ss_bytes + 6u <= rem_cap) { sk_flags |= 2u; step_bytes = dense_bytes; }
+                else return 0;
+            }
+            if (ss_cnt && (step_bytes + ss_bytes + 6u <= rem_cap)) sk_flags |= 4u;
+            if (sk_flags) {
+                static const uint8_t SKIF_MAG[4] = {'S', 'K', 'I', 'F'};
+                memcpy(b + pos, SKIF_MAG, 4u); pos += 4u;
+                memcpy(b + pos, &sk_flags, 2u); pos += 2u;
+                if (sk_flags & 1u) {
+                    uint16_t sc = (uint16_t)sk_cnt;
+                    memcpy(b + pos, &sc, 2u); pos += 2u;
+                    for (t = 0; t < NTRK; t++)
+                        for (i = 0; i < max_u[t]; i++)
+                            if (q->sk_step[t][i]) {
+                                uint16_t idx = (uint16_t)((t << 10) | i);
+                                uint16_t val = q->sk_step[t][i];
+                                memcpy(b + pos, &idx, 2u); pos += 2u;
+                                memcpy(b + pos, &val, 2u); pos += 2u;
+                            }
+                } else if (sk_flags & 2u) {
+                    uint32_t acc = 0u, first = 1u;
+                    memcpy(b + pos, max_u, sizeof max_u); pos += sizeof max_u;
+                    for (t = 0; t < NTRK; t++) {
+                        for (i = 0; i < max_u[t]; i++) {
+                            uint32_t v12 = q->sk_step[t][i] & 0x0FFFu;
+                            if (first) { acc = v12; first = 0u; }
+                            else {
+                                uint32_t p24 = acc | (v12 << 12);
+                                b[pos++] = (uint8_t)(p24 & 0xFFu);
+                                b[pos++] = (uint8_t)((p24 >> 8) & 0xFFu);
+                                b[pos++] = (uint8_t)((p24 >> 16) & 0xFFu);
+                                first = 1u;
+                            }
+                        }
+                    }
+                    if (!first) {
+                        b[pos++] = (uint8_t)(acc & 0xFFu);
+                        b[pos++] = (uint8_t)((acc >> 8) & 0x0Fu);
+                        b[pos++] = 0u;
+                    }
+                }
+                if (sk_flags & 4u) {
+                    uint16_t ssc = (uint16_t)ss_cnt;
+                    memcpy(b + pos, &ssc, 2u); pos += 2u;
+                    for (r = 0; r < CHAIN_ROWS; r++)
+                        for (t = 0; t < NTRK; t++)
+                            if (q->sk_song_snd[r][t].on) {
+                                b[pos++] = (uint8_t)r;
+                                b[pos++] = (uint8_t)t;
+                                b[pos++] = q->sk_song_snd[r][t].engine;
+                                b[pos++] = q->sk_song_snd[r][t].preset;
+                            }
+                }
+            }
+        }
+    }
+#endif
     pos = (pos + 3u) & ~3u;
     {
         uint32_t sz = pos + 4u;
@@ -810,6 +894,59 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
         if (rem) {
             uint32_t cp = rem < (uint32_t)sizeof q->ext ? rem : (uint32_t)sizeof q->ext;
             memcpy(&q->ext, b + pos, cp);
+#if FELUCCA_UNLEASHED
+            if (rem >= (uint32_t)sizeof q->ext + 6u) {
+                uint32_t sp = pos + (uint32_t)sizeof q->ext;
+                uint32_t end = len - 4u;
+                if (b[sp] == 'S' && b[sp + 1] == 'K' && b[sp + 2] == 'I' && b[sp + 3] == 'F') {
+                    uint16_t sk_flags = 0u;
+                    sp += 4u;
+                    memcpy(&sk_flags, b + sp, 2u); sp += 2u;
+                    if ((sk_flags & 1u) && sp + 2u <= end) {
+                        uint16_t sc = 0u, k;
+                        memcpy(&sc, b + sp, 2u); sp += 2u;
+                        for (k = 0; k < sc && sp + 4u <= end; k++) {
+                            uint16_t idx = 0u, val = 0u;
+                            memcpy(&idx, b + sp, 2u); sp += 2u;
+                            memcpy(&val, b + sp, 2u); sp += 2u;
+                            uint32_t ti = idx >> 10, si = idx & 1023u;
+                            if (ti < NTRK && si < NSTEP) q->sk_step[ti][si] = val;
+                        }
+                    } else if ((sk_flags & 2u) && sp + 8u <= end) {
+                        uint16_t max_u[NTRK];
+                        uint32_t have = 0u, buf24 = 0u;
+                        memcpy(max_u, b + sp, 8u); sp += 8u;
+                        for (t = 0; t < NTRK; t++) {
+                            uint16_t u = max_u[t] <= NSTEP ? max_u[t] : (uint16_t)NSTEP;
+                            for (i = 0; i < u; i++) {
+                                if (!have) {
+                                    if (sp + 3u > end) break;
+                                    buf24 = (uint32_t)b[sp] | ((uint32_t)b[sp + 1] << 8) | ((uint32_t)b[sp + 2] << 16);
+                                    sp += 3u;
+                                    q->sk_step[t][i] = (uint16_t)(buf24 & 0x0FFFu);
+                                    have = 1u;
+                                } else {
+                                    q->sk_step[t][i] = (uint16_t)((buf24 >> 12) & 0x0FFFu);
+                                    have = 0u;
+                                }
+                            }
+                        }
+                    }
+                    if ((sk_flags & 4u) && sp + 2u <= end) {
+                        uint16_t ssc = 0u, k;
+                        memcpy(&ssc, b + sp, 2u); sp += 2u;
+                        for (k = 0; k < ssc && sp + 4u <= end; k++) {
+                            uint8_t r = b[sp++], ti = b[sp++], eng = b[sp++], pre = b[sp++];
+                            if (r < CHAIN_ROWS && ti < NTRK && eng < NENGINES) {
+                                q->sk_song_snd[r][ti].on = 1u;
+                                q->sk_song_snd[r][ti].engine = eng;
+                                q->sk_song_snd[r][ti].preset = pre;
+                            }
+                        }
+                    }
+                }
+            }
+#endif
         }
     }
     q->sum = proj_sum(q);
@@ -1107,6 +1244,8 @@ static void project_capture(project_t *p)
     memcpy(p->mch, song.mch, sizeof p->mch);
 #if FELUCCA_UNLEASHED
     p->ext = ul_ext;
+    memcpy(p->sk_step, sk_step, sizeof p->sk_step);
+    memcpy(p->sk_song_snd, sk_song_snd, sizeof p->sk_song_snd);
 #endif
     motion_unguard(f);
     memcpy(p->name, proj_name, str_len(proj_name));
@@ -1316,6 +1455,39 @@ static int project_restore_runtime(const project_t *input)
 #if FELUCCA_UNLEASHED
     ul_ext = p->ext;
     ul_ext_ins2_normalize();
+    memcpy(sk_step, p->sk_step, sizeof sk_step);
+    memcpy(sk_song_snd, p->sk_song_snd, sizeof sk_song_snd);
+    for (k = 0; k < NTRK; k++) {
+        ul_skiff_trk_t *sk = &ul_ext.sk[k];
+        if (sk->dir >= DIR_N) sk->dir = 0u;
+        if (sk->strum > 100u) sk->strum = 100u;
+        if (sk->strum_dir >= STRUM_N) sk->strum_dir = 0u;
+        if (sk->fol_src > NTRK) sk->fol_src = 0u;
+        if (sk->fol_map >= FOL_N) sk->fol_map = 0u;
+        if (sk->fol_root < -12) sk->fol_root = -12;
+        if (sk->fol_root > 12) sk->fol_root = 12;
+        if (sk->eg2_atk > 127u) sk->eg2_atk = 127u;
+        if (sk->eg2_dec > 127u) sk->eg2_dec = 127u;
+        if (sk->eg2_sus > 127u) sk->eg2_sus = 127u;
+        if (sk->eg2_rel > 127u) sk->eg2_rel = 127u;
+        if (sk->thr_ret >= THR_N) sk->thr_ret = 0u;
+        for (i = 0; i < 8u; i++) {
+            if (sk->dlane_pan[i] < -63) sk->dlane_pan[i] = -63;
+            if (sk->dlane_pan[i] > 63) sk->dlane_pan[i] = 63;
+            if (sk->dlane_tune[i] < -24) sk->dlane_tune[i] = -24;
+            if (sk->dlane_tune[i] > 24) sk->dlane_tune[i] = 24;
+            if (sk->dlane_decay[i] < -64) sk->dlane_decay[i] = -64;
+            if (sk->dlane_decay[i] > 63) sk->dlane_decay[i] = 63;
+        }
+        sk_nd_fired[k] = 0xFFFFu;
+        sk_seq_k[k] = sk_seq_tm[k] = 0u;
+        sk_seq_h2[k] = 0u;
+        sk_seq_rev[k] = 0u;
+        sk_thr_rel[k] = 0u;
+        for (i = 0; i < 4u; i++) sk_thr_off[k][i] = sk_thr_cur[k][i] = 0;
+    }
+    sk_thr_held = 0u;
+    for (i = 0; i < SK_STRUM_Q; i++) sk_strum_q[i].active = 0u;
 #endif
     midi_route = MIDI_ROUTE_AGAIN;                      /* (events_block: what the channels no longer hear let go) */
     for (k = 0; k < NTRK; k++) {

@@ -108,6 +108,9 @@ static const step_t *seq_steps(const track_t *t)
     return s < PROJ_SLOTS ? chain.source[s].step[k] : chain_silent;
 }
 static void motion_restore(track_t *t);
+#if FELUCCA_UNLEASHED
+static void preset_params(uint32_t eng, uint32_t pi, int16_t *p);
+#endif
 /* a section starts (chain_start, chain_tick: once a section, not per block; not inlined: off the audio ISR's loop) */
 static __attribute__((noinline)) void chain_apply(void)
 {
@@ -137,6 +140,25 @@ static __attribute__((noinline)) void chain_apply(void)
          * lane's last step before its first. (A note already sounding was released above.) */
         t->nd_late = t->nd_early = ND_NONE;
         t->nd_fired = 0;
+#if FELUCCA_UNLEASHED
+        sk_nd_fired[i] = 0xFFFFu;
+        sk_seq_rev[i] = 0u;
+        sk_seq_k[i] = sk_seq_tm[i] = 0u;
+        sk_seq_h2[i] = 0u;
+        if (ul_ext.sk[i].dir == DIR_REV)
+            t->seq_idx = 0u;
+        if (ul_ext.sk_song_snd_on && sk_song_snd[chain.row][i].on && sk_song_snd[chain.row][i].engine < NENGINES) {
+            const sk_song_snd_t *ss = &sk_song_snd[chain.row][i];
+            int16_t keep_tm[4];
+            int16_t keep_q = t->p[P_SQNT];
+            memcpy(keep_tm, &t->p[P_SLEN], sizeof keep_tm);
+            t->eng_req = ss->engine;
+            t->preset = ENGINES[ss->engine]->npresets ? (uint8_t)(ss->preset % ENGINES[ss->engine]->npresets) : 0u;
+            preset_params(ss->engine, t->preset, t->p);
+            memcpy(&t->p[P_SLEN], keep_tm, sizeof keep_tm);
+            t->p[P_SQNT] = keep_q;
+        }
+#endif
     }
 }
 static void chain_start(void)

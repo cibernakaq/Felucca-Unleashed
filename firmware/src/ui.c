@@ -481,6 +481,9 @@ static int page_visible(uint32_t i)
     if (PAGES[i].graph >= GR_FMOP && PAGES[i].graph <= GR_FMENV)
         return TSEL->eng_req % NENGINES == ENGI_FM6;
 #if FELUCCA_UNLEASHED
+    if (PAGES[i].graph == GR_SK_LANE)
+        return TSEL->eng_req % NENGINES == ENGI_DRUM || TSEL->eng_req % NENGINES == ENGI_DRUMX ||
+               TSEL->eng_req % NENGINES == ENGI_HEX;
     if (PAGES[i].graph >= GR_P5OSC && PAGES[i].graph <= GR_P5MOD)
         return TSEL->eng_req % NENGINES == ENGI_P5;
 #endif

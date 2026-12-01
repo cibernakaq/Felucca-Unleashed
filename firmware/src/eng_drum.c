@@ -50,13 +50,14 @@ enum {
     DK_X909 = DK_UL0 + DUL_X909,                         /* 46: X0X TR-909 */
     DK_X808 = DK_UL0 + DUL_X808,                         /* 47: X0X TR-808 */
     DK_XSTYLE0 = DK_UL0 + DUL_XSTYLE0,                   /* 48..55: 8 X0X style kits */
-    DK_COUNT = DK_UL0 + DUL_NKITS,                       /* 56 kits total */
+    DK_USR = DK_UL0 + DUL_NKITS,                         /* 56: KIT USR (configurable per-lane role) */
+    DK_COUNT = DK_USR + 1,                               /* 57 kits total */
 };
 static const uint8_t DK_PLAYS[DK_COUNT] = {
     DK_STD, DK_66, DK_10, DK_77, DK_80, DK_10, DK_66, DK_55, DK_77, DK_DEEP, DK_TIGHT, DK_PERC,
     12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
     28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43,
-    44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55,
+    44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56,
 };
 #else
 enum { DK_STD, DK_HAND, DK_CYM, DK_HCYM, DK_80, DK_10, DK_66, DK_55, DK_77, DK_DEEP, DK_TIGHT, DK_PERC, DK_COUNT };   /* (stored values) */
@@ -105,7 +106,7 @@ static const char *const N_DRUM_KIT[] = {
     DS_KIT_NAME_LIST,
     "KAWA", "PLAITS", "X909", "X808",
     "X9 TECH", "X9 HOUS", "X9 UKG", "X9 ACID",
-    "X8 TRAP", "X8 BOOM", "X8 ELEC", "X8 MIAM",
+    "X8 TRAP", "X8 BOOM", "X8 ELEC", "X8 MIAM", "USR",
 #endif
 };
 static const char *const N_DRUM_KICK[] = {"PUNCH", "ROUND"};
@@ -129,8 +130,17 @@ static uint32_t drum_gm(const int16_t *p, uint32_t note, int32_t *st)
     uint32_t n = note >= 35u && note <= 81u ? note : 36u + (note + 120u - 36u) % 12u, t = (uint32_t)DRUM_GM[n - 35u][0];
     uint32_t kit = drum_kit_plays(p[P_E0]);           /* STD, the model kits */
     *st = DRUM_GM[n - 35u][1];
+#if FELUCCA_UNLEASHED
+    if (kit == DK_USR) {
+        uint8_t r = ul_ext.sk_usr_kit[DV_TYPE_LANE[t]];
+        return (r > 0u && r <= DVT_COUNT) ? (uint32_t)(r - 1u) : t;
+    }
+    if (kit >= DK_80 && kit < DK_UL0)
+        return DV_KTYPE(kit - DK_80 + 1u, DV_TYPE_LANE[t]);
+#else
     if (kit >= DK_80)
         return DV_KTYPE(kit - DK_80 + 1u, DV_TYPE_LANE[t]);
+#endif
     return t == DVT_PUNCH && p[P_E6] > 0 ? DVT_ROUND : t;
 }
 
@@ -283,15 +293,18 @@ static void drum_note_on(track_t *t, voice_t *v)
         L->owner = 0;
     L = &K[lane];
 #if FELUCCA_UNLEASHED
-    if (kit >= DK_UL0 && U) {
+    if (kit >= DK_UL0 && kit < DK_USR && U) {
         uint32_t gmn = v->note >= 35u && v->note <= 81u ? v->note : 36u + (v->note + 120u - 36u) % 12u;
         uint32_t acc_v = (uint32_t)clamp((int32_t)v->vel + (((int32_t)t->p[P_E5] - 100) * (int32_t)v->vel) / 128, 1, 127);
+        uint32_t ti = (uint32_t)(t - trk) % NPART;
+        if (U[lane].alive) sk_dv_dc[ti][lane] = sk_dv_last[ti][lane];
         L->owner = (uint8_t)(i + 1u);
         L->v.live = L->v.trig = 0;
         v->s[0] = (int32_t)lane;
         v->env_out = v->vel * 258;
         v->env = 1 << 24;
-        drum_ul_note_on(&U[lane], kit - DK_UL0, gmn, acc_v, t->p);
+        drum_ul_note_on(&U[lane], kit - DK_UL0, gmn, acc_v, t->p,
+                        ul_ext.sk[ti].dlane_tune[lane], ul_ext.sk[ti].dlane_decay[lane]);
         if (lane == DV_HATC) {
             drum_ul_choke(&U[DV_HATO]);
             if (K[DV_HATO].v.live)
@@ -315,6 +328,12 @@ static void drum_note_on(track_t *t, voice_t *v)
     v->env = 1 << 24;                                    /* the ADSR held at full from here, not from drum_amp:
                                                           * a key-off before the first block (zero-length MIDI
                                                           * notes) would end a fresh voice at env 0 in env_tick */
+#if FELUCCA_UNLEASHED
+    if (L->v.live) {
+        uint32_t ti = (uint32_t)(t - trk) % NPART;
+        sk_dv_dc[ti][lane] = sk_dv_last[ti][lane];
+    }
+#endif
     dv_trigger(&L->v);
     if (lane == DV_HATC && K[DV_HATO].v.live)            /* a closed hat chokes the open one */
         dv_choke(&K[DV_HATO].v);
@@ -386,11 +405,23 @@ static void drum_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     {
         r = L->role;
         dv_default(&k, r);                                   /* the knobs move every lane from its design (64) */
+#if FELUCCA_UNLEASHED
+        {
+            uint32_t ln = (uint32_t)v->s[0] & (DV_NLANE - 1u);
+            uint32_t ti = (uint32_t)(t - trk) % NPART;
+            k.decay = (uint8_t)clamp(k.decay + p[P_E3] - 64 + ul_ext.sk[ti].dlane_decay[ln], 0, 127);
+            k.tone = (uint8_t)clamp(k.tone + p[P_E2] - 64, 0, 127);
+            k.extra = (uint8_t)clamp(k.extra + p[P_E4] - 64, 0, 127);
+            k.accent = (uint8_t)clamp(acc >> 9, 0, 127);
+            k.tune = (int16_t)(L->st * 16 + (p[P_E1] - 64) * 3 + ul_ext.sk[ti].dlane_tune[ln] * 16);
+        }
+#else
         k.decay = (uint8_t)clamp(k.decay + p[P_E3] - 64, 0, 127);
         k.tone = (uint8_t)clamp(k.tone + p[P_E2] - 64, 0, 127);
         k.extra = (uint8_t)clamp(k.extra + p[P_E4] - 64, 0, 127);
         k.accent = (uint8_t)clamp(acc >> 9, 0, 127);         /* (Q16 -> 0..127) */
         k.tune = (int16_t)(L->st * 16 + (p[P_E1] - 64) * 3);   /* +-12 semitones */
+#endif
         if (((const uint32_t *)&k)[0] != ((const uint32_t *)&L->key)[0] ||
             ((const uint32_t *)&k)[1] != ((const uint32_t *)&L->key)[1]) {
             dv_setup(&L->c, &k);                             /* (a parameter moved) */
@@ -408,12 +439,35 @@ static void drum_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         g = 4096 + drv * 3 * 4096 / 127;
         mk = (int32_t)((19661u << 15) / (uint32_t)softclip((19661 * g) >> 12));
     }
+#if FELUCCA_UNLEASHED
+    {
+        uint32_t ln = (uint32_t)v->s[0] & (DV_NLANE - 1u);
+        uint32_t ti = (uint32_t)(t - trk) % NPART;
+        int32_t lpan = ul_ext.sk[ti].dlane_pan[ln];
+        int32_t dc = sk_dv_dc[ti][ln];
+        if (lpan) sk_dpan_on[ti] = 1u;
+        for (i = 0; i < n; i++) {
+            int32_t s = y[i];
+            if (g) s = (softclip((s * g) >> 12) * mk) >> 15;
+            if (dc) {
+                s += dc;
+                dc -= dc >> 5;
+            }
+            int32_t vo = voice_amp(soft_knee(s + (s >> 2), 24000), m, i) << 1;
+            out[i] += vo;
+            if (lpan) sk_dpan_side[ti][i] += (vo * lpan) / 64;
+            sk_dv_last[ti][ln] = s;
+        }
+        sk_dv_dc[ti][ln] = (dc > 8 || dc < -8) ? dc : 0;
+    }
+#else
     for (i = 0; i < n; i++) {                            /* x1.25 and the knee below, in 32 bits */
         int32_t s = y[i];
         if (g)
             s = (softclip((s * g) >> 12) * mk) >> 15;
         out[i] += voice_amp(soft_knee(s + (s >> 2), 24000), m, i) << 1;
     }
+#endif
 }
 
 /* the GM drum map, the first C (key 7) is the kick (C2, 36) */

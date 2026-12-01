@@ -499,6 +499,29 @@ typedef struct {
     uint8_t rsv[2];
 } ul_fumi_trk_t;
 
+enum { DIR_FWD, DIR_REV, DIR_PING, DIR_RAND, DIR_N };
+enum { STRUM_DOWN, STRUM_UP, STRUM_ALT, STRUM_N };
+enum { FOL_KEY, FOL_SCALE, FOL_FIT, FOL_N };
+enum { THR_SNAP, THR_1BEAT, THR_4BEAT, THR_N };
+
+typedef struct {
+    uint8_t dir;             /* 0=FWD, 1=REV, 2=PING, 3=RAND */
+    uint8_t strum;           /* 0..100 ms CHORD STRUM */
+    uint8_t strum_dir;       /* 0=DOWN, 1=UP, 2=ALT */
+    uint8_t fol_src;         /* 0=OFF, 1..NTRK = follow track */
+    uint8_t fol_map;         /* 0=KEY, 1=SCALE, 2=FIT */
+    int8_t  fol_root;        /* -12..+12 transpose offset */
+    uint8_t eg2_atk;         /* ENV 2 ADSR (0..127) */
+    uint8_t eg2_dec;
+    uint8_t eg2_sus;
+    uint8_t eg2_rel;
+    int8_t  dlane_pan[8];    /* DRUM / DRUM-X LANE MIX Pan (-63..+63) */
+    int8_t  dlane_tune[8];   /* DRUM / DRUM-X LANE MIX Tune (-24..+24 st) */
+    int8_t  dlane_decay[8];  /* DRUM / DRUM-X LANE MIX Decay (-64..+63) */
+    uint8_t thr_ret;         /* THROW return: 0=SNAP, 1=1BEAT, 2=4BEAT */
+    uint8_t sk_rsv;
+} ul_skiff_trk_t;
+
 typedef struct {
     ul_ins2_cfg_t ins2[NTRK];
     uint8_t cmem[NTRK][3];        /* CHORD MEM: 3 learned intervals (1..31 st, 0 = unused) */
@@ -520,6 +543,12 @@ typedef struct {
     int8_t  fumi_a4_off;          /* 0 => 440 Hz (-10..+5 => 430..445 Hz) */
     uint8_t fumi_rsv;
     int8_t  fumi_user_cents[12];  /* USER temperament offsets per degree (-50..+50 cents) */
+    /* Skiff Suite (v0.16): zero-initialized = 100% neutral/bypass */
+    ul_skiff_trk_t sk[NTRK];      /* 144 B */
+    uint8_t sk_rec_feel;          /* 0 = OFF, 1 = ON (capture live 1/64 micro-timing) */
+    uint8_t sk_usr_kit[8];        /* KIT USR DVT_* role per lane 0..7 (0 = default) */
+    uint8_t sk_song_snd_on;       /* SONG per-section preset override active */
+    uint8_t sk_g_rsv[5];
 } ul_proj_ext_t;
 
 static ul_proj_ext_t ul_ext;
@@ -543,6 +572,7 @@ static int16_t panel_mknob[7];               /* CC16..19 -> KNOB 1..4 delta accu
 #include "unleashed/curves_ul.h"
 #include "unleashed/parts_ul.c"
 #include "unleashed/fumi_suite.c"
+#include "unleashed/skiff_state.h"
 #endif
 
 /* SWING of a track's step clock: the track's own plus the global one, at most 100 (#31). The sequencer

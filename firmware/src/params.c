@@ -119,7 +119,7 @@ static const char *const N_IRATE[] = {"689", "919", "1.1k", "1.4k", "1.8k", "2.2
  * (1.5.6, #213: at the note) after DEPTH */
 static const char *const N_MSRC[] = {"OFF", "LFO", "ENV", "VEL", "KEY", "RAND", "MODW", "AT", "EXPR", "S&H", "SLEW"
 #if FELUCCA_UNLEASHED
-                                     , "LFO2", "S&H2", "SLEW2", "CYCLE"
+                                     , "LFO2", "S&H2", "SLEW2", "CYCLE", "ENV2"
 #endif
 };
 static const char *const N_MDST[] = {"OFF", "PITCH", "CUT", "SHP", "AMP", "PAN", "DIST", "CHO", "DLY", "REV", "RATE",
@@ -654,7 +654,9 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_FILES, GR_INS2, GR_INS2M, GR_MORPH,
        GR_SUB, GR_TWIN1, GR_TWIN2, GR_VOICE4, GR_CYC1, GR_CYC2,
        GR_DLY3, GR_MAS2, GR_MAC1, GR_MAC2,
-       GR_FUMI_TUN, GR_FUMI_MIC, GR_FUMI_ART, GR_FUMI_BND, GR_FUMI_ARP };   /* (Lote 14..18 + Fantasy + DUELL + FuMi-1) */
+       GR_FUMI_TUN, GR_FUMI_MIC, GR_FUMI_ART, GR_FUMI_BND, GR_FUMI_ARP,
+       GR_SK_NOTES, GR_SK_FEEL, GR_SK_TAKE, GR_SK_LANE, GR_SK_ENV2,
+       GR_SK_STRUM, GR_SK_FOL, GR_SK_SONG, GR_SK_OPS }; /* (+ Skiff v0.16) */
 
 typedef struct {
     const char *title;
@@ -670,6 +672,7 @@ static const page_t PAGES[] = {
 #if FELUCCA_UNLEASHED
     {"CYCLE", FAM_ENV, SC_TRACK, GR_CYC1, {0xFF, 0xFF, 0xFF, 0xFF}},        /* DUELL Per-Voice Cycle Env */
     {"CYCLE 2", FAM_ENV, SC_TRACK, GR_CYC2, {0xFF, 0xFF, 0xFF, 0xFF}},      /* DUELL Cycle Env Sync */
+    {"ENV 2", FAM_ENV, SC_TRACK, GR_SK_ENV2, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Skiff ENV 2 ADSR -> MOD MS_ENV2 */
 #endif
     {"LFO", FAM_LFO, SC_TRACK, GR_LFO, {P_LRATE, P_LWAVE, P_LPHASE, P_LFADE}},
     {"LFO 2", FAM_LFO, SC_TRACK, GR_LFO, {P_LSYNC, P_LTRIG, P_LPOL, 0xFF}},   /* 1.2: SYNC TRIG POL */
@@ -705,6 +708,8 @@ static const page_t PAGES[] = {
     {"EXT", FAM_SCL, SC_TRACK, GR_CEXT, {0xFF, 0xFF, 0xFF, 0xFF}},           /* Live CHORD EXT detector (chord_ext_crv.c) */
     {"TUNING", FAM_SCL, SC_TRACK, GR_FUMI_TUN, {0xFF, 0xFF, 0xFF, 0xFF}},    /* FuMi-1 Temperament, Depth, A4, Fine */
     {"MICRO", FAM_SCL, SC_TRACK, GR_FUMI_MIC, {0xFF, 0xFF, 0xFF, 0xFF}},     /* FuMi-1 Per-Degree +-50ct Microtuning */
+    {"STRUM", FAM_SCL, SC_TRACK, GR_SK_STRUM, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Skiff CHORD STRUM, REC FEEL, THROW */
+    {"FOLLOW", FAM_SCL, SC_TRACK, GR_SK_FOL, {0xFF, 0xFF, 0xFF, 0xFF}},      /* Skiff CHORD FOLLOW */
 #else
     {"CHORD", FAM_SCL, SC_TRACK, GR_CHORD, {P_CHRD, P_VOIC, 0xFF, 0xFF}},   /* SCL again: the chord keys (chord.c) */
 #endif
@@ -726,10 +731,16 @@ static const page_t PAGES[] = {
     {"FILTER", FAM_EDIT, SC_TRACK, GR_NONE, {P_FTYPE, P_E4, P_E5, P_E7}},   /* ANALOG only (1.5, #104): TYPE CUT RES KTR */
     {"LANES", FAM_EDIT, SC_TRACK, GR_NONE, {P_LN0, P_LN1, P_LN2, P_LN3}},   /* DRUM only: the lane levels */
     {"LANES 2", FAM_EDIT, SC_TRACK, GR_NONE, {P_LN4, P_LN5, P_LN6, P_LN7}},
+#if FELUCCA_UNLEASHED
+    {"LANE MIX", FAM_EDIT, SC_TRACK, GR_SK_LANE, {0xFF, 0xFF, 0xFF, 0xFF}}, /* Skiff DRUM / DRUM-X PAN TUNE DECAY */
+#endif
     {"SLICES", FAM_EDIT, SC_TRACK, GR_SLICES, {0xFF, 0xFF, 0xFF, 0xFF}},   /* SLICE only: the slices by hand (ui_slice.c) */
     {"OPERATOR", FAM_EDIT, SC_TRACK, GR_FMOP, {0xFF, 0xFF, 0xFF, 0xFF}},    /* FM6 only: KNOB 1 the operator, then its */
     {"OP ENV", FAM_EDIT, SC_TRACK, GR_FMENV, {0xFF, 0xFF, 0xFF, 0xFF}},     /* bytes of the track's patch (ui_fm6op.c): */
     {"OPERATOR 2", FAM_EDIT, SC_TRACK, GR_FMOP2, {0xFF, 0xFF, 0xFF, 0xFF}}, /* CRS FINE LEVEL / STG RATE LEVEL / MODE DTUN VEL */
+#if FELUCCA_UNLEASHED
+    {"ALL OPS", FAM_EDIT, SC_TRACK, GR_SK_OPS, {0xFF, 0xFF, 0xFF, 0xFF}, ENGI_FM6 + 1u}, /* Skiff FM6 All-Ops overview */
+#endif
 #if FELUCCA_UNLEASHED
     {"P5 OSC", FAM_EDIT, SC_TRACK, GR_P5OSC, {0xFF, 0xFF, 0xFF, 0xFF}},     /* P5 REV4 deep-edit pages (ui_p5.c) */
     {"P5 FLT", FAM_EDIT, SC_TRACK, GR_P5FLT, {0xFF, 0xFF, 0xFF, 0xFF}},
@@ -754,6 +765,9 @@ static const page_t PAGES[] = {
 #endif
     /* 1.2 (Discussion #153): a family's pages go round in this order, a tap of its button each (ui.c open_family) */
     {"SONG", FAM_GLO, SC_GLOBAL, GR_SONG, {0xFF, 0xFF, 0xFF, 0xFF}},        /* GLO's only page (1.2; up to 1.1.5 SEQ's) */
+#if FELUCCA_UNLEASHED
+    {"SONG SND", FAM_GLO, SC_GLOBAL, GR_SK_SONG, {0xFF, 0xFF, 0xFF, 0xFF}}, /* Skiff per-section preset overrides */
+#endif
     /* SAVE's taps (1.5, #173): USER (SAVE from another page: the quick save, SAVE OCT+ OCT+), PRESETS (the engines and
      * sounds one tap on; up to 1.4.1 the last), PHRASES, PROJECT, TOOLS */
     {"USER", FAM_SAVE, SC_GLOBAL, GR_USER, {0xFF, 0xFF, 0xFF, 0xFF}},       /* user presets: SLOT LOAD ERASE SAVE */
@@ -782,6 +796,9 @@ static const page_t PAGES[] = {
     {"GEN", FAM_SEQ, SC_TRACK, GR_GEN, {0xFF, 0xFF, 0xFF, 0xFF}},            /* GRIDS / MARBL / TB3PO / HARM (ui_gen.c) */
     {"GEN 2", FAM_SEQ, SC_TRACK, GR_GEN2, {0xFF, 0xFF, 0xFF, 0xFF}},         /* CHAOS/STEPS/SLIDE/OCT + APPLY GO */
     {"CAPTURE", FAM_SEQ, SC_TRACK, GR_CAP, {0xFF, 0xFF, 0xFF, 0xFF}},        /* Retrospective MIDI looper (capture_crv.c) */
+    {"NOTES", FAM_SEQ, SC_TRACK, GR_SK_NOTES, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Skiff 512-step Note/Span/Tie editor */
+    {"FEEL", FAM_SEQ, SC_TRACK, GR_SK_FEEL, {0xFF, 0xFF, 0xFF, 0xFF}},       /* Skiff 16-tile Nudge64/Vel/Flam/Dir */
+    {"TAKE", FAM_SEQ, SC_TRACK, GR_SK_TAKE, {0xFF, 0xFF, 0xFF, 0xFF}},       /* Skiff FREE TAKE BPM & commit */
 #endif
     /* HOME's pages (1.2): HOME tapped on HOME the MIXER (up to 1.1.5 GLO's; LEVEL PAN REV MUTE), again CLOCK (up to 1.1.5
      * GLO > GLOBAL; its TUNE is MENU > AUDIO's now), again HOME (ui.c home_tap) */

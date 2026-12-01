@@ -55,7 +55,23 @@ PALETTES = [
     # 1.0.2: black and white (the derived tokens are set, not blended: bw()); the old MONO is GREY (id 0)
     # 1.8: its primary and secondary GREY's red and blue (were white)
     ("MONO",   (0, 0, 0),       (255, 255, 255), (255, 255, 255), RED,       (72, 140, 255)),
+    # v0.16 (Skiff Suite): appended only so indices 0..9 stay fixed
+    ("SKIFF",  (12, 14, 18),    (232, 236, 242), (255, 255, 255), RED,       (72, 204, 248)),
+    ("CRYPT",  (10, 7, 5),      (242, 176, 48),  (236, 214, 172), RED,       (255, 222, 120)),
+    ("NEON",   (12, 4, 26),     (255, 96, 196),  (244, 236, 255), RED,       (48, 224, 255)),
+    ("QUARK",  (3, 7, 12),      (79, 209, 255),  (216, 243, 255), RED,       (255, 224, 102)),
 ]
+UI_NTRK = 4
+TRACK_COLORS = {
+    "GREY":   [(220, 220, 220), (176, 176, 176), (136, 136, 136), (255, 255, 255)],
+    "PAPER":  [(176, 36, 20),   (10, 108, 98),   (146, 82, 0),    (86, 44, 156)],
+    "MONO":   [(255, 255, 255), (255, 255, 255), (255, 255, 255), (255, 255, 255)],
+    "SKIFF":  [(255, 90, 54),   (34, 195, 180),  (255, 191, 0),   (149, 128, 255)],
+    "CRYPT":  [(236, 110, 50),  (242, 182, 60),  (222, 206, 166), (232, 88, 66)],
+    "NEON":   [(255, 64, 176),  (48, 224, 255),  (255, 222, 90),  (255, 128, 56)],
+    "QUARK":  [(255, 84, 96),   (70, 220, 130),  (90, 140, 255),  (60, 220, 240)],
+}
+DEFAULT_TRACKS = [(255, 96, 64), (48, 206, 192), (255, 196, 44), (156, 132, 255)]
 BW = "MONO"
 BW_GREY = (82, 82, 82)             # MONO's one mid grey (RGB565 10/20/10): DIM LINE RAISE LANE
 # the 20 palettes of the earlier firmware (index order) -> the new palette
@@ -194,9 +210,20 @@ def main():
         for p in PALETTES:
             v = [to565(c, p[0] == BW) for c in p[1:]]
             out.append(f'    {{"{p[0]}", ' + ", ".join(f"0x{x:04x}" for x in v) + "},")
-        out += ["};", f"#define UI_NPALETTES {len(PALETTES)}u", "#define UI_GREY_INDEX 0u",
+        out += ["};", f"#define UI_NPALETTES {len(PALETTES)}u", f"#define UI_NTRK {UI_NTRK}u",
+                "#define UI_GREY_INDEX 0u",
                 f"#define UI_BW_INDEX {names.index(BW)}u          /* MONO: black and white (src/gfx.c palette_set) */",
+                f"#define UI_SKIFF_INDEX {names.index('SKIFF')}u",
+                f"#define UI_CRYPT_INDEX {names.index('CRYPT')}u",
+                f"#define UI_NEON_INDEX {names.index('NEON')}u",
+                f"#define UI_QUARK_INDEX {names.index('QUARK')}u",
                 f"#define UI_BW_GREY 0x{to565(BW_GREY):04x}u          /* MONO's one grey: DIM LINE RAISE LANE */",
+                "static const uint16_t UI_TRACKS[UI_NPALETTES][UI_NTRK] = {"]
+        for p in PALETTES:
+            tcols = TRACK_COLORS.get(p[0], DEFAULT_TRACKS)
+            tv = [to565(c, p[0] == BW) for c in tcols]
+            out.append(f'    {{' + ", ".join(f"0x{x:04x}" for x in tv) + f"}}, /* {p[0]} */")
+        out += ["};",
                 f"#define UI_PAL_TAG {PAL_TAG}u          /* stored id = UI_PAL_TAG + index; below 20: an old id */"]
         out += [f"#define UI_{k}_PCT {v}" for k, v in PCT.items()] + [f"#define UI_RAISE_PCT {RAISE_PCT}   /* SURF -> TEXT */"]
         out += [f"#define UI_OK_DARK 0x{to565(OK_DARK):04x}u", f"#define UI_OK_LIGHT 0x{to565(OK_LIGHT):04x}u"]

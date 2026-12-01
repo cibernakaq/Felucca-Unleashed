@@ -69,20 +69,28 @@ static void tl_unlock(track_t *t, step_mask_t was, uint32_t len)
             (void)motion_clear_locks(t, i);
 }
 
+static uint16_t tl_src[NSTEP] __attribute__((section(".pool")));
+static uint16_t tl_to[NSTEP]  __attribute__((section(".pool")));
+
 /* step j of t becomes the undo copy's step src[j] (taken just before), its automation and locks with it */
 static void tl_order(track_t *t, uint32_t len, const uint16_t *src)
 {
-    uint16_t to[NSTEP];
     uint32_t j, k = trk_index(t), f;
+#if FELUCCA_UNLEASHED
+    memcpy(sk_ed_ext, sk_step[k], sizeof sk_ed_ext);
+#endif
     for (j = 0; j < len; j++) {
         t->step[j] = undo.step[src[j]];
-        to[src[j]] = (uint16_t)j;
+#if FELUCCA_UNLEASHED
+        sk_step[k][j] = sk_ed_ext[src[j]];
+#endif
+        tl_to[src[j]] = (uint16_t)j;
     }
     f = motion_guard();
     for (j = 0; j < motion.count; j++) {
         motion_event_t *e = &motion.event[j];
         if (MOTION_TRK(e) == k && MOTION_STEP(e) < len)
-            e->place = MOTION_PLACE(k, to[MOTION_STEP(e)]);
+            e->place = MOTION_PLACE(k, tl_to[MOTION_STEP(e)]);
     }
     motion_unguard(f);
 }
@@ -90,33 +98,54 @@ static void tl_order(track_t *t, uint32_t len, const uint16_t *src)
 /* REVERSE: the mirror order; a note's ties (after it) would come before it, so the note goes first again */
 static void tl_reverse(track_t *t, uint32_t len)
 {
-    uint16_t src[NSTEP], h;
+    uint16_t h;
     uint32_t j, e, x;
     for (j = 0; j < len; j++)
-        src[j] = (uint16_t)(len - 1u - j);
+        tl_src[j] = (uint16_t)(len - 1u - j);
     for (j = 0; j < len; j++) {
-        for (e = j; e < len && undo.step[src[e]].time == ST_TIE; e++)
+        for (e = j; e < len && undo.step[tl_src[e]].time == ST_TIE; e++)
             ;
         if (e == j)
             continue;
-        if (e < len && undo.step[src[e]].time == ST_NOTE) {   /* ties j .. e - 1, their note at e: the note to j */
-            for (h = src[e], x = e; x > j; x--)
-                src[x] = src[x - 1u];
-            src[j] = h;
+        if (e < len && undo.step[tl_src[e]].time == ST_NOTE) {   /* ties j .. e - 1, their note at e: the note to j */
+            for (h = tl_src[e], x = e; x > j; x--)
+                tl_src[x] = tl_src[x - 1u];
+            tl_src[j] = h;
         }
         j = e;                                          /* (past the run and its note) */
     }
-    tl_order(t, len, src);
+    tl_order(t, len, tl_src);
+#if FELUCCA_UNLEASHED
+    /* Mirror overlapping per-note ties: shift tie bit from mirrored step to its forward neighbor */
+    {
+        uint32_t ti = trk_index(t);
+        memcpy(sk_ed_ext, sk_step[ti], sizeof sk_ed_ext);
+        for (j = 0; j < len; j++) sk_step_set_ties(ti, j, 0u);
+        for (j = 0; j < len; j++) {
+            uint32_t ties = sk_ed_ext[j] & SK_TIE_MASK;
+            uint32_t k;
+            if (!ties || t->step[j].time != ST_NOTE) continue;
+            uint32_t prev = (j + 1u) % len;
+            if (t->step[prev].time == ST_NOTE) {
+                uint32_t pt = 0u, m;
+                for (k = 0; k < t->step[j].n && k < 4u; k++)
+                    if ((ties >> k) & 1u)
+                        for (m = 0; m < t->step[prev].n && m < 4u; m++)
+                            if (t->step[prev].note[m] == t->step[j].note[k]) pt |= 1u << m;
+                sk_step_set_ties(ti, prev, sk_step_ties(ti, prev, &t->step[prev]) | pt);
+            }
+        }
+    }
+#endif
 }
 
 /* SHIFT: rotated by one step inside LEN, d = 1 later (>), len - 1 earlier (<) */
 static void tl_shift(track_t *t, uint32_t len, uint32_t d)
 {
-    uint16_t src[NSTEP];
     uint32_t j;
     for (j = 0; j < len; j++)
-        src[j] = (uint16_t)((j + len - d) % len);
-    tl_order(t, len, src);
+        tl_src[j] = (uint16_t)((j + len - d) % len);
+    tl_order(t, len, tl_src);
 }
 
 /* ------------------------------------------------------------- drums --- */
@@ -569,8 +598,12 @@ static const char *tl_do(track_t *t, uint32_t p, uint32_t l)
     tl_undo_take(t);
     switch (p) {
     case TL_CLEAR:
-        for (i = 0; i < len; i++)
+        for (i = 0; i < len; i++) {
             step_clear(&t->step[i]);
+#if FELUCCA_UNLEASHED
+            sk_step_clear_ext(trk_index(t), i);
+#endif
+        }
         msg = "SEQUENCE CLEARED";
         break;
     case TL_REV: tl_reverse(t, len); msg = "REVERSED"; break;

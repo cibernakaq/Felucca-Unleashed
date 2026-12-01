@@ -21,6 +21,7 @@ static int32_t graph_ht = 100;
 #include "unleashed/caravel/ui_crv.c"                /* FX > AFTER & INSERT 2 FILT (Caravel) */
 static const char *eng_abbr(const char *name);
 static void trk_short_name(uint32_t c, char *b);
+#include "unleashed/skiff_theme_widgets.c"
 #include "unleashed/ui_parts.c"                      /* HOME > PARTS / PARTS 2 (Lote 18) */
 #include "unleashed/duell_ui.c"                      /* DUELL 1.5.1 Suite (v0.14) */
 #endif
@@ -294,6 +295,38 @@ static void graph_roll(const track_t *t, uint16_t c)
         if (step_detailed(&seq_steps(t)[si]))         /* 1.5.1: CHANCE / RATCH / NUDGE set: a mark over it (DETAIL) */
             cv_rect(x + 4, 2, 5, 3, c);
     }
+#if FELUCCA_UNLEASHED
+    for (i = 0; i < ncol; i++) {                      /* the notes (T_TRK track color + per-note ties + FLAM) */
+        uint32_t si = base + i, s = pr_src(t, si, len), nx = (si + 1u) % len;
+        const step_t *st, *ns = &seq_steps(t)[nx];
+        int32_t x = PR_X0 + (int32_t)i * PR_CW, y = -10000;
+        uint16_t tc = (T_TRK(trk_i) == T_ACCENT) ? c : T_TRK(trk_i);
+        uint16_t col;
+        if (sk_step_flam(trk_i, si))
+            cv_rect(x + 2, PR_Y0, 2, 3, tc);
+        if (s == NSTEP)
+            continue;
+        st = &seq_steps(t)[s];
+        col = s == ui.cursor || si == ui.cursor ? T_ACCENT : tc;
+        if (s == si) {
+            uint32_t ties = sk_step_ties(trk_i, si, st), k;
+            pr_bars(st, x + 2, 9, col, (st->flags & SF_ACCENT) != 0u, &y, step_ratchet(st));
+            for (k = 0; ties && k < st->n && k < 4u; k++)
+                if ((ties >> k) & 1u) {
+                    int32_t ty = pr_row_y(st->note[k]);
+                    if (ty >= PR_Y0 && ty < ybot)
+                        cv_rect(x - 2, ty + 1, 5, PR_RH - 3, col);
+                }
+        } else {
+            pr_bars(st, x - 1, 12, col, (st->flags & SF_ACCENT) != 0u, &y, 1u);
+        }
+        if ((st->flags & SF_SLIDE) && step_ratchet(st) == 1u &&
+            ns->time == ST_NOTE && ns->n && y >= PR_Y0 && y < ybot) {
+            int32_t ny = clamp(pr_row_y(ns->note[0]), PR_Y0, ybot - PR_RH);
+            cv_line(x + 10, y + 2, x + 14, ny + 2, T_TEXT);
+        }
+    }
+#else
     for (i = 0; i < ncol; i++) {                      /* the notes */
         uint32_t si = base + i, s = pr_src(t, si, len), nx = (si + 1u) % len;
         const step_t *st, *ns = &seq_steps(t)[nx];
@@ -313,6 +346,7 @@ static void graph_roll(const track_t *t, uint16_t c)
             cv_line(x + 10, y + 2, x + 14, ny + 2, T_TEXT);   /* the slide into the next note */
         }
     }
+#endif
 }
 /* SEQ > STEP on a DRUM track: the grid, 8 lanes x the 16 steps of the page shown. Lanes by their two-letter
  * names (BD SD CP CH OH TM RS CB; CG CL CY on the other kits). A hit is a rounded square (accented: the
@@ -930,7 +964,29 @@ static void graph_fm6(const track_t *t, uint16_t c, uint32_t sel)
     fm_loop(x[fbop], y[fbop], hot == P_E1 ? T_ACCENT : fb ? T_MID : T_DIM);
     for (k = 0; k < 6u; k++) {
         uint32_t on = pt[(5u - k) * FP_OP + FP_OL] != 0, fill_c = (car >> k & 1u) && on;
+#if FELUCCA_UNLEASHED
+        uint16_t heat_c = c;
+        if (fill_c && !ux.style) {
+            uint16_t ramp[12];
+            uint16_t st5[5];
+            uint32_t nst = 2u, mod_b = 0u, jj;
+            if (ux.crypt) { st5[0] = T_DIM; st5[1] = CR_BLOOD; st5[2] = CR_EMBER; st5[3] = CR_GOLD; st5[4] = CR_FLAME; nst = 5u; }
+            else if (ux.neon) { st5[0] = T_ACCENT; st5[1] = NE_VIOLET; st5[2] = T_THEME; st5[3] = NE_ORANGE; st5[4] = NE_YELLOW; nst = 5u; }
+            else if (ux.quark) { st5[0] = ux_mix(T_SURF, T_THEME, 40); st5[1] = T_THEME; st5[2] = T_TEXT; st5[3] = T_ACCENT; nst = 4u; }
+            else { st5[0] = ux_mix(T_SURF, RGB(40, 92, 232), 80); st5[1] = T_REC; }
+            for (jj = 0; jj < 12u; jj++) ramp[jj] = ne_ramp(st5, nst, (int32_t)jj * 1000 / 11);
+            for (jj = 0; jj < 6u; jj++)
+                if (m[k] >> jj & 1u) {
+                    uint32_t ml = pt[(5u - jj) * FP_OP + FP_OL];
+                    if (ml > mod_b) mod_b = ml;
+                }
+            if (k == fbop && (uint32_t)fb * 14u > mod_b) mod_b = (uint32_t)fb * 14u;
+            heat_c = ramp[clamp((int32_t)mod_b * 11 / 99, 0, 11)];
+        }
+        uint16_t f = hotset >> k & 1u ? T_ACCENT : heat_c, fill = k == sel ? T_ACCENT : fill_c ? f : T_RAISE;
+#else
         uint16_t f = hotset >> k & 1u ? T_ACCENT : c, fill = k == sel ? T_ACCENT : fill_c ? f : T_RAISE;
+#endif
         char n[2] = {(char)('1' + k), 0};
         FM6_CHART_HOOK(FMH_BOX, k, 0);
         cv_rrect(x[k] - 10, y[k], 21, FM_BH, 3, fill, T_SURF);
@@ -1955,6 +2011,12 @@ static void draw_tracks(void)
         }
         cv_begin(CARD_W, H_GRAPH, T_BG);
         cv_rrect(0, 0, CARD_W, H_GRAPH, 5, T_SURF, T_BG);
+#if FELUCCA_UNLEASHED
+        if (!mute && !poff) {
+            vc = T_TRK(c);
+            cv_rect(4, 1, CARD_W - 8, 2, vc);
+        }
+#endif
         cv_icon_on(4, 5, 16, trk_icon(c, sel), poff ? T_DIM : lit ? (sel ? T_TEXT : T_ACCENT) : sel ? T_ACCENT : T_MID, T_SURF);
         if (st && st != 4u)
             GFX_HOOK_ALIGN(0, 5, 0, 21, AL_V, "mixer badge on the cushion's line");
@@ -2057,7 +2119,12 @@ static void home_track_row(uint32_t c)
     uint32_t len = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP), np = (len + 15u) / 16u, pg, p0, ph, i, sig, carry = 0;
     int32_t y = Y_GRAPH + (int32_t)c * TR_PITCH, m, x, xr = 222, ch = large ? AF_M_CAP_H : AF_S_CAP_H;
     uint16_t bg = (sel && !poff) ? T_THEME : T_SURF, half = ux_mix(T_THEME, T_INK, 35);
+#if FELUCCA_UNLEASHED
+    uint16_t tcol = T_TRK(c);
+    uint16_t cn = (sel && !poff) ? (mute ? ux_mix(T_THEME, T_INK, 55) : T_INK) : mute ? T_DIM : tcol;   /* a note (T_TRK) */
+#else
     uint16_t cn = (sel && !poff) ? (mute ? ux_mix(T_THEME, T_INK, 55) : T_INK) : mute ? T_DIM : T_THEME;   /* a note */
+#endif
     uint16_t ca = (sel && !poff) || mute ? cn : T_ACCENT, cs = (sel && !poff) ? half : T_RAISE;   /* accented; a stub */
     uint16_t cp = (sel && !poff) ? ux_mix(T_THEME, T_INK, 20) : T_RAISE, cpl = (sel && !poff) ? T_INK : mute ? T_MID : T_TEXT;   /* playing */
     char b[16];
@@ -2086,6 +2153,9 @@ static void home_track_row(uint32_t c)
     ts.meter[c] = (uint8_t)m;
     cv_begin(TR_W, TR_H, T_BG);
     cv_rrect(0, 0, TR_W, TR_H, 5, bg, T_BG);
+#if FELUCCA_UNLEASHED
+    if (!sel && !mute) cv_rect(1, 4, 2, TR_H - 8, tcol);
+#endif
     cv_icon_mid(4, TR_H / 2, 16, trk_icon(c, 1), poff ? T_DIM : lit ? (sel ? half : T_ACCENT) : sel ? T_INK : mute ? T_DIM : T_MID, bg);
     if (poff) {
         xr -= 25;
@@ -2691,6 +2761,15 @@ static void draw_graph(void)
         case GR_FUMI_ART:
         case GR_FUMI_BND:
         case GR_FUMI_ARP:
+        case GR_SK_NOTES:
+        case GR_SK_FEEL:
+        case GR_SK_TAKE:
+        case GR_SK_LANE:
+        case GR_SK_ENV2:
+        case GR_SK_STRUM:
+        case GR_SK_FOL:
+        case GR_SK_SONG:
+        case GR_SK_OPS:
             graph_duell(pg->graph, c);
             break;
 #endif

@@ -277,11 +277,12 @@ static void graph_parts(uint16_t c)
             int off = part_off(i);
             int inl = !off && (((lyr >> i) & 1u) != 0u);
             int cur = (i == (parts_ui_part & 3u));
-            uint16_t bar = off ? T_BG : inl ? (cur ? T_ACCENT : c) : T_RAISE;
+            uint16_t tc = T_TRK(i);
+            uint16_t bar = off ? T_BG : inl ? (cur ? T_ACCENT : tc) : T_RAISE;
             uint16_t txt = off ? T_DIM : inl ? T_INK : T_MID;
             char nm[16];
             if (inl)
-                cv_rect(42, y + 8, 12, 2, cur ? T_ACCENT : c);
+                cv_rect(42, y + 8, 12, 2, cur ? T_ACCENT : tc);
             else
                 cv_rect(42, y + 8, 12, 1, T_DIM);
             cv_rrect(54, y, 178, 17, 3, bar, T_SURF);

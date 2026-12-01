@@ -486,10 +486,11 @@ static void rec_key(uint32_t p)
 #if FELUCCA_UNLEASHED
 static const char *const PF_NAME[PF_NFX + 1] = {"REPEAT 1/8", "REPEAT 1/16", "REPEAT 1/32", "REVERSE", "LPF", "HPF",
     "TAPE STOP", "FREEZE", "OCT UP", "OCT DN", "FLANGER", "PHASER", "REV THROW", "ECHO THROW",
-    "VIBRATO", "PITCH DIVE", "STUT 1/8", "STUT 1/16", "HALF TEMPO", "DECAY -", "DECAY +", "ATTACK +", "RANDOM", "NONE"};
+    "VIBRATO", "PITCH DIVE", "STUT 1/8", "STUT 1/16", "HALF TEMPO", "DECAY -", "DECAY +", "ATTACK +", "RANDOM",
+    "GATE", "DUB", "NONE"};
 static const char *const PF_CELL[PF_NFX] = {"1/8", "1/16", "1/32", "REV", "LPF", "HPF", "STOP", "FRZ", "OCT+", "OCT-",
     "FLNG", "PHSR", "VERB", "ECHO",
-    "VIB", "DIVE", "ST8", "ST16", "HALF", "DEC-", "DEC+", "ATK+", "RND"};
+    "VIB", "DIVE", "ST8", "ST16", "HALF", "DEC-", "DEC+", "ATK+", "RND", "GATE", "DUB"};
 #else
 static const char *const PF_NAME[PF_NFX + 1] = {"REPEAT 1/8", "REPEAT 1/16", "REPEAT 1/32", "REVERSE", "LPF", "HPF",
     "TAPE STOP", "FREEZE", "OCT UP", "OCT DN", "FLANGER", "PHASER", "REV THROW", "ECHO THROW", "NONE"};
@@ -739,9 +740,15 @@ static void layer_knob(uint32_t k, int32_t s)
             edit_load(NENGINES, s);
         else if (k == 2u)
             preset_mark(s > 0);
-    } else if (l == LAYER_REC) {                        /* CLICK, COUNT-IN, LEVEL (KNOB 4: none) */
+    } else if (l == LAYER_REC) {                        /* CLICK, COUNT-IN, LEVEL, REC FEEL */
         if (k < 3u)
             rec_set(k, (uint32_t)clamp((int32_t)rp_get(RL_F[k]) + s, 0, 2));
+#if FELUCCA_UNLEASHED
+        else if (k == 3u) {
+            ul_ext.sk_rec_feel = (s > 0) ? 1u : 0u;
+            ui_message(ul_ext.sk_rec_feel ? "REC FEEL ON" : "REC FEEL OFF");
+        }
+#endif
     } else if (l == LAYER_SEQ && eu.on) {               /* EUCLID: HITS STEPS ROT (KNOB 4: none) */
         eu_knob(TSEL, k, s);
     } else if (l) {                                     /* the page's knobs, wherever the page is */

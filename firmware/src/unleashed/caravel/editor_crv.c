@@ -607,6 +607,182 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b((uint32_t)flick);
         return 1;
     }
+    if (op == 33u) { /* GET/SET Skiff Step Ext: [33, sub, trk, step_lo7, step_hi2, ties, flam, nudge64+32, dir, rec_feel] */
+        uint32_t sub = n >= 2u ? a[1] : 0u;
+        uint32_t trk_i = (n >= 3u ? a[2] : song.sel) % NTRK;
+        uint32_t st_i = (n >= 5u ? ((uint32_t)(a[3] & 127u) | ((uint32_t)(a[4] & 3u) << 7)) : ui.cursor) % NSTEP;
+        step_t *s = &trk[trk_i].step[st_i];
+        if (sub == 1u && n >= 8u) {
+            sk_step_set_ties(trk_i, st_i, a[5] & 15u);
+            sk_step_set_flam(trk_i, st_i, a[6] != 0u);
+            sk_step_set_nudge64(trk_i, st_i, s, (int32_t)(a[7] & 63u) - 32);
+            if (n >= 9u) ul_ext.sk[trk_i].dir = (uint8_t)(a[8] % DIR_N);
+            if (n >= 10u) ul_ext.sk_rec_feel = a[9] != 0u;
+            ui.force = 1;
+        }
+        int32_t n64 = sk_step_nudge64(trk_i, st_i, s);
+        ed_b(33u);
+        ed_b(trk_i);
+        ed_b(st_i & 127u);
+        ed_b((st_i >> 7) & 3u);
+        ed_b((uint32_t)sk_step[trk_i][st_i] & SK_TIE_MASK);
+        ed_b(sk_step_flam(trk_i, st_i));
+        ed_b((uint32_t)(n64 + 32) & 63u);
+        ed_b(ul_ext.sk[trk_i].dir % DIR_N);
+        ed_b(ul_ext.sk_rec_feel != 0u);
+        ed_b(trk[trk_i].seq_idx & 127u);
+        ed_b((trk[trk_i].seq_idx >> 7) & 3u);
+        return 1;
+    }
+    if (op == 34u) { /* GET/SET Skiff Track Cfg: [34, sub, trk, dir, strum, strum_dir, fol_src, fol_map, fol_root+12, eg2_a..r, thr_ret] */
+        uint32_t sub = n >= 2u ? a[1] : 0u;
+        uint32_t trk_i = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_skiff_trk_t *sk = &ul_ext.sk[trk_i];
+        if (sub == 1u && n >= 14u) {
+            sk->dir = (uint8_t)(a[3] % DIR_N);
+            sk->strum = (uint8_t)clamp((int32_t)(a[4] & 127u), 0, 100);
+            sk->strum_dir = (uint8_t)(a[5] % STRUM_N);
+            sk->fol_src = (uint8_t)(a[6] <= NTRK ? a[6] : 0u);
+            sk->fol_map = (uint8_t)(a[7] % FOL_N);
+            sk->fol_root = (int8_t)clamp((int32_t)(a[8] & 127u) - 12, -12, 12);
+            sk->eg2_atk = (uint8_t)(a[9] & 127u);
+            sk->eg2_dec = (uint8_t)(a[10] & 127u);
+            sk->eg2_sus = (uint8_t)(a[11] & 127u);
+            sk->eg2_rel = (uint8_t)(a[12] & 127u);
+            sk->thr_ret = (uint8_t)(a[13] % THR_N);
+            ui.force = 1;
+        }
+        ed_b(34u);
+        ed_b(trk_i);
+        ed_b(sk->dir % DIR_N);
+        ed_b(sk->strum);
+        ed_b(sk->strum_dir % STRUM_N);
+        ed_b(sk->fol_src);
+        ed_b(sk->fol_map % FOL_N);
+        ed_b((uint32_t)((int32_t)sk->fol_root + 12));
+        ed_b(sk->eg2_atk);
+        ed_b(sk->eg2_dec);
+        ed_b(sk->eg2_sus);
+        ed_b(sk->eg2_rel);
+        ed_b(sk->thr_ret % THR_N);
+        return 1;
+    }
+    if (op == 35u) { /* GET/SET Drum Lane Mix: [35, sub, trk, lane, pan+63, tune+24, decay+64, usr_role] */
+        uint32_t sub = n >= 2u ? a[1] : 0u;
+        uint32_t trk_i = (n >= 3u ? a[2] : song.sel) % NTRK;
+        uint32_t ln = (n >= 4u ? a[3] : 0u) & 7u;
+        ul_skiff_trk_t *sk = &ul_ext.sk[trk_i];
+        if (sub == 1u && n >= 8u) {
+            sk->dlane_pan[ln] = (int8_t)clamp((int32_t)(a[4] & 127u) - 63, -63, 63);
+            sk->dlane_tune[ln] = (int8_t)clamp((int32_t)(a[5] & 127u) - 24, -24, 24);
+            sk->dlane_decay[ln] = (int8_t)clamp((int32_t)(a[6] & 127u) - 64, -64, 63);
+            ul_ext.sk_usr_kit[ln] = (uint8_t)(a[7] <= DVT_COUNT ? a[7] : 0u);
+            ui.force = 1;
+        }
+        ed_b(35u);
+        ed_b(trk_i);
+        ed_b(ln);
+        ed_b((uint32_t)((int32_t)sk->dlane_pan[ln] + 63));
+        ed_b((uint32_t)((int32_t)sk->dlane_tune[ln] + 24));
+        ed_b((uint32_t)((int32_t)sk->dlane_decay[ln] + 64));
+        ed_b(ul_ext.sk_usr_kit[ln]);
+        return 1;
+    }
+    if (op == 36u) { /* FREE TAKE: [36, act(0=inspect,1=push,2=analyze,3=commit,4=clear), ...] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        if (act == 4u) {
+            sk_take_clear();
+        } else if (act == 1u && n >= 8u) {
+            uint32_t ti = a[2] % NTRK, nt = a[3] & 127u, vl = a[4] & 127u, on = a[5] != 0u;
+            uint32_t dt_ms = ((uint32_t)(a[6] & 127u) << 7) | (a[7] & 127u);
+            sk_take_samp_acc += dt_ms * 441u / 10u;
+            sk_take_record_ev(ti, nt, vl, on);
+        } else if (act == 2u) {
+            uint32_t bpm = 120u, bars = 1u; int32_t off = 0;
+            sk_take_analyze(&bpm, &off, &bars);
+        } else if (act == 3u && n >= 4u) {
+            uint32_t ti = a[2] % NTRK;
+            int keep_feel = a[3] != 0u;
+            uint32_t bpm = sk_free_bpm ? sk_free_bpm : 120u, bars = sk_free_bars ? sk_free_bars : 1u;
+            int32_t off = sk_free_off_samp;
+            if (n >= 6u) bpm = ((uint32_t)(a[4] & 127u) << 7) | (a[5] & 127u);
+            uint32_t wr = sk_take_commit(ti, bpm, off, bars, keep_feel);
+            ed_b(36u); ed_b(wr & 127u); ed_b(bpm & 127u); ed_b((bpm >> 7) & 3u);
+            ed_b((uint32_t)trk[ti].p[P_SLEN] & 127u); ed_b(((uint32_t)trk[ti].p[P_SLEN] >> 7) & 3u);
+            return 1;
+        }
+        ed_b(36u);
+        ed_b(sk_take_cnt & 127u);
+        ed_b(sk_free_bpm & 127u);
+        ed_b((sk_free_bpm >> 7) & 3u);
+        ed_b(sk_free_bars & 127u);
+        return 1;
+    }
+    if (op == 37u) { /* THROW & PERFORM extra: [37, act(0=get,1=add(trk,k,d+64),2=rel,3=pf_set(gate,dub)), ...] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t trk_i = (n >= 3u ? a[2] : song.sel) % NTRK;
+        if (act == 1u && n >= 5u) sk_throw_add(trk_i, a[3] & 3u, (int32_t)(a[4] & 127u) - 64);
+        else if (act == 2u) sk_throw_release();
+        else if (act == 3u && n >= 4u) {
+            if (a[2]) perf_held |= PF_BIT(PF_GATE); else perf_held &= ~PF_BIT(PF_GATE);
+            if (a[3]) perf_held |= PF_BIT(PF_DUB);  else perf_held &= ~PF_BIT(PF_DUB);
+        }
+        ed_b(37u);
+        ed_b(trk_i);
+        ed_b((uint32_t)clamp(sk_thr_off[trk_i][0] + 64, 0, 127));
+        ed_b((uint32_t)clamp(sk_thr_off[trk_i][1] + 64, 0, 127));
+        ed_b(sk_thr_rel[trk_i]);
+        ed_b((perf_held & PF_BIT(PF_GATE)) != 0u);
+        ed_b((perf_held & PF_BIT(PF_DUB)) != 0u);
+        return 1;
+    }
+    if (op == 38u) { /* SONG SND override: [38, sub, row, trk, on, eng, preset, global_on] */
+        uint32_t sub = n >= 2u ? a[1] : 0u;
+        uint32_t row = (n >= 3u ? a[2] : 0u) % CHAIN_ROWS;
+        uint32_t trk_i = (n >= 4u ? a[3] : 0u) % NTRK;
+        sk_song_snd_t *ss = &sk_song_snd[row][trk_i];
+        if (sub == 1u && n >= 8u) {
+            ss->on = a[4] != 0u;
+            ss->engine = a[5] % NENGINES;
+            ss->preset = a[6] & 127u;
+            ul_ext.sk_song_snd_on = a[7] != 0u;
+            ui.force = 1;
+        }
+        ed_b(38u);
+        ed_b(row);
+        ed_b(trk_i);
+        ed_b(ss->on);
+        ed_b(ss->engine);
+        ed_b(ss->preset);
+        ed_b(ul_ext.sk_song_snd_on != 0u);
+        return 1;
+    }
+    if (op == 39u) { /* Palette / Theme / Notes span helper: [39, act(0=info,1=set_pal,2=resize_span), ...] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        if (act == 1u && n >= 3u) {
+            palette_choose(a[2] % NPALETTES);
+            ui.force = 1;
+        } else if (act == 2u && n >= 8u) {
+            uint32_t ti = a[2] % NTRK;
+            uint32_t st = ((uint32_t)(a[3] & 127u) | ((uint32_t)(a[4] & 3u) << 7)) % NSTEP;
+            uint32_t olen = a[5] & 127u, nlen = a[6] & 127u;
+            uint8_t nt = a[7] & 127u;
+            sk_notes_resize_span(ti, st, olen, nlen, nt);
+            ui.force = 1;
+        }
+        ed_b(39u);
+        ed_b(NPALETTES);
+        ed_b(palette_cur() & 127u);
+        ed_b(ux.skiff);
+        ed_b(ux.crypt);
+        ed_b(ux.neon);
+        ed_b(ux.quark);
+        ed_b((uint32_t)(T_TRK(0) & 127u));
+        ed_b((uint32_t)(T_TRK(1) & 127u));
+        ed_b((uint32_t)(T_TRK(2) & 127u));
+        ed_b((uint32_t)(T_TRK(3) & 127u));
+        return 1;
+    }
 
     ed_b(op);
     ed_b(1u);

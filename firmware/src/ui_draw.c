@@ -311,6 +311,10 @@ static void head_group(void)
     int32_t x;
     if (chain.running) {
         fmt_int(b, (int32_t)chain.row + 1);
+#if FELUCCA_UNLEASHED
+        str_cpy(b + str_len(b), "/", 2);
+        fmt_int(b + str_len(b), (int32_t)(chain.config.count ? chain.config.count : 1u));
+#endif
         x = HEAD_GRP_R - (16 + 4 + text_w(&AF_M, b));
         x += cv_icon_mid(x, H_HEAD / 2, 16, ICON_X_SONG, T_MID, T_BG);   /* SONG: the disc */
     } else {
@@ -380,7 +384,7 @@ static void draw_head(void)
 #if FELUCCA_UNLEASHED
                 part_off(song.sel) ? T_DIM :
 #endif
-                midi_lit(song.sel) ? T_TEXT : T_ACCENT, T_BG);   /* (1.5.5:
+                midi_lit(song.sel) ? T_TEXT : T_TRK(song.sel), T_BG);   /* (1.5.5:
                                                        * a MIDI IN note into it, #208: lit) */
     if (slot && (centre || !msg)) {                    /* the slot letter (not under a message centred: its room) */
         char l[2] = {sl[0], 0};
@@ -790,9 +794,19 @@ static void draw_column(uint32_t c, const char *label, const char *val, const ch
         }
         if (!strip && ratio >= 0) {
             int32_t gw = COL_W - 10, fx = ratio * gw / 1000;
+#if FELUCCA_UNLEASHED
+            if (!sk_theme_gauge(5, 37, gw, ratio, hot)) {
+                cv_rrect(5, 38, gw, 3, 1, ux.style ? T_LINE : T_BG, T_SURF);
+                cv_rrect(5, 38, fx < 3 ? 3 : fx, 3, 1, hot ? T_ACCENT : vc == T_DIM ? T_DIM : T_THEME, T_BG);
+            }
+#else
             cv_rrect(5, 38, gw, 3, 1, ux.style ? T_LINE : T_BG, T_SURF);   /* (LINE: no card to cut it from) */
             cv_rrect(5, 38, fx < 3 ? 3 : fx, 3, 1, hot ? T_ACCENT : vc == T_DIM ? T_DIM : T_THEME, T_BG);
+#endif
         }
+#if FELUCCA_UNLEASHED
+        if (!strip) sk_theme_decorate_card(0, 0, COL_W, COL_H, hot);
+#endif
     }
     cv_oy = 0;
     cv_blit((uint32_t)CARD_X(c), Y_LABEL + (strip ? ROLL_Y : 0));

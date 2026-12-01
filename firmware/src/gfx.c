@@ -85,6 +85,8 @@ static struct {
     uint16_t pal[5];             /* the five as stored: color1 color2 color3 primary secondary (the editor shows them) */
     uint16_t bg, surf, text, theme, accent;
     uint16_t mid, dim, line, sel, tint, ink, rec, raise, key, lane, grid, ok;
+    uint16_t trk[UI_NTRK];       /* per-track identity colours (Skiff T_TRK) */
+    uint8_t crypt, neon, quark, skiff;
     uint8_t light, mono;
     uint8_t style;               /* MENU > STYLE (ui.c style_apply): ST_FLAT, ST_LINE */
     uint32_t gen;                /* bumped by palette_set (the text ramps follow) */
@@ -113,6 +115,7 @@ static struct {
 #define T_KEY ux.key             /* a keycap's fill (its label: T_INK; unavailable: a T_DIM fill) */
 #define T_LANE ux.lane           /* the piano roll: an in-scale row (SURF -> THEME 10 %) */
 #define T_GRID ux.grid           /* the piano roll: a step line (SURF -> TEXT 6 %; beats and C rows: RAISE) */
+#define T_TRK(k) (ux.trk[(uint32_t)(k) % UI_NTRK])
 #define NPALETTES UI_NPALETTES
 
 static inline uint16_t ux_gray(uint32_t x5) { return (uint16_t)((x5 << 11) | (x5 << 6) | x5); }
@@ -155,8 +158,13 @@ static void palette_set(uint32_t i)
     int cust = i == NPALETTES;
     const ui_pal_t *p = cust ? &ux_cust : &UI_PALETTES[i % NPALETTES];
     uint16_t surf;
+    uint32_t k;
     i %= NPALETTES;
     ux.mono = !cust && i == UI_GREY_INDEX;
+    ux.crypt = !cust && i == UI_CRYPT_INDEX;
+    ux.neon = !cust && i == UI_NEON_INDEX;
+    ux.quark = !cust && i == UI_QUARK_INDEX;
+    ux.skiff = !cust && i == UI_SKIFF_INDEX;
     ux.pal[0] = p->c1; ux.pal[1] = p->c2; ux.pal[2] = p->c3; ux.pal[3] = p->primary; ux.pal[4] = p->secondary;
     ux.bg = p->c1; ux.text = p->c3; ux.theme = p->c2; ux.accent = p->secondary; ux.rec = p->primary;
     ux.mono = !cust && i == UI_GREY_INDEX;
@@ -174,6 +182,8 @@ static void palette_set(uint32_t i)
     ux.grid = ux_mix(ux.surf, ux.text, 6);
     ux.light = ux_luma(ux.bg) > 128u;
     ux.ok = ux.light ? UI_OK_LIGHT : UI_OK_DARK;
+    for (k = 0; k < UI_NTRK; k++)
+        ux.trk[k] = cust ? (ux.mono ? ux.text : ux.theme) : UI_TRACKS[i][k];
     if (!cust && i == UI_BW_INDEX) {             /* MONO: black and white, set, not blended (tools/gen_ui_palettes.py) */
         ux.mid = ux.sel = ux.key = p->c3;        /* a selection, a keycap: white, its INK black */
         ux.dim = ux.line = ux.raise = ux.lane = UI_BW_GREY;   /* the one grey: inactive, tracks, wells */

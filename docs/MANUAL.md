@@ -507,3 +507,43 @@ Version **`v0.15`** integrates the expressive acoustic/shigin innovations from *
 - **Two New `ARP > MODE` Choices:** **`17 = TRILL`** (humanized *KA-ta* pair-trill rhythm and velocity accent) and **`18 = OROSHI`** (traditional exponential accelerando roll).
 - **`ARP > ARP 3` (`OROSHI`, `PAIR`, `TA LVL`, `JITTER`):** Configure `OROSHI` ramp length (`AUTO` / `NONE` / `SHORT 1.5s` / `MED 3.0s` / `LONG 5.0s`), **`PAIR`** asymmetry (`30..50 %` w/ `45 ms` anti-flam floor), **`TA LVL`** (`30..100` weak-beat velocity contrast for FM6 `kvs` brightness), and micro-**`JITTER`** (`0..20 %`).
 - **`ED_CRV` Ops `30..32`:** Full programmatic SysEx access for FuMi-1 global tuning (`op 30`), per-track articulation & trill settings (`op 31`), and Hermite S-curve sprung bend triggers (`op 32`).
+
+---
+
+## 15. Skiff Suite (v0.16)
+
+Ported from [Skiff `v2.7.2`](https://github.com/illuminus5/skiff), **v0.16** upgrades the 512-step Felucca Unleashed sequencer into a note-granular composition environment with 4-track chromatic UI identity and 4 new visual themes.
+
+### 15.1 Deep Sequencer (`NOTES`, `FEEL`, `REC FEEL`)
+- **Per-note Overlapping Ties:** Each of the 4 chord slots (`C1..C4`) per step stores an independent 1-bit tie flag inside `sk_step` (`16-bit` per step across all `512` steps), holding individual notes smoothly across subsequent chords or `REST` steps without truncating ringing voices.
+- **`NOTES` Span Editor:** Inspect any step `0..511`, resize note duration (`LEN`) in `.pool` work buffers (`sk_ed_work`/`sk_ed_ext`), and toggle per-voice ties.
+- **`FEEL` Micro-Timing & Ornamentation:**
+  - **Flam (`FLAM`):** Fires a `9/16`-velocity grace hit `2 ms` (`88` samples) ahead of the main attack, drawn visually as an offset dot in `ROLL`.
+  - **1/64 Nudge (`NUDGE -32..+31`):** Sub-step timing shift with full `16-bit` step-index tracking across `0..511`.
+  - **`REC FEEL`:** Mapped to `KNOB 4` on `LAYER_REC` (and on `STRUM`) to capture unquantized live `nudge64` offsets and legato ties directly during recording.
+- **Track Playback Direction (`DIR`):** Select `FWD`, `REV`, `PING`, or `RAND` per track across all `512` steps.
+- **`FREE TAKE` Phase-Vector Beat Tracker & Commit:** Records up to `128` raw note events (`40..240 BPM` phase-coherence estimator `sk_take_analyze`) and commits them into the grid (`sk_take_commit`) while optionally preserving ties and `nudge64` micro-timing.
+
+### 15.2 Harmony, Drums, Env 2, Perform & Song Sound
+- **`CHORD STRUM` (`0..100 ms`, `DOWN` / `UP` / `ALT`):** Staggers multi-note attacks automatically on key press with key-off safety cancellation for pending queue slots.
+- **`CHORD FOLLOW` (`KEY` / `SCALE` / `FIT`):** Harmonizes follower tracks continuously against a master track.
+- **`LANE MIX` & `KIT USR` (`DK_USR` #56):** Dedicated per-lane `PAN` (`-63..+63`), `TUNE` (`-24..+24`), `DECAY` (`-64..+63`), selectable `KIT USR` instrument assignments, and clickless retrigger decay smoothing on `DRUM`, `DRUM-X`, and `HEX`.
+- **`ENV 2` (`MS_ENV2`):** Secondary per-voice ADSR (`MOD` source `18`, `"ENV2"`), ticked lazily only when routed in the track's modulation matrix.
+- **`PERFORM` `PF_GATE`, `PF_DUB` & `THROW`:** Adds tempo-synced stereo trance gate (`PF_GATE`), dub echo throw (`PF_DUB`), and elastic `THROW` (`THR_SNAP..4BEAT`) offsets on `CUTOFF`/`TIMBRE`.
+- **`SONG SND`:** Stores per-row `(engine, preset)` overrides in `SONG` chains, applied automatically by `chain_apply()`.
+
+### 15.3 Multicolor UI, `FM6` Operator Heatmap & Palettes
+- **Track Identity (`T_TRK(0..3)`):** Track badges, `HOME`, `MIXER`, `PARTS`, `ROLL` bars, and `BAR row/total` counters distinguish tracks T1–T4 chromatically while keeping `MONO` strictly grayscale.
+- **4 New Palettes (`14` total):** `SKIFF`, `CRYPT` (phosphor wireframes), `NEON` (gradient ramps & dashed meters), and `QUARK` (corner brackets & dot ticks).
+- **`FM6` Heatmap & `ALL OPS`:** `graph_fm6` shades active modulators and feedback paths by live level, paired with a dedicated 4-knob `ALL OPS` view.
+
+### 15.4 Persistence (`"SKIF"`) & `ED_CRV` Ops `33..39`
+- **Project v11 `"SKIF"` Tail Block:** Losslessly packs `sk_step[4][512]` (sparse or dense `12-bit`), `sk[4]`, `sk_usr_kit[8]`, `sk_rec_feel`, and `sk_song_snd` inside `FUN11`.
+- **`ED_CRV` Ops (`F0 7D 46 4C 63 ... F7`):**
+  - `33`: Read/write step `ties`, `flam`, `nudge64`, `dir`, `rec_feel` (`0..511`).
+  - `34`: Read/write track `dir`, `strum`, `fol_*`, `eg2_a/d/s/r`, `thr_ret`.
+  - `35`: Read/write drum `LANE MIX` (`pan`, `tune`, `decay`) and `KIT USR` role.
+  - `36`: Control `FREE TAKE` (`0` inspect, `1` push event, `2` analyze BPM, `3` commit, `4` clear).
+  - `37`: Control `THROW` offsets (`add`/`release`) and `PF_GATE` / `PF_DUB`.
+  - `38`: Read/write `SONG SND` row/track engine & preset overrides.
+  - `39`: Query palette count & `T_TRK` flags (`act=0`), switch palette (`act=1`), or trigger `NOTES` span resize (`act=2`).

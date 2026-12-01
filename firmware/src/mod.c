@@ -52,7 +52,7 @@
  * Nothing active (every slot with SRC, DST or AMT at 0): no work, and the sound is bit-identical. */
 enum { MS_OFF, MS_LFO, MS_ENV, MS_VEL, MS_KEY, MS_RAND, MS_MODW, MS_AT, MS_EXPR, MS_SH, MS_SLEW,
 #if FELUCCA_UNLEASHED
-       MS_LFO2, MS_SH2, MS_SLEW2, MS_CYC,
+       MS_LFO2, MS_SH2, MS_SLEW2, MS_CYC, MS_ENV2,
 #endif
        MS_N };
 enum { MD_OFF, MD_PITCH, MD_CUT, MD_SHP, MD_AMP, MD_PAN, MD_DIST, MD_CHO, MD_DLY, MD_REV, MD_RATE, MD_VIB, MD_E1,
@@ -66,8 +66,8 @@ _Static_assert(P_M2SRC == P_M1SRC + 3 && P_M4AMT == P_M1SRC + 11 && P_M4AMT + 1 
 #define NMSLOT 4u
 #define NMSLOT_ALL (NMSLOT + 1u)  /* + 1.8's AFTERTOUCH (VOICE 3): a slot of its own, its source AT (P_ATDST, P_ATAMT) */
 #if FELUCCA_UNLEASHED
-#define MS_VOICE(s) (((s) >= MS_ENV && (s) <= MS_RAND) || (s) == MS_CYC)
-#define MS_BIPOLAR(s) ((s) == MS_LFO || (s) == MS_KEY || (s) == MS_RAND || ((s) >= MS_SH && (s) != MS_CYC))
+#define MS_VOICE(s) (((s) >= MS_ENV && (s) <= MS_RAND) || (s) == MS_CYC || (s) == MS_ENV2)
+#define MS_BIPOLAR(s) ((s) == MS_LFO || (s) == MS_KEY || (s) == MS_RAND || ((s) >= MS_SH && (s) != MS_CYC && (s) != MS_ENV2))
 #else
 #define MS_VOICE(s) ((s) >= MS_ENV && (s) <= MS_RAND)             /* a value per voice */
 #define MS_BIPOLAR(s) ((s) == MS_LFO || (s) == MS_KEY || (s) == MS_RAND || (s) >= MS_SH)
@@ -150,6 +150,8 @@ static int32_t mod_tsrc(const track_t *t, uint32_t s, int32_t lfo)
         return lfo2_slew_of((uint32_t)(t - trk));
     case MS_CYC:
         return t->v[t->m_vi].active ? duell_cycle_value(t, (voice_t *)&t->v[t->m_vi]) : 0;
+    case MS_ENV2:
+        return sk_m_env2[(uint32_t)(t - trk) % NTRK];
 #endif
     case MS_LFO:
         return lfo;
@@ -328,6 +330,7 @@ static __attribute__((noinline)) void mod_voice(track_t *t, voice_t *v, vmod_t *
         int32_t x = s == MS_ENV ? env : s == MS_VEL ? v->mvel * 258 : s == MS_KEY ? mod_key(v->note)
 #if FELUCCA_UNLEASHED
                   : s == MS_CYC ? duell_cycle_value(t, v)
+                  : s == MS_ENV2 ? (sk_v_env2[(uint32_t)(t - trk) % NTRK][(uint32_t)(v - t->v)] >> 9)
 #endif
                   : v->mrnd;
         mod_voice_add(s, mw->vdst[k], x, mw->vamt[k], &pit, &cut, &shp, &gain);

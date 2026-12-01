@@ -263,6 +263,10 @@ static void qdx_note_on(track_t *t, voice_t *v)
     v->env = 1 << 24;
     if (lane == DV_KICK)
         ul_duck_hit();
+    if (L->x.live) {
+        uint32_t ti = (uint32_t)(t - trk) % NPART;
+        sk_dv_dc[ti][lane] = sk_dv_last[ti][lane];
+    }
     qdx_trigger(&L->x);
     if (lane == DV_HATC)
         qdx_choke(&K->lane[DV_HATO].x);
@@ -295,9 +299,12 @@ static void qdx_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
     int32_t lfo = mulq15(t->lfo_val, t->lfo_fade);
     int32_t lfo_pit = (lfo * p[P_LD_PIT] * 3) >> 15;
     int32_t lfo_shp = (lfo * p[P_LD_SHP]) >> 15;
-    int32_t mo = p[P_E0] + lfo_shp, tu = L ? (L->st * 16 + (p[P_E1] - 64) * 3 + lfo_pit) : 0;
+    uint32_t ti = (uint32_t)(t - trk) % NPART;
+    int32_t lpan = ul_ext.sk[ti].dlane_pan[ln];
+    int32_t ldec = ul_ext.sk[ti].dlane_decay[ln];
+    int32_t mo = p[P_E0] + lfo_shp, tu = L ? (L->st * 16 + (p[P_E1] - 64) * 3 + ul_ext.sk[ti].dlane_tune[ln] * 16 + lfo_pit) : 0;
     vmod_t ml;
-    if (!L || ((drum_mute[(uint32_t)(t - trk) % NPART] >> ln) & 1u))
+    if (!L || ((drum_mute[ti] >> ln) & 1u))
         return;
     if (n > CTL)
         n = CTL;
@@ -311,22 +318,28 @@ static void qdx_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         m = &ml;
     }
     if ((kit->mdl[ln] & 3u) != QDXX_CLASSIC)
-        qdx_run_sn(&kit->lane[ln], &L->x, mo, tu, p[P_E3] - 64, p[P_E2] - 64, p[P_E4] - 64, kit->mdl[ln], y, n);
+        qdx_run_sn(&kit->lane[ln], &L->x, mo, tu, clamp(p[P_E3] - 64 + ldec, -64, 63), p[P_E2] - 64, p[P_E4] - 64, kit->mdl[ln], y, n);
     else
-        qdx_run(&kit->lane[ln], &L->x, mo, tu, p[P_E3] - 64, p[P_E2] - 64, p[P_E4] - 64, p[P_E6], p[P_E5],
+        qdx_run(&kit->lane[ln], &L->x, mo, tu, clamp(p[P_E3] - 64 + ldec, -64, 63), p[P_E2] - 64, p[P_E4] - 64, p[P_E6], p[P_E5],
                 kit->lay[ln], y, n);
-    if (drv > 0) {
-        int32_t g = 4096 + drv * 3 * 4096 / 127;
-        int32_t mk = (int32_t)((19661u << 15) / (uint32_t)softclip((19661 * g) >> 12));
-        for (i = 0; i < n; i++) {
-            int32_t s = (softclip((clamp(y[i], -131071, 131071) * g) >> 12) * mk) >> 15;
-            out[i] += voice_amp(soft_knee(s + (s >> 2), 24000), m, i) * 2;
+    {
+        int32_t dc = sk_dv_dc[ti][ln];
+        int32_t g = 0, mk = 0;
+        if (lpan) sk_dpan_on[ti] = 1u;
+        if (drv > 0) {
+            g = 4096 + drv * 3 * 4096 / 127;
+            mk = (int32_t)((19661u << 15) / (uint32_t)softclip((19661 * g) >> 12));
         }
-    } else {
         for (i = 0; i < n; i++) {
             int32_t s = y[i];
-            out[i] += voice_amp(soft_knee(s + (s >> 2), 24000), m, i) * 2;
+            if (drv > 0) s = (softclip((clamp(s, -131071, 131071) * g) >> 12) * mk) >> 15;
+            if (dc) { s += dc; dc -= dc >> 5; }
+            int32_t vo = voice_amp(soft_knee(s + (s >> 2), 24000), m, i) * 2;
+            out[i] += vo;
+            if (lpan) sk_dpan_side[ti][i] += (vo * lpan) / 64;
+            sk_dv_last[ti][ln] = s;
         }
+        sk_dv_dc[ti][ln] = (dc > 8 || dc < -8) ? dc : 0;
     }
 }
 

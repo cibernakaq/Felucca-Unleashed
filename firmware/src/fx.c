@@ -1177,6 +1177,15 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
     mod_begin(t);                                       /* the matrix's per-block values into t->p (mod.c) */
 #if FELUCCA_UNLEASHED
     duell_macro_begin(t);
+    sk_throw_begin(t);
+    {
+        uint32_t ti = (uint32_t)(t - trk) % NPART;
+        sk_dpan_on[ti] = 0u;
+        if (ENGINES[t->engine]->oneshot) {
+            uint32_t k2;
+            for (k2 = 0; k2 < n; k2++) sk_dpan_side[ti][k2] = 0;
+        }
+    }
 #endif
     T_SPREAD(t) = t->p[P_SPRD] > 0 && (trk_vmode(t) == V_POLY || trk_vmode(t) == V_UNISON);   /* (SPREAD, mix_spread) */
 #if FELUCCA_UNLEASHED
@@ -1207,6 +1216,7 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
 #if FELUCCA_UNLEASHED
         if (crv_tf[(uint32_t)(t - trk) % NTRK].mode && !crv_filt[(uint32_t)(t - trk) % NTRK])
             crv_tf_rest((uint32_t)(t - trk) % NTRK);
+        sk_throw_end(t);
         duell_macro_end(t);
 #endif
         if (MOD(t).on)
@@ -1319,6 +1329,13 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
                     SM(r)[i] -= (y * gr) >> 12;
                 }
             }
+            if (sk_dpan_on[pk_i]) {
+                for (i = 0; i < n; i++) {
+                    int32_t y = ((sk_dpan_side[pk_i][i] >> 2) * lvl) >> 10;
+                    SM(l)[i] -= (y * gl) >> 12;
+                    SM(r)[i] += (y * gr) >> 12;
+                }
+            }
         }
 #endif
         t->peak = pk;
@@ -1326,6 +1343,7 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
     if (pf.thr)
         perf_throw(t, b, SM(d), SM(v), n);              /* perform.c: REV / ECHO THROW (1.5.1), the sends towards full */
 #if FELUCCA_UNLEASHED
+    sk_throw_end(t);
     duell_macro_end(t);
 #endif
     if (MOD(t).on)
@@ -1436,6 +1454,7 @@ static void mix_block(int32_t *out, uint32_t n)
     ens_blocks++;
     qgp_block(n);
     ul_duck_block(n);
+    sk_throw_tick(n);
 #endif
     perf = perf_begin(n);                               /* the FX hold layer at work (perform.c) */
 #if FELUCCA_CPU2

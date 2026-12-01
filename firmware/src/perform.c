@@ -49,6 +49,7 @@
 enum { PF_R8, PF_R16, PF_R32, PF_REV, PF_LPF, PF_HPF, PF_TAPE, PF_FRZ, PF_OUP, PF_ODN, PF_FLG, PF_PHS,
        PF_RTHR, PF_ETHR,                      /* 1.5.1: REV THROW, ECHO THROW */
        PF_VIB, PF_DIVE, PF_STUT8, PF_STUT16, PF_HALF, PF_DSHT, PF_DLNG, PF_ATK, PF_RND,   /* Quantum GammaWave PFX */
+       PF_GATE, PF_DUB,                       /* v0.16 (Skiff): GATE (trance stereo gate), DUB (dub tape smear) */
        PF_M1, PF_N = PF_M1 + NTRK };
 #else
 enum { PF_R8, PF_R16, PF_R32, PF_REV, PF_LPF, PF_HPF, PF_TAPE, PF_FRZ, PF_OUP, PF_ODN, PF_FLG, PF_PHS,
@@ -160,7 +161,15 @@ static struct {
     int32_t fw, pw;                    /* their shares, Q15 */
     uint32_t fwp, fn;                  /* FLANGER: the frame written next; frames written since it started */
     int32_t px[2][PH_ST], py[2][PH_ST], pfb[2];   /* PHASER: each stage's last input and output, L and R; the fed back */
-} pf = {.src = PF_N, .next = PF_N, .lc = PF_TOP, .mg = {32768, 32768, 32768, 32768}};
+#if FELUCCA_UNLEASHED
+    int32_t gw, g_env;                 /* Skiff PF_GATE: smooth trance gate mix & gain (Q15) */
+    int32_t dw, dw1;                   /* Skiff PF_DUB: dub smear throw share (Q15) */
+#endif
+} pf = {.src = PF_N, .next = PF_N, .lc = PF_TOP, .mg = {32768, 32768, 32768, 32768}
+#if FELUCCA_UNLEASHED
+    , .g_env = 32768
+#endif
+};
 
 static int16_t fl_buf[FL_LEN][2];      /* FLANGER's line: L R, at half the level (headroom) */
 
@@ -368,13 +377,19 @@ static __attribute__((noinline)) int perf_begin(uint32_t n)
             pf.hk[k] = (int16_t)(PF_SVF[j][k] + (((PF_SVF[j < 63 ? j + 1 : 63][k] - PF_SVF[j][k]) * g) >> 8));
         }
     }
-    {   /* REV / ECHO THROW: their shares glide (THR_SLOPE a sample) to full while held, back to 0 when let go */
+    {   /* REV / ECHO THROW (+ DUB): their shares glide (THR_SLOPE a sample) to full while held, back to 0 when let go */
         int32_t s = THR_SLOPE * (int32_t)n;
         pf.rw = pf.rw1;
         pf.ew = pf.ew1;
         pf.rw1 += clamp((pf.act & PF_BIT(PF_RTHR) ? 32768 : 0) - pf.rw1, -s, s);
         pf.ew1 += clamp((pf.act & PF_BIT(PF_ETHR) ? 32768 : 0) - pf.ew1, -s, s);
+#if FELUCCA_UNLEASHED
+        pf.dw = pf.dw1;
+        pf.dw1 += clamp((pf.act & PF_BIT(PF_DUB) ? 32768 : 0) - pf.dw1, -s, s);
+        pf.thr = (pf.rw | pf.rw1 | pf.ew | pf.ew1 | pf.dw | pf.dw1) != 0;
+#else
         pf.thr = (pf.rw | pf.rw1 | pf.ew | pf.ew1) != 0;
+#endif
     }
     pf.mute = 0;
     for (k = 0; k < NTRK; k++)
@@ -444,7 +459,15 @@ static __attribute__((noinline)) void perf_throw(const track_t *t, const int32_t
         rw += clamp(r1 - rw, -THR_SLOPE, THR_SLOPE);
         ew += clamp(e1 - ew, -THR_SLOPE, THR_SLOPE);
         sr[i] += mulq15(x, mulq16(rg, (uint32_t)rw << 1));
+#if FELUCCA_UNLEASHED
+        {
+            int32_t ed = ew > pf.dw1 ? ew : pf.dw1;
+            sd[i] += mulq15(x, mulq16(dg, (uint32_t)ed << 1));
+            if (pf.dw1) sr[i] += mulq15(x >> 2, (uint32_t)pf.dw1); /* subtle dark dub wash into reverb too */
+        }
+#else
         sd[i] += mulq15(x, mulq16(dg, (uint32_t)ew << 1));
+#endif
     }
 }
 
@@ -818,6 +841,132 @@ static __attribute__((noinline)) void perf_block(int32_t *bl, int32_t *br, uint3
         perf_flanger(bl, br, n);
     if ((pf.act & PF_BIT(PF_PHS)) || pf.pw)
         perf_phaser(bl, br, n);
+#if FELUCCA_UNLEASHED
+    if ((pf.act & PF_BIT(PF_GATE)) || pf.gw) {
+        uint32_t gi;
+        int32_t tg = (pf.act & PF_BIT(PF_GATE)) ? 32768 : 0;
+        uint32_t per = pf.P ? pf.P : 5512u;
+        uint32_t p0 = pf.ph >= n ? (pf.ph - n) % per : 0u;
+        for (gi = 0; gi < n; gi++) {
+            uint32_t phs = (p0 + gi) % per;
+            int32_t target = (phs < (per >> 1)) ? 32768 : 2048;
+            pf.gw += clamp(tg - pf.gw, -SL_SLOPE, SL_SLOPE);
+            pf.g_env += clamp(target - pf.g_env, -2048, 2048);
+            int32_t gain = pf_mix(32768, pf.g_env, pf.gw);
+            bl[gi] = mulq15(bl[gi], gain);
+            br[gi] = mulq15(br[gi], gain);
+        }
+    }
+    pf.busy = pf.act || pf.mode != BM_NONE || pf.w || pf.la || pf.ha || pf.cw || pf.td || pf.mute || pf.fw || pf.pw || pf.thr ||
+              pf.gw || pf.dw || pf.fn || perf_k[0] || perf_k[1] || perf_k[2];
+#else
     pf.busy = pf.act || pf.mode != BM_NONE || pf.w || pf.la || pf.ha || pf.cw || pf.td || pf.mute || pf.fw || pf.pw || pf.thr ||
               pf.fn || perf_k[0] || perf_k[1] || perf_k[2];
+#endif
 }
+
+#if FELUCCA_UNLEASHED
+/* Skiff THROW: temporary elastic knob offsets for KNOB 1..4 on HOME while FX is held */
+static int16_t sk_thr_kept[NTRK][4];
+static uint8_t sk_thr_applied[NTRK];
+
+static void sk_throw_stop(void)
+{
+    uint32_t t, k;
+    sk_thr_held = 0u;
+    for (t = 0; t < NTRK; t++) {
+        sk_thr_rel[t] = 0u;
+        for (k = 0; k < 4u; k++) {
+            sk_thr_off[t][k] = 0;
+            sk_thr_cur[t][k] = 0;
+        }
+    }
+}
+
+static void sk_throw_add(uint32_t t, uint32_t k, int32_t delta)
+{
+    uint32_t ti = t % NTRK, ki = k & 3u;
+    const param_desc_t *d = param_desc_of(trk[ti].engine, ENGINES[trk[ti].engine]->knob[ki]);
+    int32_t cur = trk[ti].p[ENGINES[trk[ti].engine]->knob[ki]];
+    int32_t nv = clamp((int32_t)sk_thr_off[ti][ki] + delta, d->min - cur, d->max - cur);
+    sk_thr_off[ti][ki] = (int16_t)nv;
+    sk_thr_cur[ti][ki] = nv * 256;
+    sk_thr_rel[ti] = 0u;
+}
+
+static void sk_throw_release(void)
+{
+    uint32_t t, k;
+    uint32_t bs = beat_samples();
+    sk_thr_held = 0u;
+    for (t = 0; t < NTRK; t++) {
+        uint8_t mode = ul_ext.sk[t].thr_ret;
+        int32_t has = 0;
+        for (k = 0; k < 4u; k++)
+            if (sk_thr_off[t][k] || sk_thr_cur[t][k]) has = 1;
+        if (!has) continue;
+        if (mode == THR_SNAP) {
+            sk_thr_rel[t] = 0u;
+            for (k = 0; k < 4u; k++) sk_thr_off[t][k] = sk_thr_cur[t][k] = 0;
+        } else {
+            uint32_t dur = mode == THR_4BEAT ? (bs * 4u) : bs;
+            sk_thr_rate_q8[t] = dur > 0u ? ((1u << 16) / ((dur + CTL - 1u) / CTL)) : 65535u;
+            if (!sk_thr_rate_q8[t]) sk_thr_rate_q8[t] = 1u;
+            sk_thr_rel[t] = 1u;
+        }
+    }
+}
+
+static void sk_throw_tick(uint32_t n)
+{
+    uint32_t t, k;
+    (void)n;
+    for (t = 0; t < NTRK; t++) {
+        if (!sk_thr_rel[t]) continue;
+        uint32_t rq = sk_thr_rate_q8[t];
+        int32_t any = 0;
+        for (k = 0; k < 4u; k++) {
+            int32_t c = sk_thr_cur[t][k];
+            if (c) {
+                int32_t st = (int32_t)(((uint32_t)(c < 0 ? -c : c) * rq) >> 12);
+                if (st < 64) st = 64;
+                if (c > 0) c = c > st ? c - st : 0;
+                else       c = (-c) > st ? c + st : 0;
+                sk_thr_cur[t][k] = c;
+                sk_thr_off[t][k] = (int16_t)(c >> 8);
+                if (c) any = 1;
+            }
+        }
+        if (!any) sk_thr_rel[t] = 0u;
+    }
+}
+
+static void sk_throw_begin(track_t *t)
+{
+    uint32_t ti = (uint32_t)(t - trk) % NTRK, k;
+    const engine_t *e = ENGINES[t->engine];
+    sk_thr_applied[ti] = 0u;
+    for (k = 0; k < 4u; k++) {
+        int32_t d = sk_thr_cur[ti][k] >> 8;
+        if (d) {
+            uint32_t id = e->knob[k];
+            const param_desc_t *pd = param_desc_of(t->engine, id);
+            sk_thr_kept[ti][k] = t->p[id];
+            t->p[id] = (int16_t)clamp(t->p[id] + d, pd->min, pd->max);
+            sk_thr_applied[ti] |= (uint8_t)(1u << k);
+        }
+    }
+}
+
+static void sk_throw_end(track_t *t)
+{
+    uint32_t ti = (uint32_t)(t - trk) % NTRK, k;
+    const engine_t *e = ENGINES[t->engine];
+    uint8_t m = sk_thr_applied[ti];
+    if (!m) return;
+    for (k = 0; k < 4u; k++)
+        if ((m >> k) & 1u)
+            t->p[e->knob[k]] = sk_thr_kept[ti][k];
+    sk_thr_applied[ti] = 0u;
+}
+#endif

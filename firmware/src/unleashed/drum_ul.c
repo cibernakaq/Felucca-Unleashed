@@ -173,11 +173,12 @@ static void drum_ul_choke(drum_ul_lane_t *u)
 }
 
 /* Trigger an Unleashed kit (uk = kit - DK_UL0, 0..DUL_NKITS-1) on lane state u */
-static void drum_ul_note_on(drum_ul_lane_t *u, uint32_t uk, uint32_t note, uint32_t vel, const int16_t *p)
+static void drum_ul_note_on(drum_ul_lane_t *u, uint32_t uk, uint32_t note, uint32_t vel, const int16_t *p,
+                            int32_t lane_tune_st, int32_t lane_dec)
 {
-    int32_t tune_semi = ((int32_t)p[P_E1] - 64) * 12 / 64;
+    int32_t tune_semi = ((int32_t)p[P_E1] - 64) * 12 / 64 + lane_tune_st;
     int32_t tone_d = ((int32_t)p[P_E2] - 64) / 2;
-    int32_t dec_d = ((int32_t)p[P_E3] - 64) / 2;
+    int32_t dec_d = ((int32_t)p[P_E3] - 64) / 2 + (lane_dec / 2);
     int32_t snap_d = ((int32_t)p[P_E4] - 64) / 2;
     int is_x0x = uk >= DUL_X909;
     int is_909 = (uk == DUL_X909) || (uk >= DUL_XSTYLE0 && uk < DUL_XSTYLE0 + 4u);

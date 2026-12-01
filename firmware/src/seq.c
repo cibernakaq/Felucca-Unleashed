@@ -595,6 +595,13 @@ static __attribute__((noinline)) int32_t rec_nudge(int32_t off, uint32_t period)
 {
     return (off * NUDGE_DIV + (off < 0 ? -(int32_t)period / 2 : (int32_t)period / 2)) / (int32_t)(period ? period : 1u);
 }
+#if FELUCCA_UNLEASHED
+static __attribute__((noinline)) int32_t rec_nudge64(int32_t off, uint32_t period)
+{
+    int32_t d = (off * SK_NUDGE_DIV + (off < 0 ? -(int32_t)period / 2 : (int32_t)period / 2)) / (int32_t)(period ? period : 1u);
+    return clamp(d, SK_NUDGE_MIN, SK_NUDGE_MAX);
+}
+#endif
 
 /* live recording: the note goes into the nearest step, as swung (the one playing, or
  * the next one when it is past the middle of the playing one). Overdub: a step that
@@ -610,21 +617,32 @@ static void rec_note(track_t *t, uint32_t note, uint32_t vel)
     uint32_t len = t->p[P_SLEN] > 0 ? (uint32_t)t->p[P_SLEN] : 1u, idx = t->seq_idx % len, k;
     uint32_t period = div_samples((uint32_t)t->p[P_SDIV]), cur = step_samples(t, period, t->seq_idx);
     uint32_t next = t->seq_pos > cur / 2u, sounds;
-    int32_t off = rec_nudge(t->seq_pos >= cur ? 0 : next ? -(int32_t)(cur - t->seq_pos) : (int32_t)t->seq_pos, period);
+    int32_t off_samp = t->seq_pos >= cur ? 0 : next ? -(int32_t)(cur - t->seq_pos) : (int32_t)t->seq_pos;
+    int32_t off = rec_nudge(off_samp, period);
     step_t *s;
     if (next)
         idx = (idx + 1u) % len;
     s = &t->step[idx];
     /* the step's notes play later in this pass (it is the next one, not played early yet, or the one playing whose
      * nudge has not come yet): what sounds now must not play again there (rskip) */
+#if FELUCCA_UNLEASHED
+    sounds = next ? sk_nd_fired[trk_index(t)] != idx : t->nd_late != ND_NONE;
+#else
     sounds = next ? t->nd_fired != idx + 1u : t->nd_late != ND_NONE;
+#endif
     if (drum_track(t)) {                            /* DRUM: into the grid, no holds (hits) */
         uint32_t l = drum_lane(note);
         if (s->time != ST_NOTE || (!s->n && !s->hit)) {
             s->n = s->hit = s->acc = 0;
             s->flags = 0;
             s->vel = 0;
-            step_set_nudge(s, off);
+#if FELUCCA_UNLEASHED
+            sk_step_clear_ext(trk_index(t), idx);
+            if (ul_ext.sk_rec_feel)
+                sk_step_set_nudge64(trk_index(t), idx, s, rec_nudge64(off_samp, period));
+            else
+#endif
+                step_set_nudge(s, off);
         }
         s->time = ST_NOTE;
         if (note == DRUM_LANE_NOTE[l]) {            /* a lane's note: its hit */
@@ -658,7 +676,13 @@ static void rec_note(track_t *t, uint32_t note, uint32_t vel)
         s->n = 0;                                   /* a fresh step */
         s->flags = 0;
         s->vel = 0;
-        step_set_nudge(s, off);
+#if FELUCCA_UNLEASHED
+        sk_step_clear_ext(trk_index(t), idx);
+        if (ul_ext.sk_rec_feel)
+            sk_step_set_nudge64(trk_index(t), idx, s, rec_nudge64(off_samp, period));
+        else
+#endif
+            step_set_nudge(s, off);
     }
     for (k = 0; k < s->n && s->note[k] != note; k++)
         ;
@@ -753,6 +777,7 @@ static __attribute__((noinline)) void cin_keep(track_t *t, uint32_t note, uint32
 #include "unleashed/caravel/latch_crv.c"
 #include "unleashed/caravel/chord_ext_crv.c"
 #include "unleashed/caravel/capture_crv.c"
+static void sk_take_record_ev(uint32_t ti, uint32_t note, uint32_t vel, uint32_t on);
 #endif
 
 static void input_on(track_t *t, uint32_t note, uint32_t vel)
@@ -764,6 +789,7 @@ static void input_on(track_t *t, uint32_t note, uint32_t vel)
     last_note = (uint8_t)note;
 #if FELUCCA_UNLEASHED
     cap_record_event(trk_index(t), note, vel);
+    sk_take_record_ev(trk_index(t), note, vel, 1u);
     cext_note(trk_index(t), note, 1);
 #endif
     if (cin_left)
@@ -789,6 +815,7 @@ static void input_off(track_t *t, uint32_t note)
         return;
 #if FELUCCA_UNLEASHED
     cap_record_event(trk_index(t), note, 0u);
+    sk_take_record_ev(trk_index(t), note, 0u, 0u);
     cext_note(trk_index(t), note, 0);
 #endif
     if (cin_left) {                                 /* a kept note let go before step 1: recorded, then let go */
@@ -886,6 +913,10 @@ static uint32_t parts_perf_mask(int32_t note)
     }
 }
 
+#if FELUCCA_UNLEASHED
+#include "unleashed/skiff_runtime.c"
+#endif
+
 /* key k plays mn on track ti: its chord (chord.c; the note alone with CHRD OFF). */
 static void key_on_trk(uint32_t k, uint32_t ti, uint32_t mn)
 {
@@ -894,12 +925,18 @@ static void key_on_trk(uint32_t k, uint32_t ti, uint32_t mn)
     kb_note_m[k][ti] = (uint8_t)mn;
     kb_chn_m[k][ti] = 0;
     in_key = (uint8_t)(k + 1u);                     /* (the arp keeps the key: arp_add) */
-    for (i = 0; i < n; i++) {
-        uint32_t x = kb_chord_m[k][ti][i];
-        if (midi_local_held(t, x))
-            continue;
-        input_on(t, x, vel);
-        midi_out_event(0x09u | (0x90u | mc) << 8 | x << 16 | vel << 24);
+    if (ul_ext.sk[ti].strum || ul_ext.sk[ti].fol_src) {
+        sk_strum_play_chord(t, kb_chord_m[k][ti], n, vel);
+        for (i = 0; i < n; i++)
+            midi_out_event(0x09u | (0x90u | mc) << 8 | kb_chord_m[k][ti][i] << 16 | vel << 24);
+    } else {
+        for (i = 0; i < n; i++) {
+            uint32_t x = kb_chord_m[k][ti][i];
+            if (midi_local_held(t, x))
+                continue;
+            input_on(t, x, vel);
+            midi_out_event(0x09u | (0x90u | mc) << 8 | x << 16 | vel << 24);
+        }
     }
     in_key = 0;
     kb_chn_m[k][ti] = (uint8_t)n;
@@ -913,6 +950,7 @@ static void key_off_trk(uint32_t k, uint32_t ti)
     kb_chn_m[k][ti] = 0;
     for (i = 0; i < n; i++) {
         uint32_t x = kb_chord_m[k][ti][i];
+        sk_strum_cancel_note(ti, x);
         if (midi_local_held(t, x))
             continue;
         input_off(t, x);
@@ -1152,9 +1190,12 @@ static void seq_start(void)
         t->rat_left = 0;
         t->nd_late = t->nd_early = ND_NONE;
         t->nd_fired = 0;
-        if (t->p[P_LTRIG] && t->p[P_LSYNC])        /* LFO 2 FREE + SYNC: in time with the bars from PLAY */
-            t->lfo_ph = (uint32_t)t->p[P_LPHASE] << 25;
 #if FELUCCA_UNLEASHED
+        sk_nd_fired[i] = 0xFFFFu;
+        sk_seq_k[i] = sk_seq_tm[i] = sk_seq_rev[i] = 0u;
+        sk_seq_h2[i] = 0u;
+        if (ul_ext.sk[i].dir == DIR_REV && !chain.running)
+            t->seq_idx = 0u;
         lfo2_ensure_defaults();
         if (lfo2_cfg[i].p[L2_TRIG] && lfo2_cfg[i].p[L2_SYNC])
             lfo2_st[i].ph = (uint32_t)lfo2_cfg[i].p[L2_PHASE] << 25;
@@ -1179,6 +1220,13 @@ static void seq_release(track_t *t)
     t->seq_n = 0;
     t->seq_hold = 0;
     t->slide_glide = 0;                             /* live MONO / LEG keys must not glide after it */
+#if FELUCCA_UNLEASHED
+    {
+        uint32_t ti = trk_index(t);
+        sk_seq_k[ti] = sk_seq_tm[ti] = 0u;
+        sk_seq_h2[ti] = 0u;
+    }
+#endif
 }
 
 #if FELUCCA_UNLEASHED
@@ -1234,6 +1282,11 @@ static void seq_stop(void)
 #if FELUCCA_UNLEASHED
     cext_stop_all();
     cap_stop_all();
+    sk_throw_stop();
+    for (i = 0; i < NTRK; i++) {
+        sk_nd_fired[i] = 0xFFFFu;
+        sk_strum_clear_track(i);
+    }
 #endif
     chain_stop();
     motion_end();
@@ -1282,15 +1335,120 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
 {
     uint32_t i, j, gate = period * (uint32_t)t->p[P_SGATE] / 128u;
     uint32_t vel = (s->flags & SF_ACCENT) ? 127u : (step_vel(s) ? step_vel(s) : 96u);
+#if FELUCCA_UNLEASHED
+    uint32_t ti = trk_index(t);
+    uint32_t slide_in = t->seq_hold == 1u && t->seq_n && !(skip & SEQ_REP);
+    uint32_t len = t->p[P_SLEN] ? (uint32_t)t->p[P_SLEN] : 1u;
+    uint32_t nx = sk_seq_peek(t, len);
+    const step_t *ns = &seq_steps(t)[nx];
+    uint32_t next_tie = ns->time == ST_TIE;
+    uint32_t hits = step_ratchet(s), flam = sk_step_flam(ti, idx), grace = flam && hits == 1u && !(skip & SEQ_REP);
+    uint8_t nn[4 + NLANE], vv[4 + NLANE];
+    uint32_t m = 0, sk = 0, ties = (chain.running || s->time == ST_TIE) ? 0u : sk_step_ties(ti, idx, s), tn = 0u, miss = 0u;
+    uint32_t held = (t->seq_hold || sk_seq_k[ti]) && t->seq_n;
+    const engine_t *e = ENGINES[eng_idx(t->eng_req)];
+    uint32_t qseq = t->p[P_QUANT] >= QN_SEQ && !(e->keys && e->keys(t, 0) >= 0);
+    int32_t qtrn = qseq && t->p[P_QUANT] == QN_SEQT ? t->p[P_TRANS] : 0;
+    if (!(skip & SEQ_REP)) {
+        t->rat_left = 0;
+        if ((skip & SEQ_MISS) || (!(skip & SEQ_ROLLED) && seq_miss(t, s, idx))) {
+            if (!ties || !held) { seq_release(t); return; }
+            miss = 1u;
+        }
+    }
+    if (s->time == ST_TIE) {
+        if (t->seq_n) {
+            t->seq_off = gate + period / 2u;
+            t->seq_hold = (s->flags & SF_SLIDE) != 0 || next_tie;
+            sk_seq_tm[ti] = 0u;
+            sk_seq_h2[ti] = 0u;
+            sk_seq_k[ti] = (uint8_t)(t->seq_hold || ul_ext.sk[ti].dir == DIR_RAND ? 0u : sk_seq_ties_of(t, nx, ns, qseq, qtrn));
+        }
+        return;
+    }
+    if (s->time == ST_REST || (!s->n && !s->hit)) {
+        if (!ties || !held) { seq_release(t); return; }
+        miss = 1u;
+    }
+    if (miss) { hits = 1u; grace = 0u; }
+    if (hits > 1u) {
+        gate = step_samples(t, period, idx) / hits * (uint32_t)t->p[P_SGATE] / 128u;
+        if (!(skip & SEQ_REP))
+            t->rat_left = (uint8_t)(hits - 1u);
+    } else if (grace) {
+        gate = SK_FLAM_SAMP < period / 2u ? SK_FLAM_SAMP : (period / 3u ? period / 3u : 1u);
+        t->rat_left = 1u;
+    }
+    for (i = 0; i < s->n && i < 4u; i++) {
+        uint32_t x = s->note[i];
+        if (qseq) {
+            x = (uint32_t)clamp(scale_snap(t, (int32_t)x + qtrn), 0, 127);
+            x = sk_fol_apply(t, x);
+            for (j = 0; j < m && nn[j] != x; j++) ;
+            if (j < m) { tn |= ((ties >> i) & 1u) << j; continue; }
+        } else {
+            x = sk_fol_apply(t, x);
+        }
+        nn[m] = (uint8_t)x;
+        vv[m] = (uint8_t)vel;
+        sk |= ((skip >> i) & 1u) << m;
+        tn |= ((ties >> i) & 1u) << m;
+        m++;
+    }
+    if (m && !miss && !(skip & SEQ_REP))
+        sk_fol_step(t, nn, m);
+    for (i = 0; i < NLANE; i++)
+        if ((s->hit >> i) & 1u) {
+            nn[m] = DRUM_LANE_NOTE[i];
+            vv[m] = (uint8_t)((s->acc >> i) & 1u ? 127u : vel);
+            sk |= ((skip >> (8u + i)) & 1u) << m;
+            m++;
+        }
+    if (grace)
+        for (i = 0; i < m; i++)
+            vv[i] = (uint8_t)(vv[i] * 9u / 16u + 1u);
+    if (skip & SEQ_REP)
+        sk_seq_keep_only(t, sk_seq_tm[ti]);
+    held = (t->seq_hold || sk_seq_k[ti] || (skip & SEQ_REP)) && t->seq_n;
+    {
+        uint32_t on = 0u, xs = 0u, tm = 0u, keep;
+        for (i = 0; i < m; i++) {
+            if (!((tn >> i) & 1u)) { xs |= miss << i; continue; }
+            for (j = 0; held && j < t->seq_n && t->seq_notes[j] != nn[i]; j++) ;
+            if (held && j < t->seq_n) on |= 1u << i;
+            else xs |= 1u << i;
+        }
+        t->slide_glide = (uint8_t)slide_in;
+        if (!held) seq_release(t);
+        for (i = 0; i < m; i++)
+            if (!(((sk | on | xs) >> i) & 1u))
+                trk_note_on(t, nn[i], vv[i]);
+        for (i = 0; i < t->seq_n; i++) {
+            for (j = 0; j < m && (nn[j] != t->seq_notes[i] || ((xs >> j) & 1u)); j++) ;
+            if (j == m) trk_note_off(t, t->seq_notes[i]);
+        }
+        t->seq_n = 0;
+        for (i = 0; i < m; i++)
+            if (!(((sk | xs) >> i) & 1u)) {
+                tm |= ((on >> i) & 1u) << t->seq_n;
+                t->seq_notes[t->seq_n++] = nn[i];
+            }
+        t->seq_off = gate;
+        t->seq_hold = hits == 1u && !flam && ((s->flags & SF_SLIDE) != 0 || next_tie);
+        keep = (t->seq_hold || ul_ext.sk[ti].dir == DIR_RAND) ? 0u : sk_seq_ties_of(t, nx, ns, qseq, qtrn);
+        if (hits != 1u || flam) keep &= tm;
+        if (t->rat_left) keep |= tm;
+        sk_seq_k[ti] = (uint8_t)keep;
+        sk_seq_tm[ti] = (uint8_t)tm;
+        sk_seq_h2[ti] = tm ? period / 2u : 0u;
+    }
+#else
     uint32_t slide_in = t->seq_hold && t->seq_n && !(skip & SEQ_REP);
     uint32_t len = t->p[P_SLEN] ? (uint32_t)t->p[P_SLEN] : 1u;
     uint32_t next_tie = seq_steps(t)[(idx + 1u) % len].time == ST_TIE;
     uint32_t hits = step_ratchet(s);
     uint8_t nn[4 + NLANE], vv[4 + NLANE];           /* the notes it plays: its notes, then its hits */
     uint32_t m = 0, sk = 0;
-    /* QNT SEQ: the step's notes (not the lane hits) snap to the scale as they play; never on a drum kit, the slices
-     * or another engine that maps the keys itself. SEQ+T (#218): moved by TRN first, as the keys are. seq_notes keeps
-     * the notes that sound: their note-offs match */
     const engine_t *e = ENGINES[eng_idx(t->eng_req)];
     uint32_t qseq = t->p[P_QUANT] >= QN_SEQ && !(e->keys && e->keys(t, 0) >= 0);
     int32_t qtrn = qseq && t->p[P_QUANT] == QN_SEQT ? t->p[P_TRANS] : 0;
@@ -1357,6 +1515,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
             t->seq_notes[t->seq_n++] = nn[i];
     t->seq_off = gate;
     t->seq_hold = hits == 1u && ((s->flags & SF_SLIDE) != 0 || next_tie);   /* next step a TIE: keep the notes to it */
+#endif
 }
 
 /* MENU > CONTROL > STEP PREVIEW (1.2, Discussion #169): the UI asks for a step of a track to sound once (aud_req: step
@@ -1384,14 +1543,27 @@ static __attribute__((noinline)) void seq_audition(void)
     t->seq_idx = at;
     t->seq_hold = 0;
     t->rat_left = 0;
+#if FELUCCA_UNLEASHED
+    sk_seq_k[i] = sk_seq_tm[i] = 0u;
+    sk_seq_h2[i] = 0u;
+#endif
 }
 
-/* RATCH: the next part of the playing step once the sequencer is that far into it (seq_step played the first).
- * The step is read again: an edit to fewer parts (or another source in a song) ends the repeats */
 static __attribute__((noinline)) void seq_ratchet(track_t *t, uint32_t period)
 {
     const step_t *s = &seq_steps(t)[t->seq_idx];
     uint32_t hits = step_ratchet(s);
+#if FELUCCA_UNLEASHED
+    uint32_t ti = trk_index(t);
+    if (hits == 1u && sk_step_flam(ti, t->seq_idx)) {
+        uint32_t fl_s = SK_FLAM_SAMP < period / 2u ? SK_FLAM_SAMP : (period / 3u ? period / 3u : 1u);
+        if (t->seq_pos < fl_s)
+            return;
+        t->rat_left = 0u;
+        seq_step(t, s, t->seq_idx, period, SEQ_REP);
+        return;
+    }
+#endif
     if (t->rat_left >= hits) {
         t->rat_left = 0;
         return;
@@ -1402,14 +1574,21 @@ static __attribute__((noinline)) void seq_ratchet(track_t *t, uint32_t period)
     seq_step(t, s, t->seq_idx, period, SEQ_REP);
 }
 
-/* the nudge of step s in 1/NUDGE_DIV of the step (NUDGE, core.h) when it plays off its start: the track's QUANTIZE OFF,
- * a NOTE step that plays something, x1 (a ratcheted step's parts divide the step: on its start); else 0 */
+#if FELUCCA_UNLEASHED
+static int32_t seq_nudge(const track_t *t, uint32_t idx, const step_t *s)
+{
+    if (t->p[P_SQNT] || s->time != ST_NOTE || (!s->n && !s->hit) || step_ratchet(s) != 1u)
+        return 0;
+    return sk_step_nudge64(trk_index(t), idx, s);
+}
+#else
 static int32_t seq_nudge(const track_t *t, const step_t *s)
 {
     if (t->p[P_SQNT] || s->time != ST_NOTE || (!s->n && !s->hit) || step_ratchet(s) != 1u)
         return 0;
     return step_nudge(s);
 }
+#endif
 
 /* 1.5.6 (#213): the matrix's TIME on step idx: how late it plays (samples, 0: on time). A NOTE step that plays
  * something, x1 (a ratcheted step's parts divide the step, as NUDGE); its VEL and first note are the sources' VEL
@@ -1481,9 +1660,16 @@ static __attribute__((noinline)) void seq_nd_due(track_t *t, uint32_t period, ui
         seq_play(t, t->seq_idx, period);
     }
     if (t->nd_early != ND_NONE && t->seq_pos >= t->nd_early - 1u && t->seq_pos != 0x7FFFFFFFu + n) {
+#if FELUCCA_UNLEASHED
+        uint32_t ti = trk_index(t), nx = sk_seq_peek(t, len);
+        t->nd_early = ND_NONE;
+        t->nd_fired = (uint8_t)((nx & 0x7Fu) + 1u);
+        sk_nd_fired[ti] = (uint16_t)nx;
+#else
         uint32_t nx = (t->seq_idx + 1u) % len;
         t->nd_early = ND_NONE;
         t->nd_fired = (uint8_t)(nx + 1u);
+#endif
         seq_play(t, nx, period);
     }
 }
@@ -1492,6 +1678,29 @@ static __attribute__((noinline)) void seq_nd_due(track_t *t, uint32_t period, ui
  * next step's early play (not inlined, as seq_nd_due) */
 static __attribute__((noinline)) void seq_nd_start(track_t *t, uint32_t period, uint32_t len)
 {
+#if FELUCCA_UNLEASHED
+    uint32_t ti = trk_index(t), nx = sk_seq_peek(t, len);
+    int32_t d;
+    t->nd_early = ND_NONE;
+    if (sk_nd_fired[ti] == t->seq_idx) {
+        ;
+    } else {
+        uint32_t h = seq_time(t, t->seq_idx, period);
+        d = seq_nudge(t, t->seq_idx, &seq_steps(t)[t->seq_idx]);
+        if (d > 0 || h)
+            t->nd_late = (uint32_t)(d > 0 ? d : 0) * period / SK_NUDGE_DIV + h + 1u;
+        else
+            seq_play(t, t->seq_idx, period);
+    }
+    t->nd_fired = 0;
+    sk_nd_fired[ti] = 0xFFFFu;
+    if ((!chain.running || nx) && ul_ext.sk[ti].dir != DIR_RAND &&
+        (d = seq_nudge(t, nx, &seq_steps(t)[nx])) < 0) {
+        uint32_t at = step_samples(t, period, t->seq_idx), back = (uint32_t)-d * period / SK_NUDGE_DIV;
+        at = (at > back ? at - back : 0u) + 1u;
+        t->nd_early = at < t->nd_late ? t->nd_late : at;
+    }
+#else
     uint32_t nx = (t->seq_idx + 1u) % len;
     int32_t d;
     t->nd_early = ND_NONE;
@@ -1511,6 +1720,7 @@ static __attribute__((noinline)) void seq_nd_start(track_t *t, uint32_t period, 
         at = (at > back ? at - back : 0u) + 1u;
         t->nd_early = at < t->nd_late ? t->nd_late : at;   /* (never before this step's own late play) */
     }
+#endif
 }
 
 /* step seq_idx starts (seq_tick; top: PLAY's or a SONG section's first): a loop's first counts it (seq_cond_miss), a
@@ -1526,7 +1736,8 @@ static void seq_tick(track_t *t, uint32_t n)
 {
     uint32_t period, len, top;
 #if FELUCCA_UNLEASHED
-    if (part_off(trk_index(t)))
+    uint32_t ti = trk_index(t);
+    if (part_off(ti))
         return;
 #endif
     if (song.g[G_CLOCK])
@@ -1534,13 +1745,24 @@ static void seq_tick(track_t *t, uint32_t n)
 #if FELUCCA_UNLEASHED
     if (qgp.half_on)
         n >>= 1;
-#endif
+    if (t->seq_n && !t->seq_hold) {
+        if (t->seq_off <= n) {
+            if (sk_seq_k[ti] || sk_seq_h2[ti])
+                sk_seq_gate_end(t);
+            else
+                seq_release(t);
+        } else {
+            t->seq_off -= n;
+        }
+    }
+#else
     if (t->seq_n && !t->seq_hold) {
         if (t->seq_off <= n)
             seq_release(t);
         else
             t->seq_off -= n;
     }
+#endif
     if (!song.playing)
         return;
     period = div_samples((uint32_t)t->p[P_SDIV]);
@@ -1555,12 +1777,21 @@ static void seq_tick(track_t *t, uint32_t n)
             break;
         top = t->seq_pos >= 0x7FFFFFFFu;            /* (PLAY, a SONG section: its first step) */
         t->seq_pos = top ? (chain.running ? chain.carry : 0u) : t->seq_pos - cur_len;
+#if FELUCCA_UNLEASHED
+        t->seq_idx = (uint16_t)sk_seq_after(ul_ext.sk[ti].dir, t->seq_idx % len, &sk_seq_rev[ti], len);
+        seq_enter(t, top, len);
+        if (t->p[P_SQNT] && sk_nd_fired[ti] == 0xFFFFu)
+            seq_play_on(t, period);
+        else
+            seq_nd_start(t, period, len);
+#else
         t->seq_idx = (uint16_t)((t->seq_idx + 1u) % len);
         seq_enter(t, top, len);
         if (t->p[P_SQNT] && !t->nd_fired)
             seq_play_on(t, period);                 /* QUANTIZE ON: every step on its start, as before 1.2 */
         else
             seq_nd_start(t, period, len);
+#endif
     }
     if (t->rat_left)
         seq_ratchet(t, period);
@@ -1838,6 +2069,9 @@ static void events_block(uint32_t n)
         seq_tick(&trk[i], seq_n);
 #if FELUCCA_UNLEASHED
     cap_tick(seq_n);
+    sk_strum_tick(n);
+    if (!song.playing)
+        sk_take_samp_acc += n;
 #endif
     if (cin_flush)
         cin_record();

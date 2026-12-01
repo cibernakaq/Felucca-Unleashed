@@ -60,6 +60,12 @@ static uint8_t panel_moved;                     /* a knob turned since ui.c scr_
 static int32_t panel_enc(uint32_t role)
 {
     int32_t s = fm1_enc_take(panel.enc[role]) * panel.dir[role];
+#if FELUCCA_UNLEASHED
+    if (role < NE && panel_mknob[role]) {
+        s += panel_mknob[role];
+        panel_mknob[role] = 0;
+    }
+#endif
     if (s)
         panel_moved = 1;
     return s;

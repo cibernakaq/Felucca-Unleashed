@@ -346,8 +346,11 @@ static const uint8_t MIDI_CC_ENG[NENGINES] = {
     0x34, 0x34, 0x34, 0x23, 0x73, 0x45,               /* PRISM, ELEM, RINGS, MACRO, BEADS (CUT/GRN), HEX (CUT/RES) */
     0x56, 0x56, 0x32,                                 /* SEM (CUT/RES), HADES (CUT/RES), ENSEMB (TONE/MORPH) */
     0x67, 0x56, 0x34, 0x12,                           /* RODEO (CUT/RES), MARE (CUT/RES), FMX (MOD/FB), HYBRID (CUT/RES) */
+    0x56,                                             /* P600 (CUT/RES) */
 #endif
 };
+static volatile uint16_t cc_hit;
+static void cc_hit_set(const track_t *t, uint32_t id) { cc_hit = (uint16_t)(((uint32_t)(t - trk) + 1u) << 12 | (id & 0xFFFu)); }
 /* a CC sets parameter id of track t as a knob would: 0..127 over its range */
 static void midi_cc_set(track_t *t, uint32_t id, uint32_t value)
 {
@@ -357,6 +360,7 @@ static void midi_cc_set(track_t *t, uint32_t id, uint32_t value)
         return;
     t->p[id] = (int16_t)v;
     (void)motion_capture(t, id, (int16_t)v);
+    cc_hit_set(t, id);
 }
 /* MIDI LEARN (1.5, Discussion #170): up to ML_N CCs, each set to one parameter of one track, whatever channel it
  * comes on (a channel ROUT ignores stays ignored) and whichever track that channel plays. Kept with the settings in
@@ -406,10 +410,90 @@ static int __attribute__((noinline)) midi_learned(uint32_t cc, uint32_t value)
 }
 
 #if FELUCCA_UNLEASHED
+/* Every Prophet-600 control on a CC (GliGli map + LFO dests / VINTAGE); CC16..19 yield to MIDI KNOBS when ON. */
+static const uint8_t P6_CC_KNOB[][2] = {
+    {16, P_E0 + 1u}, {18, P6_APW}, {19, P_E0 + 3u}, {20, P_E0 + 6u}, {21, P6_BPW}, {22, P6_BFIN},
+    {23, P_E0 + 4u}, {24, P_E0 + 5u}, {25, P_E0 + 7u}, {26, P6_FREL}, {27, P6_FSUS}, {28, P6_FDEC},
+    {29, P6_FATK}, {30, P_REL}, {31, P_SUS}, {32, P_DEC}, {33, P_ATK}, {34, P6_PMENV}, {35, P6_PMB}, {36, P_LRATE},
+    {44, P_DETUNE}, {116, P6_VINT},
+};
+static void p6_cc_put(track_t *t, uint32_t id, int32_t v)
+{
+    if (t->p[id] == v)
+        return;
+    t->p[id] = (int16_t)v;
+    (void)motion_capture(t, id, (int16_t)v);
+    cc_hit_set(t, id);
+}
+static int p6_cc(track_t *t, uint32_t cc, uint32_t value)
+{
+    uint32_t i, on = value >= 64u;
+    int16_t *p = t->p;
+    if (eng_idx(t->eng_req) != ENGI_P600)
+        return 0;
+    for (i = 0; i < NELEM(P6_CC_KNOB); i++)
+        if (P6_CC_KNOB[i][0] == cc) {
+            const param_desc_t *d = track_desc(t, P6_CC_KNOB[i][1]);
+            p6_cc_put(t, P6_CC_KNOB[i][1], d->min + ((int32_t)value * (d->max - d->min) + 63) / 127);
+            return 1;
+        }
+    switch (cc) {
+    case 17: p6_cc_put(t, P_E0 + 6u, 127 - (int32_t)value); return 1;
+    case 37: case 77: p6_cc_put(t, P_M4AMT, 63 - (int32_t)value * 63 / 127); return 1;
+    case 40: p6_cc_put(t, P_M3AMT, (int32_t)value / 2); return 1;
+    case 48: case 49: case 50: case 51: case 52: case 53: {
+        uint32_t w = cc < 51u ? P_E0 + 0u : P_E0 + 2u, bit = 1u << ((cc - 48u) % 3u);
+        p6_cc_put(t, w, (int32_t)(on ? (uint32_t)p[w] | bit : (uint32_t)p[w] & ~bit));
+        return 1;
+    }
+    case 54: p6_cc_put(t, P6_SYNC, (int32_t)on); return 1;
+    case 55: case 56: {
+        uint32_t bit = cc == 55u ? 1u : 2u;
+        p6_cc_put(t, P6_PMDST, (int32_t)(on ? (uint32_t)p[P6_PMDST] | bit : (uint32_t)p[P6_PMDST] & ~bit));
+        return 1;
+    }
+    case 57: p6_cc_put(t, P_LWAVE, on ? 3 : 1); return 1;
+    case 60: p6_cc_put(t, P6_KBD, value < 43u ? 0 : value < 86u ? 1 : 2); return 1;
+    case 66: p6_cc_put(t, P_VOICE, on ? V_UNISON : V_POLY); return 1;
+    case 113: p6_cc_put(t, P_LD_PIT, on ? 63 : 0); return 1;
+    case 114: p6_cc_put(t, P_LD_SHP, on ? 63 : 0); return 1;
+    case 115: p6_cc_put(t, P_LD_FLT, on ? 63 : 0); return 1;
+    default: return 0;
+    }
+}
+static uint8_t mknob_last[7] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+static int midi_knob_cc(uint32_t cc, uint32_t value)
+{
+    uint32_t r = cc - 13u;                          /* CC16..19 -> r 3..6 = EN_K1..EN_K4 */
+    int32_t d;
+    if (ul_mknobs_off)
+        return 0;
+    if (cc >= 80u) {
+        midi_cc_set(&trk[cc - 80u], P_LEVEL, value);
+        return 1;
+    }
+    if (mknob_last[r] <= 127u) {
+        d = (int32_t)value - mknob_last[r];
+        if (r >= 3u && value == 127u && d > 0)
+            d += 256;
+        else if (r >= 3u && value == 0u && d < 0)
+            d -= 256;
+        d += panel_mknob[r];
+        panel_mknob[r] = (int16_t)(d > 1000 ? 1000 : d < -1000 ? -1000 : d);
+    }
+    mknob_last[r] = (uint8_t)value;
+    return 1;
+}
 static void __attribute__((noinline)) midi_cc_map_mask(uint32_t mask, uint32_t cc, uint32_t value)
 {
     uint32_t i, ti, id0 = 0xFFFFu;
+    int p6hit = 0;
     if (midi_learned(cc, value))                /* (a learned CC is the user's: not the map's) */
+        return;
+    for (ti = 0; ti < NTRK; ti++)
+        if ((mask >> ti) & 1u)
+            p6hit |= p6_cc(&trk[ti], cc, value);
+    if (p6hit)
         return;
     for (i = 0; i < NELEM(MIDI_CC_MAP); i++)
         if (MIDI_CC_MAP[i][0] == cc)
@@ -454,6 +538,10 @@ static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
 {
     midi_channel_t *c = midi_channel(ch);
     uint32_t i, mask;
+#if FELUCCA_UNLEASHED
+    if ((cc - 16u < 4u || cc - 80u < 4u) && midi_knob_cc(cc, value))
+        return;
+#endif
     switch (cc) {
     case 1:
         c->wheel = (uint8_t)value;

@@ -80,6 +80,8 @@ static int settings_import(persist_t *p, int n)
     favorites.filter = favorites.filter == 1u;
 #if FELUCCA_UNLEASHED
     ul_curve_pro = (favorites.factory[ENGI_DIGITAL][31] & 1u) == 0u;
+    fx_all_off = (favorites.factory[ENGI_DIGITAL][31] & 2u) != 0u;
+    ul_mknobs_off = (favorites.factory[ENGI_DIGITAL][31] & 4u) != 0u;
 #endif
 #if defined(FM4_NPRESETS) && !FELUCCA_FM4
     {   /* DIGITAL's starred presets (engine 1, retired) -> the FM6 presets that cover them (fm4_convert.c) */
@@ -87,7 +89,7 @@ static int settings_import(persist_t *p, int n)
         for (k = 0; k < FM4_NPRESETS; k++)
             if ((favorites.factory[ENGI_DIGITAL][0] >> k) & 1u)
                 favorites.factory[ENGI_FM6][FM4_TO_FM6[k] / 8u] |= (uint8_t)(1u << (FM4_TO_FM6[k] % 8u));
-        memset(favorites.factory[ENGI_DIGITAL], 0, sizeof favorites.factory[ENGI_DIGITAL]);
+        memset(favorites.factory[ENGI_DIGITAL], 0, sizeof favorites.factory[ENGI_DIGITAL] - 4u);
     }
 #endif
 #ifdef SMP_SET_PERC

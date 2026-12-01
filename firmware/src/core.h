@@ -13,13 +13,16 @@
 #endif
 #if FELUCCA_UNLEASHED
 #define NVOICE 32                /* voices per part, and the budget shared by all parts */
+#define NSTEP 512u               /* 32 pages x 16 steps per track (Fantasy CFW expanded limit) */
+#define PROJ_SLOTS 8u            /* quick flash/RAM project slots A..H (+ unlimited /data/ via fs1) */
 #else
 #define NVOICE 8                 /* voices per part, and the budget shared by all parts */
+#define NSTEP 64
+#define PROJ_SLOTS 4u
 #endif
 #define UNISON_MAX 8u            /* UNISON voice cap: preserves Felucca's 8-voice detune spread and gain */
 #define NPART 4                  /* synth parts: tracks 1..4 */
 #define NTRK NPART               /* tracks (the formats and the protocol count these): every track is a part */
-#define NSTEP 64
 #define HALF_FRAMES 128          /* I2S half buffer: 2.9 ms at 44.1 kHz (a key waits 0..1 half, then plays 1 half later) */
 #ifndef FELUCCA_SLICE
 #define FELUCCA_SLICE 1          /* the SLICE engine (eng_slice.c), engine 13; FELUCCA_SLICE=0 builds without it */
@@ -45,8 +48,9 @@
 #if FELUCCA_UNLEASHED && !FELUCCA_ADPCM
 #error "FELUCCA_UNLEASHED needs FELUCCA_ADPCM (Unleashed engines start at index 15, after ADPCM)"
 #endif
-#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 33 : 0)
+#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 34 : 0)
 #define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + UNLEASHED_NENG)
+#define PRESET_INIT_SLOT 0xFFFEu
 #define ENGI_ADPCM   14u
 #define ENGI_VPS     15u
 #define ENGI_STRINGS 16u
@@ -81,6 +85,7 @@
 #define ENGI_MARE     45u
 #define ENGI_FMX      46u
 #define ENGI_HYBRID   47u
+#define ENGI_P600     48u
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */
 #define NENG_SHOWN (NENGINES - !FELUCCA_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
                                                 * in the display order of engines.c ENGINE_ORDER */
@@ -295,21 +300,42 @@ static void step_set_nudge(step_t *s, int32_t v)
     uint32_t u = (uint32_t)(v < -8 ? -8 : v > 7 ? 7 : v) & 15u;
     s->flags = (uint8_t)((s->flags & ~SF_NUDGE) | (u & 7u) << 5 | (u >> 1 & 4u));
 }
+typedef struct { uint64_t w[(NSTEP + 63u) / 64u]; } step_mask_t;
+static inline int sm_has(step_mask_t m, uint32_t i) { return i < NSTEP && ((m.w[i >> 6] >> (i & 63u)) & 1u) != 0u; }
+static inline void sm_set(step_mask_t *m, uint32_t i) { if (i < NSTEP) m->w[i >> 6] |= (uint64_t)1 << (i & 63u); }
+static inline void sm_clr(step_mask_t *m, uint32_t i) { if (i < NSTEP) m->w[i >> 6] &= ~((uint64_t)1 << (i & 63u)); }
+static inline int sm_any(step_mask_t m) {
+    uint64_t a = 0; for (uint32_t i = 0; i < (NSTEP + 63u) / 64u; i++) a |= m.w[i]; return a != 0u;
+}
+#if FELUCCA_UNLEASHED
+#define MOTION_MAX 1024u         /* expanded step automation & p-locks */
+#define MOTION_LOCK 0x8000u
+#define MOTION_ID(e) ((uint32_t)(e)->param & 0x7FFFu)
+#define MOTION_TRK(e) ((uint32_t)(e)->place >> 10)
+#define MOTION_STEP(e) ((uint32_t)(e)->place & 1023u)
+#define MOTION_PLACE(k, s) ((uint16_t)(((uint32_t)(k) << 10) | ((uint32_t)(s) & 1023u)))
+typedef struct { uint16_t place, param; int16_t value; } motion_event_t;
+typedef struct { uint16_t count; uint8_t on, rsv; motion_event_t event[MOTION_MAX]; } motion_store_t;
+#else
 #define MOTION_MAX 128u          /* 1.2 (FUN10): 64 before */
-/* Four tracks x64 steps fit one byte. Values retain their signed parameter range (-64..127: an int8_t, 1.2).
- * param: the P_* id (< 128: P_COUNT is at most 127, project.c), bit 7 (MOTION_LOCK, 1.1) a parameter lock: the value
- * sounds on that step only and goes back after it (motion.c motion_step); without it an automation event, the
- * value holds until another one changes it. One record per (track, step, id), of either kind */
 #define MOTION_LOCK 0x80u
 #define MOTION_ID(e) ((uint32_t)(e)->param & 0x7Fu)
+#define MOTION_TRK(e) ((uint32_t)(e)->place >> 6)
+#define MOTION_STEP(e) ((uint32_t)(e)->place & 63u)
+#define MOTION_PLACE(k, s) ((uint8_t)(((uint32_t)(k) << 6) | ((uint32_t)(s) & 63u)))
 typedef struct { uint8_t place, param; int8_t value; } motion_event_t;
 typedef struct { uint8_t count, on, rsv[2]; motion_event_t event[MOTION_MAX]; } motion_store_t;
 _Static_assert(sizeof(motion_store_t) == 388u, "motion disk layout (FUN10)");
+#endif
+#if FELUCCA_UNLEASHED
+#define CHAIN_ROWS 127u          /* 127 Song sections (7-bit SysEx safe) */
+#define CHAIN_REP_MAX 99u
+#define CHAIN_SILENT PROJ_SLOTS
+#else
 #define CHAIN_ROWS 16u
-/* A song section (1.2, FUN10): the PROJECT slot each track plays (0..3, A..D; CHAIN_SILENT "-": that track plays
- * nothing there) and its repeats (1..16). Up to 1.1 a row was {slot, repeat}, all four tracks on that slot
- * (chain_v9_t, FUN6..FUN9): it loads as a section with the four on it (song_chain.c chain_from_v9) */
+#define CHAIN_REP_MAX 16u
 #define CHAIN_SILENT 4u
+#endif
 typedef struct { uint8_t slot[NTRK], repeat; } chain_row_t;
 typedef struct {
     uint8_t count, rsv[3];
@@ -318,9 +344,9 @@ typedef struct {
 typedef struct { uint8_t slot, repeat; } chain_row_v9_t;   /* frozen: the rows of FUN6..FUN9 */
 typedef struct {
     uint8_t count, rsv[3];
-    chain_row_v9_t row[CHAIN_ROWS];
+    chain_row_v9_t row[16u];
 } chain_v9_t;
-_Static_assert(sizeof(chain_config_t) == 84u && sizeof(chain_v9_t) == 36u, "song chain layouts (FUN10 / FUN6..FUN9)");
+_Static_assert(sizeof(chain_v9_t) == 36u, "song chain layout (FUN6..FUN9)");
 
 typedef struct track {
     int16_t p[P_COUNT];
@@ -350,6 +376,8 @@ typedef struct track {
     step_t step[NSTEP];
     uint32_t seq_pos;            /* q8 samples into the current step */
     uint16_t seq_idx;
+    uint16_t rskip_idx;          /* live recording put notes into the step about to play: */
+    uint16_t rh_start, rh_ties, rh_last;   /* live recording held-note TIE range */
     uint8_t seq_notes[4 + NLANE];   /* sounding seq notes (the step's notes, then its hits) */
     uint8_t seq_n;
     uint8_t seq_hold;            /* last step slides: keep the notes until the next step */
@@ -357,7 +385,6 @@ typedef struct track {
     uint8_t rat_left;            /* RATCH: repeats of the playing step still to come (seq.c seq_ratchet) */
     uint32_t seq_off;
     uint8_t seq_active;          /* any step programmed */
-    uint8_t rskip_idx;           /* live recording put notes into the step about to play: */
     uint8_t rskip_n, rskip[NLANE];   /* do not trigger them again there (they sound already) */
     /* NUDGE (QUANTIZE OFF, seq.c seq_tick): a step plays at its start + its nudge. Latched as a step starts: */
     uint32_t nd_late;            /* the step playing now plays at this seq_pos + 1 (0: it played) */
@@ -365,9 +392,6 @@ typedef struct track {
     uint8_t nd_fired;            /* that step + 1 once it played early (its start then plays nothing), 0 = none */
     /* live recording of held notes (seq.c rec_hold): the steps they are held into become TIEs */
     uint8_t rh_n, rh_note[4];    /* recorded notes still held, 0 = none */
-    uint8_t rh_start;            /* the step they were recorded into */
-    uint8_t rh_ties;             /* TIE steps written after it */
-    uint8_t rh_last;             /* the last of them; rh_bak: what it held (an early release puts it back) */
     step_t rh_bak;
     /* mono */
     uint8_t mono_stack[8];
@@ -386,9 +410,9 @@ typedef struct track {
     uint8_t lfo_wrap;            /* the LFO's phase wrapped this block: its S&H is drawn after the parts (voice.c) */
     uint32_t esync_k[3];         /* ATK's step, DEC's and REL's coefficient (Q16) this block (voice.c esync_coef) */
     uint8_t spread_on;           /* SPREAD this block (fx.c mix_part, voice.c track_render) */
-    uint8_t rsv_sz[15];          /* (sizeof(track_t) a multiple of 16: below; 1.8's AFTERTOUCH grew it by 14) */
+    uint8_t rsv_sz[11];          /* (sizeof(track_t) a multiple of 16: below) */
 #else
-    uint8_t rsv_sz[12];          /* (sizeof(track_t) a multiple of 16: below; 1.8's AFTERTOUCH took 2 of it) */
+    uint8_t rsv_sz[8];           /* (sizeof(track_t) a multiple of 16: below) */
 #endif
     int16_t armp, aholdp;        /* P_AMODE / P_AHOLD as last seen by the ISR */
     /* engine switch (voice.c engine_block): the old engine's voices fade out, then it switches */
@@ -443,7 +467,28 @@ static inline uint32_t mch_get(uint32_t i)
 }
 static inline void mch_set(uint32_t i, uint32_t ch) { song.mch[i % NTRK] = (uint8_t)(ch < 16u ? (ch - i) & 15u : ch < MCH_N ? ch : 0u); }
 #if FELUCCA_UNLEASHED
+typedef struct {
+    uint8_t type, a, b, c, mix;   /* INSERT 2 (per track) */
+} ul_ins2_cfg_t;
+
+typedef struct {
+    uint8_t hpf, sub, nois, l2rate, l2amt, l2dst, poly, rsv;   /* P600 extended parameters (per track) */
+} ul_p6_cfg_t;
+
+typedef struct {
+    ul_ins2_cfg_t ins2[NTRK];
+    uint8_t cmem[NTRK][3];        /* CHORD MEM: 3 learned intervals (1..31 st, 0 = unused) */
+    ul_p6_cfg_t p6[NTRK];         /* P600 per-track extended parameters */
+    uint8_t fx_off;               /* MENU > AUDIO > EFFECTS OFF */
+    uint8_t g3d;                  /* MENU > DISPLAY > 3D visualizer mode */
+    uint8_t mknobs_off;           /* MENU > MIDI > MIDI KNOBS OFF */
+    uint8_t rsv[7];
+} ul_proj_ext_t;
+
+static ul_proj_ext_t ul_ext;
 static volatile uint8_t ul_curve_pro = 1u;   /* MENU > AUDIO > CURVE: 1 = PRO (default), 0 = STOCK (bit-identical 1.8.4) */
+static volatile uint8_t ul_mknobs_off;       /* MENU > MIDI > MIDI KNOBS: 0 = ON (default), 1 = OFF */
+static int16_t panel_mknob[7];               /* CC16..19 -> KNOB 1..4 delta accumulator (panel.c) */
 #include "unleashed/curves_ul.h"
 #include "unleashed/parts_ul.c"
 #endif

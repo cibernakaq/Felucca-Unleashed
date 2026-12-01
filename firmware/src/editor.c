@@ -20,7 +20,7 @@ enum { ED_INFO = 1, ED_GET, ED_SET, ED_DUMP, ED_DESC, ED_STEP_GET, ED_STEP_SET, 
        ED_UI_STATE, ED_UI_SET, ED_UI_PALETTES, ED_FAV_GET, ED_FAV_SET,
        ED_MOTION = 64, ED_BACKUP_LIST, ED_BACKUP_GET, ED_BACKUP_PUT };                              /* v6: song chain */
 
-static uint8_t ed_out[664] __attribute__((section(".pool")));   /* (MOTION op 8: 128 records and their kinds, 653 bytes) */
+static uint8_t ed_out[8192] __attribute__((section(".pool")));   /* enlarged for up to MOTION_MAX=1024 records */
 static uint32_t ed_n;
 
 static void ed_begin(uint32_t cmd)
@@ -381,12 +381,12 @@ static void ed_motion_reply(uint32_t k, uint32_t rc, uint32_t kinds, uint32_t fu
     }
     for (i = j = 0; i < motion.count && j < n; i++) {
         const motion_event_t *e = &motion.event[i];
-        if ((e->place >> 6) != k) continue;
-        ed_b(e->place & 63u); ed_b(MOTION_ID(e)); ed_v(e->value);
+        if (MOTION_TRK(e) != k) continue;
+        ed_b(MOTION_STEP(e) & 0x7Fu); ed_b(MOTION_ID(e)); ed_v(e->value);
         j++;
     }
     for (i = j = 0; kinds && i < motion.count && j < n; i++)
-        if ((motion.event[i].place >> 6) == k) {
+        if (MOTION_TRK(&motion.event[i]) == k) {
             ed_b((motion.event[i].param & MOTION_LOCK) != 0u);
             j++;
         }
@@ -482,7 +482,7 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
         ed_b(NENGINES);
         ed_b(P_COUNT);
         ed_b(G_COUNT);
-        ed_b(NSTEP);
+        ed_b(NSTEP > 127u ? 127u : NSTEP);
         ed_b(P_E0);
         for (i = 0; i < NENGINES; i++)
             ed_str(ENGINES[i]->name, 8);
@@ -498,13 +498,14 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
         ed_b(0x4E); ed_b(1); ed_b(ED_MENU_N);   /* MENU settings: cmds 72, 73; the items MENU_DESC offers */
         ed_b(0x52); ed_b(1); ed_b(4);   /* RATCH: a step's ratchet (1..4 hits) after its chance */
         ed_b(0x4C); ed_b(1); ed_b(1);   /* 1.1 parameter locks: MOTION ops 5..7, the kinds after the records */
-        ed_b(0x41); ed_b(1); ed_b(MOTION_MAX); ed_b(MOTION_MAX >> 7);   /* 1.2: 128 motion records, MOTION op 8 */
+        ed_b(0x41); ed_b(1); ed_b(MOTION_MAX & 127u); ed_b(MOTION_MAX >> 7);   /* motion records */
         ed_b(0x54); ed_b(1); ed_b(NUDGE_DIV);   /* 1.2: a step's nudge (1/16 step) after its ratchet; LFO 2, QNTZ */
         ed_b(0x57); ed_b(1); ed_b(NTRK);   /* 1.2: song sections with a slot per track (SONG ops 4..7) */
         ed_b(0x56); ed_b(1); ed_b(FM6_NBANK);   /* 1.4.1: FM6's voice bank (cmds 74..77; SLOT 9..40 = B1..B32) */
         ed_b(0x43); ed_b(1); ed_b(ML_N);   /* 1.5: MIDI LEARN's map (cmds 78, 79; editor_learn.c) */
         ed_b(0x4B); ed_b(1); ed_b(NCOND);   /* 1.5.5: a step's condition (1..11) after its nudge */
         ed_b(0x45); ed_b(1); ed_b(ED_PAL_N);   /* 1.6: CUSTOM, the user's palette: 5 colours (cmds 80, 81; editor_palette.c) */
+        ed_b(0x58); ed_b(1); ed_b(NSTEP & 127u); ed_b(NSTEP >> 7);   /* Unleashed: full NSTEP (14-bit) */
         break;
     case ED_GET:
     case ED_SET:
@@ -591,18 +592,18 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
         ed_b(TSEL->preset);
         break;
     }
-    case ED_PROJECT:                                       /* 0 = load, 1 = save, 2 = query; slot 0..3 */
-        if (na < 2u || a[0] > 2u || a[1] >= 4u)
+    case ED_PROJECT:                                       /* 0 = load, 1 = save, 2 = query; slot 0..PROJ_SLOTS-1 */
+        if (na < 2u || a[0] > 2u || a[1] >= PROJ_SLOTS)
             return;
         if (a[0] == 1u) {
             if (ed_flash_stop() || project_save(a[1]))
-                return;                              /* the legacy reply has no failure bit: do not confirm a failed save */
+                return;
         }
         else if (a[0] == 0u)
-            project_load(a[1] & 3u);
+            project_load(a[1] % PROJ_SLOTS);
         ed_b(a[0]);
-        ed_b(a[1] & 3u);
-        ed_b(project_used(a[1] & 3u));
+        ed_b(a[1] % PROJ_SLOTS);
+        ed_b(project_used(a[1] % PROJ_SLOTS));
         break;
     case ED_NAMES:                                         /* preset names of an engine */
         if (na < 1u || a[0] >= NENGINES)
@@ -890,7 +891,7 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
                     if (lanes) {
                         memcpy(c.row[i].slot, r, NTRK);
                         c.row[i].repeat = r[NTRK];
-                    } else if (r[0] < 4u)       /* (a row of one slot: all four tracks on it) */
+                    } else if (r[0] < PROJ_SLOTS) /* (a row of one slot: all four tracks on it) */
                         c.row[i] = chain_row_of(r[0], r[1]);
                     else
                         c.row[i].repeat = 0;    /* (invalid) */
@@ -908,7 +909,7 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
             if (lanes)
                 for (k = 0; k < NTRK; k++) ed_b(r->slot[k]);
             else                                         /* v6: the clock track's slot (every track "-": A) */
-                ed_b(r->slot[chain_clock(r)] < 4u ? r->slot[chain_clock(r)] : 0u);
+                ed_b(r->slot[chain_clock(r)] < PROJ_SLOTS ? r->slot[chain_clock(r)] : 0u);
             ed_b(r->repeat);
         }
         break;
@@ -918,6 +919,124 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
     }
     ed_send();
 }
+
+#if FELUCCA_UNLEASHED
+static uint8_t ed_p6o[16u + 16u * 17u];
+static uint32_t ed_p6h(uint32_t c)
+{
+    ed_p6o[0] = 0xF0; ed_p6o[1] = 0x7D; ed_p6o[2] = 0x47; ed_p6o[3] = 0x36; ed_p6o[4] = (uint8_t)c;
+    return 5u;
+}
+static void ed_p6s(uint32_t k)
+{
+    ed_p6o[k++] = 0xF7;
+    (void)ota_wire_send(ed_p6o, k);
+}
+static int ed_p6(const uint8_t *f, uint32_t n)
+{
+    uint8_t *o = ed_p6o;
+    uint32_t c = f[3], d = n >= 6u ? (uint32_t)f[4] | ((uint32_t)f[5] << 7) : 0u, k, i, r = 0;
+    uint32_t p6 = ed_eng(TSEL) == ENGI_P600;
+    if (c < 6u || c == 14u || c > 16u)
+        return 0;
+    if (c == 15u ? n < 5u || f[4] > 3u :
+        c == 12u ? n < 5u || !f[4] :
+        c != 10u && c != 13u && c != 16u &&
+        (n < 6u || d > 254u || (c == 8u && (n < 7u || !f[6] || f[6] > 16u)) || (c == 11u && (n < 7u || f[6] > 100u))))
+        return 1;
+    k = ed_p6h(c);
+    if (c == 10u) {
+        o[k++] = (uint8_t)song.sel;
+        o[k++] = (uint8_t)ed_eng(TSEL);
+        d = TSEL->preset;
+        r = p6 && p6_find(d) >= 0;
+    } else if (c == 13u) {
+        d = ui.mph_b;
+    } else if (c == 12u) {
+        o[k++] = f[4];
+        ui.mph_amt = f[4];
+        mph_mutate();
+        o[k++] = 0u;
+        ed_p6s(k);
+        return 1;
+    } else if (c == 16u) {
+        r = 2u;
+        o[k++] = (uint8_t)(d & 0x7Fu);
+        o[k++] = (uint8_t)(d >> 7);
+    } else if (c == 15u) {
+        if (f[4] == 1u)
+            transport_req = song.playing || chain_busy() || seq_counting() ? 2u : 1u;
+        else if (f[4] == 2u)
+            transport_req = 2u;
+        else if (f[4] == 3u && !chain_busy()) {
+            song.rec ^= (uint8_t)(1u << song.sel);
+            ui.force = 1;
+            if ((song.rec >> song.sel) & 1u && !song.playing && !seq_counting())
+                transport_req = 1;
+        }
+        o[k++] = song.playing ? 1u : 0u;
+        r = song.rec & 0x7Fu;
+        o[k++] = (uint8_t)r;
+        ed_p6s(k);
+        return 1;
+    }
+    if (c == 8u) {
+        uint32_t cnt = d + f[6] > 255u ? 255u - d : f[6];
+        o[k++] = (uint8_t)(d & 0x7Fu);
+        o[k++] = (uint8_t)(d >> 7);
+        o[k++] = (uint8_t)cnt;
+        for (i = d; i < d + cnt; i++) {
+            const char *s = p6_ram[i].name ? p6_ram[i].name : "";
+            uint32_t j;
+            o[k++] = p6_find(i) >= 0 ? 1u : 0u;
+            for (j = 0; s[j] && j < 15u; j++)
+                o[k++] = (uint8_t)(s[j] & 0x7Fu);
+            o[k++] = 0;
+        }
+        ed_p6s(k);
+        return 1;
+    }
+    if (c == 9u || c == 7u || c == 6u || c == 10u || c == 11u || c == 13u) {
+        if (c != 10u) {
+            o[k++] = (uint8_t)(d & 0x7Fu);
+            o[k++] = (uint8_t)(d >> 7);
+        }
+        if (c == 13u) {
+            o[k++] = (ui.mph_trk == song.sel + 1u && TSEL->preset == ui.mph_apre && TSEL->user == ui.mph_auser)
+                         ? ui.mph_pos : 0u;
+            r = ui.mph_amt ? ui.mph_amt : 40u;
+        } else if (c == 11u) {
+            o[k++] = f[6];
+            mph_set(d, f[6]);
+            ui.force = 1;
+        } else if (c == 9u) {
+            ed_load_t b;
+            ed_load_before(&b);
+            if (!p6)
+                set_engine(ENGI_P600);
+            apply_preset(d);
+            ed_load_after(&b);
+            ui.force = 1;
+        } else if (c == 7u) {
+            r = p600_rename(d, f + 6, n - 6u);
+            ui.force = 1;
+        } else if (c == 6u) {
+            if (!p6) {
+                r = 2u;
+            } else if ((p600_store_track(TSEL, d) & 0xF00u) == P6SX_KEPT) {
+                TSEL->preset = (uint8_t)d;
+                ed_w.preset = (uint8_t)d;
+                ui_say("SAVED ", p6_ram[d].name ? p6_ram[d].name : "");
+            } else {
+                r = 1u;
+            }
+        }
+    }
+    o[k++] = (uint8_t)r;
+    ed_p6s(k);
+    return 1;
+}
+#endif
 
 /* Main loop: return 1 only for an observed, still-owned non-editor frame.
  * After an empty check the ISR may publish an editor request, so the caller must
@@ -933,6 +1052,38 @@ static int ed_service(void)
     if (p5s_native_frame(p, n)) {
         ota_frame_done();
         return 0;
+    }
+    if (n >= 4u && p[0] == 0x7Du && p[1] == 0x47u && p[2] == 0x36u && ed_p6(p, n)) {
+        ed_w.last_ms = fm1_ms;
+        ota_frame_done();
+        return 0;
+    }
+    if (n >= 4u && !(p[0] == ED_HDR0 && p[1] == ED_HDR1 && p[2] == ED_HDR2)) {
+        uint32_t s = p600_sysex(p, n);
+        if (s) {
+            uint32_t c = (p[0] == 0x7Du && p[1] == 0x47u && p[2] == 0x36u) ? p[3] : 0u;
+            ota_frame_done();
+            if (c == 1u || c == 2u || c == 3u) {
+                uint32_t d = (s & 0xF00u) == P6SX_FULL ? 255u : (s & 0xFFu);
+                uint32_t k = ed_p6h(c);
+                ed_p6o[k++] = (uint8_t)(d & 0x7Fu);
+                ed_p6o[k++] = (uint8_t)(d >> 7);
+                ed_p6o[k++] = (uint8_t)(d == 255u);
+                ed_p6s(k);
+            }
+            if ((s & 0xF00u) == P6SX_EXPORT || (s & 0xF00u) == P6SX_LIST) {
+                static uint8_t po[6u + 2u * P6_NIMP + 1u > 60u ? 6u + 2u * P6_NIMP + 1u : 60u];
+                (void)ota_wire_send(po, (s & 0xF00u) == P6SX_EXPORT ? p600_export(s & 0xFFu, po) : p600_list(po));
+                return 0;
+            }
+            if ((s & 0xF00u) == P6SX_KEPT) {
+                ui_say("RECEIVED ", p6_ram[s & 0xFFu].name ? p6_ram[s & 0xFFu].name : "");
+            } else {
+                ui_message((s & 0xF00u) == P6SX_FULL ? "P600: NO FREE PLACE" :
+                           (s & 0xF00u) == P6SX_RESET ? "SOUNDS RESET" : "P600 PLACE CLEARED");
+            }
+            return 0;
+        }
     }
 #endif
     if (n < 4u || p[0] != ED_HDR0 || p[1] != ED_HDR1 || p[2] != ED_HDR2)

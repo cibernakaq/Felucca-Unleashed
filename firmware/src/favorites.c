@@ -29,7 +29,7 @@ static int favorite_has(uint32_t engine, uint32_t preset)
 {
     uint8_t m, *b;
 #if FELUCCA_UNLEASHED
-    if (preset == 0xFEu)
+    if (preset == PRESET_INIT_SLOT)
         return 0;
 #endif
     if (engine == NENGINES)
@@ -41,7 +41,7 @@ static int favorite_set(uint32_t engine, uint32_t preset, int on)
 {
     uint8_t m, *b;
 #if FELUCCA_UNLEASHED
-    if (preset == 0xFEu)
+    if (preset == PRESET_INIT_SLOT)
         return 0;
 #endif
     if (engine == NENGINES) {

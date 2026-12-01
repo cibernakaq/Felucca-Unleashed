@@ -297,4 +297,62 @@ static void capu_knob(uint32_t c, int32_t s)
     ui.force = 1;
 }
 
+/* ----------------------------------------------- FX > INSERT 2 / 2M --- */
+static int ins2u_card(int p2, uint32_t c, const char **lb, char *val, const char **unit, int32_t *ratio)
+{
+    uint32_t ti = song.sel % NTRK;
+    const ul_ins2_cfg_t *cfg = &ul_ext.ins2[ti];
+    int32_t ty = clamp((int32_t)cfg->type, 0, IT_N - 1);
+    *unit = "";
+    *ratio = -1;
+    val[0] = 0;
+    if (p2) {
+        if (c == 0u) {
+            *lb = "MIX";
+            param_format(&TP[P_IMIX], cfg->mix, val, unit);
+            *ratio = (int32_t)cfg->mix * 1000 / 127;
+            return ty ? 1 : 0;
+        }
+        *lb = "";
+        return 0;
+    }
+    if (c == 0u) {
+        *lb = "INSRT";
+        param_format(&TP[P_ITYPE], ty, val, unit);
+        *ratio = ty * 1000 / (IT_N - 1);
+        return 1;
+    }
+    {
+        const param_desc_t *d = ins_desc(ty, c - 1u);
+        int32_t v = c == 1u ? cfg->a : c == 2u ? cfg->b : cfg->c;
+        *lb = d->label;
+        param_format(d, v, val, unit);
+        *ratio = RATIO(d, enum_rank(d, v));
+        return ty ? 1 : 0;
+    }
+}
+
+static void ins2u_knob(int p2, uint32_t c, int32_t s)
+{
+    uint32_t ti = song.sel % NTRK;
+    ul_ins2_cfg_t *cfg = &ul_ext.ins2[ti];
+    int32_t ty = clamp((int32_t)cfg->type, 0, IT_N - 1);
+    if (!s)
+        return;
+    if (p2) {
+        if (c == 0u)
+            cfg->mix = (uint8_t)param_turn(&TP[P_IMIX], cfg->mix, accel(EN_K1, s, 127));
+        ui.force = 1;
+        return;
+    }
+    if (c == 0u) {
+        cfg->type = (uint8_t)param_turn(&TP[P_ITYPE], ty, accel(EN_K1, s, 0));
+    } else {
+        const param_desc_t *d = ins_desc(ty, c - 1u);
+        uint8_t *vp = c == 1u ? &cfg->a : c == 2u ? &cfg->b : &cfg->c;
+        *vp = (uint8_t)param_turn(d, *vp, accel(EN_K1 + c, s, d->fmt == F_ENUM ? 0 : 127));
+    }
+    ui.force = 1;
+}
+
 #endif /* UNLEASHED_CARAVEL_UI_H */

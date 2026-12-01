@@ -275,6 +275,160 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(rc);
         return 1;
     }
+    if (op == 16u) {
+        uint32_t k;
+        ed_b(16u);
+        ed_b(fs1.ready);
+        ed_b(fs1.available);
+        ed_b(fs1.job);
+        ed_b(fs1.kind);
+        for (k = 0; k < FS1_KIND_N; k++)
+            ed_b(fs1.count[k]);
+        return 1;
+    }
+    if (op == 17u) {
+        char nm[FS1_NAME_LEN];
+        uint32_t j = 0;
+        if (n >= 2u && a[1] < FS1_KIND_N) {
+            for (j = 0; j + 2u < n && j < FS1_NAME_LEN - 1u; j++)
+                nm[j] = (char)a[j + 2u];
+            nm[j] = 0;
+            {
+                int rc = fs1_save_named(a[1], j ? nm : 0);
+                ed_b(17u);
+                ed_b(rc > 0 ? 0u : 1u);
+                return 1;
+            }
+        }
+        ed_b(17u);
+        ed_b(2u);
+        return 1;
+    }
+    if (op == 18u) {
+        char nm[FS1_NAME_LEN];
+        uint32_t j = 0;
+        if (n >= 3u && a[1] < FS1_KIND_N) {
+            for (j = 0; j + 2u < n && j < FS1_NAME_LEN - 1u; j++)
+                nm[j] = (char)a[j + 2u];
+            nm[j] = 0;
+            {
+                int rc = fs1_start_read(a[1], nm, fs1_on_read_done);
+                ed_b(18u);
+                ed_b(rc > 0 ? 0u : 1u);
+                return 1;
+            }
+        }
+        ed_b(18u);
+        ed_b(2u);
+        return 1;
+    }
+    if (op == 19u) {
+        uint32_t k = (n >= 2u && a[1] < FS1_KIND_N) ? a[1] : fs1.kind;
+        int rc = fs1_start_list(k);
+        ed_b(19u);
+        ed_b(rc > 0 ? 0u : 1u);
+        ed_b(fs1.count[k]);
+        return 1;
+    }
+    if (op == 20u) {
+        uint32_t ti = (n >= 2u ? a[1] : song.sel) % NTRK;
+        ul_ins2_cfg_t *c2 = &ul_ext.ins2[ti];
+        if (n >= 7u) {
+            c2->type = a[2] < IT_N ? a[2] : 0u;
+            c2->a = a[3] <= 127u ? a[3] : 127u;
+            c2->b = a[4] <= 127u ? a[4] : 127u;
+            c2->c = a[5] <= 127u ? a[5] : 127u;
+            c2->mix = a[6] <= 127u ? a[6] : 127u;
+            ui.force = 1;
+        }
+        ed_b(20u);
+        ed_b(ti);
+        ed_b(c2->type);
+        ed_b(c2->a);
+        ed_b(c2->b);
+        ed_b(c2->c);
+        ed_b(c2->mix);
+        return 1;
+    }
+    if (op == 21u) {
+        if (n >= 2u) {
+            uint32_t off = a[1] != 0u;
+            ui_ul_prefs = (uint8_t)(off ? (ui_ul_prefs | UL_PREF_FX_OFF) : (ui_ul_prefs & ~UL_PREF_FX_OFF));
+            fx_all_off = (uint8_t)off;
+            ui.force = 1;
+        }
+        ed_b(21u);
+        ed_b(fx_all_off ? 1u : 0u);
+        return 1;
+    }
+    if (op == 22u) {
+        uint32_t sub = n >= 2u ? a[1] : 0u;
+        if (sub == 1u && n >= 5u) {
+            uint32_t b = (uint32_t)a[2] | ((uint32_t)a[3] << 7);
+            uint32_t pos = a[4] <= 100u ? a[4] : 100u;
+            mph_set(b, pos);
+            ui.force = 1;
+        } else if (sub == 2u && n >= 3u) {
+            ui.mph_amt = (uint8_t)clamp((int32_t)a[2], 1, 127);
+            mph_mutate();
+            ui.force = 1;
+        }
+        ed_b(22u);
+        ed_b(ui.mph_b & 0x7Fu);
+        ed_b(ui.mph_b >> 7);
+        ed_b(ui.mph_pos);
+        ed_b(ui.mph_amt ? ui.mph_amt : 40u);
+        return 1;
+    }
+    if (op == 23u) {
+        uint32_t ti = (n >= 2u ? a[1] : song.sel) % NTRK;
+        if (n >= 5u) {
+            ul_ext.cmem[ti][0] = a[2] < 32u ? a[2] : 31u;
+            ul_ext.cmem[ti][1] = a[3] < 32u ? a[3] : 31u;
+            ul_ext.cmem[ti][2] = a[4] < 32u ? a[4] : 31u;
+            if (n >= 6u && a[5])
+                trk[ti].p[P_CHRD] = CH_MEM;
+            ui.force = 1;
+        }
+        ed_b(23u);
+        ed_b(ti);
+        ed_b(ul_ext.cmem[ti][0]);
+        ed_b(ul_ext.cmem[ti][1]);
+        ed_b(ul_ext.cmem[ti][2]);
+        ed_b((uint32_t)trk[ti].p[P_CHRD]);
+        return 1;
+    }
+    if (op == 24u) {
+        uint32_t i, h = 2166136261u, nz = 0;
+        if (n >= 2u) {
+            ui_ul_g3d = a[1] < 13u ? a[1] : 0u;
+            ui.force = 1;
+        }
+        if (ui_ul_g3d) {
+            uint32_t k = g3_kind();
+            cv_begin(240, graph_h(), T_BG);
+            cv_rrect(3, 0, 234, graph_h(), 5, T_SURF, T_BG);
+            cv_bg = T_SURF;
+            if (k && k != G3_TRACKS)
+                g3_draw(k);
+            for (i = 0; i < 240u * (uint32_t)graph_h(); i++) {
+                uint16_t px = cv_px[i];
+                if (px != swap16(T_SURF) && px != swap16(T_BG))
+                    nz++;
+                h = (h ^ px) * 16777619u;
+            }
+        }
+        ed_b(24u);
+        ed_b(ui_ul_g3d);
+        ed_b(g3_kind());
+        ed_b(g3_style());
+        ed_b(nz ? 1u : 0u);
+        ed_b(h & 0x7Fu);
+        ed_b((h >> 7) & 0x7Fu);
+        ed_b((h >> 14) & 0x7Fu);
+        ed_b((h >> 21) & 0x7Fu);
+        return 1;
+    }
 
     ed_b(op);
     ed_b(1u);

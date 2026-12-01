@@ -619,7 +619,7 @@ static void rec_note(track_t *t, uint32_t note, uint32_t vel)
         if (sounds) {
             if (t->rskip_idx != idx)
                 t->rskip_n = 0;
-            t->rskip_idx = (uint8_t)idx;
+            t->rskip_idx = (uint16_t)idx;
             if (t->rskip_n < NLANE)
                 t->rskip[t->rskip_n++] = (uint8_t)note;
         }
@@ -647,13 +647,13 @@ static void rec_note(track_t *t, uint32_t note, uint32_t vel)
     if (sounds) {                                   /* it sounds now: the step must not trigger it again */
         if (t->rskip_idx != idx)
             t->rskip_n = 0;
-        t->rskip_idx = (uint8_t)idx;
+        t->rskip_idx = (uint16_t)idx;
         if (t->rskip_n < 4u)
             t->rskip[t->rskip_n++] = (uint8_t)note;
     }
     if (!t->rh_n || t->rh_start != idx) {           /* a new hold (one in another step ends) */
         t->rh_n = 0;
-        t->rh_start = (uint8_t)idx;
+        t->rh_start = (uint16_t)idx;
         t->rh_ties = 0;
     }
     for (k = 0; k < t->rh_n && t->rh_note[k] != note; k++)
@@ -677,7 +677,7 @@ static void rec_hold(track_t *t, uint32_t idx, uint32_t len)
         return;                                     /* (recorded ahead into the step now starting) */
     s = &t->step[idx];
     t->rh_bak = *s;
-    t->rh_last = (uint8_t)idx;
+    t->rh_last = (uint16_t)idx;
     t->rh_ties++;
     for (k = 0; k < 4u; k++)
         s->note[k] = 0;
@@ -1326,7 +1326,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
  * through the track's sound: its notes or hits, accent, QNT SEQ (not its chance, ratchet repeats or locks), for a 1/16
  * at the track's GATE (seq_tick lets it go, stopped too). A SLIDE or TIE after it does not hold it. Nothing is recorded:
  * the step is only read */
-static volatile uint16_t aud_req;
+static volatile uint32_t aud_req;
 static __attribute__((noinline)) void seq_audition(void)
 {
     uint32_t r = aud_req, i = (r & 0xFFu) - 1u, idx = r >> 8;

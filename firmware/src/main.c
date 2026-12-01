@@ -53,6 +53,9 @@ static void felucca_init(void)
 {
     uint32_t i;
     chain_defaults(&chain_config);
+#if FELUCCA_UNLEASHED
+    ul_ext_ins2_normalize();
+#endif
     for (i = 0; i < G_COUNT; i++)
         song.g[i] = GP[i].def;
     undo_depth++;                             /* (no undo copy of the power-on loads) */
@@ -110,6 +113,9 @@ static void fm1_main(void)
         ota_boot_cleanup();                             /* staging area left by an update */
 #endif
     settings_init();
+#if FELUCCA_UNLEASHED && FELUCCA_FLASH
+    p600_boot();
+#endif
     usb_serial_apply();                                 /* (#67: the saved USB SERIAL before usb_start) */
     lcd_init();
     draw_splash();                                      /* ui_draw.c (1.1.5) */
@@ -259,6 +265,9 @@ static void fm1_main(void)
         ui_input();
         settings_poll();                              /* queued settings save: only while stopped */
         autosave_poll();                              /* (1.2) the music, stopped and idle: project.c */
+#if FELUCCA_UNLEASHED && FELUCCA_FLASH
+        p600_store_poll();
+#endif
         felucca_dbg.stage = 2;
         ui_leds();
         ui_draw();

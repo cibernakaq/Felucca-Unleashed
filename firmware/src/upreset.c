@@ -537,6 +537,23 @@ static void up_pat_load(track_t *t, uint32_t k)
     t->p[P_SLEN] = (int16_t)clamp(v[P_SLEN], 1, 16);   /* (the pattern has 16 steps) */
 }
 
+#if FELUCCA_UNLEASHED
+static int up_eng_morph(uint32_t k, uint32_t eng, int16_t *p)
+{
+    int16_t v[P_COUNT];
+    uint32_t i;
+    if (!up_used(k) || up_rec(k)->engine != eng % NENGINES)
+        return 1;
+    if (p) {
+        up_values(up_rec(k), v);
+        for (i = 0; i < P_COUNT; i++)
+            if (!param_kept(i))
+                p[i] = v[i];
+    }
+    return 0;
+}
+#endif
+
 /* the engine a used slot's sound plays on (a DIGITAL record: FM6, without FELUCCA_FM4) */
 static uint32_t up_engine(uint32_t k) { return eng_ok(up_rec(k)->engine) ? up_rec(k)->engine : ENGI_FM6; }
 

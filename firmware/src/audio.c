@@ -52,8 +52,10 @@ static void audio_block(int32_t *out, uint32_t n)       /* mix (fx.c), then Q15 
     if (fx_usb_fixed)                                   /* USB LEVEL FIXED: USB took the full level, the DAC */
         usb_fixed_dac(out, n);                          /* (speaker, headphones) gets MASTER's (fx.c) */
     if (!scope_mix)                                     /* the HOME scope (SCOPE OUT): the music, before the click */
-        for (i = 1; i < n; i += 2u)                     /* (MIX: fx.c mix_block took it) */
+        for (i = 1; i < n; i += 2u) {                   /* (MIX: fx.c mix_block took it) */
+            scope_buf_r[scope_w & (SCOPE_N - 1u)] = (int16_t)out[2u * i + 1u];
             scope_buf[scope_w++ & (SCOPE_N - 1u)] = (int16_t)out[2u * i];
+        }
     click_render(out, n);                               /* the metronome (click.c): the DAC only, not USB */
     for (i = 0; i < n; i++) {
         out[2u * i] *= 1 << OUT_SHIFT;

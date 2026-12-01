@@ -11,7 +11,8 @@
  * free text (names) is ellipsised at its size. */
 static void draw_menu(void);
 static int name_on(void);                              /* NAME (ui_name.c) */
-static uint64_t lock_held(void);                       /* parameter locks: the steps held on STEP (ui_input.c) */
+static step_mask_t lock_held_mask(void);             /* parameter locks: the steps held on STEP (ui_input.c) */
+static int lock_held(void);
 static void name_draw(void);
 #include "ui_help.c"                                   /* 1.5: HELP's hints (draw_foot, ui_layer.c draw_layer) */
 
@@ -819,14 +820,18 @@ static uint32_t foot_rename(void)
 {
     uint32_t g = ui.home ? GR_NONE : cur_page()->graph;
     if (g == GR_EVENTS) {
-        uint16_t rw[EV_ROWS];
-        uint32_t k = ev_cur(rw, 0) >> 8;
+        uint16_t *rw = ev_rw_buf;
+        uint32_t k = EVC_K(ev_cur(rw, 0));
         return k == EVK_TOP || k == EVK_QNT || k == EVK_ADD ? 1u : 2u;
     }
     if (g == GR_USER)
         return 1u + (uint32_t)up_used(ui.uslot);
     if (g == GR_SLOTS)
         return 1u + (uint32_t)graph_project_used((uint32_t)song.g[G_SLOT] - 1u);
+#if FELUCCA_UNLEASHED
+    if (g == GR_FILES)
+        return fs1_ui_avail() && fs1_ui_cur() < fs1_ui_count() ? 2u : 1u;
+#endif
     return 0;
 }
 
@@ -892,8 +897,8 @@ static void draw_foot(void)
     str_cpy(s + str_len(s), pn, 16);
     str_cpy(s + str_len(s), ti, sizeof ti);
     {   /* step markers: the playhead only when it is in the shown bank, the cursor only in SEQ */
-        uint32_t ph = song.playing && t->seq_idx / 16u == ui.bank ? t->seq_idx : 0xFFu;
-        sig = str_hash(0x9E3779B9u, s) + ph * 97u + (song.seq_mode ? ui.cursor : 0xFFu) * 3001u + steps_hash(t) +
+        uint32_t ph = song.playing && t->seq_idx / 16u == ui.bank ? t->seq_idx : 0xFFFFu;
+        sig = str_hash(0x9E3779B9u, s) + ph * 97u + (song.seq_mode ? ui.cursor : 0xFFFFu) * 3001u + steps_hash(t) +
               (ui.home ? 0u : page_icon(pg)) * 7121u +
               ui.bank * 7u + (uint32_t)t->p[P_SLEN] * 13u;
     }
@@ -927,7 +932,7 @@ static void draw_foot(void)
         kh[1] = (khint_t){KC_OCTDN, hb + 5};
         if (rn) {                                     /* USER / PROJECT: "EDIT NAME" between them */
             kh[2] = kh[1];
-            kh[1] = (khint_t){KC_EDIT, cur_page()->graph == GR_EVENTS ? "DELETE" : "NAME"};
+            kh[1] = (khint_t){KC_EDIT, (cur_page()->graph == GR_EVENTS || cur_page()->graph == GR_FILES) ? "DELETE" : "NAME"};
             cv_key_row(8, 232, 2, kh, 3, (act_ready() ? 1u : 0u) | (rn == 2u ? 2u : 0u) | 4u, T_BG);
         } else {
             cv_key_row(8, 232, 2, kh, 2, act_ready() ? 3u : 2u, T_BG);
@@ -1046,7 +1051,7 @@ static void draw_columns(void)
         val[2] = 0;
         draw_column(1, "TRACK", val, "", VAL(1u), -1, trk_icon(k, 1));
         sl = used ? chain_config.row[row].slot[k] : CHAIN_SILENT;
-        if (used) { val[0] = sl < 4u ? (char)('A' + sl) : '-'; val[1] = 0; }
+        if (used) { val[0] = sl < PROJ_SLOTS ? (char)('A' + sl) : '-'; val[1] = 0; }
         else str_cpy(val, "--", sizeof val);
         draw_column(2, "PAT", val, "", used ? VAL(2u) : T_DIM, -1, ICON_X_PATTERN);
         if (used) fmt_int(val, chain_config.row[row].repeat);
@@ -1056,8 +1061,8 @@ static void draw_columns(void)
     }
     if (cur_page()->graph == GR_EVENTS) {              /* AUTOMATION (ui_events.c): ROW STEP PARAM VALUE */
         const track_t *t = TSEL;
-        uint16_t rw[EV_ROWS];
-        uint32_t n, c = ev_cur(rw, &n), r = ev_row(n), k = c >> 8, step, id;
+        uint16_t *rw = ev_rw_buf;
+        uint32_t n, c = ev_cur(rw, &n), r = ev_row(n), k = EVC_K(c), step, id;
         int16_t v;
         char nm[12];
         const param_desc_t *d;
@@ -1087,7 +1092,7 @@ static void draw_columns(void)
             fmt_int(val + str_len(val), (int32_t)n - 3);
         }
         step = ev_step_of(c);
-        id = k == EVK_REC ? MOTION_ID(&motion.event[c & 0xFFu]) : k == EVK_ADD ? ui.ev_id :
+        id = k == EVK_REC ? MOTION_ID(&motion.event[EVC_A(c)]) : k == EVK_ADD ? ui.ev_id :
              k == EVK_CHANCE ? EV_CHANCE : k == EVK_RATCH ? EV_RATCH : k == EVK_VEL ? EV_VEL : EV_NUDGE;
         draw_column(0, "ROW", val, "", VAL(0u), -1, ICON_AUTO);
         fmt_int(val, (int32_t)step + 1);
@@ -1136,10 +1141,10 @@ static void draw_columns(void)
                         ((int32_t)sv - 1) * 333, sk == EVK_CHANCE ? ICON_PROB : ICON_X_REPEAT);
             return;
         }
-        v = k == EVK_REC ? motion.event[c & 0xFFu].value : motion_base_value(t, id);
+        v = k == EVK_REC ? motion.event[EVC_A(c)].value : motion_base_value(t, id);
         d = track_desc(t, id);
         param_format(d, v, val, &unit);
-        draw_column(3, k == EVK_ADD ? "VALUE" : (motion.event[c & 0xFFu].param & MOTION_LOCK) ? "LOCK" : "AUTO", val, unit,
+        draw_column(3, k == EVK_ADD ? "VALUE" : (motion.event[EVC_A(c)].param & MOTION_LOCK) ? "LOCK" : "AUTO", val, unit,
                     k != EVK_ADD ? VAL(3u) : T_DIM, RATIO(d, enum_rank(d, v)), param_icon(d, v));
         return;
     }
@@ -1200,6 +1205,26 @@ static void draw_columns(void)
         draw_act_column(3, "SAVE", T_THEME, ICON_AUTO);
         return;
     }
+#if FELUCCA_UNLEASHED
+    if (cur_page()->graph == GR_FILES) {
+        static const char *const KT[4] = {"PROJ", "PAT", "SONG", "P600"};
+        uint32_t cnt = fs1_ui_count(), cur = fs1_ui_cur(), kind = fs1_ui_kind() % 4u;
+        char u[8];
+        if (cur < cnt) {
+            fmt_int(val, (int32_t)cur + 1);
+            str_cpy(u, "/", 8);
+            fmt_int(u + 1, (int32_t)cnt);
+        } else {
+            str_cpy(val, "NEW", sizeof val);
+            u[0] = 0;
+        }
+        draw_column(0, "FILE", val, u, VAL(0u), -1, ICON_X_FOLDER);
+        draw_column(1, "TYPE", KT[kind], "", VAL(1u), (int32_t)kind * 333, ICON_AUTO);
+        draw_act_column(2, "LOAD", fs1_ui_avail() && cur < cnt ? T_THEME : T_DIM, ICON_AUTO);
+        draw_act_column(3, "SAVE", fs1_ui_avail() ? T_THEME : T_DIM, ICON_AUTO);
+        return;
+    }
+#endif
 #if FELUCCA_SLICE
     if (cur_page()->graph == GR_SLICES) {                /* SLICE POS, then SPLIT JOIN (ui_slice.c) */
         uint32_t n = slice_count(), j = slice_sel(), src, div, ok = slice_src(&src, &div) && src;
@@ -1255,6 +1280,17 @@ static void draw_columns(void)
             char val[8];
             mifxu_card(c, &lb, val, &u, &r);
             draw_column(c, lb, val, u, VAL(c), r, ICON_NONE);
+        }
+        return;
+    }
+    if (cur_page()->graph == GR_INS2 || cur_page()->graph == GR_INS2M) {   /* FX > INSERT 2 / 2M */
+        int p2 = cur_page()->graph == GR_INS2M;
+        for (c = 0; c < 4u; c++) {
+            const char *lb, *u;
+            int32_t r;
+            char val[8];
+            int on = ins2u_card(p2, c, &lb, val, &u, &r);
+            draw_column(c, lb, val, u, on ? VAL(c) : T_DIM, r, ICON_NONE);
         }
         return;
     }
@@ -1321,6 +1357,19 @@ static void draw_columns(void)
         }
         return;
     }
+    if (cur_page()->graph == GR_MORPH) {
+        uint32_t eng = TSEL->eng_req % NENGINES, lim = mph_b_limit(eng), amt = ui.mph_amt ? ui.mph_amt : 40u;
+        uint32_t b = mph_b_norm(eng, ui.mph_b);
+        mph_label(val, mph_a_code());
+        draw_column(0, "A", val, "", VAL(0u), lim > 1u ? (int32_t)(mph_a_code() * 1000u / (lim - 1u)) : 0, ICON_AUTO);
+        mph_label(val, b);
+        draw_column(1, "B", val, "", VAL(1u), lim > 1u ? (int32_t)(b * 1000u / (lim - 1u)) : 0, ICON_AUTO);
+        fmt_int(val, (int32_t)ui.mph_pos);
+        draw_column(2, "MORPH", val, "%", VAL(2u), (int32_t)ui.mph_pos * 10, ICON_AUTO);
+        fmt_int(val, (int32_t)amt * 100 / 127);
+        draw_column(3, "MUTATE", val, "%", VAL(3u), (int32_t)amt * 1000 / 127, ICON_AUTO);
+        return;
+    }
     if (p5u_page(cur_page()->graph)) {                   /* P5 REV4: SEC, then three native patch fields (ui_p5.c) */
         for (c = 0; c < 4u; c++) {
             const char *lb, *u;
@@ -1384,9 +1433,9 @@ static void draw_columns(void)
         return;
     }
     if (cur_page()->graph == GR_ROLL && lock_held()) {   /* a step held: what KNOB 1..4 lock (ui_input.c lock_turn) */
-        uint64_t held = lock_held();
+        step_mask_t held = lock_held_mask();
         uint32_t st = 0;
-        while (!((held >> st) & 1u))
+        while (st < NSTEP && !sm_has(held, st))
             st++;                                       /* (the first step held: its values) */
         for (c = 0; c < 4u; c++) {
             uint32_t id = lock_id(c);
@@ -1476,6 +1525,10 @@ static void draw_columns(void)
             continue;
         }
 #endif
+        if (cur_page()->graph == GR_CHORD && c == 3u && !chord_kit(TSEL)) {
+            draw_act_column(3, ui.cl_on ? "KEEP" : "LEARN", T_THEME, ICON_AUTO);
+            continue;
+        }
         if (!d || !d->label || d->label[0] == '-') {
             draw_column(c, "", "", "", T_THEME, -1, ICON_AUTO);
             continue;
@@ -1630,8 +1683,8 @@ static void confirm_text(char *a, char *b)
         break;
     case CF_OVR_PROJ:
         str_cpy(a, "OVERWRITE PROJECT A?", 24);
-        a[18] = (char)('A' + (k & 3u));
-        if (!project_name(k & 3u, b) || !b[0])          /* the project's name, else what SONG plays from it */
+        a[18] = (char)('A' + (k % PROJ_SLOTS));
+        if (!project_name(k % PROJ_SLOTS, b) || !b[0])   /* the project's name, else what SONG plays from it */
             str_cpy(b, "SONG PATTERN CHANGES", 24);
         break;
     case CF_DEL_ROW:                                 /* 1.8: its number, the slots it plays, its repeats */
@@ -1668,7 +1721,7 @@ static void confirm_text(char *a, char *b)
         break;
     case CF_LOAD_PROJ:                               /* 1.8: over changes not saved */
         str_cpy(a, "LOAD PROJECT A?", 24);
-        a[13] = (char)('A' + (k & 3u));
+        a[13] = (char)('A' + (k % PROJ_SLOTS));
         str_cpy(b, "CHANGES NOT SAVED GO", 24);
         break;
     case CF_CLEAR_ALL:                               /* 1.8 (#266): MENU > SYSTEM */
@@ -1686,8 +1739,12 @@ static void confirm_text(char *a, char *b)
         break;
     case CF_ERASE_PROJ:                              /* 1.5.5 (#199): the project's name under it */
         str_cpy(a, "ERASE PROJECT A?", 24);
-        a[14] = (char)('A' + (k & 3u));
-        (void)project_name(k & 3u, b);
+        a[14] = (char)('A' + (k % PROJ_SLOTS));
+        (void)project_name(k % PROJ_SLOTS, b);
+        break;
+    case CF_ERASE_FILE:
+        str_cpy(a, "DELETE FILE?", 24);
+        str_cpy(b, fs1_ui_name(k), 24);
         break;
     case CF_ERASE_USER:
         str_cpy(a, "ERASE ", 24);

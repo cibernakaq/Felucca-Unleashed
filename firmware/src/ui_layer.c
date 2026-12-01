@@ -1100,10 +1100,16 @@ static const char *const TL_NAME[TL_N] = {"CLEAR", "REVERSE", "SHIFT", "SHIFT", 
  * of its repeats faint (DRUM: the lanes' row under them as always) */
 static void layer_euclid(void)
 {
-    uint32_t len = tl_len(TSEL), i, rows = (len + 15u) / 16u, h = rows > 3u ? 16u : 22u;
-    for (i = 0; i < len; i++) {
+    uint32_t len = tl_len(TSEL), base = (ui.cursor / 64u) * 64u, vis = len > base ? len - base : 0u;
+    uint32_t i, rows, h;
+    if (vis > 64u)
+        vis = 64u;
+    rows = (vis + 15u) / 16u;
+    h = rows > 3u ? 16u : 22u;
+    for (i = 0; i < vis; i++) {
+        uint32_t st = base + i;
         int32_t x = 8 + 14 * (int32_t)(i % 16u), y = 6 + (int32_t)(h + 2u) * (int32_t)(i / 16u);
-        uint16_t c = eu_hit(i) ? (i < eu.steps ? T_THEME : T_MID) : T_RAISE;
+        uint16_t c = eu_hit(st) ? (st < eu.steps ? T_THEME : T_MID) : T_RAISE;
         cv_rrect(x, y, 12, (int32_t)h, 2, c, T_SURF);
     }
 }

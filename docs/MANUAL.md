@@ -1,6 +1,6 @@
-# Felucca Unleashed — User Manual (`v0.12`)
+# Felucca Unleashed — User Manual (`v0.13`)
 
-> **Target Platform:** Felucca Unleashed (`v0.12`) is a **fantasy custom firmware** based on **Felucca 1.8.4**. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 on powerful Android tablets and smartphones**.
+> **Target Platform:** Felucca Unleashed (`v0.13`) is a **fantasy custom firmware** based on **Felucca 1.8.4**. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones**.
 
 ---
 
@@ -8,7 +8,7 @@
 
 1. [Getting Started on Remote FM-1](#1-getting-started-on-remote-fm-1)
 2. [32-Voice Shared Polyphony](#2-32-voice-shared-polyphony)
-3. [4-Timbral Performance Modes (`PARTS`)](#3-4-timbral-performance-modes-parts)
+3. [4-Timbral Performance Modes (`PARTS` / `PARTS 2`) & Perceptual Curves (`v0.12`)](#3-4-timbral-performance-modes-parts--parts-2--perceptual-curves-v012)
 4. [MIDI Multi-Track Routing & CC Reference](#4-midi-multi-track-routing--cc-reference)
 5. [Unleashed Synthesis Engines (+ ADPCM)](#5-unleashed-synthesis-engines--adpcm)
 6. [Expanded Sound Libraries (FM6, SAMPLE, DRUM, DRUM-X, HEX)](#6-expanded-sound-libraries-fm6-sample-drum-drum-x-hex)
@@ -17,20 +17,21 @@
 9. [Caravel Modulation, Live Harmony & Retrospective `CAPTURE` (`v0.8`)](#9-caravel-modulation-live-harmony--retrospective-capture-v08)
 10. [Stallion Integration, Preset Browser Overhaul & Universal `INIT` (`v0.9–v0.11`)](#10-stallion-integration-preset-browser-overhaul--universal-init-v09v011)
 11. [Intact Felucca 1.8.4 Core & Resources](#11-intact-felucca-184-core--resources)
+12. [Fantasy CFW Expanded Limits, `/data/` Storage & Guru-600 Suite (`v0.13`)](#12-fantasy-cfw-expanded-limits-data-storage--guru-600-suite-v013)
 
 ---
 
 ## 1. Getting Started on Remote FM-1
 
-1. Download the latest `felucca_unleashed-0.11.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **Remote FM-1** and import `felucca_unleashed-0.11.rfm1`.
+1. Download the latest `felucca_unleashed-0.13.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **Remote FM-1 (`v0.3.0+`)** and import `felucca_unleashed-0.13.rfm1` (granting/attaching the `/data/` folder for `fs1` storage if prompted).
 3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)** plus all Unleashed pages:
-   - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `HOME`**.
-   - **`FX` cycle:** tap `FX` repeatedly to step through **`FX` → `SLICER` → `INSERT` → `INSERT 2` (`MIX` + DJ `FILT`) → `DLY` → `DLY 2` → `REVERB` → `CHORUS` → `MASTER` → `MI FX` → `AFTER`**.
-   - **`SEQ` cycle:** tap `SEQ` repeatedly to step through **`STEP` → `DETAIL` → `AUTOMATION` → `GEN` → `GEN 2` → `CAPTURE`**.
-   - **`SCL` cycle:** tap `SCL` for **`SCL`** → **`CHORD`** (`CHRD`, `VOIC`, **`LATCH`** `OFF`/`NEW`/`STACK`) → **`EXT`** (`CHORD EXT`).
-   - **`SAVE` cycle:** tap `SAVE` twice (`USER` → **`PRESETS`**) to browse all **47 engines**, **943 factory presets**, and **47/47 universal `INIT`** patches (`LIST = INIT`).
-   - **`EDIT` cycle:** tap `EDIT` to access **`EDIT 1`**, **`EDIT 2`**, engine-specific pages (e.g., `FILTER`, `LANES` on `DRUM`/`DRUM-X`/`HEX`, `SLICES`, `OPERATOR`, or **`P5 OSC` / `P5 FLT` / `P5 ENV` / `P5 MOD`** on `P5 REV4`), and **`VOICE` / `VOICE 2` / `VOICE 3`**.
+   - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `PARTS 2` → `HOME`**.
+   - **`FX` cycle:** tap `FX` repeatedly to step through **`FX` → `SLICER` → `INSERT` → `INSERT 2` (Mix) → `DLY` → `DLY 2` → `REVERB` → `CHORUS` → `MASTER` → `MI FX` → `AFTER` → `INSERT 2` (Serial 2nd Insert) → `INSRT 2M` (`MIX` + DJ `FILT`)**.
+   - **`SEQ` cycle:** tap `SEQ` repeatedly to step through **`STEP` → `DETAIL` → `AUTOMATION` → `GEN` → `GEN 2` → `CAPTURE`** (with pattern lengths up to **512 steps** and **1,024 motion events**).
+   - **`SCL` cycle:** tap `SCL` for **`SCL`** → **`CHORD`** (`CHRD`, `VOIC`, **`LATCH`** `OFF`/`NEW`/`STACK`, **`MEM`** `LEARN`/`KEEP`) → **`EXT`** (`CHORD EXT`).
+   - **`SAVE` cycle:** tap `SAVE` repeatedly to step through **`USER` → `PRESETS` → `PHRASES` → `PROJECT` → `TOOLS` → `FILES` → `MORPH`**, browsing all **48 engines**, **1,198 factory presets**, **48/48 universal `INIT`** patches (`LIST = INIT`), `/data/` files, and universal **`MORPH` / `MUTATE`**.
+   - **`EDIT` cycle:** tap `EDIT` to access **`EDIT 1`**, **`EDIT 2`**, engine-specific pages (e.g., `FILTER`, `LANES` on `DRUM`/`DRUM-X`/`HEX`, `SLICES`, `OPERATOR`, **`P5 OSC` / `P5 FLT` / `P5 ENV` / `P5 MOD`** on `P5 REV4`, or **`P600`**'s **8 dedicated pages** incl. `OSC` / `FILTER`), and **`VOICE` / `VOICE 2` / `VOICE 3`**.
 
 > **Performance Tip:** Because Felucca Unleashed runs inside `wasm3` with up to 32 simultaneous voices, 4-timbral layering, and stereo algorithmic reverbs, flagship Android devices (such as Snapdragon 8 Elite / 8-series tablets and phones) are strongly recommended.
 
@@ -49,10 +50,10 @@ When a track's `VOICE` mode (`EDIT → VOICE → VOICE`) is set to **`UNISON`**,
 
 | Polyphony Cap | Engines | Notes |
 | --- | --- | --- |
-| **32 voices** | `ANALOG`, `PHASE`, `LOFI`, `SAMPLE`, `TRIO`, `WHEEL`, `NOISE`, `SLICE`, `ADPCM`, `VPS`, `STRINGS`, `WSEQ`, `SUPER`, `TERRAIN`, `VECTOR`, `CZ`, `WAVE`, `TONE`, **`ADDTV`**, **`SEM`**, **`HADES`** | Full shared pool available on a single track or spread across tracks. |
-| **16 voices** | `FM6`, `VOICE`, `CS80`, `JUNO`, `PROPHET`, **`P5 REV4`**, **`ENSEMB`** | Plenty of headroom for two-handed chords with long sustain/release tails. `ENSEMB` includes a built-in 6-tap stereo ensemble. |
+| **32 voices** | `ANALOG`, `PHASE`, `LOFI`, `SAMPLE`, `TRIO`, `WHEEL`, `NOISE`, `SLICE`, `ADPCM`, `VPS`, `STRINGS`, `WSEQ`, `SUPER`, `TERRAIN`, `VECTOR`, `CZ`, `WAVE`, `TONE`, **`ADDTV`**, **`SEM`**, **`HADES`**, **`RODEO`** | Full shared pool available on a single track or spread across tracks. |
+| **16 voices** | `FM6`, `VOICE`, `CS80`, `JUNO`, `PROPHET`, **`P5 REV4`**, **`ENSEMB`**, **`MARE`**, **`FMX`**, **`HYBRID`** | Plenty of headroom for two-handed chords with long sustain/release tails. `ENSEMB` includes a built-in 6-tap stereo ensemble. |
 | **12 voices** | `PLAITS`, `SID`, **`PRISM`**, **`MACRO`** | `PRISM` runs 8–12 voices across all 24 MI Plaits models (including `6OP A/B/C`, `STRMC`, `SPECH`, `PARTC`); `MACRO` runs 12 voices across all 48 MI Braids shapes at 2× oversampling. |
-| **8 voices** | `GRAIN` (24 grains), `STRETCH`, **`ELEM`**, **`BEADS`**, `DRUM`, **`DRUM-X`** & **`HEX`** (8 GM lanes) | `ELEM` runs 8 polyphonic voices on all 5 MI Elements models; `BEADS` runs 8 polyphonic wavetable granular voices + stereo reverb; `DRUM`/`DRUM-X`/`HEX` provide 8 dedicated GM lanes each. |
+| **8 voices** | `GRAIN` (24 grains), `STRETCH`, **`ELEM`**, **`BEADS`**, **`P600`**, `DRUM`, **`DRUM-X`** & **`HEX`** (8 GM lanes) | `ELEM` runs 8 polyphonic voices on all 5 MI Elements models; `BEADS` runs 8 polyphonic wavetable granular voices + stereo reverb; **`P600`** runs 8 voices per track (`UNISON` 8v, expanded from original 6v); `DRUM`/`DRUM-X`/`HEX` provide 8 dedicated GM lanes each. |
 | **6 voices** | `PHYS` | Each physical-model voice holds full delay-line resonators (`MODAL`, `STRNG`, `MEMB`, `SYMP`). |
 | **4 voices** | **`RINGS`** | Internal 4-voice polyphonic resonator (`rings::Part`) with all 6 official modes and integrated Dattorro reverb. |
 | **1 voice** | `ACID`, `DRONE` | Monophonic TB-303 engine (`ACID`) and coupled oscillator network (`DRONE`). |
@@ -87,12 +88,12 @@ HOME  ──▶  MIXER  ──▶  CLOCK  ──▶  PARTS  ──▶  PARTS 2  
 - **Visible but Dimmed & Locked:** Disabled tracks **never disappear** from `T1..T4`, `MIXER`, or `HOME > TRACKS/LEVELS`; their cards, badges (`OFF`), and graphs render dimmed (`T_DIM`) and parameter edits are safely locked until re-enabled in `PARTS 2`.
 
 ### Perceptual Parameter Curves (`MENU > AUDIO > CURVE`)
-- **`PRO` (default):** Musical non-linear response across **Track `LEVEL`** (Audio Taper anchored at `104 = -4.0 dB` preserving all 943 factory presets), **`P_DIST`** (progressive log-drive), **`P_IMIX`** (Equal-Power `cos`/`sin` crossfade on all 34 inserts), **FX Sends** (`CHOR`/`DLY`/`REV`), **Filter `RES`** (log-$Q$ sweep across 23 resonant engines), **`ENV ATK/DEC/REL`** (3-segment musical curve), and tuned Remote FM-1 touch acceleration.
+- **`PRO` (default):** Musical non-linear response across **Track `LEVEL`** (Audio Taper anchored at `104 = -4.0 dB` preserving all factory presets), **`P_DIST`** (progressive log-drive), **`P_IMIX`** (Equal-Power `cos`/`sin` crossfade on all 34 inserts), **FX Sends** (`CHOR`/`DLY`/`REV`), **Filter `RES`** (log-$Q$ sweep across resonant engines), **`ENV ATK/DEC/REL`** (3-segment musical curve), and tuned Remote FM-1 touch acceleration.
 - **`STOCK`:** Bit-identical Felucca 1.8.4 linear/exponential curves for legacy projects.
 
 ### Practical Performance Details
-- **Zero Stuck Notes & Per-Track FX:** Changing `MODE`, `SPLIT`, or zones while holding notes releases cleanly. Every track keeps its own `SCL`, `CHRD`, `ARP`, `PAN`, `LEVEL`, `INSERT`, and sends.
-- **Project Compatibility:** `MODE`, `SPLIT`, `PART OFF`, `LAYER`, and `SPLIT` zones are stored inside `FUN10` (`G_COUNT = 27`) using `G_SYNC`, `G_INFO`, and `G_ENGGO`, with automatic migration for `v0.7–v0.11` and Felucca 1.8.4 projects.
+- **Zero Stuck Notes & Per-Track FX:** Changing `MODE`, `SPLIT`, or zones while holding notes releases cleanly. Every track keeps its own `SCL`, `CHRD`, `ARP`, `PAN`, `LEVEL`, `INSERT`, `INSERT 2`, and sends.
+- **Project Compatibility:** `MODE`, `SPLIT`, `PART OFF`, `LAYER`, and `SPLIT` zones are stored cleanly alongside `v0.13` `FUN11` 8-slot project data (`NSTEP = 512`, `CHAIN_ROWS = 127`), with automatic migration for `v0.7–v0.12` and Felucca 1.8.4 projects.
 
 ---
 
@@ -134,13 +135,15 @@ All channel performance messages automatically broadcast to every track owned by
 | **`RINGS`** | `BRIT` (`E3`) | `DAMP` (`E4`) | **`MACRO`** | `TIMB` (`E2`) | `COLR` (`E3`) |
 | **`BEADS`** | `CUT` (`E7`) | `GRN` (`E3`) | **`HEX`** | `CUT` (`E4`) | `RES` (`E5`) |
 | **`SEM`** | `CUT` (`E5`) | `RES` (`E6`) | **`HADES`** | `CUT` (`E5`) | `RES` (`E6`) |
-| **`ENSEMB`** | `TONE` (`E3`) | `MORPH` (`E2`) | | | |
+| **`ENSEMB`** | `TONE` (`E3`) | `MORPH` (`E2`) | **`P600`** | `CUT` (`E4`) | `RES` (`E5`) |
+
+- **`MENU > MIDI > MIDI KNOBS` (`CC16..19` / `CC80..83`) & GliGli Prophet-600 CCs:** Assign custom MIDI CC destinations with live `cc_hit` indicator feedback; `#48 P600` also responds directly to standard GliGli Prophet-600 MIDI CCs and Program Changes (see [Section 12.6](#126-midi-knobs-cc1619--cc8083-gligli-ccs--env-shortcuts)).
 
 ---
 
 ## 5. Unleashed Synthesis Engines (+ ADPCM)
 
-Browse engines via **`SAVE` → `PRESETS`** (or turn Knob 1 / `PRESETS` on the browser page). In addition to all **13 stock Felucca 1.8.4 engines**, Felucca Unleashed enables **`ADPCM`** by default and adds **26 new synthesis engines**:
+Browse engines via **`SAVE` → `PRESETS`** (or turn Knob 1 / `PRESETS` on the browser page). In addition to all **13 stock Felucca 1.8.4 engines**, Felucca Unleashed enables **`ADPCM`** by default and adds **34 new synthesis engines** (48 selectable total, including `#44–#47` from Stallion 1.1 in [Section 10](#10-stallion-integration-preset-browser-overhaul--universal-init-v09v011) and `#48 P600` in [Section 12.2](#122-48-p600-prophet-600-engine--sequentialgligli-syx-importexport)):
 
 | Engine | Poly | `EDIT 1` (Knobs 1–4) | `EDIT 2` (Knobs 1–4) | Character / Architecture |
 | --- | --- | --- | --- | --- |
@@ -174,6 +177,11 @@ Browse engines via **`SAVE` → `PRESETS`** (or turn Knob 1 / `PRESETS` on the b
 | **`SEM`** | 32 | `OSC1`, `OSC2`, `DTN`, `MIX` | `CUT`, `RES`, `STATE`, `VINT` | **Caravel Oberheim SEM** virtual-analogue synth: 2 BLEP oscillators (`SAW`/`PULSE`/`TRI`/`PWM`), per-voice vintage drift (`VINT`), and 2-pole TPT SVF with continuous **`STATE`** morph (`LP → Notch → HP`), 8 presets. |
 | **`HADES`** | 32 | `WAVE`, `PW`, `SUB1`, `SUB2` | `CUT`, `RES`, `DRV`, `BODY` | **Caravel Dreadbox Hades** bass/lead synth: morphable Saw/Pulse oscillator, two exact phase-divider sub-oscillators (`-1` & `-2` oct), 3-pole `18 dB/oct` resonant LP filter, `120 Hz` `BODY` bass shelf, soft `DRV`, 8 presets. |
 | **`ENSEMB`** | 16 | `REG`, `MORPH`, `TONE`, `DRIFT` | `ENS`, `RATE`, `TEXT`, `MIX` | **Caravel String/Choir/Dark Ensemble** synth: 3 registers (`16'`/`8'`/`4'`), continuous `MORPH` (`STRINGS → CHOIR → DARK`), built-in **6-tap stereo ensemble** (`3 L + 3 R` taps), and 14 presets. |
+| **`RODEO`** | 32 | See [Section 10](#10-stallion-integration-preset-browser-overhaul--universal-init-v09v011) | See Section 10 | **Stallion OB-Xa / OB-8** dual-VCO Hard Sync/X-MOD + 6-mode Simper SVF w/ self-oscillation (32 presets). |
+| **`MARE`** | 16 | See Section 10 | See Section 10 | **Stallion Matriarch** 4-VCO + dual stereo TPT transistor ladder (`STER`/`PARA`/`SERI`/`SPLT`, 32 presets). |
+| **`FMX`** | 16 | See Section 10 | See Section 10 | **Stallion 6-Op Multi-Wave FM** w/ 10 waveforms, `PM`/`FM`/`RING`, and 40 algorithms (32 presets). |
+| **`HYBRID`** | 16 | See Section 10 | See Section 10 | **Stallion 3-Osc + Dual-Filter Synth** w/ 16-slot matrix & 4 macros `M1..M4` (32 presets). |
+| **`P600`** | 8 | `A WAV`, `A FRQ`, `B WAV`, `B FRQ` | `CUT`, `RES`, `MIX`, `FENV` | **Guru-600 Sequential Prophet-600** dual-VCO CEM3340 + Curtis CEM3372 4-pole LP + Poly-Mod + Unison + **255 factory slots**, 8 dedicated pages, and Sequential/GliGli `.syx` import/export (see [Section 12.2](#122-48-p600-prophet-600-engine--sequentialgligli-syx-importexport)). |
 
 ### 5.1 Deep Dive: `P5 REV4` Engine, Deep-Edit Pages & Raw SysEx
 
@@ -227,8 +235,8 @@ Select **`DRUM-X`** (`#34`) via `SAVE → PRESETS` to access 12 dedicated Microt
 
 ## 7. Expanded Track Insert FX, Reverbs, `DLY 2`, Live Punch-In FX & Master Bus
 
-### 19 New Per-Track Insert FX (`FX → INSERT` & `INSERT 2`)
-Each track can run its own insert effect (`INSERT`: Type + 3 effect-specific controls; `INSERT 2`: `MIX` dry/wet). Alongside Felucca's 8 stock inserts (`SOFT`, `HARD`, `FOLD`, `FUZZ`, `CRUSH`, `PHASR`, `FLANG`, `CHOR`), Felucca Unleashed adds **19 new inserts** (13 Unleashed + 6 ported from Quantum GammaWave, available on every engine):
+### Per-Track Insert FX (`FX → INSERT`, `INSERT 2` & `INSRT 2M` — 34 Algorithms)
+Each track can chain **two serial insert slots** (`INSERT` followed by `INSERT 2` in `v0.13`, plus dry/wet `MIX` and bipolar DJ `FILT` on **`INSRT 2M`**; see [Section 12.3](#123-dual-serial-track-inserts-insert--insert-2--effects-onoff)). Alongside Felucca's 8 stock inserts (`SOFT`, `HARD`, `FOLD`, `FUZZ`, `CRUSH`, `PHASR`, `FLANG`, `CHOR`) and the 5 Stallion inserts in Section 10 (`PITCH`, `PIT2`, `PHAS6`, `DELAY`, `LOCMP`), Felucca Unleashed provides **19 core inserts** (13 Unleashed + 6 ported from Quantum GammaWave) plus 2 MI Warps inserts (`WARPS`, `FREQS`) — **34 total**, available on every engine:
 
 | Insert | Knob 2 | Knob 3 | Knob 4 | What It Does |
 | --- | --- | --- | --- | --- |
@@ -353,11 +361,11 @@ Tap **`SEQ`** past `GEN 2` (`STEP → DETAIL → AUTOMATION → GEN → GEN 2 �
 
 ## 10. Stallion Integration, Preset Browser Overhaul & Universal `INIT` (`v0.9–v0.11`)
 
-### Preset Browser Overhaul & Universal `INIT` (47/47 Engines)
-Press **`SAVE`** twice (`SAVE → USER → PRESETS`) to browse **943 curated factory sounds** + **universal `INIT` on all 47 engines**:
+### Preset Browser Overhaul & Universal `INIT` (47/47 → 48/48 Engines in `v0.13`)
+Press **`SAVE`** twice (`SAVE → USER → PRESETS`) to browse **943 curated factory sounds** across the original 47 engines (expanded to **1,198 factory presets** across all **48 engines** in `v0.13` with **`#48 P600`**'s **255** slots) + **universal `INIT` on all 48/48 engines**:
 - **Grouped by Synthesis Family (`ENGINE_ORDER`):** Analog/VA Classics → FM/PD/Organ → Wavetable/Hybrid/Vector/Additive/Lo-Fi → Mutable Instruments & Physical → Samples/Granular/Vocal/Drone/Noise → Drums (`DRUM`, `DRUM-X`, `HEX`).
-- **Clean ≤4-Char Tags:** Every engine uses a crisp ≤4-character tag (`P5R4`, `RODO`, `MARE`, `FMX`, `HYBR`, `STRG`, `VECT`, `PRSM`, `DRMX`, `ENSM`, etc.) that never overlaps preset names.
-- **Universal `INIT` on Every Engine (47/47):** Every engine starts with a clean **`INIT`** patch (first slot in both `SAVE → PRESETS` and the `EDIT` hold layer), resetting motor parameters, ADSR, FX, DJ `FILT`, `LATCH`, and modulations to a clean starting point for sound design.
+- **Clean ≤4-Char Tags:** Every engine uses a crisp ≤4-character tag (`P600`, `P5R4`, `RODO`, `MARE`, `FMX`, `HYBR`, `STRG`, `VECT`, `PRSM`, `DRMX`, `ENSM`, etc.) that never overlaps preset names.
+- **Universal `INIT` on Every Engine (48/48):** Every engine starts with a clean **`INIT`** patch (first slot in both `SAVE → PRESETS` and the `EDIT` hold layer), resetting motor parameters, ADSR, FX, DJ `FILT`, `LATCH`, and modulations to a clean starting point for sound design.
 - **`LIST = INIT` Filter (`Knob 4`):** Cycle `ALL → FAV → INIT → BASS → LEAD → PAD → PLUCK → KEYS → DRUM → FX → OTHER` — pick **`INIT`** to jump straight to any engine's `INIT` patch, or **`DRUM`** to browse all `DRUM`, `DRUM-X`, `HEX`, and `SLICE` kits together.
 - **+369 Level-Matched Stallion 1.1 Presets:** Expanded factory banks for `VPS` (32), `STRINGS` (35), `WSEQ` (29), `TERRAIN` (35), `VECTOR` (41), `WAVE` (35), `ACID` (30), `VOICE` (32), `GRAIN` (34), `PHYS` (40), plus 32 presets each on the 4 new Stallion engines.
 
@@ -380,9 +388,55 @@ Press **`SAVE`** twice (`SAVE → USER → PRESETS`) to browse **943 curated fac
 ## 11. Intact Felucca 1.8.4 Core & Resources
 
 Everything from upstream Felucca 1.8.4 remains intact and works the same way:
-- **64-step polymetric sequencer** per track (independent `LEN`, `DIV`, `SWING`, `GATE`, `RATCH`, `CHANCE`, step `CONDITION` `a:b` / `FILL`, `NUDGE`, `SLIDE`, `TIE`, live recording, step preview, and motion automation).
-- **Song Chain (`GLO → SONG`)** for arranging multi-section songs across slots `A..D`.
+- **Polymetric sequencer** per track (stock 64-step limit lifted to **512 steps** and **1,024 motion events** in `v0.13`, with independent `LEN`, `DIV`, `SWING`, `GATE`, `RATCH` `x1..x8`, `CHANCE`, step `CONDITION` `a:b` / `FILL`, `NUDGE`, `SLIDE`, `TIE`, live recording, step preview, and motion automation).
+- **Song Chain (`GLO → SONG`)** for arranging multi-section songs (expanded from 16 rows × 16 repeats to **127 rows × 99 repeats** across **8 flash slots** in `v0.13`).
 - **Arpeggiator (`ARP` / `ARP 2`)**, **Scale & Chord Keys (`SCL` / `CHORD`)**, **4-slot Modulation Matrix (`LFO → MOD`)**, **Slicer (`FX → SLICER`)**, and **Aftertouch (`VOICE 3`)**.
-- **Web Editor SysEx compatibility** (`ED_TRACK`, `ED_PRESET`, `ED_SET`, `ED_TRACK_PARAM`, `ED_MENU_SET`).
+- **Web Editor SysEx compatibility** (`ED_TRACK`, `ED_PRESET`, `ED_SET`, `ED_TRACK_PARAM`, `ED_MENU_SET`, plus `ED_CRV` ops `12..24` in `v0.13`).
 
 For full documentation of the base Felucca 1.8.4 controls, sequencer shortcuts, and button combos, see the [upstream Felucca Manual](https://github.com/hugelton/Felucca/wiki/Home) and [docs/controls.jpg](controls.jpg).
+
+---
+
+## 12. Fantasy CFW Expanded Limits, `/data/` Storage & Guru-600 Suite (`v0.13`)
+
+Version **`v0.13`** turns Felucca Unleashed into a true **Fantasy Custom Firmware** tailored for **Remote FM-1 (`v0.3.0+`, `32 MiB` RAM, `virtual: true`, `fs1`)** on Android and incorporates the full DSP, workflow, and visual suite from **[Guru-600](https://github.com/MarcGoudy/guru-600) (`v1.4.2`, Marc Massé, GPL-3.0-only)** — excluding screen-reader accessibility.
+
+### 12.1 Fantasy CFW Expanded Limits & `SAVE > FILES` (`/data/`)
+- **512-Step Patterns (`NSTEP = 512`):** Each track pattern supports up to **512 steps** (up from 64 in stock FM-1 firmware) across `SEQ > STEP`, `SEQ > DETAIL`, `BAR` navigation, and `SEQ > GEN`.
+- **1,024 Motion Automation Events (`MOTION_MAX = 1024`):** Record dense parameter sweeps over full 512-step phrases without running out of automation slots.
+- **127-Row × 99-Repeat Song Chains (`CHAIN_ROWS = 127`, `CHAIN_REP_MAX = 99`):** Build full multi-minute arrangements directly inside `GLO > SONG`.
+- **8 Flash Project Slots (`PROJ_SLOTS = 8`, `FUN11`):** Save up to **8 complete projects** internally (`SAVE > PROJECT`), with transparent automatic migration of legacy Felucca 1.8.4 and `v0.7–v0.12` projects.
+- **Persistent `/data/` Browser (`SAVE > FILES`):** Load and save files directly inside Remote FM-1's `fs1` sandboxed storage:
+  - **Projects:** `/data/projects/*.f11`
+  - **Patterns:** `/data/patterns/*.fpt`
+  - **Songs:** `/data/songs/*.fsg`
+  - **Prophet-600 SysEx Patches & Banks:** `/data/p600/*.syx`
+
+### 12.2 `#48 P600` Prophet-600 Engine & Sequential / GliGli `.syx` Import/Export
+- **Architecture:** Dual CEM3340-style oscillators (`A WAV`/`A FRQ` + `B WAV`/`B FRQ` — Saw, Triangle, variable Pulse + PW), Mixer (`MIX`), 4-pole resonant Curtis CEM3372 low-pass filter (`CUT`, `RES`, `FENV`), Filter & Amp ADSR envelopes, Poly-Mod routing, LFO, Glide, Arpeggiator, and **8-voice per-track polyphony** (`8`-voice `UNISON`) sharing the 32-voice pool (`MIDI_CC_ENG = 0x56` / `86`).
+- **Dedicated Panel Workflow:** Tap `EDIT` to step through `P600`'s **8 dedicated pages** (`OSC`, `FILTER`, Poly-Mod, Envelopes, LFO/Arp/Glide).
+- **255 Factory Slots & `.syx` Compatibility:** Includes **`255` built-in `P600` program slots** (`100` Sequential Circuits patches + `155` factory/user slots) plus real-time **Sequential / GliGli / Guru-600 `.syx` import & export** (via MIDI SysEx or **`SAVE > FILES`** under `/data/p600/*.syx`).
+
+### 12.3 Dual Serial Track Inserts (`INSERT → INSERT 2`) & `EFFECTS ON/OFF`
+- **Serial Insert Chaining:** Tap `FX` through **`INSERT` → `INSERT 2` → `INSRT 2M`** (`FX → SLICER → INSERT → INSERT 2 (mix) → DLY → DLY 2 → REVERB → CHORUS → MASTER → MI FX → AFTER → INSERT 2 (serial 2nd insert) → INSRT 2M (mix + DJ FILT)`). Every track can stack any two of the **34 insert FX** in series per track (e.g., `TAPE` → `EQ3`, `PHAS6` → `PIT2`, or `WARPS` → `LOCMP`), with `INSRT 2M` controlling the wet/dry balance and post-insert bipolar DJ `FILT`.
+- **Global FX Bypass (`MENU > AUDIO > EFFECTS`):** Toggle **`ON` / `OFF`** to bypass all track inserts and global effects instantly for A/B dry monitoring or CPU savings.
+
+### 12.4 Universal `SAVE > MORPH` & `MUTATE` (With `SAVE`-Hold Undo)
+- **Preset Morphing (`SAVE > MORPH`):** Smoothly interpolate parameters between two presets on **any of the 48 synthesis engines**, creating evolving hybrids and intermediate timbres.
+- **Controlled Randomization (`MUTATE`):** Generate instant musical variations (`MUTATE`) on any track's active patch without losing your starting sound — **press and hold `SAVE`** to undo back to the pre-morph/pre-mutate patch.
+
+### 12.5 Chord Memory (`SCL > CHORD > MEM`: `LEARN → KEEP`)
+- On **`SCL > CHORD`**, set `CHORD` to **`MEM`**: switch to **`LEARN`** to capture any polyphonic chord (up to 3 notes stored per track), then switch to **`KEEP`** to trigger your captured voicing anywhere on the keyboard or step sequencer.
+
+### 12.6 `MIDI KNOBS` (`CC16..19` / `CC80..83`), GliGli CCs & `ENV` Shortcuts
+- **`MENU > MIDI > MIDI KNOBS`:** Map external hardware controllers sending **`CC16..19`** or **`CC80..83`** directly to track/engine parameters with live **`cc_hit`** LED/UI feedback when CCs arrive.
+- **GliGli Prophet-600 CCs:** `#48 P600` natively responds to GliGli Prophet-600 SysEx/CC mappings over MIDI in addition to `CC74` (`CUT`) / `CC71` (`RES`).
+- **`ENV` Parameter Shortcuts:**
+  - **`ENV + PRESETS`:** `×10` step jump for rapid preset/parameter scrolling.
+  - **`ENV + KNOB`:** Instant snap back to default/original value.
+
+### 12.7 11-Mode Q16 3D Audio Visualizer (`MENU > DISPLAY > 3D`)
+- Open **`MENU > DISPLAY > 3D`** to choose between **`OFF`**, **`AUTO`** (rotates styles), or any of the **11 fixed-point Q16 3D audio-reactive visualizers** (`DISC` .. `HELIX`) driven in real time by the stereo audio output (`L`/`R` scope buffers).
+
+### 12.8 Editor / Automation SysEx (`ED_CRV` Ops `12..24`)
+- Programmatic Web Editor / harness access (`F0 7D 46 4C 63 <op> ... F7`) covers `P600` SysEx dump & preset selection, dual serial insert routing (`INSERT 2`), `EFFECTS ON/OFF`, `MORPH` / `MUTATE`, `CHORD MEM`, `MIDI KNOBS` & `cc_hit`, GliGli CCs, `3D` visualizer style selection, expanded sequencer lengths (`512` steps / `127` song rows / `8` slots), and `SAVE > FILES`.

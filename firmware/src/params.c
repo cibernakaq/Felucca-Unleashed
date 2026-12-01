@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
 /* Parameter descriptors, formatting and the page table. */
+#define F_INVPCT (F_STEPS + 1u)
 static const char *const N_LWAVE[] = {"SIN", "TRI", "SAW", "SQR", "S&H"
 #if FELUCCA_UNLEASHED
                                       , "CHAO"
@@ -52,7 +53,7 @@ static uint32_t esync_idx(int32_t v) { return (uint32_t)(v & 127) * ESYNC_N >> 7
  * they play (seq.c seq_step; the steps keep what was written). Append-only: older projects hold 0..2 */
 static const char *const N_QUANT[] = {"OFF", "SNAP", "WHITE", "SEQ", "SEQ+T"};
 /* chord keys (chord.c): OFF, the diatonic triad / seventh of the track's ROOT and SCALE on the key, fixed shapes */
-static const char *const N_CHRD[] = {"OFF", "DIA3", "DIA7", "MAJ", "MIN", "DOM7", "MAJ7", "MIN7", "SUS4", "POW"};
+static const char *const N_CHRD[] = {"OFF", "DIA3", "DIA7", "MAJ", "MIN", "DOM7", "MAJ7", "MIN7", "SUS4", "POW", "MEM"};
 #if FELUCCA_UNLEASHED
 static const char *const N_LATCH[] = {"OFF", "NEW", "STACK"};
 #endif
@@ -137,11 +138,15 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "WAVE", "STRETCH", "TONE", "P5 REV4", "ADDTV", "DRUM-X",
                                              "PRISM", "ELEM", "RINGS", "MACRO", "BEADS", "HEX",
                                              "SEM", "HADES", "ENSEMB",
-                                             "RODEO", "MARE", "FMX", "HYBRID",
+                                             "RODEO", "MARE", "FMX", "HYBRID", "P600",
 #endif
 };
 
+#if FELUCCA_UNLEASHED
+static const char *const N_SLOT[] = {"A", "B", "C", "D", "E", "F", "G", "H", 0};
+#else
 static const char *const N_SLOT[] = {"A", "B", "C", "D", 0};   /* G_SLOT 1..4 (F_INT: the names split its range) */
+#endif
 #define PD(l, f, mn, mx, df) {l, f, mn, mx, df, 0, 0}
 #define PE(l, n, df) {l, F_ENUM, 0, (int16_t)(sizeof(n) / sizeof(n[0]) - 1), df, n, 0}
 
@@ -330,7 +335,7 @@ static const param_desc_t GP[G_COUNT] = {
     [G_ROUTE] = PE("ROUT", N_ROUTE, 0),
     [G_INFO] = PD("CPU", F_INT, 0, 0, 0),
 #endif
-    [G_SLOT] = {"SLOT", F_INT, 1, 4, 1, N_SLOT, 0},   /* 1.8: A..D as the list, the header and SONG (values 1..4) */
+    [G_SLOT] = {"SLOT", F_INT, 1, PROJ_SLOTS, 1, N_SLOT, 0},   /* A..H in Unleashed */
     [G_NAME] = PE("NAME", N_DASH, 0),
     [G_LOAD] = PE("LOAD", N_GO, 0),
     [G_SAVE] = PE("SAVE", N_GO, 0),
@@ -356,8 +361,42 @@ static const param_desc_t GP[G_COUNT] = {
 #endif
 };
 
+#if FELUCCA_UNLEASHED
+static const char *const N_P6_POLY[] = {"8", "6"};
+static const char *const N_P6_L2DST[] = {"PITCH", "PW A", "PW B", "FILT", "AMP", "OFF"};
+static const param_desc_t P600_XDESC[P_FM4_LEVEL - P_FM1_ATK + 1] = {
+    [P_FM1_ATK - P_FM1_ATK] = PD("ATK", F_TIME, 0, 127, 0),
+    [P_FM1_DEC - P_FM1_ATK] = PD("DEC", F_TIME, 0, 127, 70),
+    [P_FM1_SUS - P_FM1_ATK] = PD("SUS", F_PCT, 0, 127, 64),
+    [P_FM1_REL - P_FM1_ATK] = PD("REL", F_TIME, 0, 127, 60),
+    [P_FM2_ATK - P_FM1_ATK] = PD("A PW", F_PCT, 0, 127, 64),
+    [P_FM2_DEC - P_FM1_ATK] = PD("B PW", F_PCT, 0, 127, 64),
+    [P_FM2_SUS - P_FM1_ATK] = PD("B FIN", F_INT, 0, 127, 0),
+    [P_FM2_REL - P_FM1_ATK] = PE("SYNC", N_ONOFF, 0),
+    [P_FM3_ATK - P_FM1_ATK] = PD("PM EN", F_PCT, 0, 127, 0),
+    [P_FM3_DEC - P_FM1_ATK] = PD("PM B", F_PCT, 0, 127, 0),
+    [P_FM3_SUS - P_FM1_ATK] = PE("PM DS", N_P6_PMDST, 0),
+    [P_FM3_REL - P_FM1_ATK] = PE("KBD", N_P6_KBD, 2),
+    [P_FM4_ATK - P_FM1_ATK] = PD("VINT", F_PCT, 0, 127, 24),
+    [P_FM4_DEC - P_FM1_ATK] = PD("HPF", F_PCT, 0, 127, 0),
+    [P_FM4_SUS - P_FM1_ATK] = PD("SUB", F_INVPCT, 0, 127, 127),
+    [P_FM4_REL - P_FM1_ATK] = PD("NOISE", F_PCT, 0, 127, 0),
+    [P_FM1_LEVEL - P_FM1_ATK] = PD("RATE", F_LFOHZ, 0, 127, 60),
+    [P_FM2_LEVEL - P_FM1_ATK] = PD("DEPTH", F_INVPCT, 0, 127, 127),
+    [P_FM3_LEVEL - P_FM1_ATK] = PE("DEST", N_P6_L2DST, 5),
+    [P_FM4_LEVEL - P_FM1_ATK] = PE("POLY", N_P6_POLY, 1),
+};
+static const param_desc_t P6_WHEEL_DESC = PD("AMT4", F_INVPCT, 0, 63, 63);
+#endif
+
 static const param_desc_t *track_desc(const track_t *t, uint32_t id)
 {
+#if FELUCCA_UNLEASHED
+    if (id == P_M4AMT && t->eng_req % NENGINES == ENGI_P600)
+        return &P6_WHEEL_DESC;
+    if (id >= P_FM1_ATK && id <= P_FM4_LEVEL && t->eng_req % NENGINES == ENGI_P600 && P600_XDESC[id - P_FM1_ATK].label)
+        return &P600_XDESC[id - P_FM1_ATK];
+#endif
     if (id >= P_E0 && id <= P_E7) {                   /* the engine asked for (t->engine follows after a fade) */
         const engine_t *e = ENGINES[eng_idx(t->eng_req)];
         const param_desc_t *d = e->desc ? e->desc(t, id - P_E0) : 0;   /* a mode-dependent label / names */
@@ -470,6 +509,10 @@ static void param_format(const param_desc_t *d, int32_t v, char *val, const char
     switch (d->fmt) {
     case F_PCT:                                     /* a 0..100 range (SWG) is its value, others a share of 127 */
         fmt_int(val, d->max == 100 ? v : (v * 100 + 63) / 127);
+        *unit = "%";
+        break;
+    case F_INVPCT:
+        fmt_int(val, (d->max - clamp(v, d->min, d->max)) * 100 / (d->max - d->min));
         *unit = "%";
         break;
     case F_BIPCT:                                   /* -64..63 as -100..+100 % (1.5.5, #199: each side over its own
@@ -597,12 +640,14 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_SLCR, GR_MOD, GR_PATS, GR_SONG, GR_TOOLS, GR_CHORD, GR_SLICES, GR_EVENTS,
        GR_FMOP, GR_FMOP2, GR_FMENV, GR_INS,
        GR_P5OSC, GR_P5FLT, GR_P5ENV, GR_P5MOD, GR_QGDLY, GR_MIFX, GR_GEN, GR_GEN2, GR_AFTER,
-       GR_LFO2A, GR_LFO2B, GR_CEXT, GR_CAP, GR_PARTS, GR_PARTS2 };   /* (Lote 14..18) */
+       GR_LFO2A, GR_LFO2B, GR_CEXT, GR_CAP, GR_PARTS, GR_PARTS2,
+       GR_FILES, GR_INS2, GR_INS2M, GR_MORPH };   /* (Lote 14..18 + Fantasy CFW + Morph) */
 
 typedef struct {
     const char *title;
     uint8_t fam, scope, graph;
     uint8_t id[4];               /* param ids; 0xFF = empty slot */
+    uint8_t eng;                 /* 0 = any engine; else only engine eng - 1 */
 } page_t;
 
 static const page_t PAGES[] = {
@@ -616,6 +661,7 @@ static const page_t PAGES[] = {
 #if FELUCCA_UNLEASHED
     {"LFO 2A", FAM_LFO, SC_TRACK, GR_LFO2A, {0xFF, 0xFF, 0xFF, 0xFF}},       /* Independent LFO 2: RATE WAVE PHS FADE */
     {"LFO 2B", FAM_LFO, SC_TRACK, GR_LFO2B, {0xFF, 0xFF, 0xFF, 0xFF}},       /* Independent LFO 2: SYNC TRIG POL -- */
+    {"LFO B", FAM_LFO, SC_TRACK, GR_NONE, {P_FM1_LEVEL, P_FM2_LEVEL, P_FM3_LEVEL, 0xFF}, ENGI_P600 + 1u},
 #endif
     {"FX", FAM_FX, SC_TRACK, GR_FX, {P_DIST, P_CHOR, P_DLY, P_REV}},
     {"SLICER", FAM_FX, SC_TRACK, GR_SLCR, {P_SLCR, P_SLPAT, P_SLRATE, P_SLDEPTH}},
@@ -631,6 +677,8 @@ static const page_t PAGES[] = {
     {"MASTER", FAM_FX, SC_GLOBAL, GR_NONE, {G_DRLVL, G_DRREV, 0xFF, 0xFF}},
     {"MI FX", FAM_FX, SC_GLOBAL, GR_MIFX, {0xFF, 0xFF, 0xFF, 0xFF}},     /* PITCH DENS POS FREZ (fx_mi.c) */
     {"AFTER", FAM_FX, SC_GLOBAL, GR_AFTER, {0xFF, 0xFF, 0xFF, 0xFF}},    /* AFTERBURNER post-rev 10..60s (afterburner_crv.c) */
+    {"INSERT 2", FAM_FX, SC_TRACK, GR_INS2, {0xFF, 0xFF, 0xFF, 0xFF}},   /* Second serial per-track insert */
+    {"INSRT 2M", FAM_FX, SC_TRACK, GR_INS2M, {0xFF, 0xFF, 0xFF, 0xFF}},  /* INSERT 2 dry/wet MIX */
 #endif
     {"SCL", FAM_SCL, SC_TRACK, GR_SCALE, {P_ROOT, P_SCALE, P_QUANT, P_TRANS}},
 #if FELUCCA_UNLEASHED
@@ -639,8 +687,21 @@ static const page_t PAGES[] = {
 #else
     {"CHORD", FAM_SCL, SC_TRACK, GR_CHORD, {P_CHRD, P_VOIC, 0xFF, 0xFF}},   /* SCL again: the chord keys (chord.c) */
 #endif
+#if FELUCCA_UNLEASHED
+    {"POLY MOD", FAM_EDIT, SC_TRACK, GR_NONE, {P_FM3_ATK, P_FM3_DEC, P_FM3_SUS, 0xFF}, ENGI_P600 + 1u},
+#endif
     {"EDIT 1", FAM_EDIT, SC_ENGINE, GR_NONE, {P_E0, P_E1, P_E2, P_E3}},
+#if FELUCCA_UNLEASHED
+    {"OSC 2", FAM_EDIT, SC_TRACK, GR_NONE, {P_FM2_ATK, P_FM2_DEC, P_FM2_SUS, P_FM2_REL}, ENGI_P600 + 1u},
+    {"MIXER", FAM_EDIT, SC_TRACK, GR_NONE, {P_E6, P_GLIDE, P_VOICE, P_FM4_LEVEL}, ENGI_P600 + 1u},
+    {"FILTER", FAM_EDIT, SC_TRACK, GR_NONE, {P_E4, P_E5, P_E7, P_FM3_REL}, ENGI_P600 + 1u},
+#endif
     {"EDIT 2", FAM_EDIT, SC_ENGINE, GR_NONE, {P_E4, P_E5, P_E6, P_E7}},
+#if FELUCCA_UNLEASHED
+    {"FLT ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM1_ATK, P_FM1_DEC, P_FM1_SUS, P_FM1_REL}, ENGI_P600 + 1u},
+    {"EXTRAS", FAM_EDIT, SC_TRACK, GR_NONE, {P_FM4_ATK, P_M4AMT, P_M3AMT, P_DETUNE}, ENGI_P600 + 1u},
+    {"EXTRAS 2", FAM_EDIT, SC_TRACK, GR_NONE, {P_FM4_DEC, P_FM4_SUS, P_FM4_REL, 0xFF}, ENGI_P600 + 1u},
+#endif
     {"FILTER", FAM_EDIT, SC_TRACK, GR_NONE, {P_FTYPE, P_E4, P_E5, P_E7}},   /* ANALOG only (1.5, #104): TYPE CUT RES KTR */
     {"LANES", FAM_EDIT, SC_TRACK, GR_NONE, {P_LN0, P_LN1, P_LN2, P_LN3}},   /* DRUM only: the lane levels */
     {"LANES 2", FAM_EDIT, SC_TRACK, GR_NONE, {P_LN4, P_LN5, P_LN6, P_LN7}},
@@ -672,6 +733,10 @@ static const page_t PAGES[] = {
                                                                              * the tap after PRESETS (up to 1.1.5 SEQ's) */
     {"PROJECT", FAM_SAVE, SC_GLOBAL, GR_SLOTS, {G_SLOT, 0xFF, G_LOAD, G_SAVE}},
     {"TOOLS", FAM_SAVE, SC_GLOBAL, GR_TOOLS, {G_CLRSEQ, G_INITSND, 0xFF, 0xFF}},
+#if FELUCCA_UNLEASHED
+    {"FILES", FAM_SAVE, SC_GLOBAL, GR_FILES, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"MORPH", FAM_SAVE, SC_TRACK, GR_MORPH, {0xFF, 0xFF, 0xFF, 0xFF}},
+#endif
     {"ARP", FAM_ARP, SC_TRACK, GR_ARP, {P_AMODE, P_ARATE, P_AOCT, P_AGATE}},
     {"ARP 2", FAM_ARP, SC_TRACK, GR_NONE, {P_ASWING, P_APROB, P_AHOLD, P_AORDER}},
     {"STEP", FAM_SEQ, SC_STEP, GR_ROLL, {0, 1, 2, 3}},

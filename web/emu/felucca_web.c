@@ -205,6 +205,10 @@ static void fl_plain_window_init(void) {}
 #include "../../firmware/src/storage.c"
 #include "../../firmware/src/upreset.c"
 #include "../../firmware/src/project.c"
+#if FELUCCA_UNLEASHED
+#include "../../firmware/src/unleashed/fs1_ul.c"
+#include "../../firmware/src/unleashed/p600/p600_store.c"
+#endif
 
 /* ------------------------------------------------- main.c and its HAL --- */
 #if FELUCCA_CPU2
@@ -265,6 +269,9 @@ static void web_power_on(void)
 {
     persist_boot();
     settings_init();
+#if FELUCCA_UNLEASHED
+    p600_boot();
+#endif
     usb_serial_apply();
     lcd_init();
     draw_splash();                        /* main.c: the splash (ui_draw.c) */
@@ -279,6 +286,9 @@ static void web_power_on(void)
     audio_init();
     boot_leds();                          /* main.c: the power-on LED sweep, from the scan's start */
     autosave_boot(boot_clean);            /* main.c: the last session's music (1.2, project.c) */
+#if FELUCCA_UNLEASHED
+    fs1_boot();                           /* probe/init rfm1_host_1 /data/ directories (non-blocking) */
+#endif
     web_boot_ms = fm1_ms + 430u;         /* main.c: 30 + 400 ms before the first frame */
     web_booted = 1;
 }
@@ -294,6 +304,9 @@ static void web_frame(void)
     ui_input();
     settings_poll();
     autosave_poll();
+#if FELUCCA_UNLEASHED
+    p600_store_poll();
+#endif
     ui_leds();
     ui_draw();
 }
@@ -321,8 +334,13 @@ static void web_ms(void)
         }
         web_half ^= 1u;
     }
-    if (!web_booted || (int32_t)(fm1_ms - web_boot_ms) < 0)
+    if (!web_booted || (int32_t)(fm1_ms - web_boot_ms) < 0) {
+#if FELUCCA_UNLEASHED
+        if (web_booted && (fm1_ms & 7u) == 0u)
+            fs1_poll_tick();
+#endif
         return;
+    }
     if (web_boot_ms) {                                    /* main.c: the splash goes, the loop starts */
         web_boot_ms = 0;
         kb_boot_hold = 0;
@@ -331,6 +349,9 @@ static void web_ms(void)
     }
     if (fm1_ms - web_last_frame >= 15u) {                /* main.c: a frame, then ui_input until 15 ms are over */
         web_last_frame = fm1_ms;
+#if FELUCCA_UNLEASHED
+        fs1_poll_tick();
+#endif
         web_frame();
     } else {
         ui_input();                                       /* main.c's wait loop */

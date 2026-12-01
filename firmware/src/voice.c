@@ -185,7 +185,19 @@ static void track_lfo_tick(track_t *t)                  /* (one core: the whole 
 static uint32_t trk_nvoice(const track_t *t)
 {
     uint32_t c = ENGINES[t->engine]->poly;
+#if FELUCCA_UNLEASHED
+    if (t->engine == ENGI_P600 && t->p[P_FM4_LEVEL])
+        c = 6;
+#endif
     return c && c < NVOICE ? c : NVOICE;
+}
+static uint32_t trk_nuni(const track_t *t)
+{
+#if FELUCCA_UNLEASHED
+    if (t->engine == ENGI_P600)
+        return trk_nvoice(t) < 6u ? trk_nvoice(t) : 6u;
+#endif
+    return trk_nvoice(t);
 }
 
 /* the part's voice mode: P_VOICE, POLY for an engine of hits (engine_t.oneshot: DRUM) */
@@ -428,7 +440,7 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
  * engine's voice cap, spread by DETUNE over the same width) */
 static void mono_play(track_t *t, uint32_t note, uint32_t vel, int retrig, int glide)
 {
-    uint32_t mode = (uint32_t)t->p[P_VOICE], nv = mode == V_UNISON ? trk_nvoice(t) : 1u, i;
+    uint32_t mode = (uint32_t)t->p[P_VOICE], nv = mode == V_UNISON ? trk_nuni(t) : 1u, i;
     if (nv > UNISON_MAX)
         nv = UNISON_MAX;
     for (i = 0; i < nv; i++) {

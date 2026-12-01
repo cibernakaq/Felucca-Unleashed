@@ -34,6 +34,21 @@ static int project_info(uint32_t slot, char *b, uint16_t *len48, uint32_t *den, 
 static int project_rename(uint32_t slot, const char *name);
 static int project_erase(uint32_t slot);
 static void project_cur_name(char *b);
+#if FELUCCA_UNLEASHED
+static int fs1_ui_avail(void);
+static uint32_t fs1_ui_kind(void);
+static uint32_t fs1_ui_count(void);
+static uint32_t fs1_ui_cur(void);
+static const char *fs1_ui_name(uint32_t i);
+static void fs1_ui_ensure_scan(void);
+static void fs1_ui_set_kind(uint32_t k);
+static void fs1_ui_move(int32_t d);
+static uint32_t fs1_ui_sig(void);
+static int fs1_save_named(uint32_t kind, const char *name);
+static int fs1_ui_load_cur(void);
+static int fs1_ui_delete_cur(void);
+static void fs1_auto_name(uint32_t kind, char *out, uint32_t cap);
+#endif
 static uint32_t user_of(const track_t *t)    /* user preset slot its sound came from, UP_SLOTS = none */
 {
     return t->user && up_used(t->user - 1u) ? t->user - 1u : UP_SLOTS;
@@ -105,10 +120,14 @@ static uint32_t sel_mode(void) { return ((ui_prefs2 >> 4) & 1u) | ((ui_prefs2 >>
  * Saved with the settings; read only while LEDS is INV (menu_items.c leds_row) */
 #define ui_leds_inv (favorites.factory[15][25])
 #if FELUCCA_UNLEASHED
-/* Unleashed persistent settings byte (ENGI_DIGITAL is retired; byte 31 is never touched by FM4_NPRESETS or cpal_fix):
- * bit 0: 0 = CURVE PRO (default), 1 = CURVE STOCK (bit-identical Felucca 1.8.4) */
+/* Unleashed persistent settings bytes (ENGI_DIGITAL is retired; [28..31] preserved across FM4 migration):
+ * [31] bit 0: CURVE STOCK, bit 1: EFFECTS OFF, bit 2: MIDI KNOBS OFF; [30]: 3D visualizer mode */
 #define ui_ul_prefs (favorites.factory[ENGI_DIGITAL][31])
-#define UL_PREF_STOCK 1u
+#define ui_ul_g3d   (favorites.factory[ENGI_DIGITAL][30])   /* 0 OFF, 1 AUTO, 2..12 DISC..HELIX */
+#define ui_ul_g3d   (favorites.factory[ENGI_DIGITAL][30])
+#define UL_PREF_STOCK      1u
+#define UL_PREF_FX_OFF     2u
+#define UL_PREF_MKNOBS_OFF 4u
 #endif
 static uint32_t leds_inv(void) { return settings_leds == LEDS_INV && ui_leds_inv - 1u < 2u ? ui_leds_inv : 0u; }
 enum { HV_SCOPE, HV_TRACKS, HV_LEVELS, HV_COUNT };
@@ -168,13 +187,13 @@ static struct {
     uint8_t page;                /* index into PAGES */
     uint8_t fam_last[FAM_COUNT]; /* last page used per family */
     uint8_t bank;                /* SEQ: 16-step bank (follows the cursor) */
-    uint8_t cursor;              /* SEQ: step being edited (STEP page KNOB 1 moves it) */
+    uint16_t cursor;             /* SEQ: step being edited (STEP page KNOB 1 moves it) */
     uint8_t entry_open;          /* SEQ: keys held since the first press of this entry */
     uint8_t lane;                /* SEQ > STEP on a DRUM track (the grid): the lane the keys and KNOB 3 / 4 edit */
     uint8_t plk_src;             /* parameter locks (ui_input.c lock_*): the sound page whose KNOB 1..4 a step held
                                   * locks, PAGES index + 1; 0 = HOME's four */
     uint8_t plk_lane, plk_trk;   /* .. the grid: the lane and the track of the hits plk_rm takes away */
-    uint64_t plk_rm, plk_acc;    /* .. the grid's step keys pressed on a hit (bit = step): it goes when the key is let
+    step_mask_t plk_rm, plk_acc; /* .. the grid's step keys pressed on a hit (bit = step): it goes when the key is let
                                   * go, unless the key was held for a lock (its accent: plk_acc) */
     uint8_t hot_col, hot_t;      /* column whose knob was just turned (drawn white) */
     uint8_t menu;                /* 0 off, 1 list, 2 about + credits, 3 info (1.2) (HOME held) */
@@ -194,12 +213,13 @@ static struct {
     uint8_t confirm_trk;         /* the track it clears, the slot it overwrites */
     uint8_t uslot;               /* SAVE > USER: the selected user preset slot */
     uint8_t ppick;               /* SAVE > PHRASES: the pattern picked (pat_count list index) */
+    uint8_t cl_on, cl_n, cl_note[4];   /* SCL > CHORD LEARN: on, notes played (ascending when kept) */
     uint8_t song_row;            /* SONG: the section selected, count selects + ADD */
     uint8_t song_trk;            /* SONG: the lane (track) selected, 0..NTRK-1 */
     uint16_t ev_row;             /* SEQ > AUTOMATION (ui_events.c ev_*): the row selected (0 PLAY / CLEAR, 1 QUANTIZE, the
                                   * last + ADD; 1.2: up to EV_ROWS, past 255) */
-    uint8_t ev_step, ev_id;      /* .. + ADD: the step and the parameter (or EV_CHANCE, EV_RATCH, EV_NUDGE, EV_VEL) it
-                                  * adds on */
+    uint16_t ev_step;            /* .. + ADD: the step */
+    uint8_t ev_id;               /* .. and the parameter (or EV_CHANCE, EV_RATCH, EV_NUDGE, EV_VEL) it adds on */
     uint16_t ev_keep;            /* .. the CHANCE / RATCH / NUDGE row being edited (its EVC code, 0 none): listed at its default */
     uint8_t ev_vel;              /* .. 1.5: the VEL rows shown (+ ADD VEL's SHOW / HIDE; off when the page is entered) */
     uint8_t uboot;               /* main.c: seconds left before UPDATE MODE (OCT- + OCT+ held), 0 = none */
@@ -231,11 +251,15 @@ static struct {
     } ml;
     volatile uint8_t mpc[NTRK];  /* MIDI Program Change per track, 0x80 | program, 0 none (midi_control.c mpc_io: here
                                   * for the same reason as ml.io; midi_pc_poll) */
+#if FELUCCA_UNLEASHED
+    uint8_t mph_trk, mph_apre, mph_auser, mph_aeng, mph_pos, mph_amt;
+    uint16_t mph_b;
+#endif
 } ui;
 
 enum { CF_NONE, CF_CLEAR_SEQ, CF_CLEAR_TRK, CF_OVR_PROJ, CF_OVR_USER, CF_LOAD_PAT,
        CF_DEL_ROW, CF_CLEAR_SONG, CF_INIT_SOUND, CF_CLEAR_MOTION, CF_ERASE_USER, CF_ERASE_PROJ, CF_CLEAN_SOUND,
-       CF_CLEAR_ALL, CF_LOAD_PROJ, CF_LEARN_CLEAR };
+       CF_CLEAR_ALL, CF_LOAD_PROJ, CF_LEARN_CLEAR, CF_ERASE_FILE };
                                   /* ui.confirm: TOOLS' clears; SAVE over a used slot; a pattern over the user's steps;
                                    * USER ERASE; PROJECT ERASE (1.5.5, #199); CLEAN INIT (1.5.5, #190);
                                    * MENU > SYSTEM > CLEAR ALL (1.8, #266); PROJECT LOAD over changes not saved (1.8) */
@@ -404,7 +428,7 @@ static uint32_t large_kind(void)
     return g == GR_BROWSE || g == GR_SLOTS || g == GR_USER || g == GR_PATS || g == GR_SONG || g == GR_ROLL ||
            g == GR_SLICES || g == GR_EVENTS
 #if FELUCCA_UNLEASHED
-           || g == GR_PARTS || g == GR_PARTS2
+           || g == GR_PARTS || g == GR_PARTS2 || g == GR_FILES
 #endif
            ? LK_LABEL : LK_TALL;
 }
@@ -439,6 +463,12 @@ static uint32_t layer_btn(void);
  * track's (its patch's operators, ui_fm6op.c) */
 static int page_visible(uint32_t i)
 {
+    if (PAGES[i].eng)
+        return TSEL->eng_req % NENGINES == PAGES[i].eng - 1u;
+#if FELUCCA_UNLEASHED
+    if (PAGES[i].id[0] == P_E4 && PAGES[i].scope == SC_ENGINE && TSEL->eng_req % NENGINES == ENGI_P600)
+        return 0;
+#endif
     if (PAGES[i].scope == SC_TRACK && PAGES[i].id[0] >= P_LN0 && PAGES[i].id[0] <= P_LN7)
 #if FELUCCA_UNLEASHED
         return TSEL->eng_req % NENGINES == ENGI_DRUM || TSEL->eng_req % NENGINES == ENGI_DRUMX ||
@@ -468,6 +498,9 @@ static int page_visible(uint32_t i)
 static uint32_t page_first(uint32_t fam)
 {
     uint32_t i;
+    for (i = 0; i < NPAGES; i++)
+        if (PAGES[i].fam == fam && page_visible(i))
+            return i;
     for (i = 0; i < NPAGES; i++)
         if (PAGES[i].fam == fam)
             return i;
@@ -554,13 +587,18 @@ static void page_entered(void)
     const page_t *pg = cur_page();
     if (!ui.home && pg->graph == GR_EVENTS)      /* AUTOMATION: + ADD on the SEQ cursor's step */
         ev_enter();
+#if FELUCCA_UNLEASHED
+    if (!ui.home && pg->graph == GR_FILES)
+        fs1_ui_ensure_scan();
+#endif
     if (!ui.home && lock_page_ok(ui.page))
         ui.plk_src = (uint8_t)(ui.page + 1u);
     song.seq_mode = !ui.home && pg->fam == FAM_SEQ;
     ui.entry_open = 0;
     ui.hot_t = 0;                                /* clear the previous page's emphasis */
-    ui.act = pg->graph == GR_USER ? 4u : 0u;     /* the save screen is ready for OCT+ */
+    ui.act = (pg->graph == GR_USER || pg->graph == GR_MORPH) ? 4u : 0u;   /* the save / morph screen ready for OCT+ */
     ui.tl_clean = 0;
+    ui.cl_on = 0;
     help_start();
     ui.force = 1;
 }
@@ -699,7 +737,7 @@ static void grid_acc(track_t *t, uint32_t i, uint32_t l, uint32_t on)
 static void cursor_set(int32_t c)
 {
     int32_t len = TSEL->p[P_SLEN] > 0 ? TSEL->p[P_SLEN] : 1;
-    ui.cursor = (uint8_t)((c % len + len) % len);
+    ui.cursor = (uint16_t)((c % len + len) % len);
     ui.bank = (uint8_t)(ui.cursor / 16u);
     ui.entry_open = 0;
 }
@@ -1361,13 +1399,43 @@ static void fm4_load_preset(track_t *t, uint32_t k)
 static void set_engine_of(track_t *t, uint32_t ei);
 /* preset pi of the engine the track asked for: the sound only (not the steps, not param_kept) */
 #if FELUCCA_UNLEASHED
-#define PRESET_INIT_SLOT 0xFEu
 static uint8_t trk_init_flag[NTRK];
 #endif
+static void preset_params(uint32_t eng, uint32_t pi, int16_t *p)
+{
+    const engine_t *e = ENGINES[eng % NENGINES];
+    uint32_t i;
+    for (i = 0; i < P_E0; i++)
+        if (!param_kept(i))
+            p[i] = TP[i].def;
+    for (i = 0; i < 8u; i++)
+        p[P_E0 + i] = (int16_t)e->presets[pi].e[i];
+    p[P_ATK] = e->presets[pi].env[0];
+    p[P_DEC] = e->presets[pi].env[1];
+    p[P_SUS] = e->presets[pi].env[2];
+    p[P_REL] = e->presets[pi].env[3];
+    p[P_ED_FLT] = e->presets[pi].fenv;
+    p[P_VOICE] = e->presets[pi].mono ? V_LEGATO : V_POLY;
+    {
+        static const uint8_t FX_DEF[4] = {0, 24, 28, 36};
+        const preset_t *pr = &e->presets[pi];
+        for (i = 0; i < 4u; i++)
+            p[P_DIST + i] = (int16_t)(pr->fx[i] ? pr->fx[i] - 1 : FX_DEF[i]);
+    }
+#if FELUCCA_UNLEASHED
+    if (eng % NENGINES == ENGI_P600) {
+        p600_preset(p, pi);
+        p[P_M3SRC] = MS_VEL;
+        p[P_M3DST] = MD_CUT;
+        p[P_M4SRC] = MS_MODW;
+        p[P_M4DST] = MD_DEPTH;
+    }
+#endif
+}
+
 static void apply_preset_to(track_t *t, uint32_t pi)
 {
     const engine_t *e = ENGINES[t->eng_req % NENGINES];
-    uint32_t i;
 #if !FELUCCA_FM4
     if (t->eng_req % NENGINES == ENGI_DIGITAL) {
         fm4_load_preset(t, pi);
@@ -1392,23 +1460,7 @@ static void apply_preset_to(track_t *t, uint32_t pi)
     }
     pi = preset_orig(e, pi % e->npresets);
     t->preset = (uint8_t)pi;
-    for (i = 0; i < P_E0; i++)                        /* the rest of the sound to its defaults: a preset */
-        if (!param_kept(i))                           /* sounds the same after any edit */
-            t->p[i] = TP[i].def;
-    for (i = 0; i < 8u; i++)
-        t->p[P_E0 + i] = (int16_t)e->presets[pi].e[i];
-    t->p[P_ATK] = e->presets[pi].env[0];
-    t->p[P_DEC] = e->presets[pi].env[1];
-    t->p[P_SUS] = e->presets[pi].env[2];
-    t->p[P_REL] = e->presets[pi].env[3];
-    t->p[P_ED_FLT] = e->presets[pi].fenv;
-    t->p[P_VOICE] = e->presets[pi].mono ? V_LEGATO : V_POLY;   /* mono presets keep the legato feel */
-    {   /* the sends */
-        static const uint8_t FX_DEF[4] = {0, 24, 28, 36};
-        const preset_t *pr = &e->presets[pi];
-        for (i = 0; i < 4u; i++)
-            t->p[P_DIST + i] = (int16_t)(pr->fx[i] ? pr->fx[i] - 1 : FX_DEF[i]);
-    }
+    preset_params(t->eng_req, pi, t->p);
     fm6_track_loaded(t);                              /* FM6: the preset's patch (its SLOT) */
 #if FELUCCA_UNLEASHED
     if (t->eng_req % NENGINES == ENGI_P5)
@@ -1487,12 +1539,206 @@ static void clean_engine_of(track_t *t)
 #if FELUCCA_UNLEASHED
     if (ei == ENGI_P5)
         p5s_load_preset(trk_index(t), 0);
+    if (ei == ENGI_P600) {
+        p600_preset(t->p, 255u);
+        t->p[P_M3SRC] = MS_VEL;
+        t->p[P_M3DST] = MD_CUT;
+        t->p[P_M4SRC] = MS_MODW;
+        t->p[P_M4DST] = MD_DEPTH;
+        t->p[P_M4AMT] = 63;
+    }
 #endif
     load_end(t);
 }
 static void clean_engine(void) { clean_engine_of(TSEL); }
 #if FELUCCA_UNLEASHED
 #include "unleashed/stallion/init_presets.c"
+
+/* Universal Sound Morph & Mutate (ported from Guru-600 and extended to all 48 engines):
+ * Interpolates parameters between A (track snapshot when leaving 0%) and B (preset or matching
+ * user preset for the same engine). Switches step smoothly over 20..80%; P600 uses smooth p6m fades.
+ * Mutate creates a controlled random variation wrapped in UNDO_SOUND (SAVE hold undoes it). */
+static int up_eng_morph(uint32_t k, uint32_t eng, int16_t *p);
+static void up_slot_label(char *out, uint32_t k);
+static int16_t mph_a[P_COUNT], mph_bp[P_COUNT];
+
+static int mph_switch(uint32_t i)
+{
+    const param_desc_t *d = track_desc(TSEL, i);
+    return d->fmt == F_ENUM || d->fmt == F_ONOFF || d->max - d->min <= 3;
+}
+static uint32_t mph_rng(void)
+{
+    static uint32_t s = 0x6D727068u;
+    s ^= fm1_ms * 747796405u + 2891336453u;
+    s = s * 1664525u + 1013904223u;
+    return s;
+}
+static uint32_t mph_b_limit(uint32_t eng) { return ENGINES[eng % NENGINES]->npresets + UP_SLOTS; }
+static uint32_t mph_b_norm(uint32_t eng, uint32_t b)
+{
+    uint32_t np = ENGINES[eng % NENGINES]->npresets, tot = np + UP_SLOTS, n = 0;
+    if (!tot)
+        return 0u;
+    b %= tot;
+    while (n < tot) {
+        if (b < np ? preset_orig(ENGINES[eng % NENGINES], b) == b : !up_eng_morph(b - np, eng, 0))
+            return b;
+        b = (b + 1u) % tot;
+        n++;
+    }
+    return 0u;
+}
+static void mph_set(uint32_t target, uint32_t pos)
+{
+    track_t *t = TSEL;
+    uint32_t eng = t->eng_req % NENGINES, np = ENGINES[eng]->npresets, i;
+    if (!mph_b_limit(eng))
+        return;
+    target = mph_b_norm(eng, target);
+    if (pos > 100u)
+        pos = 100u;
+    if (!ui.mph_amt)
+        ui.mph_amt = 40u;
+    if (ui.mph_trk != song.sel + 1u || t->eng_req != ui.mph_aeng || t->preset != ui.mph_apre || t->user != ui.mph_auser) {
+        ui.mph_pos = 0u;
+        ui.mph_trk = 0u;
+    }
+    if (!ui.mph_trk) {
+        memcpy(mph_a, t->p, sizeof mph_a);
+        ui.mph_trk = (uint8_t)(song.sel + 1u);
+        ui.mph_aeng = t->eng_req;
+        ui.mph_apre = t->preset;
+        ui.mph_auser = t->user;
+    }
+    if (target != ui.mph_b || !ui.mph_pos) {
+        memcpy(mph_bp, mph_a, sizeof mph_bp);
+        if (target < np)
+            preset_params(eng, target, mph_bp);
+        else
+            (void)up_eng_morph(target - np, eng, mph_bp);
+    }
+    ui.mph_b = (uint16_t)target;
+    ui.mph_pos = (uint8_t)pos;
+    for (i = 0; i < P_COUNT; i++) {
+        int32_t a, b, v;
+        const param_desc_t *d;
+        if (param_kept(i))
+            continue;
+        if (eng != ENGI_P600 && i >= P_FM1_ATK && i <= P_FM4_LEVEL)
+            continue;
+        a = mph_a[i];
+        b = mph_bp[i];
+        if (a == b)
+            continue;
+        d = track_desc(t, i);
+        if (mph_switch(i))
+            v = (int32_t)(pos < 20u + (i * 37u) % 61u ? a : b);
+        else
+            v = a + (b - a) * (int32_t)pos / 100;
+        t->p[i] = (int16_t)clamp(v, d->min, d->max);
+    }
+    if (eng == ENGI_P600) {
+        static const uint8_t F[5] = {P_E0, P_E0 + 2, P_FM2_REL, P_FM3_SUS, P_FM3_REL};
+        p6m.t = 0;
+        for (i = 0; i < 5u; i++) {
+            p6m.a[i] = (uint8_t)mph_a[F[i]];
+            p6m.b[i] = (uint8_t)mph_bp[F[i]];
+            p6m.s[i] = (uint8_t)t->p[F[i]];
+        }
+        p6m.k = (uint16_t)(pos * 256u / 100u);
+        p6m.t = pos ? t : 0;
+    } else {
+        p6m.t = 0;
+    }
+    if (!pos)
+        ui.mph_trk = 0u;
+}
+static uint32_t mph_a_code(void)
+{
+    uint32_t eng = TSEL->eng_req % NENGINES, np = ENGINES[eng]->npresets;
+    return TSEL->user ? np + (TSEL->user - 1u) : (TSEL->preset < np ? TSEL->preset : 0u);
+}
+static uint32_t mph_b_step(int32_t steps)
+{
+    uint32_t eng = TSEL->eng_req % NENGINES, n = mph_b_limit(eng);
+    uint32_t b = n ? ui.mph_b % n : 0u, dir = steps < 0 ? n - 1u : 1u;
+    int32_t m = steps < 0 ? -steps : steps;
+    if (!n)
+        return 0u;
+    while (m-- > 0) {
+        uint32_t tries = 0;
+        do {
+            b = (b + dir) % n;
+            tries++;
+        } while (tries < n && ((b < ENGINES[eng]->npresets && preset_orig(ENGINES[eng], b) != b) ||
+                               (b >= ENGINES[eng]->npresets && up_eng_morph(b - ENGINES[eng]->npresets, eng, 0))));
+    }
+    return b;
+}
+static void mph_label(char *t, uint32_t c)
+{
+    uint32_t eng = TSEL->eng_req % NENGINES, np = ENGINES[eng]->npresets;
+    if (c >= np && c < np + UP_SLOTS)
+        up_slot_label(t, c - np);
+    else
+        fmt_int(t, (int32_t)c + 1);
+}
+static void mph_mutate(void)
+{
+    static const uint8_t GEN_MUT[] = {
+        P_E0, P_E0 + 1, P_E0 + 2, P_E0 + 3, P_E0 + 4, P_E0 + 5, P_E0 + 6, P_E0 + 7,
+        P_ATK, P_DEC, P_SUS, P_REL, P_ED_FLT, P_ED_PIT, P_ED_SHP,
+        P_LRATE, P_LD_PIT, P_LD_FLT, P_LD_SHP, P_LD_AMP
+    };
+    static const uint8_t P6_MUT[] = {
+        P_FM1_ATK, P_FM1_DEC, P_FM1_SUS, P_FM1_REL, P_FM2_ATK, P_FM2_DEC, P_FM2_SUS, P_FM2_REL,
+        P_FM3_ATK, P_FM3_DEC, P_FM3_SUS, P_FM4_DEC, P_FM4_SUS, P_FM4_REL, P_FM1_LEVEL, P_FM2_LEVEL
+    };
+    track_t *t = TSEL;
+    uint32_t k, eng = t->eng_req % NENGINES, amt = ui.mph_amt ? ui.mph_amt : 40u;
+    ui.mph_amt = (uint8_t)amt;
+    load_begin(t, UNDO_SOUND);
+    for (k = 0; k < NELEM(GEN_MUT); k++) {
+        uint32_t id = GEN_MUT[k];
+        const param_desc_t *d = track_desc(t, id);
+        int32_t span = d->max - d->min, v = t->p[id];
+        if (span <= 0)
+            continue;
+        if (mph_switch(id)) {
+            if ((uint32_t)(mph_rng() % 384u) < amt)
+                v = d->min + (int32_t)(mph_rng() % (uint32_t)(span + 1));
+        } else {
+            int32_t r = span * (int32_t)amt / 381 + 1;
+            v += (int32_t)(mph_rng() % (uint32_t)(2 * r + 1)) - r;
+        }
+        t->p[id] = (int16_t)clamp(v, d->min, d->max);
+    }
+    if (eng == ENGI_P600) {
+        for (k = 0; k < NELEM(P6_MUT); k++) {
+            uint32_t id = P6_MUT[k];
+            const param_desc_t *d = track_desc(t, id);
+            int32_t span = d->max - d->min, v = t->p[id];
+            if (mph_switch(id)) {
+                if ((uint32_t)(mph_rng() % 384u) < amt)
+                    v = d->min + (int32_t)(mph_rng() % (uint32_t)(span + 1));
+            } else {
+                int32_t r = span * (int32_t)amt / 381 + 1;
+                v += (int32_t)(mph_rng() % (uint32_t)(2 * r + 1)) - r;
+            }
+            t->p[id] = (int16_t)clamp(v, d->min, d->max);
+        }
+        if (!t->p[P_E0] && !t->p[P_E0 + 2])
+            t->p[P_E0] = 1;
+        if (t->p[P_E0 + 4] < 24)
+            t->p[P_E0 + 4] = 24;
+    }
+    p6m.t = 0;
+    load_end(t);
+    ui.mph_pos = 0u;
+    ui.mph_trk = 0u;
+    ui_message("MUTATED");
+}
 #endif
 
 /* MIDI Program Change (1.5.1, #179 by renebohne): program n on track t, as the PRESETS list numbers the engine's sounds
@@ -1862,6 +2108,15 @@ static void preset_step(int32_t direction)
     preset_go(cur >= total ? (direction > 0 ? 0 : total - 1) :
               (cur + (direction > 0 ? 1u : total - 1u)) % total);
 }
+static void preset_jump(int32_t direction, uint32_t by)
+{
+    uint32_t total, cur = preset_pos(&total), step;
+    if (by <= 1u) { preset_step(direction); return; }
+    if (!total) { ui_message(list_mode() == 1u ? "NO FAVORITES" : "NO SOUNDS IN LIST"); return; }
+    step = by % total;
+    preset_go(cur >= total ? (direction > 0 ? (by - 1u) % total : total - 1u - (by - 1u) % total) :
+              (cur + (direction > 0 ? step : total - step)) % total);
+}
 
 /* Seven display rows. FAV and a category use a bounded window, not a repeating carousel.
  * Return total for an empty row; a current sound not in the list shows the start. */
@@ -1931,6 +2186,14 @@ static uint32_t act_cols(void)                   /* the columns that are actions
         return slice_page_ok() ? 12u : 0u;       /* SPLIT JOIN (a SLICE track only) */
     if (pg->graph == GR_SLOTS)
         return 14u;                              /* PROJECT: ERASE (1.5.5, #199) LOAD SAVE */
+#if FELUCCA_UNLEASHED
+    if (pg->graph == GR_FILES)
+        return 12u;                              /* FILES: LOAD (col 2), SAVE (col 3) */
+    if (pg->graph == GR_MORPH)
+        return 8u;                               /* MORPH: OCT+ runs MUTATE (col 3) */
+    if (pg->graph == GR_CHORD)
+        return chord_kit(TSEL) ? 0u : 8u;        /* CHORD: LEARN / KEEP (col 3, preserving LATCH on col 2) */
+#endif
     if (pg->scope == SC_GLOBAL)
         for (c = 0; c < 4u; c++)
             if (go_id(pg->id[c]))
@@ -1943,6 +2206,9 @@ static uint32_t act_col(void)
 {
     if (!ui.home && cur_page()->graph == GR_SONG) return 1u;
     if (!ui.home && cur_page()->graph == GR_EVENTS) return 5u;
+#if FELUCCA_UNLEASHED
+    if (!ui.home && cur_page()->graph == GR_MORPH) return 4u;
+#endif
     return !ui.home && cur_page()->graph == GR_PATS ? 2u : ui.act;
 }
 
@@ -1965,6 +2231,14 @@ static const char *act_name(uint32_t c)          /* column c's action (the foote
         return c == 3u ? "JOIN" : "SPLIT";
     if (cur_page()->graph == GR_SLOTS && (c & 3u) == 1u)
         return "ERASE";
+#if FELUCCA_UNLEASHED
+    if (cur_page()->graph == GR_FILES)
+        return c == 2u ? "LOAD" : "SAVE";
+    if (cur_page()->graph == GR_MORPH)
+        return "MUTATE";
+    if (cur_page()->graph == GR_CHORD)
+        return ui.cl_on ? "KEEP" : "LEARN";
+#endif
     return id == G_CLRSEQ ? "CLEAR" : id == G_INITSND ? "INIT" : id == G_LOAD ? "LOAD" : "SAVE";
 }
 
@@ -1991,6 +2265,12 @@ static int act_ready(void)
 #endif
     if (cur_page()->graph == GR_SLOTS && c == 1u)       /* PROJECT ERASE: a used slot, stopped */
         return !song.playing && project_used((uint32_t)song.g[G_SLOT] - 1u);
+#if FELUCCA_UNLEASHED
+    if (cur_page()->graph == GR_FILES)
+        return fs1_ui_avail() && (c == 3u ? !song.playing : fs1_ui_cur() < fs1_ui_count() && !chain_busy());
+    if (cur_page()->graph == GR_MORPH)
+        return 1;
+#endif
     id = cur_page()->id[c & 3u];
     if (id == G_LOAD)
         return project_used((uint32_t)song.g[G_SLOT] - 1u);

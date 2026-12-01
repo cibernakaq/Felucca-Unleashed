@@ -45,8 +45,12 @@ static void confirm_open(uint32_t kind, uint32_t trk);
 #define EV_RATCH 0xFEu                                  /* a RATCH (0xFF: none) */
 enum { EVK_TOP, EVK_REC, EVK_CHANCE, EVK_RATCH, EVK_ADD, EVK_NUDGE, EVK_QNT, EVK_VEL };   /* (NUDGE, QUANTIZE: 1.2,
                                                                                            * #162; VEL: 1.5, #173) */
-#define EVC(k, a) ((uint16_t)((uint32_t)(k) << 8 | (a)))   /* a row: its kind, its record (EVK_REC) or its step */
+#define EVC(k, a) ((uint16_t)(((uint32_t)(k) << 12) | ((uint32_t)(a) & 0xFFFu))) /* row: 4-bit kind, 12-bit record or step */
+#define EVC_K(c) ((uint32_t)(c) >> 12)
+#define EVC_A(c) ((uint32_t)(c) & 0xFFFu)
 #define EV_ROWS (3u + MOTION_MAX + 4u * NSTEP)
+static uint16_t ev_rw_buf[EV_ROWS] __attribute__((section(".pool")));
+static uint16_t ev_rw_sig[EV_ROWS] __attribute__((section(".pool")));
 static int ev_sid(uint32_t id) { return id >= EV_VEL && id <= EV_RATCH; }   /* a step's own field */
 static int ev_skd(uint32_t k) { return k == EVK_CHANCE || k == EVK_RATCH || k == EVK_NUDGE || k == EVK_VEL; }
 
@@ -57,7 +61,8 @@ static int ev_id_ok(const track_t *t, uint32_t id)
     const param_desc_t *d;
     if (ev_sid(id))
         return 1;
-    if (id >= P_COUNT || !motion_param(id) || id == P_ED_FX || (id >= P_FM1_ATK && id <= P_FM4_LEVEL))
+    if (id >= P_COUNT || !motion_param(id) || id == P_ED_FX ||
+        (id >= P_FM1_ATK && id <= P_FM4_LEVEL && eng_idx(t->eng_req) != ENGI_P600))
         return 0;
     if (id >= P_LN0 && id <= P_LN7)
         return drum_track(t);
@@ -188,7 +193,7 @@ static uint32_t ev_len(const track_t *t) { return (uint32_t)clamp(t->p[P_SLEN], 
 static uint32_t ev_list(uint16_t *rw)
 {
     const track_t *t = TSEL;
-    uint8_t idx[MOTION_MAX];
+    uint16_t idx[MOTION_MAX];
     uint32_t m = motion_rows(song.sel, idx), len = ev_len(t), n = 0, j = 0, s, k;
     static const uint8_t SK[4] = {EVK_CHANCE, EVK_RATCH, EVK_NUDGE, EVK_VEL};
     rw[n++] = EVC(EVK_TOP, 0);
@@ -198,7 +203,7 @@ static uint32_t ev_list(uint16_t *rw)
             if ((k == 3u ? ui.ev_vel && ev_vel_row(&t->step[s]) : !ev_sdef(&t->step[s], SK[k])) ||
                 ui.ev_keep == EVC(SK[k], s))
                 rw[n++] = EVC(SK[k], s);
-        for (; j < m && (motion.event[idx[j]].place & 63u) == s; j++)
+        for (; j < m && MOTION_STEP(&motion.event[idx[j]]) == s; j++)
             rw[n++] = EVC(EVK_REC, idx[j]);
     }
     rw[n++] = EVC(EVK_ADD, 0);
@@ -216,8 +221,8 @@ static uint32_t ev_cur(uint16_t *rw, uint32_t *np)
 /* the step a row is on (+ ADD: where it adds) */
 static uint32_t ev_step_of(uint32_t c)
 {
-    uint32_t k = c >> 8, a = c & 0xFFu;
-    return k == EVK_REC ? motion.event[a].place & 63u : k == EVK_ADD ? ui.ev_step : k == EVK_QNT ? 0u : a;
+    uint32_t k = EVC_K(c), a = EVC_A(c);
+    return k == EVK_REC ? MOTION_STEP(&motion.event[a]) : k == EVK_ADD ? ui.ev_step : k == EVK_QNT ? 0u : a;
 }
 
 /* the page opened, or the track or its sound changed: + ADD's step and parameter inside what the track has */
@@ -225,7 +230,7 @@ static void ev_fix(void)
 {
     const track_t *t = TSEL;
     if (ui.ev_step >= ev_len(t))
-        ui.ev_step = (uint8_t)(ev_len(t) - 1u);
+        ui.ev_step = (uint16_t)(ev_len(t) - 1u);
     if (!ev_id_ok(t, ui.ev_id)) {
         uint32_t id = lock_id(0);
         ui.ev_id = (uint8_t)(id != 0xFFu && ev_id_ok(t, id) ? id : ev_id_step(t, NSTEP, (uint32_t)-1, 1));
@@ -233,7 +238,7 @@ static void ev_fix(void)
 }
 static void ev_enter(void)
 {
-    ui.ev_step = (uint8_t)ui.cursor;
+    ui.ev_step = ui.cursor;
     ui.ev_id = 0xFFu;
     ui.ev_keep = 0;
     ui.ev_vel = 0;
@@ -243,7 +248,7 @@ static void ev_enter(void)
 /* the row showing c (after a move it may sit elsewhere in the order) */
 static void ev_follow(uint32_t c)
 {
-    uint16_t rw[EV_ROWS];
+    uint16_t *rw = ev_rw_sig;
     uint32_t n = ev_list(rw), r;
     for (r = 0; r < n && rw[r] != c; r++)
         ;
@@ -255,15 +260,15 @@ static void ev_follow(uint32_t c)
 static uint32_t ev_sig(void)
 {
     const track_t *t = TSEL;
-    uint16_t rw[EV_ROWS];
+    uint16_t *rw = ev_rw_sig;
     uint32_t n = ev_list(rw), h = 2166136261u, i, c;
     for (i = 0; i < n; i++) {
         c = rw[i];
-        if (c >> 8 == EVK_REC)
-            c ^= (uint32_t)motion.event[c & 0xFFu].place << 24 | (uint32_t)motion.event[c & 0xFFu].param << 16 |
-                 (uint32_t)(uint16_t)motion.event[c & 0xFFu].value << 8;
-        else if (ev_skd(c >> 8))
-            c ^= (uint32_t)ev_sval(&t->step[c & 0xFFu], c >> 8) << 16;
+        if (EVC_K(c) == EVK_REC)
+            c ^= (uint32_t)motion.event[EVC_A(c)].place << 24 | (uint32_t)motion.event[EVC_A(c)].param << 16 |
+                 (uint32_t)(uint16_t)motion.event[EVC_A(c)].value << 8;
+        else if (ev_skd(EVC_K(c)))
+            c ^= (uint32_t)ev_sval(&t->step[EVC_A(c)], EVC_K(c)) << 16;
         h = (h ^ c) * 16777619u;
     }
     return (h ^ ev_row(n) * 2654435761u ^ ((uint32_t)ui.ev_step << 8 | ui.ev_id) * 104729u ^
@@ -273,20 +278,20 @@ static uint32_t ev_sig(void)
 
 static const char *ev_act_name(void)
 {
-    uint16_t rw[EV_ROWS];
-    uint32_t c = ev_cur(rw, 0), k = c >> 8;
+    uint16_t *rw = ev_rw_buf;
+    uint32_t c = ev_cur(rw, 0), k = EVC_K(c);
     if (k == EVK_TOP)
         return "CLEAR";
     if (k == EVK_ADD)
         return ui.ev_id != EV_VEL ? "ADD" : ui.ev_vel ? "HIDE" : "SHOW";
     if (k != EVK_REC)
         return "--";
-    return (motion.event[c & 0xFFu].param & MOTION_LOCK) ? "AUTO" : "LOCK";   /* what OCT+ turns it into */
+    return (motion.event[EVC_A(c)].param & MOTION_LOCK) ? "AUTO" : "LOCK";   /* what OCT+ turns it into */
 }
 static int ev_act_ready(void)
 {
-    uint16_t rw[EV_ROWS];
-    uint32_t c = ev_cur(rw, 0), k = c >> 8;
+    uint16_t *rw = ev_rw_buf;
+    uint32_t c = ev_cur(rw, 0), k = EVC_K(c);
     if (chain_busy())
         return 0;
     if (k == EVK_TOP)
@@ -307,7 +312,7 @@ static int ev_busy(void)
 /* a CHANCE / RATCH / NUDGE / VEL row (code c, kind k, step a) turned s on KNOB slot (2 the step, 4 the value) */
 static void ev_step_knob(track_t *t, uint32_t slot, int32_t s, uint32_t c)
 {
-    uint32_t k = c >> 8, a = c & 0xFFu, len = ev_len(t), m = (uint32_t)(s > 0 ? s : -s);
+    uint32_t k = EVC_K(c), a = EVC_A(c), len = ev_len(t), m = (uint32_t)(s > 0 ? s : -s);
     int32_t to = (int32_t)a, at = (int32_t)a, v = ev_sval(&t->step[a], k);
     if (slot == 1u) {                                   /* the next step inside LEN where it is at its default */
         if (k == EVK_VEL)
@@ -349,8 +354,8 @@ static void ev_step_knob(track_t *t, uint32_t slot, int32_t s, uint32_t c)
 static void ev_knob(uint32_t slot, int32_t s)
 {
     track_t *t = TSEL;
-    uint16_t rw[EV_ROWS];
-    uint32_t n, c = ev_cur(rw, &n), r = ev_row(n), k = c >> 8, i, step, id;
+    uint16_t *rw = ev_rw_buf;
+    uint32_t n, c = ev_cur(rw, &n), r = ev_row(n), k = EVC_K(c), i, step, id;
     const motion_event_t *e;
     const param_desc_t *d;
     if (slot == 0u) {
@@ -377,7 +382,7 @@ static void ev_knob(uint32_t slot, int32_t s)
     if (k == EVK_ADD) {                                 /* + ADD: where it goes */
         ev_fix();
         if (slot == 1u)
-            ui.ev_step = (uint8_t)clamp((int32_t)ui.ev_step + s, 0, (int32_t)ev_len(t) - 1);
+            ui.ev_step = (uint16_t)clamp((int32_t)ui.ev_step + s, 0, (int32_t)ev_len(t) - 1);
         else if (slot == 2u)
             for (i = (uint32_t)(s > 0 ? s : -s); i; i--)
                 ui.ev_id = (uint8_t)ev_id_step(t, NSTEP, ui.ev_id, s > 0 ? 1 : -1);
@@ -387,9 +392,9 @@ static void ev_knob(uint32_t slot, int32_t s)
         ev_step_knob(t, slot, s, c);
         return;
     }
-    i = c & 0xFFu;
+    i = EVC_A(c);
     e = &motion.event[i];
-    step = e->place & 63u;
+    step = MOTION_STEP(e);
     id = MOTION_ID(e);
     if (slot == 1u) {                                   /* the next step where its parameter is free */
         uint32_t top = ev_len(t) > step ? ev_len(t) : step + 1u, m = (uint32_t)(s > 0 ? s : -s);
@@ -434,8 +439,8 @@ static void ev_knob(uint32_t slot, int32_t s)
 static void ev_oct(void)
 {
     track_t *t = TSEL;
-    uint16_t rw[EV_ROWS];
-    uint32_t c = ev_cur(rw, 0), k = c >> 8;
+    uint16_t *rw = ev_rw_buf;
+    uint32_t c = ev_cur(rw, 0), k = EVC_K(c);
     int32_t at;
     if (ev_busy())
         return;
@@ -490,10 +495,10 @@ static void ev_oct(void)
         return;
     }
     if (k == EVK_REC) {
-        const motion_event_t e = motion.event[c & 0xFFu];
+        const motion_event_t e = motion.event[EVC_A(c)];
         uint32_t lock = !(e.param & MOTION_LOCK);
         motion_undo_take(t, 0);
-        (void)motion_put(t, e.place & 63u, MOTION_ID(&e), e.value, lock ? MOTION_LOCK : 0u);
+        (void)motion_put(t, MOTION_STEP(&e), MOTION_ID(&e), e.value, lock ? MOTION_LOCK : 0u);
         motion_undo_done(t);
         ui_message(lock ? "NOW A LOCK" : "NOW AUTOMATION");
     }
@@ -509,8 +514,8 @@ static int sd_takes(const step_t *s, uint32_t k) { return step_on(s) || (k == EV
 static void ev_delete(void)
 {
     track_t *t = TSEL;
-    uint16_t rw[EV_ROWS];
-    uint32_t n, c = ev_cur(rw, &n), r = ev_row(n), k = c >> 8;
+    uint16_t *rw = ev_rw_buf;
+    uint32_t n, c = ev_cur(rw, &n), r = ev_row(n), k = EVC_K(c);
     const motion_event_t *e;
     if (k == EVK_TOP || k == EVK_QNT || k == EVK_ADD) {
         ui_message("NOTHING TO DELETE");
@@ -519,12 +524,12 @@ static void ev_delete(void)
     if (ev_busy())
         return;
     if (k == EVK_REC) {
-        e = &motion.event[c & 0xFFu];
+        e = &motion.event[EVC_A(c)];
         motion_undo_take(t, 0);
-        motion_delete_event(t, e->place & 63u, MOTION_ID(e));
+        motion_delete_event(t, MOTION_STEP(e), MOTION_ID(e));
     } else {
         step_undo_take(t, 0);
-        ev_sput(&t->step[c & 0xFFu], k, ev_sdefv(k));
+        ev_sput(&t->step[EVC_A(c)], k, ev_sdefv(k));
         if (ui.ev_keep == c)
             ui.ev_keep = 0;
     }

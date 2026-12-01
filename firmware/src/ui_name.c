@@ -24,7 +24,7 @@
  *                takes it whole, then the keys edit it as any other).
  *   LEDs         every key that types or edits is lit; the key whose letters are being cycled blinks.
  * Spaces at either end are dropped when it is written; an empty name: USER the automatic one, PROJECT none. */
-enum { NK_NONE, NK_USER_SAVE, NK_USER_RENAME, NK_PROJ_SAVE, NK_PROJ_RENAME };
+enum { NK_NONE, NK_USER_SAVE, NK_USER_RENAME, NK_PROJ_SAVE, NK_PROJ_RENAME, NK_FS1_SAVE };
 #define NM_LEN 12u
 #define NM_TAP_MS 800u                                 /* multi-tap: the next letter within this */
 #define NM_REP_MS 450u                                 /* a held arrow / DELETE repeats after this, */
@@ -98,9 +98,22 @@ static void name_open(uint32_t kind, uint32_t slot)
         else
             str_cpy(b, nm.ph, sizeof b);
         nm.cat = (uint8_t)(kind == NK_USER_RENAME ? up_cat(slot) : track_cat(TSEL));
+#if FELUCCA_UNLEASHED
+    } else if (kind == NK_FS1_SAVE) {
+        uint32_t fc = fs1_ui_cur(), cnt = fs1_ui_count();
+        fs1_auto_name(slot, nm.ph, sizeof nm.ph);
+        if (fc < cnt) {
+            const char *fn = fs1_ui_name(fc);
+            uint32_t j = 0;
+            while (fn[j] && fn[j] != '.' && j < NM_LEN) { b[j] = fn[j]; j++; }
+            b[j] = 0;
+        } else {
+            str_cpy(b, nm.ph, sizeof b);
+        }
+#endif
     } else {
         str_cpy(nm.ph, "PROJECT A", sizeof nm.ph);
-        nm.ph[8] = (char)('A' + (slot & 3u));
+        nm.ph[8] = (char)('A' + (slot % PROJ_SLOTS));
         if (kind == NK_PROJ_RENAME)
             project_name(slot, b);
         else
@@ -267,6 +280,11 @@ static void name_ok(void)
     case NK_PROJ_SAVE:
         project_save_as(nm.slot, b);
         break;
+#if FELUCCA_UNLEASHED
+    case NK_FS1_SAVE:
+        (void)fs1_save_named(nm.slot, b[0] ? b : nm.ph);
+        break;
+#endif
     default:
         project_rename(nm.slot, b);
         break;

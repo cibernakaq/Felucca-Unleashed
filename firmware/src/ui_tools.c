@@ -50,38 +50,39 @@ static void tl_undo_take(track_t *t)
 }
 
 /* steps 1..len of t that are not empty (a REST); after the action the ones emptied lose their locks */
-static uint64_t tl_used_of(const step_t *s, uint32_t len)
+static step_mask_t tl_used_of(const step_t *s, uint32_t len)
 {
-    uint64_t m = 0;
+    step_mask_t m;
     uint32_t i;
-    for (i = 0; i < len; i++)
+    memset(&m, 0, sizeof m);
+    for (i = 0; i < len && i < NSTEP; i++)
         if (s[i].time != ST_REST)
-            m |= (uint64_t)1 << i;
+            sm_set(&m, i);
     return m;
 }
-static uint64_t tl_used(const track_t *t, uint32_t len) { return tl_used_of(t->step, len); }
-static void tl_unlock(track_t *t, uint64_t was, uint32_t len)
+static step_mask_t tl_used(const track_t *t, uint32_t len) { return tl_used_of(t->step, len); }
+static void tl_unlock(track_t *t, step_mask_t was, uint32_t len)
 {
     uint32_t i;
-    for (i = 0; i < len; i++)
-        if (((was >> i) & 1u) && t->step[i].time == ST_REST)
+    for (i = 0; i < len && i < NSTEP; i++)
+        if (sm_has(was, i) && t->step[i].time == ST_REST)
             (void)motion_clear_locks(t, i);
 }
 
 /* step j of t becomes the undo copy's step src[j] (taken just before), its automation and locks with it */
-static void tl_order(track_t *t, uint32_t len, const uint8_t *src)
+static void tl_order(track_t *t, uint32_t len, const uint16_t *src)
 {
-    uint8_t to[NSTEP];
+    uint16_t to[NSTEP];
     uint32_t j, k = trk_index(t), f;
     for (j = 0; j < len; j++) {
         t->step[j] = undo.step[src[j]];
-        to[src[j]] = (uint8_t)j;
+        to[src[j]] = (uint16_t)j;
     }
     f = motion_guard();
     for (j = 0; j < motion.count; j++) {
         motion_event_t *e = &motion.event[j];
-        if ((e->place >> 6) == k && (e->place & 63u) < len)
-            e->place = (uint8_t)(k << 6 | to[e->place & 63u]);
+        if (MOTION_TRK(e) == k && MOTION_STEP(e) < len)
+            e->place = MOTION_PLACE(k, to[MOTION_STEP(e)]);
     }
     motion_unguard(f);
 }
@@ -89,10 +90,10 @@ static void tl_order(track_t *t, uint32_t len, const uint8_t *src)
 /* REVERSE: the mirror order; a note's ties (after it) would come before it, so the note goes first again */
 static void tl_reverse(track_t *t, uint32_t len)
 {
-    uint8_t src[NSTEP], h;
+    uint16_t src[NSTEP], h;
     uint32_t j, e, x;
     for (j = 0; j < len; j++)
-        src[j] = (uint8_t)(len - 1u - j);
+        src[j] = (uint16_t)(len - 1u - j);
     for (j = 0; j < len; j++) {
         for (e = j; e < len && undo.step[src[e]].time == ST_TIE; e++)
             ;
@@ -111,10 +112,10 @@ static void tl_reverse(track_t *t, uint32_t len)
 /* SHIFT: rotated by one step inside LEN, d = 1 later (>), len - 1 earlier (<) */
 static void tl_shift(track_t *t, uint32_t len, uint32_t d)
 {
-    uint8_t src[NSTEP];
+    uint16_t src[NSTEP];
     uint32_t j;
     for (j = 0; j < len; j++)
-        src[j] = (uint8_t)((j + len - d) % len);
+        src[j] = (uint16_t)((j + len - d) % len);
     tl_order(t, len, src);
 }
 
@@ -347,7 +348,7 @@ static void tl_cook_notes(track_t *t, uint32_t len, uint32_t g)
  * steps lose their locks when it is applied. The values stay for the next one (until the power goes). The track's steps
  * as it opened are its own copy (eu_from; the undo copy is the next load's, a MIDI Program Change or the editor's on
  * another track meanwhile), and it stays on the track it opened on */
-static struct { uint8_t on, hits, steps, rot, trk; } eu;
+static struct { uint16_t hits, steps, rot; uint8_t on, trk; } eu;
 static step_t eu_from[NSTEP] __attribute__((section(".pool")));   /* the steps as EUCLID opened (the pool: .bss is tight) */
 static track_t *eu_track(void) { return &trk[eu.trk % NTRK]; }
 static int eu_hit(uint32_t i)                           /* step i (0..) of the cycle repeated, turned by rot */
@@ -396,10 +397,10 @@ static void eu_fit(const track_t *t)                    /* the values inside LEN
 {
     uint32_t len = tl_len(t);
     if (!eu.steps || eu.steps > len)
-        eu.steps = (uint8_t)(len < 16u ? len : 16u);
+        eu.steps = (uint16_t)(len < 16u ? len : 16u);
     if (eu.hits > eu.steps)
         eu.hits = eu.steps;
-    eu.rot = (uint8_t)(eu.rot % eu.steps);
+    eu.rot = (uint16_t)(eu.rot % eu.steps);
 }
 static void eu_say(void)                               /* "EUCLID 5/16" ("+2": turned) */
 {
@@ -435,11 +436,11 @@ static void eu_knob(track_t *t, uint32_t k, int32_t s)
 {
     t = eu_track();
     if (k == 0u)
-        eu.hits = (uint8_t)clamp((int32_t)eu.hits + s, 0, eu.steps);
+        eu.hits = (uint16_t)clamp((int32_t)eu.hits + s, 0, eu.steps);
     else if (k == 1u)
-        eu.steps = (uint8_t)clamp((int32_t)eu.steps + s, 1, (int32_t)tl_len(t));
+        eu.steps = (uint16_t)clamp((int32_t)eu.steps + s, 1, (int32_t)tl_len(t));
     else if (k == 2u)
-        eu.rot = (uint8_t)(((int32_t)eu.rot + s % (int32_t)eu.steps + (int32_t)eu.steps) % (int32_t)eu.steps);
+        eu.rot = (uint16_t)(((int32_t)eu.rot + s % (int32_t)eu.steps + (int32_t)eu.steps) % (int32_t)eu.steps);
     else
         return;
     eu_fit(t);
@@ -487,22 +488,22 @@ static int tl_motion_plan(track_t *t, uint32_t lo, uint32_t hi, uint32_t cn, uin
     tl_mo.on = motion.on & (uint8_t)(1u << k);
     for (i = 0; i < motion.count; i++) {
         const motion_event_t *e = &motion.event[i];
-        uint32_t s = e->place & 63u;
-        if ((e->place >> 6) != k || (s >= lo && s < hi))
+        uint32_t s = MOTION_STEP(e);
+        if (MOTION_TRK(e) != k || (s >= lo && s < hi))
             continue;
         if (n < MOTION_MAX) tl_mo.event[n] = *e;
         n++;
         if (s < cn) {
             if (n < MOTION_MAX) {
                 tl_mo.event[n] = *e;
-                tl_mo.event[n].place = (uint8_t)(k << 6 | (s + by));
+                tl_mo.event[n].place = MOTION_PLACE(k, s + by);
             }
             n++;
         }
     }
     if (motion.count - motion_count(t) + n > MOTION_MAX)
         ok = 0;
-    tl_mo.count = (uint8_t)(n < MOTION_MAX ? n : MOTION_MAX);
+    tl_mo.count = (uint16_t)(n < MOTION_MAX ? n : MOTION_MAX);
     motion_unguard(f);
     return ok;
 }
@@ -511,7 +512,7 @@ static uint32_t tl_nl(uint32_t len) { return 2u * len < NSTEP ? 2u * len : NSTEP
 static int tl_resize_ok(track_t *t, uint32_t p, uint32_t len)
 {
     if (p == TL_DOUBLE && len >= NSTEP) {
-        ui_message("64 STEPS: NO ROOM");
+        ui_message("MAX STEPS: NO ROOM");
         return 0;
     }
     if (p == TL_HALF && len < 2u) {
@@ -551,7 +552,7 @@ static const char *tl_do(track_t *t, uint32_t p, uint32_t l)
 {
     static char b[24];
     uint32_t len = tl_len(t), i, n = 0;
-    uint64_t was = tl_used(t, len);
+    step_mask_t was = tl_used(t, len);
     int drum = drum_track(t);
     const char *msg = 0;
     l %= NLANE;

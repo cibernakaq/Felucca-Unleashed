@@ -214,11 +214,11 @@ extern "C" void mi_bds_process(int32_t media, const int32_t *in_mono,
 /* ============================================================================
  * 3. Mutable Instruments WARPS (per-track Xmod + 20-Band Vocoder + Freq Shifter)
  * ============================================================================ */
-static warps::Modulator wrp_mod[4];
-static uint8_t wrp_init_flag[4] = {0, 0, 0, 0};
+static warps::Modulator wrp_mod[8];
+static uint8_t wrp_init_flag[8] = {0, 0, 0, 0, 0, 0, 0, 0};
 
 extern "C" void mi_wrp_reset(uint32_t ti) {
-  if (ti >= 4u) return;
+  if (ti >= 8u) return;
   wrp_mod[ti].Init(44100.0f);
   wrp_init_flag[ti] = 1;
 }
@@ -226,7 +226,7 @@ extern "C" void mi_wrp_reset(uint32_t ti) {
 extern "C" void mi_wrp_process(uint32_t ti, int32_t easter_egg, const int32_t *in_mono,
                                int32_t *out_mid, int32_t *out_side, uint32_t n,
                                float p_a, float p_b, float p_c, float note_midi) {
-  if (ti >= 4u) return;
+  if (ti >= 8u) return;
   if (!wrp_init_flag[ti]) {
     mi_wrp_reset(ti);
   }

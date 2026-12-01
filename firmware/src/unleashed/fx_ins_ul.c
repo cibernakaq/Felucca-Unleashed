@@ -89,11 +89,11 @@ typedef struct {
 #define IUL_LINE_LEN 2048u
 #define IUL_PS_WIN   (1024 << 16)
 
-static ins_ul_t ins_ul[NTRK];
-static juno_cho_s ins_ul_jbuf[NTRK][JUNO_CHO_LEN];
-static int16_t ins_ul_comb[NTRK][512];
-static int16_t ins_ul_line[NTRK][IUL_LINE_LEN];
-static uint16_t ins_ul_cw[NTRK];
+static ins_ul_t ins_ul[2u * NTRK];
+static juno_cho_s ins_ul_jbuf[2u * NTRK][JUNO_CHO_LEN];
+static int16_t ins_ul_comb[2u * NTRK][512];
+static int16_t ins_ul_line[2u * NTRK][IUL_LINE_LEN];
+static uint16_t ins_ul_cw[2u * NTRK];
 static int32_t ins_ul_side[NPART][CTL];
 static uint8_t ins_ul_sd[NPART];
 
@@ -158,32 +158,35 @@ static const uint16_t IUL_LC_MAKEUP[17] = {
     4096, 4096, 4096, 4437, 5242, 6160, 7163, 8197, 9182, 10035, 10695, 11142, 11404, 11529, 11575, 11585, 11585,
 };
 
-static void ins_ul_reset(uint32_t ti)
+static void ins_ul_reset(uint32_t slot, uint32_t ti)
 {
+    uint32_t si;
     if (ti >= NTRK)
         return;
-    memset(&ins_ul[ti], 0, sizeof(ins_ul_t));
-    memset(ins_ul_jbuf[ti], 0, sizeof(ins_ul_jbuf[ti]));
-    memset(ins_ul_comb[ti], 0, sizeof(ins_ul_comb[ti]));
-    memset(ins_ul_line[ti], 0, sizeof(ins_ul_line[ti]));
-    ins_ul_cw[ti] = 0;
-    ins_ul[ti].jc.ln = ins_ul_jbuf[ti];
-    ins_ul[ti].comp.g13 = 8192;
-    ins_ul[ti].lc_cp = ins_ul[ti].lc_cg = 32768;
-    mi_wrp_reset(ti);
-    if (ti < NPART)
+    si = (slot & 1u) * NTRK + ti;
+    memset(&ins_ul[si], 0, sizeof(ins_ul_t));
+    memset(ins_ul_jbuf[si], 0, sizeof(ins_ul_jbuf[si]));
+    memset(ins_ul_comb[si], 0, sizeof(ins_ul_comb[si]));
+    memset(ins_ul_line[si], 0, sizeof(ins_ul_line[si]));
+    ins_ul_cw[si] = 0;
+    ins_ul[si].jc.ln = ins_ul_jbuf[si];
+    ins_ul[si].comp.g13 = 8192;
+    ins_ul[si].lc_cp = ins_ul[si].lc_cg = 32768;
+    mi_wrp_reset(si);
+    if (!slot && ti < NPART)
         ins_ul_sd[ti] = 0;
 }
 
-static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uint32_t ti, int32_t *b, uint32_t n,
-                                                 int32_t tw, uint32_t ty)
+static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const track_t *t, uint32_t ti, int32_t *b, uint32_t n,
+                                                 int32_t tw, uint32_t ty, int32_t va, int32_t vb, int32_t vc)
 {
-    ins_ul_t *u = &ins_ul[ti];
-    int32_t a = clamp(t->p[P_IA], 0, 127), pb = clamp(t->p[P_IB], 0, 127), pc = clamp(t->p[P_IC], 0, 127);
+    uint32_t si = (slot & 1u) * NTRK + (ti % NTRK);
+    ins_ul_t *u = &ins_ul[si];
+    int32_t a = clamp(va, 0, 127), pb = clamp(vb, 0, 127), pc = clamp(vc, 0, 127);
     uint32_t i;
 
     if (!u->init) {
-        ins_ul_reset(ti);
+        ins_ul_reset(slot, ti);
         u->init = 1;
     }
 
@@ -355,8 +358,11 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             int32_t x = b[i];
             s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
             b[i] = ul_ins_mix(x, (mid[i] * lvl) >> 12, s->w);
-            if (ti < NPART)
-                ins_ul_side[ti][i] = mulq16((sd[i] * lvl) >> 12, (uint32_t)s->w << 1);
+            if (ti < NPART) {
+                int32_t sdv = mulq16((sd[i] * lvl) >> 12, (uint32_t)s->w << 1);
+                if (ins_ul_sd[ti]) ins_ul_side[ti][i] += sdv;
+                else ins_ul_side[ti][i] = sdv;
+            }
         }
         if (ti < NPART)
             ins_ul_sd[ti] = 1;
@@ -397,8 +403,11 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             d = mulq15(uu - x, a * 258);
             d = mulq16((d * lvl) >> 12, (uint32_t)s->w << 1);
             b[i] = x + (d >> 1);
-            if (ti < NPART)
-                ins_ul_side[ti][i] = d >> 1;
+            if (ti < NPART) {
+                int32_t sdv = d >> 1;
+                if (ins_ul_sd[ti]) ins_ul_side[ti][i] += sdv;
+                else ins_ul_side[ti][i] = sdv;
+            }
         }
         u->ph += n * inc;
         if (ti < NPART)
@@ -478,8 +487,8 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
         uint32_t inc = pitch_inc((uint32_t)clamp((36 + (a * 60 / 127)) * 16, 0, 2047));
         uint32_t dl = clamp((int32_t)(0xFFFFFFFFu / ((inc >> 4) | 1u)) >> 4, 16, 500);
         int32_t fb = (pb * 30400) / 127, dk = 32767 - pc * 220;
-        int16_t *cb = ins_ul_comb[ti];
-        uint16_t wp = ins_ul_cw[ti];
+        int16_t *cb = ins_ul_comb[si];
+        uint16_t wp = ins_ul_cw[si];
         for (i = 0; i < n; i++) {
             int32_t x = b[i], o = cb[(wp - dl) & 511u], v;
             s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
@@ -489,7 +498,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             wp = (uint16_t)((wp + 1u) & 511u);
             b[i] = ul_ins_mix(x, clamp((x >> 1) + o, -32767, 32767), s->w);
         }
-        ins_ul_cw[ti] = wp;
+        ins_ul_cw[si] = wp;
         break;
     }
     case 25: { /* SCRM (Quantum Scream SVF): A = CUT, B = RES, C = DRIVE (self-saturating integrator) */
@@ -551,8 +560,10 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
                : u->r;
             pan = mulq15(lv, dep);
             sd = mulq16(mulq15(x, pan), (uint32_t)s->w << 1);
-            if (ti < NPART)
-                ins_ul_side[ti][i] = sd;
+            if (ti < NPART) {
+                if (ins_ul_sd[ti]) ins_ul_side[ti][i] += sd;
+                else ins_ul_side[ti][i] = sd;
+            }
         }
         if (ti < NPART)
             ins_ul_sd[ti] = 1;
@@ -562,7 +573,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
     case 29: { /* FREQS (Mutable Instruments Warps Easter Egg: Bode Frequency Shifter) */
         int32_t mid[CTL], sd[CTL];
         float note = (t->m_key >= 24u && t->m_key <= 96u) ? (float)t->m_key : 60.0f;
-        mi_wrp_process(ti, ty == 29u ? 1 : 0, b, mid, sd, n,
+        mi_wrp_process(si, ty == 29u ? 1 : 0, b, mid, sd, n,
                        (float)a * (1.0f / 127.0f),
                        (float)pb * (1.0f / 127.0f),
                        (float)pc * (1.0f / 127.0f),
@@ -571,8 +582,11 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
             int32_t x = b[i];
             s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
             b[i] = ul_ins_mix(x, mid[i], s->w);
-            if (ti < NPART)
-                ins_ul_side[ti][i] = mulq16(sd[i], (uint32_t)s->w << 1);
+            if (ti < NPART) {
+                int32_t sdv = mulq16(sd[i], (uint32_t)s->w << 1);
+                if (ins_ul_sd[ti]) ins_ul_side[ti][i] += sdv;
+                else ins_ul_side[ti][i] = sdv;
+            }
         }
         if (ti < NPART)
             ins_ul_sd[ti] = 1;
@@ -587,7 +601,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
         int32_t bal = pc >= 127 ? 128 : pc;
         int32_t w = s->w, in = u->ps_in, ph1 = u->ps_ph1, ph2 = u->ps_ph2, fb = u->ps_fb;
         uint32_t wp = u->ps_wp;
-        int16_t *line = ins_ul_line[ti];
+        int16_t *line = ins_ul_line[si];
         for (i = 0; i < n; i++) {
             int32_t x = b[i], y;
             w += clamp(tw - w, -SL_SLOPE, SL_SLOPE);
@@ -634,7 +648,7 @@ static __attribute__((noinline)) void ins_ul_run(ins_t *s, const track_t *t, uin
         uint32_t k = (uint32_t)ins_lpk(pc), wp = u->ps_wp, odd = u->lc_cnt;
         int32_t w = s->w, in = u->ps_in, d = u->ps_ph1 ? u->ps_ph1 : tgt;
         int32_t acc = u->ps_acc, lp = u->lc_lp1;
-        int16_t *line = ins_ul_line[ti];
+        int16_t *line = ins_ul_line[si];
         for (i = 0; i < n; i++) {
             int32_t x = b[i], back, e, a0, a1, tap, v;
             w += clamp(tw - w, -SL_SLOPE, SL_SLOPE);

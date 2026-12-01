@@ -54,7 +54,7 @@
 #define FM1_CRASH_CTX_N 1u         /* chip/fm1_irq.h: the registers of the last crash only (80 B of .noinit; four would
                                     * not fit beside the project slots) */
 #ifndef FELUCCA_VERSION
-#define FELUCCA_VERSION "v0.12"  /* Felucca Unleashed version (shown in menu, console, editor, and .rfm1) */
+#define FELUCCA_VERSION "v0.13"  /* Felucca Unleashed version (shown in menu, console, editor, and .rfm1) */
 #endif
 #if FELUCCA_OTA && !FELUCCA_FLASH
 #error "FELUCCA_OTA needs FELUCCA_FLASH"
@@ -124,6 +124,12 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
 #endif
 #include "upreset.c"             /* user presets (RAM mirror; flash with FELUCCA_FLASH) */
 #include "project.c"
+#if FELUCCA_UNLEASHED
+#include "unleashed/fs1_ul.c"    /* Fantasy CFW rfm1_host_1 /data/ file storage */
+#if FELUCCA_FLASH
+#include "unleashed/p600/p600_store.c"   /* P600 imported SysEx bank + /data/p600/*.syx bridge */
+#endif
+#endif
 #if FELUCCA_OTA
 #include "../bsp/chip/ota.c"
 #include "ota_hw.c"

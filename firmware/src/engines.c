@@ -89,6 +89,7 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "unleashed/stallion/eng_mare_st.c"      /* 45 MARE: Moog Matriarch 4-VCO + dual stereo ladder + paraphonic */
 #include "unleashed/stallion/eng_fmx_st.c"       /* 46 FMX: 6-op multi-wave PM/FM/RING synthesizer */
 #include "unleashed/stallion/eng_hybrid_st.c"    /* 47 HYBRID: 3-osc + 2-filter + 16-slot matrix + 4 macros */
+#include "unleashed/p600/eng_p600.c"             /* 48 P600: Prophet-600 voice + 255 presets + SysEx (Guru-600) */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -150,6 +151,7 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_MARE,                   /* 45 (ENGI_MARE) */
     &ENG_FMX,                    /* 46 (ENGI_FMX) */
     &ENG_HYBRID,                 /* 47 (ENGI_HYBRID) */
+    &ENG_P600,                   /* 48 (ENGI_P600) */
 #endif
 };
 
@@ -204,6 +206,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     /* Family 1: Classic & Virtual Analog Polysynths / Bass / Strings (14) */
     0,                           /* ANALOG */
     ENGI_P5,                     /* P5 REV4 */
+    ENGI_P600,                   /* P600 */
     ENGI_PROPHET,                /* PROPHET */
     ENGI_RODEO,                  /* RODEO */
     ENGI_MARE,                   /* MARE */

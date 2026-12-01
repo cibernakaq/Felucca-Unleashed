@@ -593,7 +593,7 @@ static void song_keys(uint32_t notes)
 static uint32_t song_leds(void)
 {
     uint32_t k, s;
-    if (ui.song_row >= chain_config.count || (s = chain_config.row[ui.song_row].slot[ui.song_trk % NTRK]) >= 4u)
+    if (ui.song_row >= chain_config.count || (s = chain_config.row[ui.song_row].slot[ui.song_trk % NTRK]) >= PROJ_SLOTS)
         return 0;
     for (k = 0; k < 27u; k++)
         if (song_key(k) == (int32_t)s)
@@ -739,11 +739,10 @@ static void grid_keys(uint32_t pressed)
             }
             {   /* a hit (an accent) there goes when the key is let go, unless it was held for a lock (lock_keys) */
                 const step_t *st = &TSEL->step[i];
-                uint64_t b = (uint64_t)1 << i;
                 uint32_t acc = (uint32_t)black_held(GK_ACC);
                 if (((acc ? step_accents(st) : step_lanes(st)) >> ui.lane) & 1u) {
-                    ui.plk_rm |= b;
-                    ui.plk_acc = acc ? ui.plk_acc | b : ui.plk_acc & ~b;
+                    sm_set(&ui.plk_rm, i);
+                    if (acc) sm_set(&ui.plk_acc, i); else sm_clr(&ui.plk_acc, i);
                     ui.plk_lane = ui.lane;
                     ui.plk_trk = song.sel;
                 } else {
@@ -772,43 +771,48 @@ static void grid_keys(uint32_t pressed)
  * and not at all when it was held for a lock), on the roll the step being entered (its note keys held). [EDIT]
  * tapped meanwhile clears the held steps' locks (EDIT alone still clears the step, its locks with it). Not while a
  * song plays (STOP TO EDIT). A lock is a motion record (motion.c): AUTOMATION's PLAY plays it, CLEAR clears it */
-static uint64_t lock_held(void)
+static step_mask_t lock_held_mask(void)
 {
     const track_t *t = TSEL;
     uint32_t k, len = (uint32_t)t->p[P_SLEN], keys = fm1_in.notes & ~kb_layer;
-    uint64_t m = 0;
+    step_mask_t m;
+    memset(&m, 0, sizeof m);
     if (ui.home || ui.menu || ui.confirm || ui.layer || name_on() || !song.seq_mode || cur_page()->graph != GR_ROLL ||
         !keys || detail_on())                           /* (DETAIL: its knobs are the step's own fields, sd_turn) */
-        return 0;
-    if (!grid_on())                                     /* the roll: the step being entered */
-        return ui.entry_open && !live_rec_sel() && ui.cursor < len ? (uint64_t)1 << ui.cursor : 0u;
+        return m;
+    if (!grid_on()) {                                   /* the roll: the step being entered */
+        if (ui.entry_open && !live_rec_sel() && ui.cursor < len)
+            sm_set(&m, ui.cursor);
+        return m;
+    }
     for (k = 0; k < 27u; k++)
         if (((keys >> k) & 1u) && !key_black(k) && ui.bank * 16u + key_place(k) < len)
-            m |= (uint64_t)1 << (ui.bank * 16u + key_place(k));
+            sm_set(&m, ui.bank * 16u + key_place(k));
     return m;
 }
+static int lock_held(void) { return sm_any(lock_held_mask()); }
 
 /* each pass, before the grid's keys: a hit pressed on goes once its key is let go (plk_rm, grid_keys) */
 static void lock_keys(void)
 {
-    uint64_t gone = ui.plk_rm & ~lock_held();
+    step_mask_t held = lock_held_mask();
     uint32_t i;
-    for (i = 0; gone && i < NSTEP; i++)
-        if ((gone >> i) & 1u) {
+    for (i = 0; sm_any(ui.plk_rm) && i < NSTEP; i++)
+        if (sm_has(ui.plk_rm, i) && !sm_has(held, i)) {
             track_t *t = &trk[ui.plk_trk % NTRK];
             step_undo_take(t, 0x1000u | ui.plk_lane);
-            if ((ui.plk_acc >> i) & 1u)
+            if (sm_has(ui.plk_acc, i))
                 grid_acc(t, i, ui.plk_lane, 0);
             else
                 grid_hit(t, i, ui.plk_lane, 0);
             motion_undo_done(t);
+            sm_clr(&ui.plk_rm, i);
         }
-    ui.plk_rm &= ~gone;
 }
 
 /* KNOB k turned s with the steps `held` held: each gets (or changes) its lock of lock_id(k), from its lock or the
  * sound's own value */
-static void lock_turn(uint32_t k, int32_t s, uint64_t held)
+static void lock_turn(uint32_t k, int32_t s, step_mask_t held)
 {
     track_t *t = TSEL;
     uint32_t id = lock_id(k), i;
@@ -819,13 +823,14 @@ static void lock_turn(uint32_t k, int32_t s, uint64_t held)
     }
     if (id == 0xFFu)
         return;                                         /* (an empty card: nothing to lock) */
-    ui.plk_rm &= ~held;                                 /* (held for a lock: its hit stays) */
+    for (i = 0; i < (NSTEP + 63u) / 64u; i++)
+        ui.plk_rm.w[i] &= ~held.w[i];                   /* (held for a lock: its hit stays) */
     d = track_desc(t, id);
     s = accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min);
     motion_undo_take(t, 0x100u | k);                    /* (1.1.5: SAVE held takes the locks back) */
     for (i = 0; i < NSTEP; i++) {
         int16_t v;
-        if (!((held >> i) & 1u))
+        if (!sm_has(held, i))
             continue;
         if (!motion_lock_get(t, i, id, &v))
             v = motion_base_value(t, id);
@@ -836,17 +841,21 @@ static void lock_turn(uint32_t k, int32_t s, uint64_t held)
 }
 
 /* [EDIT] with the steps `held` held: their locks go */
-static void lock_clear(uint64_t held)
+static void lock_clear(step_mask_t held)
 {
     uint32_t i, n = 0;
-    ui.plk_rm &= ~held;
-    if (!(motion_lock_steps(song.sel) & held)) {
+    int any = 0;
+    for (i = 0; i < (NSTEP + 63u) / 64u; i++)
+        ui.plk_rm.w[i] &= ~held.w[i];
+    for (i = 0; i < NSTEP; i++)
+        if (sm_has(held, i) && motion_step_locked(song.sel, i)) { any = 1; break; }
+    if (!any) {
         ui_message("NO LOCKS");
         return;
     }
     motion_undo_take(TSEL, 0);                          /* (1.1.5: SAVE held brings them back) */
     for (i = 0; i < NSTEP; i++)
-        if ((held >> i) & 1u)
+        if (sm_has(held, i))
             n += motion_clear_locks(TSEL, i);
     motion_undo_done(TSEL);
     ui_message(n ? "LOCKS CLEARED" : "NO LOCKS");
@@ -857,7 +866,7 @@ static void lock_clear(uint64_t held)
  * PRESETS moves the cursor again (MENU > STEP PREVIEW: it sounds). SEQ > AUTOMATION's NUDGE rows (ui_events.c) are the
  * other way. They play with the track's QUANTIZE OFF (AUTOMATION's QUANTIZE row; ON, the default, plays every step on
  * its start: the message says so). One undo per turn (SAVE held), as AUTOMATION's */
-static void nudge_turn(uint64_t held, int32_t steps)
+static void nudge_turn(step_mask_t held, int32_t steps)
 {
     uint32_t i;
     int32_t v = 0;
@@ -866,10 +875,11 @@ static void nudge_turn(uint64_t held, int32_t steps)
         ui_message("STOP TO EDIT");
         return;
     }
-    ui.plk_rm &= ~held;                                 /* (a grid key held for it: its hit stays) */
+    for (i = 0; i < (NSTEP + 63u) / 64u; i++)
+        ui.plk_rm.w[i] &= ~held.w[i];                   /* (a grid key held for it: its hit stays) */
     step_undo_take(TSEL, 0x800u);                       /* (a knob turned on: one) */
     for (i = 0; i < NSTEP; i++)
-        if ((held >> i) & 1u) {
+        if (sm_has(held, i)) {
             v = clamp(step_nudge(&TSEL->step[i]) + (steps > 0 ? 1 : -1), -8, 7);
             step_set_nudge(&TSEL->step[i], v);
         }
@@ -888,38 +898,41 @@ static void nudge_turn(uint64_t held, int32_t steps)
  * ev_sput: one storage, nothing new stored; back at its default a field is no row there). On the DRUM grid the white
  * keys held pick several steps: each moves by the turn. A step that plays nothing takes none (sd_takes: NO NOTE).
  * One undo per knob gesture on a step (SAVE held): walking to the next step starts another */
-static uint64_t sd_held(void)                           /* the grid's step keys held on DETAIL (bit = step), 0 none */
+static step_mask_t sd_held(void)                        /* the grid's step keys held on DETAIL (bit = step), 0 none */
 {
     uint32_t k, len = (uint32_t)TSEL->p[P_SLEN], keys = fm1_in.notes & ~kb_layer;
-    uint64_t m = 0;
+    step_mask_t m;
+    memset(&m, 0, sizeof m);
     if (!keys || !detail_on() || !grid_on() || ui.layer || name_on())
-        return 0;
+        return m;
     for (k = 0; k < 27u; k++)
         if (((keys >> k) & 1u) && !key_black(k) && ui.bank * 16u + key_place(k) < len)
-            m |= (uint64_t)1 << (ui.bank * 16u + key_place(k));
+            sm_set(&m, ui.bank * 16u + key_place(k));
     return m;
 }
-static uint64_t sd_steps(void)
+static step_mask_t sd_steps(void)
 {
-    uint64_t m = sd_held();
-    return m ? m : (uint64_t)1 << ui.cursor;
+    step_mask_t m = sd_held();
+    if (!sm_any(m))
+        sm_set(&m, ui.cursor);
+    return m;
 }
 static void sd_turn(uint32_t slot, int32_t steps)
 {
     track_t *t = TSEL;
     uint32_t k = SD_KIND[slot & 3u], i, n = 0;
-    uint64_t m = sd_steps();
+    step_mask_t m = sd_steps();
     int32_t d = k == EVK_CHANCE ? accel(EN_K1 + slot, steps, 100) : k == EVK_VEL ? accel(EN_K1 + slot, steps, 126) : steps;
     for (i = 0; i < NSTEP; i++)
-        n += ((m >> i) & 1u) && sd_takes(&t->step[i], k);
+        n += sm_has(m, i) && sd_takes(&t->step[i], k);
     if (!n) {
         ui_message("NO NOTE");
         return;
     }
-    step_undo_take(t, 0x4000u | slot << 6 | ui.cursor);   /* (this knob on this step: one undo) */
+    step_undo_take(t, 0x4000u | (slot << 10) | ui.cursor); /* (this knob on this step: one undo) */
     for (i = 0; i < NSTEP; i++) {
         int32_t v;
-        if (!((m >> i) & 1u) || !sd_takes(&t->step[i], k))
+        if (!sm_has(m, i) || !sd_takes(&t->step[i], k))
             continue;
         v = ev_sval(&t->step[i], k);
         v = k == EVK_CHANCE ? ev_chance_turn(v, steps, d) : k == EVK_RATCH ? clamp(v + d, 1, FELUCCA_UNLEASHED ? 8 : 4) :
@@ -936,18 +949,18 @@ static void sd_turn(uint32_t slot, int32_t steps)
 static void sd_reset(void)
 {
     track_t *t = TSEL;
-    uint64_t m = sd_steps();
+    step_mask_t m = sd_steps();
     uint32_t i, k, n = 0;
     for (i = 0; i < NSTEP; i++)
         for (k = 0; k < 4u; k++)
-            n += ((m >> i) & 1u) && ev_sval(&t->step[i], SD_KIND[k]) != ev_sdefv(SD_KIND[k]);
+            n += sm_has(m, i) && ev_sval(&t->step[i], SD_KIND[k]) != ev_sdefv(SD_KIND[k]);
     if (!n) {
         ui_message("NOTHING TO RESET");
         return;
     }
     step_undo_take(t, 0);
     for (i = 0; i < NSTEP; i++)
-        for (k = 0; (m >> i) & 1u && k < 4u; k++)
+        for (k = 0; sm_has(m, i) && k < 4u; k++)
             ev_sput(&t->step[i], SD_KIND[k], ev_sdefv(SD_KIND[k]));
     motion_undo_done(t);
     ui_message("STEP RESET");
@@ -969,7 +982,7 @@ static void step_edit(uint32_t slot, int32_t steps)
     if (slot)
         follow_hold();                                    /* (1.6, #242: editing the cursor's step: it stays on the screen) */
     if (slot && !(slot == 2u && step_on(st)))             /* (1.8: a knob turned on one step: one undo; LEN: below) */
-        step_undo_take(TSEL, 0x2400u | slot << 6 | ui.cursor);
+        step_undo_take(TSEL, 0x2400u | (slot << 10) | ui.cursor);
     switch (slot) {
     case 0:                                               /* STEP: the cursor */
         cursor_move(ui.cursor + steps);
@@ -1007,6 +1020,74 @@ static void step_edit(uint32_t slot, int32_t steps)
     }
     if (slot)
         motion_undo_done(TSEL);
+}
+
+#define ORIG_N 48u
+static struct { int16_t *vp; int16_t v; uint32_t snd; } orig[ORIG_N];
+static uint32_t orig_n;
+static uint32_t orig_snd(const track_t *t)
+{
+    return t ? ((uint32_t)t->eng_req * 2654435761u ^ (uint32_t)t->preset * 40503u ^ user_of(t) * 97u) +
+               (uint32_t)(t - trk) * 7u + 1u : 0u;
+}
+static void orig_note(int16_t *vp, const track_t *t)
+{
+    uint32_t i, id = orig_snd(t);
+    for (i = 0; i < orig_n; i++)
+        if (orig[i].vp == vp) {
+            if (orig[i].snd != id) {
+                orig[i].snd = id;
+                orig[i].v = *vp;
+            }
+            return;
+        }
+    if (orig_n == ORIG_N) {
+        for (i = 1; i < ORIG_N; i++)
+            orig[i - 1u] = orig[i];
+        orig_n--;
+    }
+    orig[orig_n].vp = vp;
+    orig[orig_n].v = *vp;
+    orig[orig_n].snd = id;
+    orig_n++;
+}
+static int env_mod(void)
+{
+    if (!((fm1_in.buttons >> panel.btn[B_ENV]) & 1u) || ui.menu || ui.confirm || name_on() || ui.layer || ui.uboot)
+        return 0;
+    ui.pg_down &= (uint16_t)~(1u << panel.btn[B_ENV]);
+    return 1;
+}
+static void knob_back(uint32_t k)
+{
+    int16_t *vp = 0;
+    const param_desc_t *d;
+    track_t *t;
+    uint32_t i;
+    if (ui.home) {
+        d = home_param(k, &vp);
+        t = home_trk(k);
+    } else {
+        const page_t *pg = cur_page();
+        if (pg->scope == SC_STEP || pg->scope == SC_TRK || (act_cols() >> k & 1u))
+            return;
+        d = page_desc(pg, k, &vp);
+        t = pg->scope == SC_GLOBAL ? 0 : TSEL;
+    }
+    if (!d || !vp)
+        return;
+    for (i = 0; i < orig_n && !(orig[i].vp == vp && orig[i].snd == orig_snd(t)); i++)
+        ;
+    if (i < orig_n)
+        *vp = orig[i].v;
+    else if (!t)
+        *vp = d->def;
+    else
+        return;
+    if (t) {
+        motion_capture(t, (uint32_t)(vp - t->p), *vp);
+        ml_knob(t, (uint32_t)(vp - t->p));
+    }
 }
 
 static void edit_param(uint32_t slot, int32_t steps)
@@ -1050,7 +1131,7 @@ static void edit_param(uint32_t slot, int32_t steps)
         if (slot == 2u)
             r->slot[ui.song_trk % NTRK] = (uint8_t)clamp((int32_t)r->slot[ui.song_trk % NTRK] + steps, 0, CHAIN_SILENT);
         else
-            r->repeat = (uint8_t)clamp((int32_t)r->repeat + steps, 1, 16);
+            r->repeat = (uint8_t)clamp((int32_t)r->repeat + steps, 1, CHAIN_REP_MAX);
         return;
     }
     if (chain_busy() && (pg->scope == SC_STEP || pg->graph == GR_STEPS ||
@@ -1128,6 +1209,10 @@ static void edit_param(uint32_t slot, int32_t steps)
         mifxu_knob(slot, steps);
         return;
     }
+    if (pg->graph == GR_INS2 || pg->graph == GR_INS2M) {   /* FX > INSERT 2 / 2M */
+        ins2u_knob(pg->graph == GR_INS2M, slot, steps);
+        return;
+    }
     if (pg->graph == GR_AFTER) {                         /* FX > AFTER: AFTERBURNER (ui_crv.c) */
         afbu_knob(slot, steps);
         return;
@@ -1152,6 +1237,28 @@ static void edit_param(uint32_t slot, int32_t steps)
         sgenu_knob(pg->graph == GR_GEN2, slot, steps);
         return;
     }
+    if (pg->graph == GR_FILES) {
+        if (slot == 0u) fs1_ui_move(steps);
+        else if (slot == 1u) fs1_ui_set_kind((fs1_ui_kind() + (steps > 0 ? 1u : 3u)) % 4u);
+        return;
+    }
+    if (pg->graph == GR_MORPH) {
+        if (slot == 0u) {
+            uint32_t at = ui.mph_pos;
+            eng_list_step(steps);
+            ui.mph_pos = 0u;
+            ui.mph_trk = 0u;
+            if (at)
+                mph_set(ui.mph_b, at);
+        } else if (slot == 1u) {
+            mph_set(mph_b_step(steps), ui.mph_pos);
+        } else if (slot == 2u) {
+            mph_set(ui.mph_b, (uint32_t)clamp((int32_t)ui.mph_pos + steps, 0, 100));
+        } else {
+            ui.mph_amt = (uint8_t)clamp((int32_t)(ui.mph_amt ? ui.mph_amt : 40u) + steps, 1, 127);
+        }
+        return;
+    }
     if (p5u_page(pg->graph)) {                           /* P5 REV4 deep edit: KNOB 1 SEC, 2..4 native bytes (ui_p5.c) */
         p5u_knob(slot, steps);
         return;
@@ -1164,6 +1271,7 @@ static void edit_param(uint32_t slot, int32_t steps)
     d = page_desc(pg, slot, &vp);
     if (!d || !vp || d->max == d->min)
         return;
+    orig_note(vp, pg->scope == SC_GLOBAL ? 0 : TSEL);
     v = param_turn(d, *vp, accel(EN_K1 + slot, steps, d->fmt == F_ENUM ? 0 : d->max - d->min));
     if (vp == &TSEL->p[P_ATSNS] && !*vp && v)             /* AFTERTOUCH on (1.8): the engine's routing, if none */
         at_turn_on(TSEL);
@@ -1230,6 +1338,58 @@ static void act_do(void)
             name_open(NK_USER_SAVE, ui.uslot);
         return;
     }
+#if FELUCCA_UNLEASHED
+    if (cur_page()->graph == GR_FILES) {
+        if (c == 2u) {
+            (void)fs1_ui_load_cur();
+        } else if (c == 3u) {
+            ui.act = 0;
+            if (!fs1_ui_avail()) ui_message("NO /data FOLDER");
+            else if (transport_busy()) ui_message("STOP TO SAVE");
+            else name_open(NK_FS1_SAVE, fs1_ui_kind());
+        }
+        return;
+    }
+    if (cur_page()->graph == GR_MORPH) {
+        if (act_ready())
+            mph_mutate();
+        return;
+    }
+    if (cur_page()->graph == GR_CHORD) {
+        uint32_t i, j;
+        if (chord_kit(TSEL))
+            return;
+        if (!ui.cl_on) {
+            ui.cl_on = 1;
+            ui.cl_n = 0;
+            ui_message("PLAY THE CHORD");
+            return;
+        }
+        ui.cl_on = 0;
+        if (!ui.cl_n) {
+            ui_message("NO NOTE");
+            return;
+        }
+        for (i = 1; i < ui.cl_n; i++)
+            for (j = i; j > 0u && ui.cl_note[j] < ui.cl_note[j - 1u]; j--) {
+                uint8_t x = ui.cl_note[j];
+                ui.cl_note[j] = ui.cl_note[j - 1u];
+                ui.cl_note[j - 1u] = x;
+            }
+        for (i = 1; i < 4u; i++) {
+            uint8_t d = 0;
+            if (i < ui.cl_n) {
+                int32_t diff = (int32_t)ui.cl_note[i] - (int32_t)ui.cl_note[0];
+                d = (uint8_t)(diff > 31 ? 31 : diff < 0 ? 0 : diff);
+            }
+            ul_ext.cmem[song.sel % NTRK][i - 1u] = d;
+        }
+        TSEL->p[P_CHRD] = CH_MEM;
+        ui.force = 1;
+        ui_message("CHORD KEPT: MEM");
+        return;
+    }
+#endif
     if (cur_page()->graph == GR_SLOTS && c == 1u) {     /* PROJECT ERASE (1.5.5, #199): the dialog first */
         ui.act = 0;
         if (transport_busy())
@@ -1408,7 +1568,7 @@ static void presets_turn(int32_t s)
 {
     const page_t *pg = cur_page();
     uint32_t g = pg->graph;
-    uint64_t held = lock_held();
+    step_mask_t held = lock_held_mask();
     if (detail_on()) {                                    /* DETAIL (1.5.1): the cursor (its KNOB 1 is CHANCE) */
         if (chain_busy())
             ui_message("STOP TO EDIT");
@@ -1416,7 +1576,7 @@ static void presets_turn(int32_t s)
             cursor_move(ui.cursor + s);
         return;
     }
-    if (held) {                                           /* STEP with steps held: their NUDGE (1.2) */
+    if (sm_any(held)) {                                   /* STEP with steps held: their NUDGE (1.2) */
         nudge_turn(held, s);
         return;
     }
@@ -1427,13 +1587,17 @@ static void presets_turn(int32_t s)
             return;
         }
 #endif
-        preset_step(s);
-    } else if (g == GR_ROLL || g == GR_USER || g == GR_SLOTS || g == GR_PATS || g == GR_SONG || g == GR_EVENTS) {
+        preset_jump(s, env_mod() ? 10u : 1u);
+    } else if (g == GR_ROLL || g == GR_USER || g == GR_SLOTS || g == GR_PATS || g == GR_SONG || g == GR_EVENTS
+#if FELUCCA_UNLEASHED
+               || g == GR_FILES
+#endif
+               ) {
         edit_param(0, s);                                 /* KNOB 1's (STEP: STOP TO EDIT while a song plays) */
         ui.hot_col = 0;
         ui.hot_t = 40;
     } else if (g != GR_TOOLS && g != GR_SLICES) {
-        preset_step(s);
+        preset_jump(s, env_mod() ? 10u : 1u);
     }
 }
 
@@ -1491,9 +1655,9 @@ static int page_tap(uint32_t b)
         return 1;
     }
     if (b == B_EDIT && song.seq_mode && !ui.home && cur_page()->graph == GR_ROLL) {   /* STEP: EDIT clears the step */
-        uint64_t held = lock_held();
+        step_mask_t held = lock_held_mask();
         if (chain_busy()) { ui_message("STOP TO EDIT"); return 1; }
-        if (held) {                                     /* a step held: its locks (the step stays) */
+        if (sm_any(held)) {                               /* a step held: its locks (the step stays) */
             lock_clear(held);
             return 1;
         }
@@ -1514,6 +1678,15 @@ static int page_tap(uint32_t b)
         name_rename();                                  /* SAVE > USER / PROJECT: EDIT renames the slot */
         return 1;
     }
+#if FELUCCA_UNLEASHED
+    if (b == B_EDIT && !ui.home && cur_page()->graph == GR_FILES) {
+        if (!fs1_ui_avail()) ui_message("NO /data FOLDER");
+        else if (fs1_ui_cur() >= fs1_ui_count()) ui_message("PICK A FILE");
+        else if (transport_busy()) ui_message("STOP TO EDIT");
+        else confirm_open(CF_ERASE_FILE, fs1_ui_cur());
+        return 1;
+    }
+#endif
     for (f = FAM_HOME + 1u; f < FAM_COUNT; f++)        /* (GLO SEQ SAVE ..: HOME is ui_input's, home_tap) */
         if (FAM_BTN[f] == b && b != B_HOME) {
             open_family(f);
@@ -1570,7 +1743,7 @@ static void midi_take(void)
  * roll, a grid hit waiting for its key's release, a dialog */
 static int mf_busy(void)
 {
-    return lock_held() || (ui.entry_open && (fm1_in.notes & ~kb_layer)) || ui.plk_rm || ui.confirm;
+    return lock_held() || (ui.entry_open && (fm1_in.notes & ~kb_layer)) || sm_any(ui.plk_rm) || ui.confirm;
 }
 static int midi_follow(void)
 {
@@ -1643,6 +1816,8 @@ static void ui_input(void)
     scope_mix = (ui_prefs2 & (PREF_SCOPE_MIX >> 16)) != 0u;   /* (MENU > SCOPE: fx.c, audio.c) */
 #if FELUCCA_UNLEASHED
     ul_curve_pro = (ui_ul_prefs & UL_PREF_STOCK) == 0u;       /* (MENU > AUDIO > CURVE: curves_ul.h) */
+    fx_all_off = (ui_ul_prefs & UL_PREF_FX_OFF) != 0u;        /* (MENU > AUDIO > EFFECTS) */
+    ul_mknobs_off = (ui_ul_prefs & UL_PREF_MKNOBS_OFF) != 0u; /* (MENU > MIDI > MIDI KNOBS) */
 #endif
     rp_apply();                                         /* (MENU > CLICK, CLICK LEVEL, COUNT-IN: click.c, seq.c) */
     if (!ui.menu)
@@ -1689,6 +1864,18 @@ static void ui_input(void)
     if (lay)
         lkeys |= notes & ~fm1_in.notes;                 /* (tapped and let go already) */
     notes &= ~kb_layer;
+    if (ui.cl_on && !ui.home && cur_page()->graph == GR_CHORD) {
+        uint32_t i;
+        for (k = 0; k < 32u; k++)
+            if ((notes >> k) & 1u) {
+                uint8_t n = (uint8_t)kb_pitch(TSEL, k, song.octave);
+                for (i = 0; i < ui.cl_n && ui.cl_note[i] != n; i++)
+                    ;
+                if (i == ui.cl_n && ui.cl_n < 4u)
+                    ui.cl_note[ui.cl_n++] = n;
+                ui.force = 1;
+            }
+    }
     if (lay) {                                          /* a layer's button held: keys, knobs and buttons are combos */
         combo |= (pressed & ~ly_bit(ui.ly) &            /* (REC + PLAY: PLAY plays and REC let go soon is still */
                   ~(ui.ly == LAYER_REC ? 1u << panel.btn[B_PLAY] : 0u)) != 0u;   /* a tap, it arms: as before) */
@@ -1776,13 +1963,17 @@ static void ui_input(void)
             ui.confirm = 0;
             ui.force = 1;
             if (kind == CF_OVR_PROJ) {                  /* overwrite: the NAME screen writes it */
-                name_open(NK_PROJ_SAVE, ui.confirm_trk & 3u);
+                name_open(NK_PROJ_SAVE, ui.confirm_trk % PROJ_SLOTS);
             } else if (kind == CF_OVR_USER) {
                 name_open(NK_USER_SAVE, ui.confirm_trk);
             } else if (kind == CF_ERASE_USER) {
                 up_ui(1u, ui.confirm_trk);
             } else if (kind == CF_ERASE_PROJ) {
-                (void)project_erase(ui.confirm_trk & 3u);
+                (void)project_erase(ui.confirm_trk % PROJ_SLOTS);
+#if FELUCCA_UNLEASHED
+            } else if (kind == CF_ERASE_FILE) {
+                (void)fs1_ui_delete_cur();
+#endif
             } else if (kind == CF_LOAD_PAT) {
                 pat_load_ui(&trk[ui.confirm_trk % NTRK], pat_pick());
                 str_cpy(ui.msg2, "[SAVE] HOLD TO UNDO", sizeof ui.msg2);
@@ -1804,7 +1995,7 @@ static void ui_input(void)
             } else if (kind == CF_LEARN_CLEAR) {
                 ui_message(ml_clear_all() ? "LEARN CLEARED" : "NOTHING LEARNED");
             } else if (kind == CF_LOAD_PROJ) {
-                project_load(ui.confirm_trk & 3u);
+                project_load(ui.confirm_trk % PROJ_SLOTS);
             } else if (kind == CF_CLEAR_ALL) {
                 (void)project_new();
             } else if (kind == CF_CLEAN_SOUND) {
@@ -1886,6 +2077,7 @@ static void ui_input(void)
     if (act_cols() && (oct & 2u)) {                     /* action pages: OCT+ does the picked action, */
         act_do();
     } else if (act_cols() && (oct & 1u)) {              /* OCT- drops it, or (none picked) goes HOME */
+        ui.cl_on = 0;
         if (cur_page()->graph != GR_PATS && ui.act)
             ui.act = 0;
         else
@@ -1940,15 +2132,55 @@ static void ui_input(void)
             lock_ms = fm1_ms | 1u;
         }
     }
+    if (cc_hit) {
+        uint32_t h = cc_hit, c, tn = (h >> 12) - 1u, cid = h & 0xFFFu;
+        int shown = 0;
+        cc_hit = 0;
+        for (c = 0; c < 4u && !lay && tn < NTRK; c++) {
+            int hit;
+            if (ui.home) {
+                int16_t *vp;
+                (void)home_param(c, &vp);
+                hit = home_trk(c) == &trk[tn] && vp == &trk[tn].p[cid];
+            } else {
+                hit = tn == song.sel && (uint32_t)cur_page()->id[c] == cid;
+            }
+            if (hit) {
+                ui.hot_col = (uint8_t)c;
+                ui.hot_t = 40;
+                shown = 1;
+            }
+        }
+        if (!shown && !lay && tn < NTRK) {
+            const param_desc_t *d = param_desc_of(eng_idx(trk[tn].eng_req), cid);
+            if (d && d->label && d->label[0] != '-') {
+                char val[16], msg[24];
+                const char *u = 0;
+                uint32_t i = 0, j = 0;
+                param_format(d, trk[tn].p[cid], val, &u);
+                while (val[i] && i + 1u < sizeof msg) { msg[i] = val[i]; i++; }
+                if (u) while (u[j] && i + 1u < sizeof msg) { msg[i++] = u[j++]; }
+                msg[i] = 0;
+                ui_say(d->label, msg);
+            }
+        }
+    }
     for (k = 0; k < 4u && !kq; k++) {
         const page_t *pg = cur_page();
         int16_t *hv;
-        uint64_t held;
+        step_mask_t held;
         if ((s = panel_enc(EN_K1 + k)) == 0)
             continue;
+        if (env_mod()) {
+            knob_back(k);
+            ui.hot_col = (uint8_t)k;
+            ui.hot_t = 40;
+            continue;
+        }
         if (mom_down())                                 /* (LFO + a knob, MOMENTARY or not: LFO's release opens no page) */
             ui.pg_down &= (uint16_t)~(1u << panel.btn[B_LFO]);
-        if ((held = lock_held()) != 0u) {               /* a step held on STEP: KNOB k locks (parameter locks) */
+        held = lock_held_mask();
+        if (sm_any(held)) {                             /* a step held on STEP: KNOB k locks (parameter locks) */
             lock_turn(k, s, held);
             ui.hot_col = (uint8_t)k;
             ui.hot_t = 40;
@@ -1969,6 +2201,8 @@ static void ui_input(void)
             || pg->graph == GR_CEXT || pg->graph == GR_CAP
             || pg->graph == GR_PARTS || pg->graph == GR_PARTS2
             || (pg->graph == GR_INS && pg->id[0] == P_IMIX && k == 3u)
+            || pg->graph == GR_INS2 || (pg->graph == GR_INS2M && k == 0u)
+            || pg->graph == GR_MORPH
 #endif
             ) {   /* (not an empty
                                                                                                           * column) */
@@ -1984,6 +2218,7 @@ static void ui_input(void)
                 continue;
             }
 #endif
+            orig_note(vp, home_trk(k));
             *vp = (int16_t)param_turn(d, *vp, accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
             motion_capture(home_trk(k), (uint32_t)(vp - home_trk(k)->p), *vp);   /* (LEVELS: that track's, as MIXER) */
             ml_knob(home_trk(k), (uint32_t)(vp - home_trk(k)->p));

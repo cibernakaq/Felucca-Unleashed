@@ -50,8 +50,8 @@ static const float FUMI_YO_BLK[101] = {
     0.99920204f, 0.99924841f, 0.99929208f, 0.99933322f, 0.99937197f,
 };
 
-/* Mirror of seq.c SCALE_MASK[19] (incl. IN / YO / MINYO) for Scale bend target calculation */
-static const uint16_t FUMI_SCALE_MASK[19] = {
+/* Mirror of seq.c SCALE_MASK[23] (incl. IN/YO/MINYO + HIRA/IWATO/KUMOI/RYUKYU) for Scale bend target calculation */
+static const uint16_t FUMI_SCALE_MASK[23] = {
     0xFFF,
     (1 << 0) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 7) | (1 << 9) | (1 << 11),
     (1 << 0) | (1 << 2) | (1 << 3) | (1 << 5) | (1 << 7) | (1 << 8) | (1 << 10),
@@ -71,6 +71,10 @@ static const uint16_t FUMI_SCALE_MASK[19] = {
     (1 << 0) | (1 << 1) | (1 << 5) | (1 << 7) | (1 << 8),   /* IN */
     (1 << 0) | (1 << 2) | (1 << 5) | (1 << 7) | (1 << 9),   /* YO */
     (1 << 0) | (1 << 3) | (1 << 5) | (1 << 7) | (1 << 10),  /* MINYO */
+    (1 << 0) | (1 << 2) | (1 << 3) | (1 << 7) | (1 << 8),   /* HIRA */
+    (1 << 0) | (1 << 1) | (1 << 5) | (1 << 6) | (1 << 10),  /* IWATO */
+    (1 << 0) | (1 << 2) | (1 << 3) | (1 << 7) | (1 << 9),   /* KUMOI */
+    (1 << 0) | (1 << 4) | (1 << 5) | (1 << 7) | (1 << 11),  /* RYUKYU */
 };
 
 /* Parameter normalization helpers (0-initialized ul_ext = stock/default values) */
@@ -156,7 +160,7 @@ static inline float fumi_frand(void)
 static inline float fumi_scale_up_cents(const track_t *t, uint8_t note)
 {
     int32_t scl = t->p[P_SCALE];
-    uint16_t mask = FUMI_SCALE_MASK[scl < 0 ? 0 : scl >= 19 ? 0 : scl];
+    uint16_t mask = FUMI_SCALE_MASK[scl < 0 ? 0 : scl >= 23 ? 0 : scl];
     int32_t r = (int32_t)t->p[P_ROOT];
     int32_t s;
     if (mask == 0xFFF)

@@ -573,6 +573,7 @@ static int16_t panel_mknob[7];               /* CC16..19 -> KNOB 1..4 delta accu
 #include "unleashed/parts_ul.c"
 #include "unleashed/fumi_suite.c"
 #include "unleashed/skiff_state.h"
+#include "unleashed/tessera/ts_state.h"
 #endif
 
 /* SWING of a track's step clock: the track's own plus the global one, at most 100 (#31). The sequencer

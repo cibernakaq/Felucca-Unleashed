@@ -2770,6 +2770,18 @@ static void draw_graph(void)
         case GR_SK_FOL:
         case GR_SK_SONG:
         case GR_SK_OPS:
+        case GR_TS_GEN:
+        case GR_TS_GEN2:
+        case GR_TS_SEVO:
+        case GR_TS_TWK1:
+        case GR_TS_TWK2:
+        case GR_TS_CORDS:
+        case GR_TS_ORG:
+        case GR_TS_PIECE:
+        case GR_TS_LONG:
+        case GR_TS_MAKE:
+        case GR_TS_LAND:
+        case GR_TS_SCL:
             graph_duell(pg->graph, c);
             break;
 #endif

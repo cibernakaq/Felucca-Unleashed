@@ -754,7 +754,7 @@ enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANG
        IT_JUNO, IT_EQ3, IT_WIDE, IT_COMP,
        IT_HRTH, IT_FLUX, IT_COMB, IT_SCRM, IT_NTCH, IT_APAN,
        IT_WARPS, IT_FREQS,
-       IT_PITCH, IT_PIT2, IT_PHAS6, IT_DELAY, IT_LOCMP, IT_VINYL, IT_N };
+       IT_PITCH, IT_PIT2, IT_PHAS6, IT_DELAY, IT_LOCMP, IT_VINYL, IT_TWIDTH, IT_TDRIVE, IT_N };
 #else
 enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANGER, IT_CHORUS, IT_N };
 #endif
@@ -1140,6 +1140,9 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
 
 /* one synth part into the dry mix and the sends of sm (mx[0]; mx[1] on the second core); a part with no voice sounding costs
  * the LFO tick and a cleared buffer only (after the DIST tail has run out) */
+#if FELUCCA_UNLEASHED
+#include "unleashed/tessera/ts_cords.c"
+#endif
 static void mix_part_(track_t *t, uint32_t n SM_DECL);
 static void mix_part(track_t *t, uint32_t n SM_DECL)
 {
@@ -1178,6 +1181,7 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
 #if FELUCCA_UNLEASHED
     duell_macro_begin(t);
     sk_throw_begin(t);
+    ts_cord_block_begin(t, (uint32_t)(t - trk) % NTRK);
     {
         uint32_t ti = (uint32_t)(t - trk) % NPART;
         sk_dpan_on[ti] = 0u;
@@ -1218,6 +1222,7 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
             crv_tf_rest((uint32_t)(t - trk) % NTRK);
         sk_throw_end(t);
         duell_macro_end(t);
+        ts_cord_block_end(t, (uint32_t)(t - trk) % NTRK);
 #endif
         if (MOD(t).on)
             mod_end(t);
@@ -1260,6 +1265,10 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
             int8_t tr = ul_ext.duell[ti].trim_off;
             if (tr)
                 lvl = (lvl * duell_trim_q12(tr)) >> 12;
+            if (ts_rt.play_shut[ti])
+                lvl = 0;
+            else if (ts_rt.ent_fade_q12[ti] < 4096)
+                lvl = (lvl * ts_rt.ent_fade_q12[ti]) >> 12;
             if (ul_ext.parts_duel) {
                 uint32_t on = parts_on_mask(), rk = 0, j;
                 if (parts_pop4(on) >= 2u && ((on >> ti) & 1u)) {
@@ -1345,6 +1354,7 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
 #if FELUCCA_UNLEASHED
     sk_throw_end(t);
     duell_macro_end(t);
+    ts_cord_block_end(t, (uint32_t)(t - trk) % NTRK);
 #endif
     if (MOD(t).on)
         mod_end(t);                                     /* the stored values back */
@@ -1455,6 +1465,8 @@ static void mix_block(int32_t *out, uint32_t n)
     qgp_block(n);
     ul_duck_block(n);
     sk_throw_tick(n);
+    ts_cord_tick(n);
+    ts_longform_tick(n);
 #endif
     perf = perf_begin(n);                               /* the FX hold layer at work (perform.c) */
 #if FELUCCA_CPU2

@@ -22,10 +22,11 @@ static void duell_fmt_signed(char *val, int32_t v)
 
 #include "fumi_ui.c"
 #include "skiff_ui.c"
+#include "tessera/ts_ui.c"
 
 static int duell_ui_page(uint32_t g)
 {
-    return (g >= GR_SUB && g <= GR_MAC2) || fumi_ui_page(g) || skiff_ui_page(g);
+    return (g >= GR_SUB && g <= GR_MAC2) || fumi_ui_page(g) || skiff_ui_page(g) || ts_ui_page(g);
 }
 
 static int duell_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const char **unit, int32_t *ratio)
@@ -34,6 +35,8 @@ static int duell_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, con
         return fumi_ui_card(g, c, lb, val, unit, ratio);
     if (skiff_ui_page(g))
         return skiff_ui_card(g, c, lb, val, unit, ratio);
+    if (ts_ui_page(g))
+        return ts_ui_card(g, c, lb, val, unit, ratio);
     uint32_t ti = song.sel % NTRK;
     const ul_duell_trk_t *d = &ul_ext.duell[ti];
     *lb = "";
@@ -242,6 +245,10 @@ static void duell_ui_knob(uint32_t g, uint32_t c, int32_t s)
         skiff_ui_knob(g, c, s);
         return;
     }
+    if (ts_ui_page(g)) {
+        ts_ui_knob(g, c, s);
+        return;
+    }
     uint32_t ti = song.sel % NTRK;
     ul_duell_trk_t *d = &ul_ext.duell[ti];
     if (!s)
@@ -373,6 +380,10 @@ static void graph_duell(uint32_t g, uint32_t c)
     }
     if (skiff_ui_page(g)) {
         skiff_ui_graph(g, (uint16_t)c);
+        return;
+    }
+    if (ts_ui_page(g)) {
+        ts_ui_graph(g, c);
         return;
     }
     uint32_t ti = song.sel % NTRK;

@@ -783,6 +783,182 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b((uint32_t)(T_TRK(3) & 127u));
         return 1;
     }
+    if (op == 40u) { /* Tessera Generator: [40, trk, act(0=info,1=set_mode,2=set_seed,3=set_p), v0, v1, v2] */
+        uint32_t ti = (n >= 2u ? a[1] : 0u) % NTRK, act = n >= 3u ? a[2] : 0u;
+        ts_trk_cfg_t *tc = &ts_cfg.trk[ti];
+        ts_ensure_defaults();
+        if (act == 1u && n >= 4u) { tc->mode = (uint8_t)(a[3] % TS_ENG_COUNT); ts_reset_track_seed(ti); ui.force = 1; }
+        else if (act == 2u && n >= 5u) { uint32_t s = ((uint32_t)a[3] & 127u) | (((uint32_t)a[4] & 127u) << 7); tc->seed = (uint16_t)(s ? s : 1u); ts_reset_track_seed(ti); ui.force = 1; }
+        else if (act == 3u && n >= 5u) {
+            uint32_t f = a[3], v = a[4];
+            if (f == 0u) tc->tur_len = (uint8_t)clamp(v, 1, 16);
+            else if (f == 1u) tc->tur_prob = (uint8_t)clamp(v, 0, 100);
+            else if (f == 2u) tc->euc_steps = (uint8_t)clamp(v, 1, 32);
+            else if (f == 3u) tc->euc_pulses = (uint8_t)clamp(v, 0, 32);
+            else if (f == 4u) tc->euc_rot = (uint8_t)clamp(v, 0, 31);
+            else if (f == 5u) tc->mkv_leap = (uint8_t)clamp(v, 1, 7);
+            else if (f == 6u) tc->mkv_dens = (uint8_t)clamp(v, 0, 100);
+            else if (f == 7u) tc->mrp_pos = (uint8_t)clamp(v, 0, 100);
+            else if (f == 8u) tc->grd_x = (uint8_t)clamp(v * 2u, 0, 255);
+            else if (f == 9u) tc->grd_y = (uint8_t)clamp(v * 2u, 0, 255);
+            else if (f == 10u) tc->grd_dens = (uint8_t)clamp(v, 0, 100);
+            else if (f == 11u) tc->grd_toms = (uint8_t)clamp(v, 0, 100);
+            else if (f == 12u) tc->bnc_balls = (uint8_t)clamp(v, 1, 5);
+            else if (f == 13u) tc->ch_breath = (uint8_t)clamp(v, 0, 8);
+            else if (f == 14u) tc->an_mode = (uint8_t)(v & 7u);
+            else if (f == 15u) tc->an_vary = (uint8_t)clamp(v, 0, 100);
+            ui.force = 1;
+        }
+        ed_b(40u); ed_b(ti); ed_b(tc->mode); ed_b(tc->seed & 127u); ed_b((tc->seed >> 7) & 127u);
+        ed_b(tc->euc_steps & 127u); ed_b(tc->euc_pulses & 127u); ed_b(tc->tur_prob & 127u); ed_b(ts_run[ti].last_note & 127u);
+        return 1;
+    }
+    if (op == 41u) { /* Tessera Print/Freeze to 512 Steps: [41, trk, bars] */
+        uint32_t ti = (n >= 2u ? a[1] : 0u) % NTRK, bars = n >= 3u ? clamp(a[2], 1, 32) : 4u;
+        uint32_t wr = ts_print_to_steps(ti, bars);
+        ui.force = 1;
+        ed_b(41u); ed_b(ti); ed_b(bars & 127u); ed_b(wr & 127u); ed_b((wr >> 7) & 127u);
+        return 1;
+    }
+    if (op == 42u) { /* Tessera Step Evolve/Acc/Tweak/Dir: [42, trk, act(0=info,1=se,2=acc,3=tweak,4=dir_nl), v0, v1, v2] */
+        uint32_t ti = (n >= 2u ? a[1] : 0u) % NTRK, act = n >= 3u ? a[2] : 0u;
+        ts_trk_cfg_t *tc = &ts_cfg.trk[ti];
+        if (act == 1u && n >= 6u) { tc->se_how = a[3] % TS_SEVO_N; tc->se_amount = (uint8_t)clamp(a[4], 0, 100); tc->se_lock = (uint8_t)clamp(a[5], 0, 100); }
+        else if (act == 2u && n >= 7u) {
+            uint32_t st = ((uint32_t)a[3] & 127u) | (((uint32_t)a[4] & 3u) << 7);
+            if (st < NSTEP) ts_step_acc[ti][st] = (int8_t)((int32_t)clamp(a[5], 0, 24) - 12);
+            tc->acc_lim = (uint8_t)clamp(a[6], 1, 14);
+        } else if (act == 3u && n >= 7u) {
+            tc->tw_shift = (int8_t)((int32_t)clamp(a[3], 0, 48) - 24);
+            tc->tw_drop  = (uint8_t)clamp(a[4], 0, 100);
+            tc->tw_logic = a[5] % TS_LOG_N;
+            tc->tw_logic_src = (uint8_t)clamp(a[6], 0, NTRK);
+        } else if (act == 4u && n >= 6u) {
+            tc->seq_dir = a[3] % TS_DIR_N;
+            tc->nl_mode = a[4] % TS_NL_N;
+            tc->sd_gravity = (uint8_t)clamp(a[5], 0, 100);
+        }
+        ed_b(42u); ed_b(ti); ed_b(tc->seq_dir); ed_b(tc->se_how); ed_b(tc->se_amount & 127u);
+        ed_b(tc->acc_lim & 127u); ed_b((uint32_t)(tc->tw_shift + 24) & 127u); ed_b(tc->tw_logic);
+        return 1;
+    }
+    if (op == 43u) { /* Tessera Modular Cord: [43, idx, act(0=info,1=set), on, src, src_trk, dst, dst_trk, kind, amt+100(hi/lo), off+100] */
+        uint32_t ci = (n >= 2u ? a[1] : 0u) % TS_CORD_LIVE, act = n >= 3u ? a[2] : 0u;
+        ts_cord_t *cd = &ts_cfg.cords[ci];
+        if (act == 1u && n >= 11u) {
+            cd->on = a[3] != 0u;
+            cd->src = a[4] % TS_CS_N;
+            cd->src_trk = a[5] % NTRK;
+            cd->dst = a[6] % TS_CD_N;
+            cd->dst_trk = a[7] % NTRK;
+            cd->kind = a[8] % TS_CK_N;
+            cd->amt = (int8_t)((int32_t)a[9] - 64);
+            cd->off = (int8_t)((int32_t)a[10] - 64);
+            if (n >= 12u) cd->scale_mode = a[11] != 0u;
+            ui.force = 1;
+        }
+        ed_b(43u); ed_b(ci); ed_b(cd->on); ed_b(cd->src); ed_b(cd->src_trk); ed_b(cd->dst); ed_b(cd->dst_trk);
+        ed_b(cd->kind); ed_b((uint32_t)(cd->amt + 64) & 127u); ed_b((uint32_t)(ts_rt.cord_out[ci] / 258 + 128) & 127u);
+        return 1;
+    }
+    if (op == 44u) { /* Tessera Organic + Bus: [44, trk, act(0=info,1=set), spd, rate, bus0_m, bus0_lag, bus1_m, bus1_lag] */
+        uint32_t ti = (n >= 2u ? a[1] : 0u) % NTRK, act = n >= 3u ? a[2] : 0u;
+        if (act == 1u && n >= 9u) {
+            ts_cfg.trk[ti].org_speed = (uint8_t)clamp(a[3], 1, 100);
+            ts_cfg.trk[ti].org_rate  = (uint8_t)clamp(a[4], 1, 100);
+            ts_cfg.bus[0].mode = a[5] % TS_BUS_N; ts_cfg.bus[0].lag = (uint8_t)clamp(a[6], 0, 12);
+            ts_cfg.bus[1].mode = a[7] % TS_BUS_N; ts_cfg.bus[1].lag = (uint8_t)clamp(a[8], 0, 12);
+        }
+        ed_b(44u); ed_b(ti);
+        ed_b((uint32_t)(ts_organic_out(ti, 0u) / 516 + 64) & 127u);
+        ed_b((uint32_t)(ts_organic_out(ti, 3u) / 516 + 64) & 127u);
+        ed_b((uint32_t)(ts_rt.bus_val[0] / 516 + 64) & 127u);
+        ed_b((uint32_t)(ts_rt.bus_val[1] / 516 + 64) & 127u);
+        return 1;
+    }
+    if (op == 45u) { /* Tessera Long-Form (CHAIN/ENTRIES/ENERGY): [45, act, ch_form, phrase, wander, ent_amt, style, en_arc, en_rests] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        if (act == 1u && n >= 9u) {
+            ts_cfg.lf.ch_form   = a[2] % TS_FORM_N;
+            ts_cfg.lf.ch_phrase = a[3] % 3u;
+            ts_cfg.lf.ch_wander = (uint8_t)clamp(a[4], 0, 100);
+            ts_cfg.lf.ent_amt   = (uint8_t)clamp(a[5], 0, 100);
+            ts_cfg.lf.ent_style = a[6] ? 1u : 0u;
+            ts_cfg.lf.en_arc    = (uint8_t)clamp(a[7], 0, 100);
+            ts_cfg.lf.en_rests  = (uint8_t)clamp(a[8], 0, 100);
+        }
+        ed_b(45u); ed_b(ts_cfg.lf.ch_form); ed_b(ts_cfg.lf.ent_amt); ed_b(ts_cfg.lf.en_arc);
+        ed_b((uint32_t)(ts_rt.energy_q15 / 516 + 64) & 127u);
+        return 1;
+    }
+    if (op == 46u) { /* Tessera PIECE Planner: [46, act, len_idx, shape, peak, cnt, end] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        if (act == 1u && n >= 7u) {
+            ts_cfg.lf.pl_len_idx = (uint8_t)clamp(a[2], 0, 21);
+            ts_cfg.lf.pl_shape   = a[3] % TS_PL_N;
+            ts_cfg.lf.pl_peak    = (uint8_t)clamp(a[4], 10, 90);
+            ts_cfg.lf.pl_cnt     = (uint8_t)clamp(a[5], 2, 8);
+            ts_cfg.lf.pl_end     = a[6] % TS_END_N;
+        }
+        ed_b(46u); ed_b(ts_cfg.lf.pl_len_idx); ed_b(ts_cfg.lf.pl_shape); ed_b(ts_cfg.lf.pl_peak); ed_b(ts_cfg.lf.pl_end);
+        return 1;
+    }
+    if (op == 47u) { /* Tessera GENERATE: [47, act(0=info,1=go,2=swap), style, seed_lo, seed_hi, var] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        if (act == 1u) {
+            if (n >= 6u) {
+                ts_cfg.lf.gen_style = a[2] % 15u;
+                ts_cfg.lf.gen_seed  = (uint16_t)(((uint32_t)a[3] & 127u) | (((uint32_t)a[4] & 127u) << 7));
+                ts_cfg.lf.gen_var   = (uint8_t)clamp(a[5], 5, 100);
+            }
+            ts_generate_piece();
+            ui.force = 1;
+        } else if (act == 2u) {
+            ts_generate_swap();
+            ui.force = 1;
+        }
+        ed_b(47u); ed_b(ts_cfg.lf.gen_style); ed_b(ts_gen_bak.valid); ed_b(ts_cfg.trk[0].mode); ed_b(ts_cfg.trk[1].mode);
+        return 1;
+    }
+    if (op == 48u) { /* Tessera Microtonal Scales: [48, trk, act(0=info,1=set_scl,2=set_usr), scl, deg, c_lo, c_hi] */
+        uint32_t ti = (n >= 2u ? a[1] : 0u) % NTRK, act = n >= 3u ? a[2] : 0u;
+        if (act == 1u && n >= 4u) ts_cfg.trk[ti].micro_scl = (uint8_t)(a[3] % (TS_MICRO_COUNT + 2u));
+        else if (act == 2u && n >= 6u) {
+            uint32_t deg = a[4] % 12u;
+            int32_t c10 = ((int32_t)a[5] - 64) * 20;
+            ts_cfg.user_scale_c10[deg] = (int16_t)clamp(c10, -1000, 1000);
+        }
+        int32_t off0 = ts_micro_pitch_c10(ti, &trk[ti], 61u, 0);
+        ed_b(48u); ed_b(ti); ed_b(ts_cfg.trk[ti].micro_scl & 127u); ed_b(TS_MICRO_COUNT & 127u);
+        ed_b((uint32_t)(off0 / 10 + 64) & 127u);
+        return 1;
+    }
+    if (op == 49u) { /* Tessera DX7 VMEM User Bank: [49, act(0=info,1=fill_slot_test/syx,2=select), trk, slot, alg] */
+        uint32_t act = n >= 2u ? a[1] : 0u, ti = (n >= 3u ? a[2] : 0u) % NTRK, sl = (n >= 4u ? a[3] : 0u) & 31u;
+        if (act == 1u && n >= 5u) {
+            uint8_t vmem[128];
+            uint32_t opi;
+            memset(vmem, 0, sizeof vmem);
+            for (opi = 0; opi < 6u; opi++) {
+                uint8_t *o = &vmem[opi * 17u];
+                o[0] = o[1] = o[2] = o[3] = 99u; /* R1..R4 */
+                o[4] = o[5] = o[6] = 99u;        /* L1..L3 */
+                o[8] = 39u; o[12] = 56u;
+                o[14] = 95u;                     /* OL */
+                o[15] = 2u;                      /* FC=1 ratio mode */
+            }
+            vmem[102] = vmem[103] = vmem[104] = vmem[105] = 99u;
+            vmem[110u] = a[4] & 31u; /* ALG */
+            vmem[117u] = 24u;        /* Transpose = 0 st */
+            memcpy(ts_dx7_bank[sl], vmem, 128u);
+            ts_dx7_used |= 1u << sl;
+        } else if (act == 2u) {
+            ts_dx7_sel[ti] = (uint8_t)(sl + 1u);
+            fm6_load_dx7_user(ti, sl);
+        }
+        ed_b(49u); ed_b(ti); ed_b(ts_dx7_sel[ti]); ed_b(ts_dx7_used & 127u);
+        return 1;
+    }
 
     ed_b(op);
     ed_b(1u);

@@ -86,6 +86,8 @@ typedef struct {
     /* DUELL VINYL (#35) */
     uint32_t vn_rng, vn_ph;
     int32_t vn_lp, vn_hp, vn_dcx, vn_dcy, vn_clk, vn_dhp, vn_dep;
+    /* Tessera TWIDTH (#36) 4-biquad stereo all-pass decorrelator */
+    float tw_z1[4], tw_z2[4];
     uint8_t init;            /* nonzero once initialised for current type */
 } ins_ul_t;
 
@@ -772,6 +774,66 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
         }
         s->w = w; s->ph = cw; u->vn_ph = ph; u->vn_rng = rng; u->vn_dep = dep;
         u->vn_lp = lp; u->vn_hp = hp; u->vn_dcx = dcx; u->vn_dcy = dcy; u->vn_clk = clk; u->vn_dhp = dhp;
+        break;
+    }
+    case 36: { /* TWIDTH (Tessera FX_WIDTH): 4 cascaded L-only biquad all-passes (R stays dry) */
+        uint32_t inc = LFO_INC[clamp(a, 0, 127)] >> CTL_LOG2;
+        int32_t tri = (int32_t)pf_tri(u->ph) >> 8; /* -128..+127 */
+        int32_t sweep = (tri * pb) >> 7;
+        int32_t lvl = LEVEL_Q12[pc & 127], k;
+        float b0[4], b1[4], b2[4];
+        for (k = 0; k < 4; k++) {
+            int32_t hz = clamp(180 + k * 310 + sweep * (3 + (pb >> 3)), 60, 12000);
+            float w0 = 6.2831853f * (float)hz / 44100.0f;
+            float alpha = sinf(w0) / (2.0f * 0.65f);
+            float c0 = cosf(w0), norm = 1.0f / (1.0f + alpha);
+            b0[k] = (1.0f - alpha) * norm;
+            b1[k] = (-2.0f * c0) * norm;
+            b2[k] = (1.0f + alpha) * norm; /* a1 = b1, a2 = b0 for 2nd-order AP */
+        }
+        for (i = 0; i < n; i++) {
+            int32_t x = b[i], y_ap, d;
+            float yf = (float)x;
+            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+            for (k = 0; k < 4; k++) {
+                float yo = b0[k] * yf + u->tw_z1[k];
+                u->tw_z1[k] = b1[k] * (yf - yo) + u->tw_z2[k];
+                u->tw_z2[k] = b2[k] * yf - b0[k] * yo;
+                yf = yo;
+            }
+            y_ap = clamp((int32_t)yf, -65535, 65535);
+            d = mulq16(((y_ap - x) * lvl) >> 12, (uint32_t)s->w << 1);
+            b[i] = x + (d >> 1);
+            if (ti < NPART) {
+                int32_t sdv = d >> 1;
+                if (ins_ul_sd[ti]) ins_ul_side[ti][i] += sdv;
+                else ins_ul_side[ti][i] = sdv;
+            }
+        }
+        u->ph += n * inc;
+        if (ti < NPART) ins_ul_sd[ti] = 1;
+        break;
+    }
+    case 37: { /* TDRIVE (Tessera FX_DRIVE): tanh overdrive (1x..32x) + triangle wavefolder + auto makeup */
+        int32_t drv_q8 = 256 + ((a * a * 7936) / (127 * 127)); /* 1.0x .. 32.0x in Q8 */
+        int32_t fold_q15 = pb * 258;
+        int32_t mk_q12 = 4096 * 256 / (256 + ((drv_q8 - 256) >> 2));
+        int32_t lvl = LEVEL_Q12[pc & 127];
+        for (i = 0; i < n; i++) {
+            int32_t x = b[i], xg, ov, wf, m, y;
+            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+            xg = (int32_t)(((int64_t)x * drv_q8) >> 8);
+            ov = softclip(xg);
+            /* Triangle wavefolder across [-32767, +32767] */
+            wf = xg;
+            if (wf > 32767 || wf < -32767) {
+                int32_t p = (wf + 32768) & 131071;
+                wf = p < 65536 ? (p - 32768) : (98304 - p);
+            }
+            m = ov + mulq15(wf - ov, fold_q15);
+            y = clamp((((m * mk_q12) >> 12) * lvl) >> 12, -32767, 32767);
+            b[i] = ul_ins_mix(x, y, s->w);
+        }
         break;
     }
     default:

@@ -209,8 +209,24 @@ static int fm6_load_slot(uint32_t tr, uint32_t s)
     fm6_unpack(pk, v);
     fm6_set_patch(tr, v);
     fm6_slot[tr % NTRK] = (uint8_t)s;
+#if FELUCCA_UNLEASHED
+    ts_dx7_sel[tr % NTRK] = 0u;
+#endif
     return 0;
 }
+#if FELUCCA_UNLEASHED
+static int fm6_load_dx7_user(uint32_t tr, uint32_t slot)
+{
+    uint8_t v[FP_SIZE + 1u], pk[FM6_PACKED];
+    slot &= 31u;
+    if (!((ts_dx7_used >> slot) & 1u)) return 1;
+    memcpy(pk, ts_dx7_bank[slot], FM6_PACKED);
+    fm6_unpack(pk, v);
+    fm6_set_patch(tr, v);
+    ts_dx7_sel[tr % NTRK] = (uint8_t)(slot + 1u);
+    return 0;
+}
+#endif
 
 /* track tr's patch was just put in as its own (a project, a user preset, the editor, a conversion): an FM6 track's
  * SLOT shows the factory patch it equals unchanged (F n; the SLOT it had first), else OWN; nothing reloads over it

@@ -553,6 +553,10 @@ static void trk_note_on(track_t *t, uint32_t note, uint32_t vel)
         lfo2_retrig((uint32_t)(t - trk));
 #endif
     }
+#if FELUCCA_UNLEASHED
+    ts_land_push((uint32_t)(t - trk), (uint8_t)note, (uint8_t)vel);
+    ts_cord_hold_note((uint32_t)(t - trk));
+#endif
     if (mode == V_POLY) {
         voice_t *v = voice_alloc(t, note);
         t->nmono = 0;                                   /* no stale mono stack after a mode change */
@@ -971,7 +975,8 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
                 ;
 #if FELUCCA_UNLEASHED
         {
-            int32_t fc10 = fumi_voice_pitch_c10(ti % NTRK, i, t, v->note, e->oneshot);
+            int32_t fc10 = fumi_voice_pitch_c10(ti % NTRK, i, t, v->note, e->oneshot)
+                         + ts_micro_pitch_c10(ti % NTRK, t, v->note, e->oneshot);
             if (fc10 != 0) {
                 int32_t fp16 = fc10 >= 0 ? fc10 * 16 / 1000 : -((-fc10 * 16 + 999) / 1000);
                 int32_t ffine = (fc10 * 16 - fp16 * 1000) * 2367 / 160000;

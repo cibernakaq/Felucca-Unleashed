@@ -140,6 +140,11 @@ typedef struct {
 #endif
     uint32_t sum;
 } project_t;
+#if FELUCCA_UNLEASHED && !defined(PROJ_HOST)
+static ts_cfg_t proj_tess_buf __attribute__((section(".pool")));
+static int8_t   proj_tess_acc[NTRK][NSTEP] __attribute__((section(".pool")));
+static uint8_t  proj_tess_has;
+#endif
 /* Historical FUN5/6 types are frozen, independent of today's P_COUNT/step_t/NSTEP. */
 typedef struct { uint8_t note[4], n, time, flags, vel, hit, acc; } step10_t;
 typedef struct { int16_t p[69]; uint8_t engine, preset; step10_t step[PROJ_NSTEP_V10]; uint8_t lane[NLANE][5]; } proj_trk_v5_t;
@@ -820,6 +825,37 @@ static int proj_pack(project_store_t *out, const project_t *q)
             }
         }
     }
+#if !defined(PROJ_HOST)
+    {
+        const ts_cfg_t *tcfg = proj_tess_has ? &proj_tess_buf : &ts_cfg;
+        const int8_t (*tacc)[NSTEP] = proj_tess_has ? proj_tess_acc : ts_step_acc;
+        uint32_t acc_cnt = 0u, nz = 0u;
+        const uint8_t *raw = (const uint8_t *)tcfg;
+        for (i = 0; i < (uint32_t)sizeof(*tcfg); i++)
+            if (raw[i]) { nz = 1u; break; }
+        for (t = 0; t < NTRK; t++)
+            for (i = 0; i < NSTEP; i++)
+                if (tacc[t][i]) acc_cnt++;
+        if (nz || acc_cnt) {
+            uint32_t need = 8u + (uint32_t)sizeof(ts_cfg_t) + acc_cnt * 3u;
+            if (pos + need + 8u <= cap) {
+                static const uint8_t TESS_MAG[4] = {'T', 'E', 'S', 'S'};
+                uint16_t sz16 = (uint16_t)sizeof(ts_cfg_t), ac16 = (uint16_t)acc_cnt;
+                memcpy(b + pos, TESS_MAG, 4u); pos += 4u;
+                memcpy(b + pos, &sz16, 2u); pos += 2u;
+                memcpy(b + pos, &ac16, 2u); pos += 2u;
+                memcpy(b + pos, tcfg, sizeof(ts_cfg_t)); pos += (uint32_t)sizeof(ts_cfg_t);
+                for (t = 0; t < NTRK; t++)
+                    for (i = 0; i < NSTEP; i++)
+                        if (tacc[t][i]) {
+                            uint16_t idx16 = (uint16_t)((t << 10) | i);
+                            memcpy(b + pos, &idx16, 2u); pos += 2u;
+                            b[pos++] = (uint8_t)tacc[t][i];
+                        }
+            }
+        }
+    }
+#endif
 #endif
     pos = (pos + 3u) & ~3u;
     {
@@ -891,6 +927,11 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
     }
     {
         uint32_t rem = len - 4u - pos;
+#if FELUCCA_UNLEASHED && !defined(PROJ_HOST)
+        proj_tess_has = 0u;
+        memset(&proj_tess_buf, 0, sizeof proj_tess_buf);
+        memset(proj_tess_acc, 0, sizeof proj_tess_acc);
+#endif
         if (rem) {
             uint32_t cp = rem < (uint32_t)sizeof q->ext ? rem : (uint32_t)sizeof q->ext;
             memcpy(&q->ext, b + pos, cp);
@@ -898,7 +939,7 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
             if (rem >= (uint32_t)sizeof q->ext + 6u) {
                 uint32_t sp = pos + (uint32_t)sizeof q->ext;
                 uint32_t end = len - 4u;
-                if (b[sp] == 'S' && b[sp + 1] == 'K' && b[sp + 2] == 'I' && b[sp + 3] == 'F') {
+                if (sp + 6u <= end && b[sp] == 'S' && b[sp + 1] == 'K' && b[sp + 2] == 'I' && b[sp + 3] == 'F') {
                     uint16_t sk_flags = 0u;
                     sp += 4u;
                     memcpy(&sk_flags, b + sp, 2u); sp += 2u;
@@ -945,6 +986,27 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
                         }
                     }
                 }
+#if !defined(PROJ_HOST)
+                if (sp + 8u <= end && b[sp] == 'T' && b[sp + 1] == 'E' && b[sp + 2] == 'S' && b[sp + 3] == 'S') {
+                    uint16_t sz16 = 0u, ac16 = 0u, k;
+                    sp += 4u;
+                    memcpy(&sz16, b + sp, 2u); sp += 2u;
+                    memcpy(&ac16, b + sp, 2u); sp += 2u;
+                    if (sp + sz16 <= end) {
+                        uint32_t tcp = sz16 < (uint32_t)sizeof(ts_cfg_t) ? sz16 : (uint32_t)sizeof(ts_cfg_t);
+                        memcpy(&proj_tess_buf, b + sp, tcp);
+                        sp += sz16;
+                        for (k = 0; k < ac16 && sp + 3u <= end; k++) {
+                            uint16_t idx16 = 0u;
+                            memcpy(&idx16, b + sp, 2u); sp += 2u;
+                            int8_t av = (int8_t)b[sp++];
+                            uint32_t ti = idx16 >> 10, si = idx16 & 1023u;
+                            if (ti < NTRK && si < NSTEP) proj_tess_acc[ti][si] = av;
+                        }
+                        proj_tess_has = 1u;
+                    }
+                }
+#endif
             }
 #endif
         }
@@ -1224,6 +1286,9 @@ static void project_capture(project_t *p)
 {
     uint32_t i;
     uint32_t f = motion_guard();
+#if FELUCCA_UNLEASHED && !defined(PROJ_HOST)
+    proj_tess_has = 0u;
+#endif
     memset(p, 0, sizeof *p);
     p->magic = PROJ_MAGIC;
     p->size = sizeof *p;
@@ -1488,6 +1553,20 @@ static int project_restore_runtime(const project_t *input)
     }
     sk_thr_held = 0u;
     for (i = 0; i < SK_STRUM_Q; i++) sk_strum_q[i].active = 0u;
+#if !defined(PROJ_HOST)
+    if (proj_tess_has) {
+        memcpy(&ts_cfg, &proj_tess_buf, sizeof ts_cfg);
+        memcpy(ts_step_acc, proj_tess_acc, sizeof ts_step_acc);
+        proj_tess_has = 0u;
+    } else {
+        memset(&ts_cfg, 0, sizeof ts_cfg);
+        memset(ts_step_acc, 0, sizeof ts_step_acc);
+    }
+    memset(ts_acc_cur, 0, sizeof ts_acc_cur);
+    ts_rt.inited = 0u;
+    ts_ensure_defaults();
+    for (k = 0; k < NTRK; k++) ts_dx7_sel[k] = 0u;
+#endif
 #endif
     midi_route = MIDI_ROUTE_AGAIN;                      /* (events_block: what the channels no longer hear let go) */
     for (k = 0; k < NTRK; k++) {
@@ -1570,6 +1649,9 @@ static int project_new(void)
             q->t[i].step[k].time = ST_REST;
     }
     proj_fm6_init(q);                                   /* (and the sum) */
+#if FELUCCA_UNLEASHED && !defined(PROJ_HOST)
+    proj_tess_has = 0u;
+#endif
     if (project_restore_runtime(q))
         return 1;
     ui_message("ALL CLEARED");

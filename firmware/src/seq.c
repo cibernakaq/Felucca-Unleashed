@@ -34,6 +34,10 @@ static const uint16_t SCALE_MASK[] = {
     (1 << 0) | (1 << 1) | (1 << 5) | (1 << 7) | (1 << 8),                          /* IN (陰: mi fa la ti do) */
     (1 << 0) | (1 << 2) | (1 << 5) | (1 << 7) | (1 << 9),                          /* YO (陽: mi fa# la ti do#) */
     (1 << 0) | (1 << 3) | (1 << 5) | (1 << 7) | (1 << 10),                         /* MINYO (民謡: mi sol la ti re) */
+    (1 << 0) | (1 << 2) | (1 << 3) | (1 << 7) | (1 << 8),                          /* HIRA (平調子: C D Eb G Ab) */
+    (1 << 0) | (1 << 1) | (1 << 5) | (1 << 6) | (1 << 10),                         /* IWATO (岩戸: C Db F Gb Bb) */
+    (1 << 0) | (1 << 2) | (1 << 3) | (1 << 7) | (1 << 9),                          /* KUMOI (雲井: C D Eb G A) */
+    (1 << 0) | (1 << 4) | (1 << 5) | (1 << 7) | (1 << 11),                         /* RYUKYU (琉球: C E F G B) */
 #endif
 };
 
@@ -791,6 +795,7 @@ static void input_on(track_t *t, uint32_t note, uint32_t vel)
     cap_record_event(trk_index(t), note, vel);
     sk_take_record_ev(trk_index(t), note, vel, 1u);
     cext_note(trk_index(t), note, 1);
+    ts_note_in(trk_index(t), (uint8_t)note, (uint8_t)vel);
 #endif
     if (cin_left)
         cin_keep(t, note, vel);
@@ -1209,6 +1214,8 @@ static void seq_start(void)
     perf_start();                                  /* perform.c: its 1/16 grid too */
 #if FELUCCA_UNLEASHED
     cap_on_start();
+    for (i = 0; i < NTRK; i++) ts_reset_track_seed(i);
+    ts_longform_play();
 #endif
 }
 
@@ -1315,7 +1322,7 @@ static __attribute__((noinline)) int seq_cond_miss(const track_t *t, const step_
 {
     uint32_t c = step_cond(s), loop;
     if (c >= COND_FILL)
-        return (c == COND_FILL) != (seq_fill != 0u);
+        return (c == COND_FILL) != ((seq_fill | ts_rt.cord_fill) != 0u);
     if (!c)
         return 0;
     loop = t->cond_loop + (idx < t->seq_idx);       /* (an early play of step 1: the next loop's) */
@@ -1617,7 +1624,36 @@ static __attribute__((noinline)) void seq_play(track_t *t, uint32_t idx, uint32_
     const step_t *s = &seq_steps(t)[idx];
     const motion_store_t *m = chain_motion(t);
     uint32_t skip = SEQ_ROLLED, i, k;
-    if (seq_miss(t, s, idx))
+#if FELUCCA_UNLEASHED
+    uint32_t ti = trk_index(t);
+    step_t ts_tmp;
+    if (ts_cfg.trk[ti].mode != TS_ENG_OFF && !chain.running) {
+        ts_gen_step(t, ti, idx, &ts_tmp);
+        ts_step_post_process(t, ti, idx, &ts_tmp);
+        s = &ts_tmp;
+        uint8_t ev_vel = step_vel(s) ? step_vel(s) : 96u;
+        if (!ts_energy_allow_hit(ti, ts_cfg.trk[ti].mode == TS_ENG_CHORD, &ev_vel))
+            skip = SEQ_MISS;
+        else if (s->time == ST_NOTE)
+            step_set_vel(&ts_tmp, ev_vel);
+    } else if (ts_step_acc[ti][idx % NSTEP] || ts_cfg.trk[ti].se_amount || ts_cfg.trk[ti].tw_drop ||
+               ts_cfg.trk[ti].tw_shift || ts_cfg.trk[ti].tw_fol || ts_cfg.trk[ti].tw_logic) {
+        ts_tmp = *s;
+        ts_step_post_process(t, ti, idx, &ts_tmp);
+        s = &ts_tmp;
+    }
+    if (ts_rt.play_shut[ti] || (ts_rt.ent_mute[ti] && ts_cfg.lf.ent_style == TS_STYLE_CUT))
+        skip = SEQ_MISS;
+    if (skip != SEQ_MISS && (ts_rt.cord_shift[ti] || ts_rt.cord_velo[ti]) && s->time == ST_NOTE) {
+        if (s != &ts_tmp) ts_tmp = *s;
+        for (i = 0; i < ts_tmp.n && i < 4u; i++)
+            ts_tmp.note[i] = (uint8_t)clamp((int32_t)ts_tmp.note[i] + ts_rt.cord_shift[ti], 1, 127);
+        int32_t cv = (int32_t)(step_vel(&ts_tmp) ? step_vel(&ts_tmp) : 96u) + ts_rt.cord_velo[ti];
+        step_set_vel(&ts_tmp, (uint8_t)clamp(cv, 1, 127));
+        s = &ts_tmp;
+    }
+#endif
+    if (skip != SEQ_MISS && seq_miss(t, s, idx))
         skip = SEQ_MISS;
     if (m)
         motion_step(t, idx, m, skip == SEQ_ROLLED);
@@ -1743,6 +1779,8 @@ static void seq_tick(track_t *t, uint32_t n)
     if (song.g[G_CLOCK])
         n = midi_grid_advance(&midi_seq_grid[trk_index(t)], n, (uint32_t)t->p[P_SDIV]);
 #if FELUCCA_UNLEASHED
+    if (!song.g[G_CLOCK] && ts_rt.cord_tempo_q12 != 4096)
+        n = (n * (uint32_t)ts_rt.cord_tempo_q12) >> 12;
     if (qgp.half_on)
         n >>= 1;
     if (t->seq_n && !t->seq_hold) {
@@ -1768,6 +1806,16 @@ static void seq_tick(track_t *t, uint32_t n)
     period = div_samples((uint32_t)t->p[P_SDIV]);
     len = (uint32_t)t->p[P_SLEN];
     len = len ? len : 1u;
+#if FELUCCA_UNLEASHED
+    if (ts_rt.clk_pending[ti]) {
+        ts_rt.clk_pending[ti]--;
+        t->seq_idx = (uint16_t)(ts_cfg.trk[ti].seq_dir ? ts_seq_next_idx(ti, t->seq_idx % len, len)
+                                                        : sk_seq_after(ul_ext.sk[ti].dir, t->seq_idx % len, &sk_seq_rev[ti], len));
+        seq_enter(t, 0u, len);
+        seq_play(t, t->seq_idx, period);
+        return;
+    }
+#endif
     t->seq_pos += n;
     for (;;) {
         uint32_t cur_len = step_samples(t, period, t->seq_idx);
@@ -1778,7 +1826,8 @@ static void seq_tick(track_t *t, uint32_t n)
         top = t->seq_pos >= 0x7FFFFFFFu;            /* (PLAY, a SONG section: its first step) */
         t->seq_pos = top ? (chain.running ? chain.carry : 0u) : t->seq_pos - cur_len;
 #if FELUCCA_UNLEASHED
-        t->seq_idx = (uint16_t)sk_seq_after(ul_ext.sk[ti].dir, t->seq_idx % len, &sk_seq_rev[ti], len);
+        t->seq_idx = (uint16_t)(ts_cfg.trk[ti].seq_dir ? ts_seq_next_idx(ti, t->seq_idx % len, len)
+                                                        : sk_seq_after(ul_ext.sk[ti].dir, t->seq_idx % len, &sk_seq_rev[ti], len));
         seq_enter(t, top, len);
         if (t->p[P_SQNT] && sk_nd_fired[ti] == 0xFFFFu)
             seq_play_on(t, period);
@@ -2086,6 +2135,12 @@ static void events_block(uint32_t n)
         beat_pos -= beat_samples();
         beat_pos = beat_pos < beat_samples() ? beat_pos : 0u;
         beat_n = (beat_n + 1u) & 3u;
+#if FELUCCA_UNLEASHED
+        if (beat_n == 0u && song.playing) {
+            static uint32_t ts_bar_cnt;
+            ts_longform_bar(++ts_bar_cnt);
+        }
+#endif
     }
     if (song.playing)
         song.tick++;
@@ -2093,4 +2148,6 @@ static void events_block(uint32_t n)
 
 #if FELUCCA_UNLEASHED
 #include "unleashed/gen/seq_gen.c"
+#include "unleashed/tessera/ts_gen.c"
+#include "unleashed/tessera/ts_longform.c"
 #endif

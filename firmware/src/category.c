@@ -63,13 +63,14 @@ static const char *const PRESET_CAT[] = {
 #endif
     "FFFF",                      /* 11 NOISE: WIND, RAIN, ARCADE, METAL */
 #if FELUCCA_UNLEASHED
-    "KUBLPUKU"                   /* 12 FM6: 8 stock + 80 pack + 21 FuMi-1 Japanese voices (109 total) */
+    "KUBLPUKU"                   /* 12 FM6: 8 stock + 80 pack + 21 FuMi-1 + 9 ZEN-1 (118 total) */
     "KKKKKKKKKKKKKKKK"
     "BBBBBBBBBBBBBBBB"
     "UUUUUUUUUUUUUUDU"
     "PPPPPLLLLLLLFFFF"
     "KBULULLKUPPLLBKK"
-    "UUUUUUUUUULLLLLLPPDDD",
+    "UUUUUUUUUULLLLLLPPDDD"
+    "PPPFUUUUU",
 #else
     "KUBLPUKU",                  /* 12 FM6: TINE EP, BELL, FM BASS, BRASS, PAD, MARIMBA, ORGAN, PLUCK */
 #endif

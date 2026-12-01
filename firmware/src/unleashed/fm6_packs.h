@@ -13,9 +13,10 @@
 #include "eng_fm6_pk_pads.h"
 #include "eng_fm6_pk_80s.h"
 #include "eng_fm6_pk_fumi.h"
+#include "tessera/eng_fm6_pk_zen.h"
 
 #define FM6_PACK0 (FM6_OWN + FM6_NBANK + 1u)   /* 41 */
-#define FM6_NPACK (80u + FM6_FUMI_N)            /* 5 packs x 16 voices + 21 FuMi-1 Japanese/shigin = 101 (slots 41..141) */
+#define FM6_NPACK (80u + FM6_FUMI_N + FM6_ZEN_N) /* 5 packs x 16 + 21 FuMi-1 + 9 ZEN-1 = 110 (slots 41..150) */
 
 typedef struct {
     const uint8_t *z;
@@ -37,11 +38,15 @@ static inline int32_t fm6_pack_slot(int32_t s)
     return s >= (int32_t)FM6_PACK0 && s < (int32_t)(FM6_PACK0 + FM6_NPACK) ? s - (int32_t)FM6_PACK0 : -1;
 }
 
-/* Decompress pack voice k (0..100) into 128-byte DX7 VMEM record pk (118 synth bytes + 10-byte name) */
+/* Decompress pack voice k (0..109) into 128-byte DX7 VMEM record pk (118 synth bytes + 10-byte name) */
 static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
 {
     const uint8_t *b;
     const char *nm;
+    if (k >= 80u + FM6_FUMI_N && k < FM6_NPACK) {
+        memcpy(pk, FM6_PK_ZEN[k - (80u + FM6_FUMI_N)], 128u);
+        return;
+    }
     if (k >= 80u && k < 80u + FM6_FUMI_N) {
         uint32_t fi = k - 80u;
         b = FM6_PK_FUMI_Z + FM6_PK_FUMI_AT[fi];
@@ -83,7 +88,8 @@ static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
     "PD1", "PD2", "PD3", "PD4", "PD5", "PD6", "PD7", "PD8", "PD9", "PD10","PD11","PD12","PD13","PD14","PD15","PD16", \
     "80-1","80-2","80-3","80-4","80-5","80-6","80-7","80-8","80-9","8010","8011","8012","8013","8014","8015","8016", \
     "JP1", "JP2", "JP3", "JP4", "JP5", "JP6", "JP7", "JP8", "JP9", "JP10","JP11","JP12","JP13","JP14","JP15","JP16", \
-    "JP17","JP18","JP19","JP20","JP21"
+    "JP17","JP18","JP19","JP20","JP21", \
+    "ZN1", "ZN2", "ZN3", "ZN4", "ZN5", "ZN6", "ZN7", "ZN8", "ZN9"
 
 #define FM6_PK_P(nm, sl, mo, fx_, pt) {nm, {0, 0, 0, 0, 0, 0, 0, (int8_t)(FM6_PACK0 + (sl))}, {0, 0, 127, 0}, 0, mo, fx_, PAT(pt)}
 
@@ -194,6 +200,16 @@ static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
     FM6_PK_P("FAIRYTALE", 97, 0, FX(0, 40, 28, 70), 5), \
     FM6_PK_P("JP TAIKO",  98, 0, FX(0,  0, 12, 45), 2), \
     FM6_PK_P("HYOSHIGI",  99, 0, FX(0,  0, 15, 35), 2), \
-    FM6_PK_P("MOKUGYO",  100, 0, FX(0,  0, 12, 30), 2)
+    FM6_PK_P("MOKUGYO",  100, 0, FX(0,  0, 12, 30), 2), \
+    /* ZEN-1 (101..109: 9 ZEN-1 original ambient/organic voices ported via Tessera) */ \
+    FM6_PK_P("SOFT PAD", 101, 0, FX(0, 50, 25, 65), 5), \
+    FM6_PK_P("SOFT SWELL",102,0, FX(0, 45, 25, 70), 5), \
+    FM6_PK_P("DEEP PAD", 103, 0, FX(0, 55, 25, 70), 5), \
+    FM6_PK_P("DROP",     104, 0, FX(0,  0, 30, 55), 3), \
+    FM6_PK_P("MALLET",   105, 0, FX(0,  0, 20, 40), 3), \
+    FM6_PK_P("ZEN BELL", 106, 0, FX(0, 25, 28, 68), 7), \
+    FM6_PK_P("RIN",      107, 0, FX(0, 10, 25, 75), 7), \
+    FM6_PK_P("BAMBOO",   108, 0, FX(0,  0, 20, 45), 3), \
+    FM6_PK_P("FURIN",    109, 0, FX(0, 20, 30, 75), 7)
 
 #endif /* UNLEASHED_FM6_PACKS_H */

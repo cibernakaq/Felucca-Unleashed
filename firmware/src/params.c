@@ -32,7 +32,7 @@ static const char *const N_DTIME[] = {"1/4", "1/8", "1/16", "1/32", "8T", "16T",
 static const char *const N_SCALE[] = {"CHR", "MAJ", "MIN", "DOR", "MIX", "PEN", "MPEN", "HARM",
                                     "PHRY", "LYD", "LOC", "MEL", "BLUES", "WHOLE", "DIMHW", "DIMWH"
 #if FELUCCA_UNLEASHED
-                                    , "IN", "YO", "MINYO"
+                                    , "IN", "YO", "MINYO", "HIRA", "IWATO", "KUMOI", "RYUKYU"
 #endif
 };
 static const char *const N_ONOFF[] = {"OFF", "ON"};
@@ -57,7 +57,11 @@ static uint32_t esync_idx(int32_t v) { return (uint32_t)(v & 127) * ESYNC_N >> 7
  * they play (seq.c seq_step; the steps keep what was written). Append-only: older projects hold 0..2 */
 static const char *const N_QUANT[] = {"OFF", "SNAP", "WHITE", "SEQ", "SEQ+T"};
 /* chord keys (chord.c): OFF, the diatonic triad / seventh of the track's ROOT and SCALE on the key, fixed shapes */
-static const char *const N_CHRD[] = {"OFF", "DIA3", "DIA7", "MAJ", "MIN", "DOM7", "MAJ7", "MIN7", "SUS4", "POW", "MEM"};
+static const char *const N_CHRD[] = {"OFF", "DIA3", "DIA7", "MAJ", "MIN", "DOM7", "MAJ7", "MIN7", "SUS4", "POW", "MEM"
+#if FELUCCA_UNLEASHED
+                                     , "2NDS", "4THS", "5THS"
+#endif
+};
 #if FELUCCA_UNLEASHED
 static const char *const N_LATCH[] = {"OFF", "NEW", "STACK"};
 #endif
@@ -101,7 +105,7 @@ static const char *const N_ITYPE[] = {
     "JUNO", "EQ3", "WIDE", "COMP",
     "HRTH", "FLUX", "COMB", "SCRM", "NTCH", "APAN",
     "WARPS", "FREQS",
-    "PITCH", "PIT2", "PHAS6", "DELAY", "LOCMP", "VINYL",
+    "PITCH", "PIT2", "PHAS6", "DELAY", "LOCMP", "VINYL", "TWID", "TDRV",
 };
 static const char *const N_JMODE[] = {"I", "II", "I+II", 0};
 static const char *const N_APWAVE[] = {"SIN", "TRI", "SQR", "RND", 0};
@@ -282,6 +286,8 @@ static const param_desc_t INS_DESC[][3] = {
     {PU("TIME", F_PCT, 48, 0, 0), PU("FDBK", F_PCT, 48, 0, 0), PU("TONE", F_CUTOFF, 96, 0, 0)},       /* 20 DELAY */
     {PU("COMP", F_PCT, 64, 0, 0), PU("LOFI", F_PCT, 48, 0, 0), PU("TONE", F_CUTOFF, 96, 0, 0)},       /* 21 LOCMP */
     {PU("DUST", F_PCT, 32, 0, 0), PU("NOIS", F_PCT, 36, 0, 0), PU("WARP", F_PCT, 24, 0, 0)},          /* 22 VINYL */
+    {PU("RATE", F_LFOHZ, 36, 0, 0), PU("DPTH", F_PCT, 96, 0, 0), PU("LEVEL", F_DB, 112, 0, 0)},        /* 23 TWID */
+    {PU("DRIV", F_PCT, 64, 0, 0), PU("FOLD", F_PCT, 48, 0, 0), PU("LEVEL", F_DB, 112, 0, 0)},          /* 24 TDRV */
 #endif
 };
 #undef PU
@@ -313,6 +319,8 @@ static const param_desc_t *ins_desc(int32_t type, uint32_t k)
     if (type == 33) return &INS_DESC[20][k];
     if (type == 34) return &INS_DESC[21][k];
     if (type == 35) return &INS_DESC[22][k];
+    if (type == 36) return &INS_DESC[23][k];
+    if (type == 37) return &INS_DESC[24][k];
 #endif
     return &INS_DESC[type < 5 ? 0 : type == 5 ? 1 : 2][k];   /* (IT_SOFT .. IT_FUZZ, IT_CRUSH, the swept ones) */
 }
@@ -656,7 +664,10 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_DLY3, GR_MAS2, GR_MAC1, GR_MAC2,
        GR_FUMI_TUN, GR_FUMI_MIC, GR_FUMI_ART, GR_FUMI_BND, GR_FUMI_ARP,
        GR_SK_NOTES, GR_SK_FEEL, GR_SK_TAKE, GR_SK_LANE, GR_SK_ENV2,
-       GR_SK_STRUM, GR_SK_FOL, GR_SK_SONG, GR_SK_OPS }; /* (+ Skiff v0.16) */
+       GR_SK_STRUM, GR_SK_FOL, GR_SK_SONG, GR_SK_OPS,
+       GR_TS_GEN, GR_TS_GEN2, GR_TS_SEVO, GR_TS_TWK1, GR_TS_TWK2,
+       GR_TS_CORDS, GR_TS_ORG, GR_TS_PIECE, GR_TS_LONG, GR_TS_MAKE,
+       GR_TS_LAND, GR_TS_SCL }; /* (+ Skiff v0.16, Tessera v0.17) */
 
 typedef struct {
     const char *title;
@@ -682,6 +693,8 @@ static const page_t PAGES[] = {
     {"LFO 2A", FAM_LFO, SC_TRACK, GR_LFO2A, {0xFF, 0xFF, 0xFF, 0xFF}},       /* Independent LFO 2: RATE WAVE PHS FADE */
     {"LFO 2B", FAM_LFO, SC_TRACK, GR_LFO2B, {0xFF, 0xFF, 0xFF, 0xFF}},       /* Independent LFO 2: SYNC TRIG POL -- */
     {"LFO B", FAM_LFO, SC_TRACK, GR_NONE, {P_FM1_LEVEL, P_FM2_LEVEL, P_FM3_LEVEL, 0xFF}, ENGI_P600 + 1u},
+    {"CORDS", FAM_LFO, SC_TRACK, GR_TS_CORDS, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Tessera Modular CORDS + 112-col MOD SCOPE */
+    {"TIDE SWM", FAM_LFO, SC_TRACK, GR_TS_ORG, {0xFF, 0xFF, 0xFF, 0xFF}},    /* Tessera TIDE 1..3 + SWARM 1..8 + BUS A/B */
 #endif
     {"FX", FAM_FX, SC_TRACK, GR_FX, {P_DIST, P_CHOR, P_DLY, P_REV}},
     {"SLICER", FAM_FX, SC_TRACK, GR_SLCR, {P_SLCR, P_SLPAT, P_SLRATE, P_SLDEPTH}},
@@ -710,6 +723,7 @@ static const page_t PAGES[] = {
     {"MICRO", FAM_SCL, SC_TRACK, GR_FUMI_MIC, {0xFF, 0xFF, 0xFF, 0xFF}},     /* FuMi-1 Per-Degree +-50ct Microtuning */
     {"STRUM", FAM_SCL, SC_TRACK, GR_SK_STRUM, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Skiff CHORD STRUM, REC FEEL, THROW */
     {"FOLLOW", FAM_SCL, SC_TRACK, GR_SK_FOL, {0xFF, 0xFF, 0xFF, 0xFF}},      /* Skiff CHORD FOLLOW */
+    {"MICRO 61", FAM_SCL, SC_TRACK, GR_TS_SCL, {0xFF, 0xFF, 0xFF, 0xFF}},    /* Tessera 61 Microtonal Scales + USER + DX7 User */
 #else
     {"CHORD", FAM_SCL, SC_TRACK, GR_CHORD, {P_CHRD, P_VOIC, 0xFF, 0xFF}},   /* SCL again: the chord keys (chord.c) */
 #endif
@@ -767,6 +781,10 @@ static const page_t PAGES[] = {
     {"SONG", FAM_GLO, SC_GLOBAL, GR_SONG, {0xFF, 0xFF, 0xFF, 0xFF}},        /* GLO's only page (1.2; up to 1.1.5 SEQ's) */
 #if FELUCCA_UNLEASHED
     {"SONG SND", FAM_GLO, SC_GLOBAL, GR_SK_SONG, {0xFF, 0xFF, 0xFF, 0xFF}}, /* Skiff per-section preset overrides */
+    {"PIECE", FAM_GLO, SC_GLOBAL, GR_TS_PIECE, {0xFF, 0xFF, 0xFF, 0xFF}},   /* Tessera PIECE 1..240m 10-shape Planner */
+    {"ENTRIES", FAM_GLO, SC_GLOBAL, GR_TS_LONG, {0xFF, 0xFF, 0xFF, 0xFF}},  /* Tessera CHAIN + ENTRIES + ENERGY Tide */
+    {"GENERATE", FAM_GLO, SC_GLOBAL, GR_TS_MAKE, {0xFF, 0xFF, 0xFF, 0xFF}}, /* Tessera 15-Style One-Button Piece Maker */
+    {"LANDSCPE", FAM_GLO, SC_GLOBAL, GR_TS_LAND, {0xFF, 0xFF, 0xFF, 0xFF}}, /* Tessera Night-Sky Note Drop Visualizer */
 #endif
     /* SAVE's taps (1.5, #173): USER (SAVE from another page: the quick save, SAVE OCT+ OCT+), PRESETS (the engines and
      * sounds one tap on; up to 1.4.1 the last), PHRASES, PROJECT, TOOLS */
@@ -799,6 +817,11 @@ static const page_t PAGES[] = {
     {"NOTES", FAM_SEQ, SC_TRACK, GR_SK_NOTES, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Skiff 512-step Note/Span/Tie editor */
     {"FEEL", FAM_SEQ, SC_TRACK, GR_SK_FEEL, {0xFF, 0xFF, 0xFF, 0xFF}},       /* Skiff 16-tile Nudge64/Vel/Flam/Dir */
     {"TAKE", FAM_SEQ, SC_TRACK, GR_SK_TAKE, {0xFF, 0xFF, 0xFF, 0xFF}},       /* Skiff FREE TAKE BPM & commit */
+    {"LIVE GEN", FAM_SEQ, SC_TRACK, GR_TS_GEN, {0xFF, 0xFF, 0xFF, 0xFF}},    /* Tessera 13 Live Generators */
+    {"GEN MOD", FAM_SEQ, SC_TRACK, GR_TS_GEN2, {0xFF, 0xFF, 0xFF, 0xFF}},    /* Tessera DIR / NOTE LEN / Freeze->Steps */
+    {"EVOLVE", FAM_SEQ, SC_TRACK, GR_TS_SEVO, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Tessera STEP EVOLVE + ACCUM LIMIT */
+    {"TWEAK", FAM_SEQ, SC_TRACK, GR_TS_TWK1, {0xFF, 0xFF, 0xFF, 0xFF}},      /* Tessera SHIFT / DROP / HUMAN / FOLLOW */
+    {"LOGIC", FAM_SEQ, SC_TRACK, GR_TS_TWK2, {0xFF, 0xFF, 0xFF, 0xFF}},      /* Tessera LOGIC / BRANCH / GRAVITY */
 #endif
     /* HOME's pages (1.2): HOME tapped on HOME the MIXER (up to 1.1.5 GLO's; LEVEL PAN REV MUTE), again CLOCK (up to 1.1.5
      * GLO > GLOBAL; its TUNE is MENU > AUDIO's now), again HOME (ui.c home_tap) */

@@ -335,6 +335,10 @@ static __attribute__((noinline)) void mod_voice(track_t *t, voice_t *v, vmod_t *
                   : v->mrnd;
         mod_voice_add(s, mw->vdst[k], x, mw->vamt[k], &pit, &cut, &shp, &gain);
     }
+#if FELUCCA_UNLEASHED
+    int32_t ts_g0 = gain;
+    ts_cord_voice(t, v, &pit, &cut, &shp, &gain);
+#endif
     if (pit) {
         m->pitch16 = clamp(m->pitch16 + pit, 0, 2047);
         m->inc = pitch_inc(m->pitch16);
@@ -343,7 +347,11 @@ static __attribute__((noinline)) void mod_voice(track_t *t, voice_t *v, vmod_t *
     }
     m->cutoff = clamp(m->cutoff + cut, -150 * 256, 150 * 256);
     m->shape = clamp(m->shape + shp, -62 * 256, 190 * 256);
+#if FELUCCA_UNLEASHED
+    if (mw->amp || gain != ts_g0) {
+#else
     if (mw->amp) {
+#endif
         m->amp1 = mulq15(m->amp1, gain);
         v->env_out = m->amp1;
     }

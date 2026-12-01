@@ -13,7 +13,11 @@
  * engine that maps the keys itself) ignores CHRD. Every source keeps the notes it started (kb_chord for a
  * key, mchord for a MIDI note) and its release ends exactly those, so CHRD / VOIC changed while it is held
  * leave nothing hanging. A note several sources hold sounds once and ends with the last of them. */
-enum { CH_OFF, CH_DIA3, CH_DIA7, CH_MAJ, CH_MIN, CH_DOM7, CH_MAJ7, CH_MIN7, CH_SUS4, CH_POW, CH_MEM };
+enum { CH_OFF, CH_DIA3, CH_DIA7, CH_MAJ, CH_MIN, CH_DOM7, CH_MAJ7, CH_MIN7, CH_SUS4, CH_POW, CH_MEM
+#if FELUCCA_UNLEASHED
+       , CH_2NDS, CH_4THS, CH_5THS
+#endif
+};
 enum { VC_CLOSE, VC_OPEN, VC_INV1, VC_INV2, VC_BASS };
 #define CHORD_MAX 4u
 #if FELUCCA_UNLEASHED
@@ -58,7 +62,7 @@ static uint32_t chord_tones(const track_t *t, uint32_t mode, int32_t *root, int3
         }
         return n;
     }
-    if (mode >= CH_MAJ) {
+    if (mode >= CH_MAJ && mode <= CH_POW) {
         for (i = 0; i < CHORD_MAX && CHORD_SHAPE[mode - CH_MAJ][i] >= 0; i++)
             iv[n++] = CHORD_SHAPE[mode - CH_MAJ][i];
         return n;
@@ -76,8 +80,14 @@ static uint32_t chord_tones(const track_t *t, uint32_t mode, int32_t *root, int3
                     at = c;
                 deg[c++] = i;
             }
-        for (i = 0; i < (mode == CH_DIA7 ? 4u : 3u); i++) {   /* every other note of the scale */
-            uint32_t k = at + 2u * i;
+        uint32_t step = 2u, cnt = (mode == CH_DIA7 ? 4u : 3u);
+#if FELUCCA_UNLEASHED
+        if (mode == CH_2NDS) step = 1u;
+        else if (mode == CH_4THS) step = 3u;
+        else if (mode == CH_5THS) step = 4u;
+#endif
+        for (i = 0; i < cnt; i++) {
+            uint32_t k = at + step * i;
             iv[n++] = (int32_t)deg[k % c] + 12 * (int32_t)(k / c) - (int32_t)deg[at];
         }
         return n;
@@ -94,7 +104,13 @@ static uint32_t chord_make(const track_t *t, uint32_t root, uint8_t *out, int32_
     uint16_t mask = 0;
     *rp = r;
     *maskp = 0;
-    if (!mode || mode > CH_MEM || chord_kit(t)) {
+    if (!mode ||
+#if FELUCCA_UNLEASHED
+        mode > CH_5THS
+#else
+        mode > CH_MEM
+#endif
+        || chord_kit(t)) {
         out[0] = (uint8_t)root;
         return 1;
     }

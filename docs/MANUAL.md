@@ -547,3 +547,33 @@ Ported from [Skiff `v2.7.2`](https://github.com/illuminus5/skiff), **v0.16** upg
   - `37`: Control `THROW` offsets (`add`/`release`) and `PF_GATE` / `PF_DUB`.
   - `38`: Read/write `SONG SND` row/track engine & preset overrides.
   - `39`: Query palette count & `T_TRK` flags (`act=0`), switch palette (`act=1`), or trigger `NOTES` span resize (`act=2`).
+
+---
+
+## 16. Tessera Generative Suite (v0.17)
+
+Ported from [Tessera `v3.7.x`](https://github.com/Rastapopolix/tessera) by Theo Dainis, **v0.17** turns Felucca Unleashed into a complete generative ambient, polyrhythmic, microtonal, and long-form algorithmic composition instrument on top of its 49 engines, 32 voices, 512-step patterns, and 1,235 presets.
+
+### 16.1 Microtonality (`MICRO 61`), Chords, `ZEN-1` FM6 & FX
+- **`61` Microtonal Scale Tables (`TS_MICRO_SCALE[61]`) + `USER` 12-Tone:** Adds EDO divisions (`5..53 EDO`), Just Intonation (`JI-MAJ`, `JI-MIN`, `JI-12`, `PARTCH` 43-tone, `HARRIS`, `PYTH`), historical meantones & well-temperaments (`WERCK3`, `KIRN3`, `VALLOT`, `YOUNG2`), Indonesian `SLENDR`/`PELOG`, `SHRUTI` 22, `Bohlen-Pierce`, Maqam, plus editable `USER` ±100¢ offsets (`SCL > MICRO 61`).
+- **`4` New 12-TET Scales & `3` New Chord Modes:** Appends `HIRA`, `IWATO`, `KUMOI`, `RYUKYU` (`N_SCALE = 23`) and `2NDS`, `4THS`, `5THS` open voicings.
+- **`9 ZEN-1` FM6 Voices (`ZN1..ZN9`) + 32-Slot DX7 User Bank:** Adds 9 original ambient FM6 voices (`SOFT PAD`..`FURIN`) plus a 32×128-byte DX7 VMEM user bank in `.pool`.
+- **Two Mastering/Insert FX:** `#36 TWID` (L-only 4× all-pass cascade stereo widener) and `#37 TDRV` (tanh saturator + triangle wavefolder with auto makeup).
+
+### 16.2 Thirteen Live Algorithmic Generators (`SEQ > LIVE GEN / GEN MOD`)
+- Zero-destructive live synthesis-rate generators selectable per track: `TURING` (16-bit LFSR), `EUCLID` (Bjorklund E(k,n)+rot), `MARKOV` (weight matrix + `SOURCE KEYS` learner), `MORPH` (dual rhythm morpher), `ATLAS` (Mutable Grids 5×5 + Toms), `BOUNCE` (4 bouncing balls + `FALL` 8 leaves), `AWAKE` (dual intersecting Euclidean loops), `POLY` (4 polyrhythmic dividers), `QUAD` (4×4 grid walker), `CONSTL` (scrolling starfield + crosshair), `SERIES` (Per Nørgård Infinity Series), `CHORD` (12 progressions + `BREATH`), and `ANSWER` (`REPLY` mirror + Eno primes + `BEND` 16-tap delay).
+- **Freeze to `512` Steps (`GEN MOD > FREEZE`):** Prints any generator loop cleanly into `t->step[0..511]` with snapshot Undo.
+- **`STEP EVOLVE`, `STEP ACC`, `TWEAK`, `LOGIC`, `SEQ DIR` (`EVOLVE / TWEAK / LOGIC`):** Adds per-step pitch accumulation (`WRAP/PING/CLAMP`), non-destructive `DRIFT/ORNAMENT/SERIAL` mutations, `SHIFT/DROP/HUMAN/FOLLOW` (`SAME/CHORD/CONTRA/BASS/CANON2/HARM`), inter-track `AND/OR/XOR/NOT` logic gates, `GRAVITY` tonic attraction, and `PEND/FOLD/DRUNK` playback directions.
+
+### 16.3 Modular `CORDS`, `TIDE` / `SWARM` & `MOD SCOPE` (`LFO > CORDS / TIDE SWM`)
+- **16 Live / 32 Saved Modular Cords:** `30` sources (`LFO`, `ENV`, `VEL`, `KEY`, `RAND`, `S&H`, `SLEW`, `GATE`, `NOTE`, `CV`, `DRIFT`, `TIDE 1..3` J. C. Sprott jerk circuits, `SWARM 1..8` async LFOs, `EOC`, `ENERGY`, `BUS A/B`, `MAC 1..4`) routed in `BI`/`UNI`/`GATE`/`HOLD` mode to `PITCH`, `CUTOFF`, `SHAPE`, `AMP`, `PAN`, `LEVEL`, sends, generator params, `M1..M16 AMT` VCA depth, `CLOCK`, `PLAY`, `SHIFT`, `TEMPO`, and `FILL`.
+- **`112`-Col `MOD SCOPE`:** Visualizes source trajectory, modulated output, and comparator threshold in real time.
+
+### 16.4 Long-Form Composition (`GLO > PIECE / ENTRIES / GENERATE / LANDSCPE`)
+- **`FORM` & `CHAIN` (`OFF`, `AB..AABC`, `WANDER`):** Project-wide phrase evolution (`4/8/16` bars) synced to track sections.
+- **`ENTRIES` & `ENERGY`:** Automatic role classification (`BASS/RHY/HARM/MEL/ANCH`) with cut/fade layering + 3–6 min parabolic tide & sparse rest breathing.
+- **`PIECE` Planner:** 1–240 min timeline across `10` macro shapes (`ARCH..USER`) with 15% Return-to-A and 5% tonic resolution.
+- **One-Button `GENERATE` (`15` Styles):** Instant repeatable full-piece synthesis across 15 styles (`AUTUMN..WILD`) with lossless Before/After RAM `SWAP` and `"TESS"` tail chunk persistence in `FUN11`.
+
+### 16.5 `ED_CRV` Ops `40..49`
+- `40..49`: Programmatic access for generators (`40`), freeze-to-steps (`41`), evolve/acc/tweak/logic (`42`), cords (`43`), TIDE/SWARM/BUS (`44`), long-form CHAIN/ENTRIES/ENERGY (`45`), PIECE (`46`), 15-style GENERATE/SWAP (`47`), 61 microtonal scales (`48`), and DX7 32-voice user VMEM bank (`49`).

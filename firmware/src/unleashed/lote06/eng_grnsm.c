@@ -23,12 +23,13 @@ static const char *const N_GRN_MODE[GRM_MODE_N] = {
     "SAMPLE", "SCAN", "CLOUD", "HIT", "FREEZE", "SPLAT", "STRTCH", "LIVEIN"
 };
 
-#define GRN_SRC_N      8u
+#define GRN_SRC_N      12u
 #define GRN_PCM_LEN    16384u
 #define GRN_POLY_GR    4u
 
 static const char *const N_GRN_SRC[GRN_SRC_N] = {
-    "PIANO", "FLUTE", "SAX", "BASS", "VIBES", "HORNS", "STRGS", "LIVEIN"
+    "PIANO", "FLUTE", "SAX", "BASS", "VIBES", "HORNS", "STRGS", "LIVEIN",
+    "USR1", "USR2", "USR3", "USR4"
 };
 static const uint8_t GRN_SET_MAP[7] = { 0u, 2u, 3u, 5u, 6u, 7u, 8u };
 
@@ -41,6 +42,40 @@ static uint32_t grn_bank_rate[7] __attribute__((section(".pool")));
 /* Live audio-in snapshot buffer per track for LIVE IN + FREEZE */
 static int16_t  grn_live_buf[NTRK][UL_AIN_LEN] __attribute__((section(".pool")));
 static uint32_t grn_live_w[NTRK] __attribute__((section(".pool")));
+
+static int ul_usr_capture_livein(uint32_t slot, uint32_t ti, const char *name)
+{
+    uint32_t i, wp;
+    if (slot >= UL_USR_SMP_SLOTS) return 0;
+    ti %= NTRK;
+    wp = grn_live_w[ti];
+    for (i = 0u; i < UL_AIN_LEN; i++)
+        ul_usr_pcm[slot][i] = grn_live_buf[ti][(wp + i) & (UL_AIN_LEN - 1u)];
+    ul_usr_meta_t *m = &ul_usr_meta[slot];
+    m->len      = UL_AIN_LEN;
+    m->loop_s   = 0u;
+    m->loop_e   = UL_AIN_LEN;
+    m->sr_hz    = FS;
+    m->rate_q16 = 65536u;
+    m->root16   = 60 * 16;
+    m->loaded   = 1u;
+    m->loop_on  = 0u;
+    if (name && name[0]) {
+        ul_usr_copy_name(m->name, UL_USR_NAME_LEN, name);
+    } else {
+        char def[16] = "LIVE_T1.wav";
+        def[6] = (char)('1' + ti);
+        ul_usr_copy_name(m->name, UL_USR_NAME_LEN, def);
+    }
+    memset(&ul_usr_pend[slot], 0, sizeof(ul_usr_proj_t));
+    return 1;
+}
+
+static inline int grn_src_is_usr(uint32_t src)
+{
+    return src >= 8u && src < 8u + UL_USR_SMP_SLOTS &&
+           ul_usr_meta[src - 8u].loaded && ul_usr_meta[src - 8u].len >= 32u;
+}
 
 typedef struct {
     uint32_t pos_q12;
@@ -205,7 +240,8 @@ static void grnsm_note_on(track_t *t, voice_t *v)
 {
     uint32_t ti = (uint32_t)(t - trk) % NTRK, vi = (uint32_t)(v - t->v) % NVOICE, k;
     uint32_t src = (uint32_t)clamp(t->p[P_E1], 0, (int32_t)GRN_SRC_N - 1);
-    if (src < 7u) grn_ensure_bank(src);
+    uint32_t is_usr = grn_src_is_usr(src);
+    if (!is_usr) grn_ensure_bank(src < 7u ? src : 0u);
 
     for (k = 0u; k < GRN_POLY_GR; k++)
         memset(&grn_grains[ti][vi][k], 0, sizeof(grn_grain_t));
@@ -214,7 +250,9 @@ static void grnsm_note_on(track_t *t, voice_t *v)
 
     uint32_t mode = (uint32_t)clamp(t->p[P_E0], 0, GRM_MODE_N - 1);
     uint32_t use_live = (mode == GRM_LIVEIN || src == 7u);
-    uint32_t len = use_live ? UL_AIN_LEN : (grn_bank_len[src] ? grn_bank_len[src] : 4096u);
+    uint32_t len = use_live ? UL_AIN_LEN
+                 : (is_usr ? ul_usr_meta[src - 8u].len
+                           : (grn_bank_len[src < 7u ? src : 0u] ? grn_bank_len[src < 7u ? src : 0u] : 4096u));
     uint32_t start_s = ((uint32_t)clamp(t->p[P_E2], 0, 127) * (len - 1u)) / 127u;
     grn_scan_q12[ti][vi] = start_s << 12;
     v->ph[0] = start_s << 12;
@@ -228,23 +266,30 @@ static void grnsm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     uint32_t mode = (uint32_t)clamp(p[P_E0], 0, GRM_MODE_N - 1);
     uint32_t src  = (uint32_t)clamp(p[P_E1], 0, (int32_t)GRN_SRC_N - 1);
     uint32_t use_live = (mode == GRM_LIVEIN || src == 7u);
-    if (!use_live && src < 7u) grn_ensure_bank(src);
+    uint32_t is_usr = (!use_live) && grn_src_is_usr(src);
+    uint32_t uslot  = is_usr ? (src - 8u) : 0u;
+    uint32_t rbank  = src < 7u ? src : 0u;
+    if (!use_live && !is_usr) grn_ensure_bank(rbank);
 
-    const int16_t *pcm = use_live ? grn_live_buf[ti] : grn_bank_pcm[src];
-    uint32_t len = use_live ? UL_AIN_LEN : (uint32_t)grn_bank_len[src];
+    const int16_t *pcm = use_live ? grn_live_buf[ti]
+                       : (is_usr ? ul_usr_pcm[uslot] : grn_bank_pcm[rbank]);
+    uint32_t len = use_live ? UL_AIN_LEN
+                 : (is_usr ? ul_usr_meta[uslot].len : (uint32_t)grn_bank_len[rbank]);
     if (!len) len = 4096u;
 
     int32_t start_p = clamp(p[P_E2] + ((m->shape - (64 << 8)) >> 8), 0, 127);
     uint32_t size_s = 180u + (uint32_t)clamp(p[P_E3], 0, 127) * 72u; /* ~4 ms .. 210 ms */
     if (size_s > len) size_s = len;
     int32_t dens = clamp(p[P_E4], 0, 127);
-    int32_t root16 = use_live ? (60 * 16) : grn_bank_root16[src];
-    uint32_t brate = use_live ? 65536u : (grn_bank_rate[src] ? grn_bank_rate[src] : 32768u);
+    int32_t root16 = use_live ? (60 * 16) : (is_usr ? ul_usr_meta[uslot].root16 : grn_bank_root16[rbank]);
+    uint32_t brate = use_live ? 65536u
+                   : (is_usr ? (ul_usr_meta[uslot].rate_q16 ? ul_usr_meta[uslot].rate_q16 : 65536u)
+                             : (grn_bank_rate[rbank] ? grn_bank_rate[rbank] : 32768u));
     int32_t d16 = clamp(m->pitch16 - root16, -2304, 1152);
     uint32_t step_q16 = (uint32_t)(((uint64_t)pow2_q16(d16) * brate) >> 16);
     int32_t step_q12 = (int32_t)(step_q16 >> 4);
     if (step_q12 < 256) step_q12 = 256;
-    if (step_q12 > 16384) step_q12 = 16384;
+    if (step_q12 > 32768) step_q12 = 32768;
 
     uint32_t center_s = use_live
         ? ((grn_live_w[ti] + UL_AIN_LEN - 256u - (((uint32_t)start_p * (UL_AIN_LEN - 512u)) / 127u)) & (UL_AIN_LEN - 1u))
@@ -263,21 +308,54 @@ static void grnsm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
 
     tsvf_coef_k(&fc, clamp(cut_q8, 0, 127 << 8), res_k);
 
+    uint32_t usr_smpl_loop = (is_usr && mode == GRM_SAMPLE && ul_usr_meta[uslot].loop_on && start_p == 0 &&
+                              ul_usr_meta[uslot].loop_e > ul_usr_meta[uslot].loop_s + 16u &&
+                              ul_usr_meta[uslot].loop_e <= len);
+    uint32_t sl_s = usr_smpl_loop ? ul_usr_meta[uslot].loop_s : 0u;
+    uint32_t sl_e = usr_smpl_loop ? ul_usr_meta[uslot].loop_e : len;
+    uint32_t sl_len = sl_e - sl_s;
+    uint32_t xf = 0u;
+    if (usr_smpl_loop) {
+        xf = sl_len >> 2;
+        if (xf > 32u) xf = 32u;
+        if (sl_s < xf) xf = sl_s;
+    }
+
     for (i = 0u; i < n; i++) {
         int32_t dry = 0;
         if (mode == GRM_SAMPLE) {
-            uint32_t l_start = center_s;
-            uint32_t l_len = size_s < 64u ? 64u : size_s;
-            uint32_t pos = v->ph[0];
-            uint32_t rel = (pos >> 12);
-            if (rel >= l_start + l_len || rel < l_start)
-                rel = l_start + ((rel - l_start) % l_len);
-            dry = grn_read_pcm(pcm, len, (rel << 12) | (pos & 4095u));
-            pos += (uint32_t)step_q12;
-            uint32_t end_q12 = ((l_start + l_len) << 12);
-            if (pos >= end_q12)
-                pos = (l_start << 12) + (pos - end_q12);
-            v->ph[0] = pos;
+            if (usr_smpl_loop) {
+                uint32_t pos = v->ph[0];
+                uint32_t rel = pos >> 12;
+                if (rel >= sl_e)
+                    rel = sl_s + ((rel - sl_s) % sl_len);
+                uint32_t pq = (rel << 12) | (pos & 4095u);
+                dry = grn_read_pcm(pcm, len, pq);
+                if (xf > 0u && rel >= sl_e - xf) {
+                    uint32_t alt_rel = rel - sl_len; /* valid since sl_s >= xf => sl_e - sl_len - xf >= 0 */
+                    int32_t dry2 = grn_read_pcm(pcm, len, (alt_rel << 12) | (pos & 4095u));
+                    int32_t a = (int32_t)(((pos - ((sl_e - xf) << 12)) * 256u) / (xf << 12));
+                    if (a < 0) a = 0; else if (a > 256) a = 256;
+                    dry = dry + (((dry2 - dry) * a) >> 8);
+                }
+                pos += (uint32_t)step_q12;
+                if ((pos >> 12) >= sl_e)
+                    pos = (sl_s << 12) + (pos - (sl_e << 12));
+                v->ph[0] = pos;
+            } else {
+                uint32_t l_start = center_s;
+                uint32_t l_len = size_s < 64u ? 64u : size_s;
+                uint32_t pos = v->ph[0];
+                uint32_t rel = (pos >> 12);
+                if (rel >= l_start + l_len || rel < l_start)
+                    rel = l_start + ((rel - l_start) % l_len);
+                dry = grn_read_pcm(pcm, len, (rel << 12) | (pos & 4095u));
+                pos += (uint32_t)step_q12;
+                uint32_t end_q12 = ((l_start + l_len) << 12);
+                if (pos >= end_q12)
+                    pos = (l_start << 12) + (pos - end_q12);
+                v->ph[0] = pos;
+            }
         } else {
             if (mode == GRM_STRETCH) {
                 /* WSOLA decoupled time advance proportional to DENS */

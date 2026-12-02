@@ -1835,14 +1835,14 @@ static void graph_slots(void)
 #if FELUCCA_UNLEASHED
 static void graph_files(void)
 {
-    static const char *const TABS[4] = {"PROJ", "PAT", "SONG", "P600"};
-    uint32_t kind = fs1_ui_kind() % 4u, cnt = fs1_ui_count(), cur = fs1_ui_cur(), total = cnt + 1u, i;
+    static const char *const TABS[6] = {"PROJ", "PAT", "SONG", "P600", "WTAB", "SAMP"};
+    uint32_t kind = fs1_ui_kind() % 6u, cnt = fs1_ui_count(), cur = fs1_ui_cur(), total = cnt + 1u, i;
     int32_t first;
-    for (i = 0; i < 4u; i++) {
-        int32_t x = 6 + (int32_t)i * 57;
+    for (i = 0; i < 6u; i++) {
+        int32_t x = 4 + (int32_t)i * 39;
         uint16_t bg = i == kind ? T_THEME : T_RAISE, fg = i == kind ? T_INK : T_MID;
-        cv_rrect(x, 4, 54, 16, 3, bg, T_SURF);
-        cv_text_in(x, 4 + CAP_IN(S, 16), 54, &AF_S, TABS[i], fg, bg);
+        cv_rrect(x, 4, 37, 16, 3, bg, T_SURF);
+        cv_text_in(x, 4 + CAP_IN(S, 16), 37, &AF_S, TABS[i], fg, bg);
     }
     if (!fs1_ui_avail()) {
         cv_text_in(6, 56, 228, &AF_M, "NO /data FOLDER", T_DIM, T_SURF);

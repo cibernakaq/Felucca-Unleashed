@@ -584,6 +584,7 @@ static int16_t panel_mknob[7];               /* CC16..19 -> KNOB 1..4 delta accu
 #include "unleashed/lote04/ul_dual_state.h"
 #include "unleashed/lote05/ul_perf5_state.h"
 #include "unleashed/lote06/ul_perf6_state.h"
+#include "unleashed/lote07/ul_usr_smp.h"
 #endif
 
 /* SWING of a track's step clock: the track's own plus the global one, at most 100 (#31). The sequencer

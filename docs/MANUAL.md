@@ -1,6 +1,6 @@
-# Felucca Unleashed — User Manual (`v0.23`)
+# Felucca Unleashed — User Manual (`v0.24`)
 
-> **Target Platform:** Felucca Unleashed (`v0.23`) is a **fantasy custom firmware** based on **Felucca 1.8.4**. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones** (with optional host `ain1` audio-in support).
+> **Target Platform:** Felucca Unleashed (`v0.24`) is a **fantasy custom firmware** based on **Felucca 1.8.4**. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones** (with optional host `ain1` audio-in support).
 
 ---
 
@@ -28,6 +28,7 @@
 20. [Lote 04: True Dual-Engine Per-Voice Architecture (`v0.21`)](#20-lote-04-true-dual-engine-per-voice-architecture-v021)
 21. [Lote 05: `XYZ Touch Matrix` & `20-Band Polyphonic Vocoder` (`v0.22`)](#21-lote-05-xyz-touch-matrix--20-band-polyphonic-vocoder-v022)
 22. [Lote 06: `#50 GRNSM` Sample/Granular/Stretch Engine & `MULTI-FX 3` (`v0.23`)](#22-lote-06-50-grnsm-samplegranularstretch-engine--multi-fx-3-v023)
+23. [Lote 07: User Sample Loading (`/data/samples/*.wav`) & `USR1..USR4` (`v0.24`)](#23-lote-07-user-sample-loading-datasampleswav--usr1usr4-v024)
 
 ---
 
@@ -696,3 +697,16 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 ### 22.2 Triple Multi-FX Rack (`FX > INSERT 3` / `INSRT 3M`) & `OTT / DSTR / PHAS8 / MAXM`
 - **3rd Serial Insert Slot per Track (`INSERT 1 -> INSERT 2 -> INSERT 3`):** Reuses all `41` insert algorithms with independent `TYPE`, `A`, `B`, `C`, `MIX`, Super-Matrix destinations (`SM_DST_INS3_A..MIX`), `"L6GX"` flash persistence, and SysEx `ED_CRV` ops `64..65`.
 - **New Studio FX (`38..41`):** `OTT` (3-band upward/downward comp), `DSTR` (Destroy folder+crush), `PHAS8` (8-stage analog stereo phaser), and `MAXM` (brickwall maximizer).
+
+---
+
+## 23. Lote 07: User Sample Loading (`/data/samples/*.wav`) & `USR1..USR4` (`v0.24`)
+
+### 23.1 `/data/samples/*.wav` Browser (`SAVE > FILES > SAMP`)
+- `SAVE > FILES` exposes all **6 persistent folders** (`PROJ`, `PAT`, `SONG`, `P600`, `WTAB`, **`SAMP`**) backed by `512 KiB`-chunked asynchronous `fs1` I/O (up to `2 MiB` read/write transfers).
+- **Supported Formats:** `8/16/24/32-bit` PCM, `32-bit` IEEE Float, and `WAVE_FORMAT_EXTENSIBLE` (mono or stereo downmixed cleanly), preserving source sample-rate pitch compensation (`rate_q16`) and RIFF **`smpl`** MIDI unity root note + loop bounds.
+
+### 23.2 `USR1..USR4` Multi-Slot Storage, `LIVEIN` Capture & Crossfade Loop in `#50 GRNSM`
+- **`4` `.pool`-Backed Sample Slots (`P_E1 SRC = 8..11` -> `USR1..USR4`):** Up to `524,288` samples (`~11.88 s @ 44.1 kHz`) per slot across all `8` `#50 GRNSM` synthesis modes (`SAMPLE`, `SCAN`, `CLOUD`, `HIT`, `FREEZE`, `SPLAT`, `STRTCH`, `LIVEIN`).
+- **Seamless Crossfade Loop:** When `GRM_SAMPLE` plays a user WAV with embedded `smpl` loop markers (`START = 0`), sustain loops blend across a `32`-sample linear crossfade at the wrap boundary.
+- **`LIVEIN -> USR` Capture & WAV Export:** Snapshot the active track's live `ain1` circular buffer into `USR1..USR4` or export any `USR` slot back to `/data/samples/<name>.wav` (`16-bit` mono PCM + `smpl` chunk), with `"L7US"` cold-boot auto-reload persistence in `FUN11` and SysEx `ED_CRV` ops **`66..67`**.

@@ -38,33 +38,38 @@ enum {
     FS1_KIND_SONG = 2,
     FS1_KIND_P600 = 3,
     FS1_KIND_WTAB = 4,
-    FS1_KIND_N    = 5
+    FS1_KIND_SMP  = 5,
+    FS1_KIND_N    = 6
 };
 
 #define FS1_MAX_FILES 64u
 #define FS1_NAME_LEN  24u
-#define FS1_BUF_CAP   (128u * 1024u)
+#define FS1_BUF_CAP   (2048u * 1024u)
+#define FS1_CHUNK_CAP (512u * 1024u)
 
 static const char *const FS1_DIRS[FS1_KIND_N] = {
     "/data/projects",
     "/data/patterns",
     "/data/songs",
     "/data/p600",
-    "/data/wavetables"
+    "/data/wavetables",
+    "/data/samples"
 };
 static const char *const FS1_EXTS[FS1_KIND_N] = {
     ".f11",
     ".fpt",
     ".fsg",
     ".syx",
-    ".wt"
+    ".wt",
+    ".wav"
 };
 static const char *const FS1_KIND_SHORT[FS1_KIND_N] = {
     "PROJ",
     "PAT",
     "SONG",
     "P600",
-    "WTAB"
+    "WTAB",
+    "SAMP"
 };
 
 #if defined(__wasm32__) && defined(FM1CORE_RFM1)
@@ -150,7 +155,7 @@ static void fs1_build_path(char *out, uint32_t cap, uint32_t kind, const char *n
     const char *ext = FS1_EXTS[kind % FS1_KIND_N];
     uint32_t i = 0, j = 0, dl = fs1_str_len(dir), nl = fs1_str_len(name), el = fs1_str_len(ext);
     int has_ext = nl >= el;
-    if (kind == FS1_KIND_WTAB && nl >= 4u) {
+    if ((kind == FS1_KIND_WTAB || kind == FS1_KIND_SMP) && nl >= 4u) {
         char e0 = name[nl - 4], e1 = name[nl - 3], e2 = name[nl - 2], e3 = name[nl - 1];
         if (e1 >= 'A' && e1 <= 'Z') e1 = (char)(e1 + 32);
         if (e2 >= 'A' && e2 <= 'Z') e2 = (char)(e2 + 32);
@@ -214,10 +219,10 @@ static void fs1_queue_boot_op(uint8_t op, uint32_t kind, const char *name)
 
 static int fs1_start_mkdir(uint32_t step)
 {
-    static const char *const DIRS[5] = {
-        "/data/projects", "/data/patterns", "/data/songs", "/data/p600", "/data/wavetables"
+    static const char *const DIRS[6] = {
+        "/data/projects", "/data/patterns", "/data/songs", "/data/p600", "/data/wavetables", "/data/samples"
     };
-    if (step >= 5u) {
+    if (step >= 6u) {
         uint8_t pop = fs1.pend_op, pk = fs1.pend_kind;
         fs1.job = FS1_JOB_NONE;
         fs1.ready = 1;
@@ -272,17 +277,20 @@ static int fs1_start_list(uint32_t kind)
 
 static int fs1_start_write(uint32_t kind, const char *name, const void *data, uint32_t len, fs1_done_fn cb)
 {
+    uint32_t chunk;
     if (fs1_busy()) return FS1_EBUSY;
     if (!data || len > FS1_BUF_CAP) return FS1_EIO;
     fs1_build_path(fs1.job_path, sizeof fs1.job_path, kind, name);
-    memcpy(fs1.buf, data, len);
+    if (data != fs1.buf)
+        memcpy(fs1.buf, data, len);
     fs1.job = FS1_JOB_WRITE;
     fs1.job_kind = (uint8_t)(kind % FS1_KIND_N);
     fs1.job_len = len;
     fs1.job_off = 0;
     fs1.cb = cb;
+    chunk = len > FS1_CHUNK_CAP ? FS1_CHUNK_CAP : len;
     fs1.req_id = rfm1_fs_request(FS1_OP_WRITE, fs1.job_path, (int32_t)fs1_str_len(fs1.job_path),
-                                 -1, fs1.buf, (int32_t)len);
+                                 -1, fs1.buf, (int32_t)chunk);
     if (fs1.req_id <= 0) {
         int32_t rc = fs1.req_id;
         if (rc == FS1_ENOFOLDER) fs1.available = 0;
@@ -295,6 +303,7 @@ static int fs1_start_write(uint32_t kind, const char *name, const void *data, ui
 
 static int fs1_start_read(uint32_t kind, const char *name, fs1_done_fn cb)
 {
+    uint32_t chunk;
     if (fs1.job == FS1_JOB_MKDIR) {
         fs1_queue_boot_op(2u, kind, name);
         return 1;
@@ -306,8 +315,9 @@ static int fs1_start_read(uint32_t kind, const char *name, fs1_done_fn cb)
     fs1.job_len = 0;
     fs1.job_off = 0;
     fs1.cb = cb;
+    chunk = FS1_BUF_CAP > FS1_CHUNK_CAP ? FS1_CHUNK_CAP : FS1_BUF_CAP;
     fs1.req_id = rfm1_fs_request(FS1_OP_READ, fs1.job_path, (int32_t)fs1_str_len(fs1.job_path),
-                                 0, fs1.buf, (int32_t)FS1_BUF_CAP);
+                                 0, fs1.buf, (int32_t)chunk);
     if (fs1.req_id <= 0) {
         int32_t rc = fs1.req_id;
         if (rc == FS1_ENOFOLDER) fs1.available = 0;
@@ -362,6 +372,28 @@ static void fs1_boot(void)
     (void)fs1_start_mkdir(0);
 }
 
+static uint8_t ul_usr_auto_slot __attribute__((section(".pool")));
+static ul_usr_proj_t ul_usr_auto_cfg __attribute__((section(".pool")));
+
+static void fs1_on_auto_smp_done(int rc, uint32_t bytes)
+{
+    uint32_t slot = ul_usr_auto_slot % UL_USR_SMP_SLOTS;
+    if (rc == FS1_OK && bytes > 0u &&
+        ul_usr_import_wav(slot, fs1.buf, bytes, ul_usr_auto_cfg.name)) {
+        ul_usr_meta_t *m = &ul_usr_meta[slot];
+        if (ul_usr_auto_cfg.root16 > 0)
+            m->root16 = ul_usr_auto_cfg.root16;
+        if (ul_usr_auto_cfg.loop_on && ul_usr_auto_cfg.loop_e > ul_usr_auto_cfg.loop_s + 16u &&
+            ul_usr_auto_cfg.loop_e <= m->len) {
+            m->loop_s  = ul_usr_auto_cfg.loop_s;
+            m->loop_e  = ul_usr_auto_cfg.loop_e;
+            m->loop_on = 1u;
+        }
+        fs1.ui_ver++;
+        ui.force = 1;
+    }
+}
+
 static void fs1_poll_tick(void)
 {
     int32_t chg = rfm1_fs_changed();
@@ -372,7 +404,33 @@ static void fs1_poll_tick(void)
         if (!fs1.available && !fs1_busy())
             (void)fs1_start_mkdir(0);
     }
-    if (!fs1_busy() || fs1.req_id <= 0)
+    if (!fs1_busy()) {
+        if (fs1.ready && fs1.available) {
+            uint32_t s;
+            for (s = 0u; s < UL_USR_SMP_SLOTS; s++) {
+                if (!ul_usr_pend[s].active) continue;
+                ul_usr_proj_t cfg = ul_usr_pend[s];
+                ul_usr_pend[s].active = 0u;
+                if (cfg.name[0]) {
+                    if (ul_usr_meta[s].loaded && strcmp(ul_usr_meta[s].name, cfg.name) == 0) {
+                        if (cfg.root16 > 0) ul_usr_meta[s].root16 = cfg.root16;
+                        if (cfg.loop_on && cfg.loop_e > cfg.loop_s + 16u && cfg.loop_e <= ul_usr_meta[s].len) {
+                            ul_usr_meta[s].loop_s  = cfg.loop_s;
+                            ul_usr_meta[s].loop_e  = cfg.loop_e;
+                            ul_usr_meta[s].loop_on = 1u;
+                        }
+                    } else {
+                        ul_usr_auto_slot = (uint8_t)s;
+                        ul_usr_auto_cfg = cfg;
+                        (void)fs1_start_read(FS1_KIND_SMP, cfg.name, fs1_on_auto_smp_done);
+                        break;
+                    }
+                }
+            }
+        }
+        return;
+    }
+    if (fs1.req_id <= 0)
         return;
     r = rfm1_fs_poll(fs1.req_id);
     if (r == FS1_PENDING)
@@ -417,13 +475,19 @@ static void fs1_poll_tick(void)
     }
     if (fs1.job == FS1_JOB_READ) {
         fs1_done_fn cb = fs1.cb;
-        if (r > 0 && fs1.job_off + (uint32_t)r < FS1_BUF_CAP) {
-            fs1.job_off += (uint32_t)r;
-            fs1.req_id = rfm1_fs_request(FS1_OP_READ, fs1.job_path, (int32_t)fs1_str_len(fs1.job_path),
-                                         (int64_t)fs1.job_off, fs1.buf + fs1.job_off,
-                                         (int32_t)(FS1_BUF_CAP - fs1.job_off));
-            if (fs1.req_id > 0)
-                return;
+        if (r > 0) {
+            uint32_t add = (uint32_t)r;
+            if (fs1.job_off + add > FS1_BUF_CAP)
+                add = FS1_BUF_CAP - fs1.job_off;
+            fs1.job_off += add;
+            if (fs1.job_off < FS1_BUF_CAP) {
+                uint32_t rem = FS1_BUF_CAP - fs1.job_off;
+                uint32_t chunk = rem > FS1_CHUNK_CAP ? FS1_CHUNK_CAP : rem;
+                fs1.req_id = rfm1_fs_request(FS1_OP_READ, fs1.job_path, (int32_t)fs1_str_len(fs1.job_path),
+                                             (int64_t)fs1.job_off, fs1.buf + fs1.job_off, (int32_t)chunk);
+                if (fs1.req_id > 0)
+                    return;
+            }
         }
         fs1.job = FS1_JOB_NONE;
         fs1.cb = 0;
@@ -431,9 +495,17 @@ static void fs1_poll_tick(void)
             cb(r < 0 ? r : FS1_OK, fs1.job_off);
         return;
     }
-    if (fs1.job == FS1_JOB_WRITE || fs1.job == FS1_JOB_DELETE) {
+    if (fs1.job == FS1_JOB_WRITE) {
         fs1_done_fn cb = fs1.cb;
-        uint32_t bytes = r > 0 ? (uint32_t)r : 0u;
+        if (r > 0 && fs1.job_off + (uint32_t)r < fs1.job_len) {
+            fs1.job_off += (uint32_t)r;
+            uint32_t rem = fs1.job_len - fs1.job_off;
+            uint32_t chunk = rem > FS1_CHUNK_CAP ? FS1_CHUNK_CAP : rem;
+            fs1.req_id = rfm1_fs_request(FS1_OP_WRITE, fs1.job_path, (int32_t)fs1_str_len(fs1.job_path),
+                                         (int64_t)fs1.job_off, fs1.buf + fs1.job_off, (int32_t)chunk);
+            if (fs1.req_id > 0)
+                return;
+        }
         if (r >= 0) {
             fs1.scanned[fs1.job_kind] = 0;
             fs1.ui_ver++;
@@ -441,7 +513,19 @@ static void fs1_poll_tick(void)
         fs1.job = FS1_JOB_NONE;
         fs1.cb = 0;
         if (cb)
-            cb(r < 0 ? r : FS1_OK, bytes);
+            cb(r < 0 ? r : FS1_OK, r > 0 ? fs1.job_off + (uint32_t)r : fs1.job_off);
+        return;
+    }
+    if (fs1.job == FS1_JOB_DELETE) {
+        fs1_done_fn cb = fs1.cb;
+        if (r >= 0) {
+            fs1.scanned[fs1.job_kind] = 0;
+            fs1.ui_ver++;
+        }
+        fs1.job = FS1_JOB_NONE;
+        fs1.cb = 0;
+        if (cb)
+            cb(r < 0 ? r : FS1_OK, 0u);
         return;
     }
     fs1.ui_ver++;
@@ -646,6 +730,21 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
                 ok = 1;
                 ui_message("WAVETABLE LOADED");
             }
+        } else if (fs1.job_kind == FS1_KIND_SMP) {
+            uint32_t slot = (TSEL->eng_req % NENGINES == ENGI_GRNSM &&
+                             TSEL->p[P_E1] >= 8 && TSEL->p[P_E1] < 8 + (int32_t)UL_USR_SMP_SLOTS)
+                          ? ((uint32_t)TSEL->p[P_E1] - 8u) % UL_USR_SMP_SLOTS : 0u;
+            const char *base = fs1.job_path, *q = fs1.job_path;
+            while (*q) { if (*q == '/') base = q + 1; q++; }
+            if (ul_usr_import_wav(slot, fs1.buf, bytes, base)) {
+                if (TSEL->eng_req % NENGINES != ENGI_GRNSM) {
+                    set_engine(ENGI_GRNSM);
+                    TSEL->p[P_E0] = 0; /* SAMPLE mode */
+                }
+                TSEL->p[P_E1] = (int16_t)(8u + slot);
+                ok = 1;
+                ui_message("SAMPLE LOADED");
+            }
         }
     }
     if (!ok)
@@ -656,7 +755,7 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
 
 static void fs1_auto_name(uint32_t kind, char *out, uint32_t cap)
 {
-    static const char *const PFX[FS1_KIND_N] = {"PROJ_", "PAT_", "SONG_", "P600_", "WTAB_"};
+    static const char *const PFX[FS1_KIND_N] = {"PROJ_", "PAT_", "SONG_", "P600_", "WTAB_", "SAMP_"};
     uint32_t n = fs1.count[kind % FS1_KIND_N] + 1u, i = 0;
     const char *p = PFX[kind % FS1_KIND_N];
     if (kind == FS1_KIND_PROJ && proj_name[0]) {
@@ -707,7 +806,6 @@ static uint32_t fs1_ui_sig(void)
 
 static int fs1_save_named(uint32_t kind, const char *name)
 {
-    static uint8_t staging[FS1_BUF_CAP] __attribute__((section(".pool")));
     uint32_t bytes = 0;
     char nm[FS1_NAME_LEN];
     kind %= FS1_KIND_N;
@@ -729,29 +827,42 @@ static int fs1_save_named(uint32_t kind, const char *name)
             return 2;
         bytes = proj_store_bytes(&proj_wire);
         if (bytes > FS1_BUF_CAP) return 2;
-        memcpy(staging, &proj_wire, bytes);
+        memcpy(fs1.buf, &proj_wire, bytes);
     } else if (kind == FS1_KIND_PAT) {
-        bytes = fs1_pack_pattern(staging, sizeof staging, TSEL);
+        bytes = fs1_pack_pattern(fs1.buf, FS1_BUF_CAP, TSEL);
     } else if (kind == FS1_KIND_SONG) {
-        bytes = fs1_pack_song(staging, sizeof staging);
+        bytes = fs1_pack_song(fs1.buf, FS1_BUF_CAP);
     } else if (kind == FS1_KIND_P600 && fs1_p600_export_fn) {
-        bytes = fs1_p600_export_fn(staging, sizeof staging);
+        bytes = fs1_p600_export_fn(fs1.buf, FS1_BUF_CAP);
     } else if (kind == FS1_KIND_WTAB) {
         uint32_t slot = (TSEL->eng_req % NENGINES == ENGI_DWAVE && (uint32_t)TSEL->p[P_E0] >= DWV_NTF)
                       ? ((uint32_t)TSEL->p[P_E0] - DWV_NTF) % DWV_NU : 0u;
         if (dwv_used & (1u << slot)) {
             bytes = (uint32_t)sizeof(dwv_wt_obj_t);
-            if (bytes <= sizeof staging)
-                memcpy(staging, &dwv_utab[slot], bytes);
+            if (bytes <= FS1_BUF_CAP)
+                memcpy(fs1.buf, &dwv_utab[slot], bytes);
             else
                 bytes = 0u;
         }
+    } else if (kind == FS1_KIND_SMP) {
+        uint32_t slot = (TSEL->eng_req % NENGINES == ENGI_GRNSM &&
+                         TSEL->p[P_E1] >= 8 && TSEL->p[P_E1] < 8 + (int32_t)UL_USR_SMP_SLOTS)
+                      ? ((uint32_t)TSEL->p[P_E1] - 8u) % UL_USR_SMP_SLOTS : 0u;
+        if (!ul_usr_meta[slot].loaded && TSEL->eng_req % NENGINES == ENGI_GRNSM &&
+            (TSEL->p[P_E0] == GRM_LIVEIN || TSEL->p[P_E1] == 7)) {
+            (void)ul_usr_capture_livein(slot, trk_index(TSEL), nm);
+        } else if (!ul_usr_meta[slot].loaded) {
+            uint32_t k;
+            for (k = 0u; k < UL_USR_SMP_SLOTS; k++)
+                if (ul_usr_meta[k].loaded) { slot = k; break; }
+        }
+        bytes = ul_usr_export_wav(slot, fs1.buf, FS1_BUF_CAP);
     }
     if (!bytes) {
         ui_message(kind == FS1_KIND_P600 ? "P600 NOT LOADED" : "NOTHING TO SAVE");
         return 2;
     }
-    return fs1_start_write(kind, nm, staging, bytes, fs1_on_write_done);
+    return fs1_start_write(kind, nm, fs1.buf, bytes, fs1_on_write_done);
 }
 
 static int fs1_ui_load_cur(void)

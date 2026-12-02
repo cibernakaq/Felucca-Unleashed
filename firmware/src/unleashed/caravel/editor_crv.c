@@ -1323,6 +1323,68 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(pk & 127u); ed_b((pk >> 7) & 127u); ed_b((pk >> 14) & 3u);
         return 1;
     }
+    if (op == 66u) { /* Lote 07 User Sample Slots (USR1..4): [66, act(0=get,1=clear,2=bind_trk), slot(0..3), trk] */
+        uint32_t act  = n >= 2u ? a[1] : 0u;
+        uint32_t slot = (n >= 3u ? a[2] : 0u) % UL_USR_SMP_SLOTS;
+        uint32_t ti   = (n >= 4u ? a[3] : song.sel) % NTRK;
+        if (act == 1u) {
+            ul_usr_clear(slot);
+            ui.force = 1;
+        } else if (act == 2u) {
+            if (trk[ti].eng_req % NENGINES != ENGI_GRNSM)
+                trk[ti].eng_req = ENGI_GRNSM;
+            trk[ti].p[P_E1] = (int16_t)(8u + slot);
+            ui.force = 1;
+        }
+        const ul_usr_meta_t *m = &ul_usr_meta[slot];
+        uint32_t len = m->len;
+        uint32_t sr = m->sr_hz;
+        uint32_t ni = 0u;
+        ed_b(66u); ed_b(slot);
+        ed_b(m->loaded ? 1u : 0u);
+        ed_b(len & 127u); ed_b((len >> 7) & 127u); ed_b((len >> 14) & 127u);
+        ed_b((uint32_t)(m->root16 >> 4) & 127u);
+        ed_b(m->loop_on ? 1u : 0u);
+        ed_b(sr & 127u); ed_b((sr >> 7) & 127u); ed_b((sr >> 14) & 127u);
+        while (m->name[ni] && ni < 12u) {
+            ed_b((uint8_t)m->name[ni] & 127u);
+            ni++;
+        }
+        return 1;
+    }
+    if (op == 67u) { /* Lote 07 LiveIn -> USR capture & Loop/Root config: [67, act(0=cap_livein,1=set_root_loop), slot, trk_or_root, loop_on, ls_pct, le_pct] */
+        uint32_t act  = n >= 2u ? a[1] : 0u;
+        uint32_t slot = (n >= 3u ? a[2] : 0u) % UL_USR_SMP_SLOTS;
+        if (act == 0u) {
+            uint32_t ti = (n >= 4u ? a[3] : song.sel) % NTRK;
+            (void)ul_usr_capture_livein(slot, ti, 0);
+            ui.force = 1;
+        } else if (act == 1u && n >= 7u && ul_usr_meta[slot].loaded) {
+            ul_usr_meta_t *m = &ul_usr_meta[slot];
+            uint32_t rmidi = a[3] <= 127u ? a[3] : 60u;
+            uint32_t lon   = a[4] ? 1u : 0u;
+            uint32_t lsp   = a[5] <= 99u ? a[5] : 0u;
+            uint32_t lep   = a[6] <= 100u ? a[6] : 100u;
+            uint32_t ls    = (m->len * lsp) / 100u;
+            uint32_t le    = (m->len * lep) / 100u;
+            m->root16 = (int16_t)(rmidi * 16u);
+            if (lon && le > ls + 16u && le <= m->len) {
+                m->loop_s  = ls;
+                m->loop_e  = le;
+                m->loop_on = 1u;
+            } else {
+                m->loop_on = 0u;
+            }
+            ui.force = 1;
+        }
+        const ul_usr_meta_t *m = &ul_usr_meta[slot];
+        ed_b(67u); ed_b(slot);
+        ed_b(m->loaded ? 1u : 0u);
+        ed_b((uint32_t)(m->root16 >> 4) & 127u);
+        ed_b(m->loop_on ? 1u : 0u);
+        ed_b(m->len & 127u); ed_b((m->len >> 7) & 127u); ed_b((m->len >> 14) & 127u);
+        return 1;
+    }
 
     ed_b(op);
     ed_b(1u);

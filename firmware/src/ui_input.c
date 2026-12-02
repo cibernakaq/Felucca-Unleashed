@@ -1249,7 +1249,7 @@ static void edit_param(uint32_t slot, int32_t steps)
     }
     if (pg->graph == GR_FILES) {
         if (slot == 0u) fs1_ui_move(steps);
-        else if (slot == 1u) fs1_ui_set_kind((fs1_ui_kind() + (steps > 0 ? 1u : 4u)) % 5u);
+        else if (slot == 1u) fs1_ui_set_kind((fs1_ui_kind() + (steps > 0 ? 1u : 5u)) % 6u);
         return;
     }
     if (pg->graph == GR_MORPH) {

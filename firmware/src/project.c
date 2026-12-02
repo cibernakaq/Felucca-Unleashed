@@ -163,6 +163,8 @@ static ul_voc_trk_t   proj_l5_voc[NTRK] __attribute__((section(".pool")));
 static uint8_t        proj_l5_has;
 static ul_ins2_cfg_t  proj_l6_ins3[NTRK] __attribute__((section(".pool")));
 static uint8_t        proj_l6_has;
+static ul_usr_proj_t  proj_l7_usr[UL_USR_SMP_SLOTS] __attribute__((section(".pool")));
+static uint8_t        proj_l7_has;
 #endif
 /* Historical FUN5/6 types are frozen, independent of today's P_COUNT/step_t/NSTEP. */
 typedef struct { uint8_t note[4], n, time, flags, vel, hit, acc; } step10_t;
@@ -1018,6 +1020,40 @@ static int proj_pack(project_store_t *out, const project_t *q)
             memcpy(b + pos, l6, sizeof(ul_ins3)); pos += (uint32_t)sizeof(ul_ins3);
         }
     }
+    {
+        ul_usr_proj_t l7_tmp[UL_USR_SMP_SLOTS];
+        const ul_usr_proj_t *l7 = l7_tmp;
+        uint32_t nz7 = 0u;
+        if (proj_l7_has) {
+            l7 = proj_l7_usr;
+            for (i = 0u; i < UL_USR_SMP_SLOTS; i++)
+                if (l7[i].active && l7[i].name[0]) { nz7 = 1u; break; }
+        } else {
+            memset(l7_tmp, 0, sizeof l7_tmp);
+            for (i = 0u; i < UL_USR_SMP_SLOTS; i++) {
+                if (ul_usr_meta[i].loaded && ul_usr_meta[i].name[0]) {
+                    ul_usr_copy_name(l7_tmp[i].name, UL_USR_NAME_LEN, ul_usr_meta[i].name);
+                    l7_tmp[i].root16  = ul_usr_meta[i].root16;
+                    l7_tmp[i].loop_on = ul_usr_meta[i].loop_on;
+                    l7_tmp[i].active  = 1u;
+                    l7_tmp[i].loop_s  = ul_usr_meta[i].loop_s;
+                    l7_tmp[i].loop_e  = ul_usr_meta[i].loop_e;
+                    nz7 = 1u;
+                } else if (ul_usr_pend[i].active && ul_usr_pend[i].name[0]) {
+                    l7_tmp[i] = ul_usr_pend[i];
+                    nz7 = 1u;
+                }
+            }
+        }
+        if (nz7 && pos + 8u + (uint32_t)sizeof(proj_l7_usr) + 8u <= cap) {
+            static const uint8_t L7_MAG[4] = {'L', '7', 'U', 'S'};
+            uint16_t sz7 = (uint16_t)sizeof(proj_l7_usr), n7 = UL_USR_SMP_SLOTS;
+            memcpy(b + pos, L7_MAG, 4u); pos += 4u;
+            memcpy(b + pos, &sz7, 2u); pos += 2u;
+            memcpy(b + pos, &n7, 2u); pos += 2u;
+            memcpy(b + pos, l7, sizeof(proj_l7_usr)); pos += (uint32_t)sizeof(proj_l7_usr);
+        }
+    }
 #endif
 #endif
     pos = (pos + 3u) & ~3u;
@@ -1113,6 +1149,8 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
         memset(proj_l5_voc, 0, sizeof proj_l5_voc);
         proj_l6_has = 0u;
         memset(proj_l6_ins3, 0, sizeof proj_l6_ins3);
+        proj_l7_has = 0u;
+        memset(proj_l7_usr, 0, sizeof proj_l7_usr);
 #endif
         if (rem) {
             uint32_t cp = rem < (uint32_t)sizeof q->ext ? rem : (uint32_t)sizeof q->ext;
@@ -1293,6 +1331,19 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
                         proj_l6_has = 1u;
                     }
                     (void)n16;
+                }
+                if (sp + 8u <= end && b[sp] == 'L' && b[sp + 1] == '7' && b[sp + 2] == 'U' && b[sp + 3] == 'S') {
+                    uint16_t sz7 = 0u, n7 = 0u;
+                    memcpy(&sz7, b + sp + 4u, 2u);
+                    memcpy(&n7, b + sp + 6u, 2u);
+                    sp += 8u;
+                    if (sp + sz7 <= end) {
+                        uint32_t cp7 = sz7 < (uint32_t)sizeof(proj_l7_usr) ? sz7 : (uint32_t)sizeof(proj_l7_usr);
+                        memcpy(proj_l7_usr, b + sp, cp7);
+                        sp += sz7;
+                        proj_l7_has = 1u;
+                    }
+                    (void)n7;
                 }
 #endif
             }
@@ -1582,6 +1633,7 @@ static void project_capture(project_t *p)
     proj_l4_has = 0u;
     proj_l5_has = 0u;
     proj_l6_has = 0u;
+    proj_l7_has = 0u;
 #endif
     memset(p, 0, sizeof *p);
     p->magic = PROJ_MAGIC;
@@ -1923,6 +1975,12 @@ static int project_restore_runtime(const project_t *input)
     } else {
         memset(ul_ins3, 0, sizeof ul_ins3);
     }
+    if (proj_l7_has) {
+        memcpy(ul_usr_pend, proj_l7_usr, sizeof ul_usr_pend);
+        proj_l7_has = 0u;
+    } else {
+        memset(ul_usr_pend, 0, sizeof ul_usr_pend);
+    }
     ul_ext_ins2_normalize();
     for (k = 0; k < NTRK; k++) ul_smat_refresh_flags(k);
 #endif
@@ -2016,6 +2074,7 @@ static int project_new(void)
     proj_l4_has = 0u;
     proj_l5_has = 0u;
     proj_l6_has = 0u;
+    proj_l7_has = 0u;
 #endif
     if (project_restore_runtime(q))
         return 1;

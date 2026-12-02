@@ -16,12 +16,14 @@
 enum {
     F2_OFF = 0, F2_LP = 1, F2_BP = 2, F2_HP = 3, F2_NOTCH = 4, F2_LADDER = 5, F2_COMB = 6,
     F2_OBXD12 = 7, F2_OBXD24 = 8, F2_K35 = 9, F2_DIODE = 10, F2_ZPLANE = 11, F2_COMB_BIP = 12,
-    F2_N = 13
+    F2_CWARP = 13, F2_RWARP = 14, F2_TRIPL = 15,
+    F2_N = 16
 };
 
 static const char *const N_F2_TYPE[] = {
     "OFF", "LP", "BP", "HP", "NOTCH", "LADDR", "COMB",
-    "OBX12", "OBX24", "K35", "DIODE", "ZPLAN", "COMBB"
+    "OBX12", "OBX24", "K35", "DIODE", "ZPLAN", "COMBB",
+    "CWARP", "RWARP", "TRIPL"
 };
 static const char *const N_F2_ROUTE[] = {"SERI", "PARA"};
 static const char *const N_SUB_WAVE[] = {"SINE", "TRI", "SQR", "PLS"};
@@ -486,6 +488,9 @@ static void duell_f2_block_ar(track_t *t, voice_t *v, int32_t *buf, const int32_
     case F2_K35:
     case F2_DIODE:
     case F2_ZPLANE:
+    case F2_CWARP:
+    case F2_RWARP:
+    case F2_TRIPL:
         ul_zdf_filter_block(&ul_zdf_v[ti][vi], ty, dry_b, wet_b, n, cut_q8, res, has_fm ? fm_sig : 0, has_fm ? (int8_t)eff_fm : 0);
         break;
     default:

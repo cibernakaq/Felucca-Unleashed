@@ -440,6 +440,8 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
         if (!sounding) sk_v_env2[ti][vi] = 0;
         ul_mseg_voice_start(ti, vi, (!sounding || v->stage == 3u) ? 1 : 0);
         ul_dual_voice_start(ti, vi, note, (!sounding || v->stage == 3u) ? 1 : 0);
+        if (!sounding || v->stage == 3u)
+            ul_smat_note_on(ti, vi);
     }
     fumi_voice_start((uint32_t)(t - trk), (uint32_t)(v - t->v), (uint8_t)note);
     if (!sounding)
@@ -1068,7 +1070,7 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
                 if (d->sub_lvl > 0 && !e->oneshot)
                     duell_sub_mix(t, v, chain_tmp, n, &m, e->ownenv);
                 if (ar->fold_amt > 0)
-                    ul_adaa_fold_block(&ul_zdf_v[ti % NTRK][i], chain_tmp, n, ar->fold_amt);
+                    ul_adaa_fold_block(&ul_zdf_v[ti % NTRK][i], chain_tmp, n, ar->fold_amt, ar->fold_type);
                 if (ar_ring)
                     ul_ring_mod_block(chain_tmp, mod_sig, n, ar->ring_amt);
                 if (d->f2_type != F2_OFF)

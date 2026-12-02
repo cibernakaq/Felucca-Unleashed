@@ -1482,6 +1482,62 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(rt->undo_valid ? 1u : 0u);
         return 1;
     }
+    if (op == 71u) { /* Lote 11 Surge DSP: [71, act(0=get,1=set), trk, fold_type] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_ar_trk_t *ar = &ul_ar_cfg[ti];
+        const ul_duell_trk_t *d = &ul_ext.duell[ti];
+        if (act == 1u && n >= 4u) {
+            ar->fold_type = a[3] < AR_SHP_N ? a[3] : 0u;
+            ui.force = 1;
+        }
+        uint32_t ef = (uint32_t)clamp(ul_envfol_q15[ti], 0, 16383);
+        ed_b(71u);
+        ed_b(ti & 127u);
+        ed_b(ar->fold_type % AR_SHP_N);
+        ed_b(d->f2_type % F2_N);
+        ed_b(ef & 127u); ed_b((ef >> 7) & 127u);
+        ed_b(ul_alt_trk[ti] & 1u);
+        return 1;
+    }
+    if (op == 72u) { /* Lote 12 Surge .wt ("vawt") test/load: [72, slot, test_kind(0=get,1=i16_vawt,2=f32_vawt)] */
+        uint32_t slot = (n >= 2u ? a[1] : 0u) % DWV_NU;
+        uint32_t kind = n >= 3u ? a[2] : 0u;
+        int ok = 1;
+        if (kind == 1u || kind == 2u) {
+            uint8_t buf[12 + 4 * 64 * 4];
+            uint32_t ws = 64u, wc = 4u, f, i;
+            buf[0] = 'v'; buf[1] = 'a'; buf[2] = 'w'; buf[3] = 't';
+            buf[4] = (uint8_t)ws; buf[5] = 0; buf[6] = 0; buf[7] = 0;
+            buf[8] = (uint8_t)wc; buf[9] = 0;
+            uint16_t fl = (kind == 1u) ? 4u : 0u;
+            buf[10] = (uint8_t)(fl & 255u); buf[11] = (uint8_t)(fl >> 8);
+            for (f = 0; f < wc; f++) {
+                for (i = 0; i < ws; i++) {
+                    float val = fm_sinf(6.2831853f * (float)(i * (f + 1u)) / (float)ws) * 0.85f;
+                    uint8_t *dst = buf + 12u + (f * ws + i) * (kind == 1u ? 2u : 4u);
+                    if (kind == 1u) {
+                        int16_t iv = (int16_t)clamp((int32_t)(val * 32767.0f), -32767, 32767);
+                        dst[0] = (uint8_t)(iv & 255); dst[1] = (uint8_t)((iv >> 8) & 255);
+                    } else {
+                        uint32_t u;
+                        memcpy(&u, &val, 4);
+                        dst[0] = (uint8_t)(u & 255u); dst[1] = (uint8_t)((u >> 8) & 255u);
+                        dst[2] = (uint8_t)((u >> 16) & 255u); dst[3] = (uint8_t)((u >> 24) & 255u);
+                    }
+                }
+            }
+            uint32_t blen = 12u + wc * ws * (kind == 1u ? 2u : 4u);
+            ok = dwv_import_surge_wt(slot, buf, blen, kind == 1u ? "SXWTI" : "SXWTF");
+        }
+        ed_b(72u);
+        ed_b(ok ? 1u : 0u);
+        ed_b(slot);
+        ed_b(dwv_used & 127u);
+        ed_b(dwv_utab[slot].amp[0] & 127u);
+        ed_b(dwv_utab[slot].amp[(DWV_F - 1u) * DWV_H + 2u] & 127u);
+        return 1;
+    }
 
     ed_b(op);
     ed_b(1u);

@@ -94,6 +94,7 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "unleashed/lote06/eng_grnsm.c"          /* 50 GRNSM: Lote 06 8-mode polyphonic Sample / Grain / Stretch / Live-In */
 #include "unleashed/lote09/eng_wguide.c"         /* 51 PHYS 2: Waveguide + Modal + Body Physical Modeling */
 #include "unleashed/lote09/eng_voxpro.c"         /* 52 VOX PRO: Extended FOF + 5-Formant Vocal Tract */
+#include "unleashed/lote11/eng_surge.c"          /* 53 SURGE: Surge XT Multi-Algo Classic/Modern/Window/Alias/FM3/WT */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -160,6 +161,7 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_GRNSM,                  /* 50 (ENGI_GRNSM) */
     &ENG_PHYS2,                  /* 51 (ENGI_PHYS2) */
     &ENG_VOXPRO,                 /* 52 (ENGI_VOXPRO) */
+    &ENG_SURGE,                  /* 53 (ENGI_SURGE) */
 #endif
 };
 
@@ -240,6 +242,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     /* Family 3: Wavetable, Hybrid, Vector, Additive & Lo-Fi / Chiptune (10) */
     ENGI_WAVE,                   /* WAVE */
     ENGI_DWAVE,                  /* DWAVE */
+    ENGI_SURGE,                  /* SURGE */
     ENGI_HYBRID,                 /* HYBRID */
     ENGI_WSEQ,                   /* WSEQ */
     ENGI_VECTOR,                 /* VECTOR */

@@ -111,7 +111,7 @@ static const char *const N_ITYPE[] = {
     "HRTH", "FLUX", "COMB", "SCRM", "NTCH", "APAN",
     "WARPS", "FREQS",
     "PITCH", "PIT2", "PHAS6", "DELAY", "LOCMP", "VINYL", "TWID", "TDRV",
-    "OTT", "DSTR", "PHAS8", "MAXM",
+    "OTT", "DSTR", "PHAS8", "MAXM", "TAPE+", "ROTRY", "EXCIT",
 };
 static const char *const N_JMODE[] = {"I", "II", "I+II", 0};
 static const char *const N_APWAVE[] = {"SIN", "TRI", "SQR", "RND", 0};
@@ -156,7 +156,7 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "WAVE", "STRETCH", "TONE", "P5 REV4", "ADDTV", "DRUM-X",
                                              "PRISM", "ELEM", "RINGS", "MACRO", "BEADS", "HEX",
                                              "SEM", "HADES", "ENSEMB",
-                                             "RODEO", "MARE", "FMX", "HYBRID", "P600", "DWAVE", "GRNSM", "PHYS 2", "VOX PRO",
+                                             "RODEO", "MARE", "FMX", "HYBRID", "P600", "DWAVE", "GRNSM", "PHYS 2", "VOX PRO", "SURGE",
 #endif
 };
 
@@ -298,6 +298,9 @@ static const param_desc_t INS_DESC[][3] = {
     {PU("FOLD", F_PCT, 64, 0, 0), PU("TONE", F_CUTOFF, 96, 0, 0), PU("GRIT", F_PCT, 64, 0, 0)},        /* 26 DSTR */
     {PU("RATE", F_LFOHZ, 48, 0, 0), PU("DPTH", F_PCT, 96, 0, 0), PU("FDBK", F_PCT, 64, 0, 0)},         /* 27 PHAS8 */
     {PU("PUSH", F_PCT, 64, 0, 0), PU("CEIL", F_PCT, 100, 0, 0), PU("REL", F_PCT, 64, 0, 0)},           /* 28 MAXM */
+    {PU("DRIVE", F_PCT, 64, 0, 0), PU("BIAS", F_PCT, 64, 0, 0), PU("FLUTT", F_PCT, 32, 0, 0)},          /* 29 TAPE+ */
+    {PU("RATE", F_PCT, 56, 0, 0), PU("DEPTH", F_PCT, 88, 0, 0), PU("HORN", F_PCT, 64, 0, 0)},           /* 30 ROTRY */
+    {PU("FREQ", F_PCT, 72, 0, 0), PU("DRIVE", F_PCT, 64, 0, 0), PU("BLEND", F_PCT, 64, 0, 0)},          /* 31 EXCIT */
 #endif
 };
 #undef PU
@@ -331,7 +334,7 @@ static const param_desc_t *ins_desc(int32_t type, uint32_t k)
     if (type == 35) return &INS_DESC[22][k];
     if (type == 36) return &INS_DESC[23][k];
     if (type == 37) return &INS_DESC[24][k];
-    if (type >= 38 && type <= 41) return &INS_DESC[type - 13][k];
+    if (type >= 38 && type <= 44) return &INS_DESC[type - 13][k];
 #endif
     return &INS_DESC[type < 5 ? 0 : type == 5 ? 1 : 2][k];   /* (IT_SOFT .. IT_FUZZ, IT_CRUSH, the swept ones) */
 }

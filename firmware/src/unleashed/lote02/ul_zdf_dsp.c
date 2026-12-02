@@ -204,7 +204,61 @@ static inline void adaa_single_fold_eval(float x, float *f, float *adf)
     *adf = 0.5f * sl[k] * ox * ox + ys[k] * xc + ic[k];
 }
 
-static void ul_adaa_fold_block(ul_zdf_voice_t *zv, int32_t *buf, uint32_t n, uint8_t fold_amt)
+static inline void ul_ws_eval(uint8_t ftype, float x, float *f, float *adf)
+{
+    if (ftype == AR_SHP_FOLD || ftype >= AR_SHP_N) {
+        adaa_single_fold_eval(x, f, adf);
+        return;
+    }
+    if (ftype == AR_SHP_ASYM) {
+        /* Bias diode/tube asymmetry: f(x) = tanh(x + 0.35) - tanh(0.35) */
+        float bias = 0.35f;
+        float tb = 0.3363755f;
+        float u = ul_clampf(x + bias, -6.0f, 6.0f);
+        float au = u < 0.0f ? -u : u;
+        *f = fm_tanhf(u) - tb;
+        /* AD1(tanh(u)) = ln(cosh(u)) ~= |u| - ln(2) + ln(1 + e^(-2|u|)) */
+        float lc = au - 0.6931472f + (au < 4.5f ? fm_exp2f(-au * 2.88539f) * 0.6931472f : 0.0f);
+        *adf = lc - x * tb;
+        return;
+    }
+    if (ftype == AR_SHP_SIN) {
+        float xc = ul_clampf(x * 1.5707963f, -12.0f, 12.0f);
+        *f = fm_sinf(xc);
+        *adf = -0.6366198f * fm_cosf(xc);
+        return;
+    }
+    if (ftype == AR_SHP_WEST) {
+        float xc = ul_clampf(x, -6.0f, 6.0f);
+        float s2 = 2.3f * xc;
+        float ax = xc < 0.0f ? -xc : xc;
+        float lc = ax - 0.6931472f + (ax < 4.5f ? fm_exp2f(-ax * 2.88539f) * 0.6931472f : 0.0f);
+        *f = 0.72f * fm_sinf(s2) + 0.28f * fm_tanhf(xc);
+        *adf = -(0.72f / 2.3f) * fm_cosf(s2) + 0.28f * lc;
+        return;
+    }
+    if (ftype == AR_SHP_CHEB) {
+        /* Chebyshev T3/T4 blend over [-1.15, +1.15] soft-saturated input */
+        float u = fm_tanhf(x * 0.72f);
+        float u2 = u * u;
+        *f = 0.65f * (4.0f * u2 * u - 3.0f * u) + 0.35f * (8.0f * u2 * u2 - 8.0f * u2 + 1.0f) - 0.35f;
+        *adf = 0.65f * (u2 * u2 - 1.5f * u2) + 0.35f * (1.6f * u2 * u2 * u - 2.6666667f * u2 * u + u) - 0.35f * u;
+        return;
+    }
+    /* AR_SHP_SOFT: Surge cubic ADAA soft clipper */
+    float xc = ul_clampf(x * 0.65f, -6.0f, 6.0f);
+    float ax = xc < 0.0f ? -xc : xc;
+    if (ax >= 1.0f) {
+        *f = (xc > 0.0f ? 1.0f : -1.0f) * 0.6666667f;
+        *adf = (0.6666667f * ax - 0.25f) * (1.0f / 0.65f);
+    } else {
+        float x2 = xc * xc;
+        *f = xc - x2 * xc * 0.3333333f;
+        *adf = (0.5f * x2 - x2 * x2 * 0.0833333f) * (1.0f / 0.65f);
+    }
+}
+
+static void ul_adaa_fold_block(ul_zdf_voice_t *zv, int32_t *buf, uint32_t n, uint8_t fold_amt, uint8_t fold_type)
 {
     if (!fold_amt) return;
     float drive = 1.0f + (float)fold_amt * 0.055f;
@@ -215,12 +269,12 @@ static void ul_adaa_fold_block(ul_zdf_voice_t *zv, int32_t *buf, uint32_t n, uin
         float dry = (float)buf[i] * (1.0f / 32768.0f);
         float x = dry * drive;
         float f, ad;
-        adaa_single_fold_eval(x, &f, &ad);
+        ul_ws_eval(fold_type, x, &f, &ad);
         float dx = x - x1;
         float folded = (dx > 1e-4f || dx < -1e-4f) ? ((ad - ad1) / dx) : 0.0f;
         if (dx <= 1e-4f && dx >= -1e-4f) {
             float fm, adm;
-            adaa_single_fold_eval(0.5f * (x + x1), &fm, &adm);
+            ul_ws_eval(fold_type, 0.5f * (x + x1), &fm, &adm);
             folded = fm;
         }
         x1 = x;
@@ -380,6 +434,34 @@ static void ul_zdf_filter_block(ul_zdf_voice_t *zv, uint32_t ty, const int32_t *
                 samp = os;
             }
             y = samp * (1.0f / (0.85f + 0.35f * in_drv));
+        } else if (ty == F2_CWARP) {
+            /* Surge Cutoff Warp (sst-filters): nonlinear tanh integrator frequency warp */
+            float R = 3.7f * reso;
+            float drv = 1.0f + reso * 0.9f;
+            float u = fm_tanhf((x - R * fm_tanhf(s4)) * drv);
+            float y1 = ul_tptpc(&s1, fm_tanhf(u), g);
+            float y2 = ul_tptpc(&s2, fm_tanhf(y1 * 1.15f), g);
+            float y3 = ul_tptpc(&s3, fm_tanhf(y2 * 1.15f), g);
+            float y4 = ul_tptpc(&s4, fm_tanhf(y3), g);
+            y = y4 * 0.92f;
+        } else if (ty == F2_RWARP) {
+            /* Surge Resonance Warp (sst-filters): asymmetric cubic/diode shaper inside feedback loop */
+            float fb_raw = s4 * (0.8f + reso * 0.65f) + 0.16f * s2;
+            float fb_sh = fm_tanhf(fb_raw + 0.18f * fb_raw * fb_raw);
+            float u = x - (3.65f * reso) * fb_sh;
+            float y1 = ul_tptpc(&s1, u, g);
+            float y2 = ul_tptpc(&s2, y1, g);
+            float y3 = ul_tptpc(&s3, y2, g);
+            float y4 = ul_tptpc(&s4, y3, g);
+            y = fm_tanhf(y4 * 1.1f) * 0.90f;
+        } else if (ty == F2_TRIPL) {
+            /* Surge Tri-Pole (sst-filters): 3-pole asymmetric ZDF multimode */
+            float fb = reso * 3.05f * fm_tanhf(s3 - 0.32f * s1);
+            float u = fm_tanhf(x - fb);
+            float y1 = ul_tptpc(&s1, u, g);
+            float y2 = ul_tptpc(&s2, y1, g);
+            float y3 = ul_tptpc(&s3, y2, g);
+            y = ul_clampf(0.75f * y3 + 0.25f * (y1 - y2), -1.5f, 1.5f);
         }
         if (!(y >= -4.0f && y <= 4.0f)) y = 0.0f;
         out[i] = clamp((int32_t)(ul_clampf(y, -2.0f, 2.0f) * 32768.0f), -65535, 65535);

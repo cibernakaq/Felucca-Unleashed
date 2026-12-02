@@ -48,7 +48,7 @@
 #if FELUCCA_UNLEASHED && !FELUCCA_ADPCM
 #error "FELUCCA_UNLEASHED needs FELUCCA_ADPCM (Unleashed engines start at index 15, after ADPCM)"
 #endif
-#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 38 : 0)
+#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 39 : 0)
 #define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + UNLEASHED_NENG)
 #define PRESET_INIT_SLOT 0xFFFEu
 #define ENGI_ADPCM   14u
@@ -90,6 +90,7 @@
 #define ENGI_GRNSM    50u
 #define ENGI_PHYS2    51u
 #define ENGI_VOXPRO   52u
+#define ENGI_SURGE    53u
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */
 #define NENG_SHOWN (NENGINES - !FELUCCA_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
                                                 * in the display order of engines.c ENGINE_ORDER */

@@ -499,6 +499,7 @@ static const preset_t FMX_PRESETS[] = {
     FMXP("SOFT LEAD",    22, 0,  64,  0,   0,  0,  6, 0, 1),
     FMXP("UL WARP F",    18, 0,  72,  8,   0,  8, 12, 0, 0),
     FMXP("UL MSEG F",    19, 0,  84, 16,  10, 12, 16, 0, 0),
+    FMXP("SX FMWSH",     16, 0,  82, 12,   8, 10, 14, 0, 0),
 };
 #undef FMXP
 

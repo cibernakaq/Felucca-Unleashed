@@ -723,7 +723,7 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
                           ? ((uint32_t)TSEL->p[P_E0] - DWV_NTF) % DWV_NU : 0u;
             const char *base = fs1.job_path, *q = fs1.job_path;
             while (*q) { if (*q == '/') base = q + 1; q++; }
-            if (dwv_set_user_wt(slot, fs1.buf, bytes) || dwv_import_wav(slot, fs1.buf, bytes, base)) {
+            if (dwv_import_surge_wt(slot, fs1.buf, bytes, base) || dwv_set_user_wt(slot, fs1.buf, bytes) || dwv_import_wav(slot, fs1.buf, bytes, base)) {
                 if (TSEL->eng_req % NENGINES != ENGI_DWAVE)
                     set_engine(ENGI_DWAVE);
                 TSEL->p[P_E0] = (int16_t)(DWV_NTF + slot);

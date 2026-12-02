@@ -20,7 +20,8 @@ static const char *const SM_SRC_NAMES[SM_SRC_N] = {
     "MAC1", "MAC2", "MAC3", "MAC4", "MAC5",
     "GATE", "NOTE", "CV",
     "MSEG", "ML1", "ML2", "ML3", "ML4",
-    "PADX", "PADY", "PADZ"
+    "PADX", "PADY", "PADZ",
+    "ENVF", "ALT"
 };
 
 static void sm_dst_label(uint32_t d, char *out)

@@ -112,9 +112,105 @@ static uint64_t dwv_isqrt(uint64_t v)
     return r;
 }
 
+static inline uint32_t dwv_rd32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static void dwv_encode_frame_samples(uint32_t slot, uint32_t f, const int32_t *sv_128)
+{
+    int32_t mag[DWV_H + 1u], maxm = 1;
+    uint32_t n, k;
+    for (k = 1; k <= DWV_H; k++) {
+        int64_t acc_s = 0, acc_c = 0;
+        for (n = 0; n < 128u; n++) {
+            uint32_t ph = ((n * k * 8u) & 1023u);
+            acc_s += (int64_t)sv_128[n] * SINE[ph];
+            acc_c += (int64_t)sv_128[n] * SINE[(ph + 256u) & 1023u];
+        }
+        uint64_t ms = (uint64_t)((acc_s >> 15) * (acc_s >> 15) + (acc_c >> 15) * (acc_c >> 15));
+        mag[k] = (int32_t)dwv_isqrt(ms);
+        if (mag[k] > maxm)
+            maxm = mag[k];
+    }
+    for (k = 1; k <= DWV_H; k++) {
+        uint32_t amp = (uint32_t)(((int64_t)mag[k] * 255) / maxm);
+        uint8_t enc = 0;
+        if (amp > 0u) {
+            uint32_t lv = 255u, cur = 255u;
+            while (cur > amp && lv > 1u) {
+                lv--;
+                cur = (uint32_t)((dwv_wt_q16(lv) * 255) >> 16);
+            }
+            enc = (uint8_t)lv;
+        }
+        dwv_utab[slot].amp[f * DWV_H + k - 1u] = enc;
+    }
+}
+
+static void dwv_utab_init_slot(uint32_t slot, const char *name)
+{
+    uint32_t k;
+    memset(&dwv_utab[slot], 0, sizeof dwv_utab[slot]);
+    dwv_utab[slot].ver = DWV_WT_VER;
+    dwv_utab[slot].nf = DWV_F;
+    dwv_utab[slot].nh = DWV_H;
+    if (name) {
+        for (k = 0; k < 8u && name[k] && name[k] != '.'; k++) {
+            char ch = name[k];
+            if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
+            dwv_utab[slot].name[k] = (ch >= 32 && ch <= 126) ? ch : '_';
+        }
+    }
+}
+
+/* Native Surge XT ("vawt") .wt multi-frame importer (int16 flags&4 or IEEE float32) */
+static int dwv_import_surge_wt(uint32_t slot, const uint8_t *b, uint32_t len, const char *name)
+{
+    if (slot >= DWV_NU || len < 16u || b[0] != 'v' || b[1] != 'a' || b[2] != 'w' || b[3] != 't')
+        return 0;
+    uint32_t wsize = dwv_rd32(b + 4);
+    uint32_t wcnt = (uint32_t)b[8] | ((uint32_t)b[9] << 8);
+    uint32_t flags = (uint32_t)b[10] | ((uint32_t)b[11] << 8);
+    int is_i16 = (flags & 4u) != 0u;
+    uint32_t sb = is_i16 ? 2u : 4u;
+    if (wsize < 16u || wsize > 4096u || wcnt == 0u || wcnt > 512u)
+        return 0;
+    if ((uint64_t)12u + (uint64_t)wsize * (uint64_t)wcnt * (uint64_t)sb > (uint64_t)len)
+        return 0;
+
+    dwv_utab_init_slot(slot, name ? name : "SURGEWT");
+    uint32_t f, n;
+    for (f = 0; f < DWV_F; f++) {
+        uint32_t sf = wcnt > 1u ? (f * (wcnt - 1u)) / (DWV_F - 1u) : 0u;
+        const uint8_t *fp = b + 12u + sf * wsize * sb;
+        int32_t sv128[128];
+        for (n = 0; n < 128u; n++) {
+            uint32_t idx = (n * wsize) >> 7;
+            const uint8_t *sp = fp + (idx % wsize) * sb;
+            if (is_i16) {
+                sv128[n] = (int16_t)((uint16_t)sp[0] | ((uint16_t)sp[1] << 8));
+            } else {
+                uint32_t u = dwv_rd32(sp);
+                float fv;
+                memcpy(&fv, &u, sizeof fv);
+                if (!(fv >= -2.0f && fv <= 2.0f)) fv = 0.0f;
+                sv128[n] = clamp((int32_t)(fv * 32767.0f), -32767, 32767);
+            }
+        }
+        dwv_encode_frame_samples(slot, f, sv128);
+    }
+    dwv_used |= (uint8_t)(1u << slot);
+    dwv_uver[slot]++;
+    dwv_wt_names();
+    return 1;
+}
+
 static int dwv_set_user_wt(uint32_t slot, const uint8_t *b, uint32_t len)
 {
     uint32_t i, on = 0;
+    if (slot < DWV_NU && len >= 16u && b[0] == 'v' && b[1] == 'a' && b[2] == 'w' && b[3] == 't')
+        return dwv_import_surge_wt(slot, b, len, "SURGEWT");
     if (slot >= DWV_NU || len != sizeof(dwv_wt_obj_t) || b[0] != DWV_WT_VER || b[1] != DWV_F || b[2] != DWV_H || b[3])
         return 0;
     for (i = 12u; i < len; i++)
@@ -132,12 +228,11 @@ static int dwv_set_user_wt(uint32_t slot, const uint8_t *b, uint32_t len)
 static int dwv_import_wav(uint32_t slot, const uint8_t *buf, uint32_t len, const char *name)
 {
     uint32_t pos = 12u, fmt_ch = 1u, fmt_bits = 16u, fmt_pcm = 1u, data_off = 0, data_sz = 0;
-    uint32_t bpf, nframes, f, n, k, wlen;
+    uint32_t bpf, nframes, f, n, wlen;
     if (slot >= DWV_NU || len < 44u || memcmp(buf, "RIFF", 4) || memcmp(buf + 8, "WAVE", 4))
         return 0;
     while (pos + 8u <= len) {
-        uint32_t csz = (uint32_t)buf[pos + 4] | ((uint32_t)buf[pos + 5] << 8) |
-                       ((uint32_t)buf[pos + 6] << 16) | ((uint32_t)buf[pos + 7] << 24);
+        uint32_t csz = dwv_rd32(buf + pos + 4);
         if (!memcmp(buf + pos, "fmt ", 4) && pos + 8u + 16u <= len) {
             fmt_pcm = (uint32_t)buf[pos + 8] | ((uint32_t)buf[pos + 9] << 8);
             fmt_ch = (uint32_t)buf[pos + 10] | ((uint32_t)buf[pos + 11] << 8);
@@ -160,57 +255,23 @@ static int dwv_import_wav(uint32_t slot, const uint8_t *buf, uint32_t len, const
     wlen = nframes >= DWV_F * 256u ? nframes / DWV_F : (nframes > 2048u ? 2048u : nframes);
     if (wlen < 64u)
         wlen = 64u;
-    memset(&dwv_utab[slot], 0, sizeof dwv_utab[slot]);
-    dwv_utab[slot].ver = DWV_WT_VER;
-    dwv_utab[slot].nf = DWV_F;
-    dwv_utab[slot].nh = DWV_H;
-    if (name) {
-        for (k = 0; k < 8u && name[k] && name[k] != '.'; k++) {
-            char ch = name[k];
-            if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
-            dwv_utab[slot].name[k] = (ch >= 32 && ch <= 126) ? ch : '_';
-        }
-    }
+    dwv_utab_init_slot(slot, name);
     for (f = 0; f < DWV_F; f++) {
         uint32_t start = nframes > wlen ? (uint32_t)(((uint64_t)(nframes - wlen) * f) / (DWV_F - 1u)) : 0u;
-        int32_t mag[DWV_H + 1u], maxm = 1;
-        for (k = 1; k <= DWV_H; k++) {
-            int64_t acc_s = 0, acc_c = 0;
-            for (n = 0; n < 128u; n++) {
-                uint32_t idx = start + (uint32_t)(((uint64_t)n * wlen) / 128u);
-                const uint8_t *sp = buf + data_off + (idx % nframes) * bpf;
-                int32_t sv = 0;
-                uint32_t ph = ((n * k * 8u) & 1023u);
-                if (fmt_pcm == 1u && fmt_bits == 16u)
-                    sv = (int16_t)((uint16_t)sp[0] | ((uint16_t)sp[1] << 8));
-                else if (fmt_pcm == 1u && fmt_bits == 24u)
-                    sv = ((int32_t)(int8_t)sp[2] << 8) | sp[1];
-                else if (fmt_pcm == 1u && fmt_bits == 8u)
-                    sv = ((int32_t)sp[0] - 128) << 8;
-                acc_s += (int64_t)sv * SINE[ph];
-                acc_c += (int64_t)sv * SINE[(ph + 256u) & 1023u];
-            }
-            {
-                uint64_t ms = (uint64_t)((acc_s >> 15) * (acc_s >> 15) + (acc_c >> 15) * (acc_c >> 15));
-                mag[k] = (int32_t)dwv_isqrt(ms);
-                if (mag[k] > maxm)
-                    maxm = mag[k];
-            }
+        int32_t sv128[128];
+        for (n = 0; n < 128u; n++) {
+            uint32_t idx = start + (uint32_t)(((uint64_t)n * wlen) / 128u);
+            const uint8_t *sp = buf + data_off + (idx % nframes) * bpf;
+            int32_t sv = 0;
+            if (fmt_pcm == 1u && fmt_bits == 16u)
+                sv = (int16_t)((uint16_t)sp[0] | ((uint16_t)sp[1] << 8));
+            else if (fmt_pcm == 1u && fmt_bits == 24u)
+                sv = ((int32_t)(int8_t)sp[2] << 8) | sp[1];
+            else if (fmt_pcm == 1u && fmt_bits == 8u)
+                sv = ((int32_t)sp[0] - 128) << 8;
+            sv128[n] = sv;
         }
-        for (k = 1; k <= DWV_H; k++) {
-            uint32_t amp = (uint32_t)(((int64_t)mag[k] * 255) / maxm);
-            uint8_t enc = 0;
-            if (amp > 0u) {
-                uint32_t lv = 255u;
-                uint32_t cur = 255u;
-                while (cur > amp && lv > 1u) {
-                    lv--;
-                    cur = (uint32_t)((dwv_wt_q16(lv) * 255) >> 16);
-                }
-                enc = (uint8_t)lv;
-            }
-            dwv_utab[slot].amp[f * DWV_H + k - 1u] = enc;
-        }
+        dwv_encode_frame_samples(slot, f, sv128);
     }
     dwv_used |= (uint8_t)(1u << slot);
     dwv_uver[slot]++;
@@ -835,6 +896,7 @@ static const preset_t DWAVE_PRESETS[] = {
     {"STEP DIGI", {24,  72, 12, 36,  8,  4, 116, 24}, {  0,  76,  72,  42},  28, 0, FX(4, 18, 30, 36), PAT(6)},
     {"UL PHAS8W", {10,  48, 24, 18,  0, 18, 106, 32}, { 24,  90, 116,  68},  20, 0, FX(0, 28, 32, 62), PAT(5)},
     {"UL DUAL WT",{12,  64, 36, 24,  0, 22, 112, 28}, {  4,  82, 104,  52},  26, 0, FX(0, 24, 28, 54), PAT(3)},
+    {"SX ROTWT",  {14,  52, 22, 16,  0, 16, 114, 34}, { 18,  88, 114,  64},  22, 0, FX(0, 24, 28, 56), PAT(5)},
 };
 
 static const engine_t ENG_DWAVE = {

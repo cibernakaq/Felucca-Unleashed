@@ -53,8 +53,13 @@ static void ul_showcase_apply(track_t *t, uint32_t ti, uint32_t eng, uint32_t pi
     const engine_t *en = ENGINES[eng % NENGINES];
     if (!en || pi >= en->npresets || !en->presets[pi].name) return;
     const char *pnm = en->presets[pi].name;
-    if (pnm[0] != 'U' || pnm[1] != 'L' || pnm[2] != ' ') return;
-    uint32_t slot = (pi + 1u == en->npresets) ? 1u : 0u;
+    int is_ul = (pnm[0] == 'U' && pnm[1] == 'L' && pnm[2] == ' ');
+    int is_sx = (pnm[0] == 'S' && pnm[1] == 'X' && pnm[2] == ' ');
+    if (!is_ul && !is_sx) return;
+    uint32_t slot = 0u;
+    if (is_ul && pi > 0u && en->presets[pi - 1u].name &&
+        en->presets[pi - 1u].name[0] == 'U' && en->presets[pi - 1u].name[1] == 'L' && en->presets[pi - 1u].name[2] == ' ')
+        slot = 1u;
 
     ul_duell_trk_t *d = &ul_ext.duell[ti];
     ul_ar_trk_t *ar = &ul_ar_cfg[ti];
@@ -63,6 +68,69 @@ static void ul_showcase_apply(track_t *t, uint32_t ti, uint32_t eng, uint32_t pi
     ul_ins2_cfg_t *i3 = &ul_ins3[ti];
     ul_smod_slot_t *sm = ul_smat[ti];
     int hit = 1;
+
+    if (is_sx) {
+        switch (eng) {
+        case ENGI_SURGE:
+            if (pi == 1u) { /* SX REESE: CWARP + ASYM + Sub -1 */
+                d->f2_type = F2_CWARP; duell_f2_cut_set(d, 74); d->f2_res = 42; d->f2_drv = 36;
+                d->sub_lvl = 64; d->sub_oct = 1; ar->fold_type = AR_SHP_ASYM; ar->fold_amt = 24;
+            } else if (pi == 24u) { /* SX TAPRTR: TAPE+ -> ROTRY -> EXCIT + TRIPL */
+                d->f2_type = F2_TRIPL; duell_f2_cut_set(d, 88); d->f2_res = 34; d->drift = 32;
+                t->p[P_ITYPE] = 42; t->p[P_IA] = 76; t->p[P_IB] = 52; t->p[P_IC] = 36; t->p[P_IMIX] = 112;
+                i2->type = 43; i2->a = 48; i2->b = 96; i2->c = 78; i2->mix = 116;
+                i3->type = 44; i3->a = 68; i3->b = 72; i3->c = 84; i3->mix = 96;
+            } else if (pi == 25u) { /* SX CWARP: Cutoff Warp ZDF + WEST Shaper + TAPE+ */
+                d->f2_type = F2_CWARP; duell_f2_cut_set(d, 78); d->f2_res = 58; d->f2_env = 44;
+                ar->fold_type = AR_SHP_WEST; ar->fold_amt = 48;
+                i2->type = 42; i2->a = 88; i2->b = 44; i2->c = 28; i2->mix = 104;
+            } else if (pi == 26u) { /* SX RWARP: Resonance Warp + ALT + ENVF + ROTRY */
+                d->f2_type = F2_RWARP; duell_f2_cut_set(d, 98); d->f2_res = 48; d->f2_drv = 36; d->trim_off = 24;
+                sm[0] = (ul_smod_slot_t){ SM_SRC_ALT, SM_DST_CUT2, 34, SM_CRV_LIN, SM_POL_BI, 0 };
+                sm[1] = (ul_smod_slot_t){ SM_SRC_ENVF, SM_DST_SHP, 38, SM_CRV_LIN, SM_POL_UNI, 0 };
+                i2->type = 43; i2->a = 40; i2->b = 88; i2->c = 72; i2->mix = 102;
+            } else if (pi == 27u) { /* SX TRIPL: Tri-Pole ZDF + CHEB Shaper + EXCIT */
+                d->f2_type = F2_TRIPL; duell_f2_cut_set(d, 94); d->f2_res = 44; d->f2_env = 38; d->trim_off = 16;
+                ar->fold_type = AR_SHP_CHEB; ar->fold_amt = 40;
+                i3->type = 44; i3->a = 72; i3->b = 84; i3->c = 96; i3->mix = 104;
+            } else {
+                hit = 0;
+            }
+            break;
+        case ENGI_DWAVE: /* SX ROTWT: Dual PRISM + CWARP + ROTRY */
+            du->eng = DU_PRISM; du->topo = DTOPO_LAYER; du->mix = 44; du->shape = 64;
+            d->f2_type = F2_CWARP; duell_f2_cut_set(d, 86); d->f2_res = 40;
+            i2->type = 43; i2->a = 52; i2->b = 92; i2->c = 76; i2->mix = 110;
+            break;
+        case ENGI_PRISM: /* SX EXCIT: RWARP + WEST + EXCIT */
+            d->f2_type = F2_RWARP; duell_f2_cut_set(d, 90); d->f2_res = 44;
+            ar->fold_type = AR_SHP_WEST; ar->fold_amt = 36;
+            i2->type = 44; i2->a = 68; i2->b = 88; i2->c = 104; i2->mix = 112;
+            break;
+        case ENGI_FMX: /* SX FMWSH: TRIPL + CHEB + TAPE+ */
+            d->f2_type = F2_TRIPL; duell_f2_cut_set(d, 84); d->f2_res = 46;
+            ar->fold_type = AR_SHP_CHEB; ar->fold_amt = 38;
+            t->p[P_ITYPE] = 42; t->p[P_IA] = 84; t->p[P_IB] = 56; t->p[P_IC] = 32; t->p[P_IMIX] = 108;
+            break;
+        case ENGI_RODEO: /* SX CWARP: CWARP + ALT->CUT2 + ROTRY */
+            d->f2_type = F2_CWARP; duell_f2_cut_set(d, 76); d->f2_res = 56; d->f2_env = 40;
+            sm[0] = (ul_smod_slot_t){ SM_SRC_ALT, SM_DST_CUT2, 38, SM_CRV_LIN, SM_POL_BI, 0 };
+            i2->type = 43; i2->a = 46; i2->b = 88; i2->c = 68; i2->mix = 100;
+            break;
+        case ENGI_MARE: /* SX TAPRTR: Dual SAWS + TAPE+ + ROTRY + EXCIT */
+            du->eng = DU_SAWS; du->topo = DTOPO_LAYER; du->mix = 42; du->shape = 62; d->drift = 36;
+            t->p[P_ITYPE] = 42; t->p[P_IA] = 74; t->p[P_IB] = 60; t->p[P_IC] = 42; t->p[P_IMIX] = 104;
+            i2->type = 43; i2->a = 44; i2->b = 90; i2->c = 72; i2->mix = 106;
+            i3->type = 44; i3->a = 70; i3->b = 76; i3->c = 92; i3->mix = 96;
+            break;
+        default:
+            hit = 0;
+            break;
+        }
+        if (hit)
+            ul_showcase_active[ti] = 1u;
+        return;
+    }
 
     switch (eng) {
     case ENGI_JUNO:

@@ -721,6 +721,7 @@ static const preset_t MARE_PRESETS[] = {
     {"SPACE STRING", {MTW_SAW,   0, 24,  0, 48, 50,  8, MTM_SPLT}, {56,  92,  70, 116}, 22, 0, FX( 0, 0, 40,  0)},
     {"VOYAGE PLUCK", {MTW_SAW,   0, 24,  0, 48, 45,  6, MTM_ST  }, { 0,  94,  20,  80}, 32, 0, FX(10, 0,  0,  0)},
     {"DARK CHORDS",  {MTW_SAW,  12, 24,  0, 46, 30, -6, MTM_ST  }, { 0,  21, 127, 116}, 24, 0, FX(20, 0,  0,  0)},
+    {"SX TAPRTR",    {MTW_SAW,  12, 28,  0, 62, 28,  6, MTM_ST  }, {22,  86, 118,  78}, 18, 0, FX(10, 0, 24,  0)},
 };
 
 static const engine_t ENG_MARE = {

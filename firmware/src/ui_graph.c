@@ -1568,7 +1568,7 @@ static const char *eng_abbr(const char *name)
                                        {"ADDTV", "ADDT"}, {"DRUM-X", "DRMX"}, {"PRISM", "PRSM"},
                                        {"RINGS", "RNGS"}, {"MACRO", "MACR"}, {"BEADS", "BEDS"},
                                        {"HADES", "HADS"}, {"ENSEMB", "ENSM"},
-                                       {"RODEO", "RODO"}, {"HYBRID", "HYBR"}, {"P600", "P600"}, {"DWAVE", "DWAV"}, {"GRNSM", "GRNS"}, {"PHYS 2", "PHY2"}, {"VOX PRO", "VOXP"}
+                                       {"RODEO", "RODO"}, {"HYBRID", "HYBR"}, {"P600", "P600"}, {"DWAVE", "DWAV"}, {"GRNSM", "GRNS"}, {"PHYS 2", "PHY2"}, {"VOX PRO", "VOXP"}, {"SURGE", "SURG"}
 #endif
     };
     uint32_t i;

@@ -7,6 +7,8 @@
 
 static const char *const AR_FMS_NAMES[AR_FMS_N] = {"OFF", "OSC", "SUB", "TIDES", "NOISE"};
 static const char *const T2M_NAMES[T2M_N] = {"CLAS", "AD", "AR", "LOOP", "AUDI"};
+static const char *const AR_SHP_NAMES[AR_SHP_N] = {"FOLD", "ASYM", "SIN", "WEST", "CHEB", "SOFT"};
+static const char *const AR_SHP_CARD[AR_SHP_N] = {"FOLD", "ASYM", "SIN", "WEST", "CHEB", "SOFT"};
 
 static int ul_zdf_ui_page(uint32_t g)
 {
@@ -37,7 +39,7 @@ static int ul_zdf_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, co
             return ar->fm_src && ar->fm_amt != 0;
         }
         if (c == 2u) {
-            *lb = "FOLD";
+            *lb = AR_SHP_CARD[ar->fold_type % AR_SHP_N];
             fmt_int(val, ar->fold_amt);
             *unit = "%";
             *ratio = (int32_t)ar->fold_amt * 10;
@@ -91,7 +93,14 @@ static void ul_zdf_ui_knob(uint32_t g, uint32_t c, int32_t s)
     if (g == GR_AR_FM) {
         if (c == 0u)      ar->fm_src   = (uint8_t)clamp((int32_t)ar->fm_src + step, 0, AR_FMS_N - 1);
         else if (c == 1u) ar->fm_amt   = (int8_t)clamp((int32_t)ar->fm_amt + s * 4, -100, 100);
-        else if (c == 2u) ar->fold_amt = (uint8_t)clamp((int32_t)ar->fold_amt + s * 4, 0, 100);
+        else if (c == 2u) {
+            if ((fm1_in.buttons >> panel.btn[B_GLO]) & 1u) {
+                ar->fold_type = (uint8_t)((ar->fold_type + (step > 0 ? 1u : AR_SHP_N - 1u)) % AR_SHP_N);
+                ui_message(AR_SHP_NAMES[ar->fold_type]);
+            } else {
+                ar->fold_amt = (uint8_t)clamp((int32_t)ar->fold_amt + s * 4, 0, 100);
+            }
+        }
         else              ar->ring_amt = (uint8_t)clamp((int32_t)ar->ring_amt + s * 4, 0, 100);
     } else if (g == GR_TIDES) {
         if (c == 0u) {
@@ -127,7 +136,7 @@ static void ul_zdf_ui_graph(uint32_t g, uint32_t c)
         for (i = 0; i <= 52u; i++) {
             float dry = -1.0f + 2.0f * ((float)i / 52.0f);
             float f, ad;
-            adaa_single_fold_eval(dry * drv, &f, &ad);
+            ul_ws_eval(ar->fold_type, dry * drv, &f, &ad);
             float y = ul_clampf(dry + mix * (f - dry), -1.0f, 1.0f);
             int32_t x = 16 + (int32_t)(i * 208u / 52u);
             int32_t yy = clamp(mid - (int32_t)(y * (float)(h / 2 - 16)), 18, h - 8);

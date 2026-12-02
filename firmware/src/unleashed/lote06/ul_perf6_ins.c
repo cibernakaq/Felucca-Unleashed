@@ -17,6 +17,12 @@ typedef struct {
     uint8_t d_cnt;
     float mx_env;
     uint32_t ph;
+    float tape_m, tape_dc, tape_dc_x;
+    float rot_lp, rot_rate;
+    uint32_t rot_ph_h, rot_ph_d;
+    float exc_lp1, exc_lp2, exc_hp_y, exc_hp_x;
+    float sg_ring[128];
+    uint8_t sg_wi;
 } ul_ins6_st_t;
 
 static ul_ins6_st_t ul_ins6_st[3u * NTRK] __attribute__((section(".pool")));
@@ -147,6 +153,121 @@ static void ul_perf6_ins_run(uint32_t si, void *u_void, int32_t *b, uint32_t n,
             w += clamp(tw - w, -SL_SLOPE, SL_SLOPE);
             b[i] = ul_ins_mix(x, clamp((int32_t)y, -32767, 32767), w);
         }
+    } else if (ty == 42u) { /* TAPE+: Chow-style magnetic hysteresis, HF bias & flutter (A=DRIVE, B=BIAS, C=FLUTT) */
+        float drv = 1.0f + (float)clamp(a, 0, 127) * (3.8f / 127.0f);
+        float bias_norm = (float)clamp(pb, 0, 127) * (1.0f / 127.0f);
+        float bias_off = (bias_norm - 0.5f) * 0.28f;
+        float kb = 0.22f + bias_norm * 0.58f;
+        float fl_depth = (float)clamp(pc, 0, 127) * (22.0f / 127.0f);
+        float comp = 1.0f / (1.0f + (drv - 1.0f) * 0.42f);
+        uint32_t inc_fl = 535000u; /* ~5.5 Hz flutter */
+        float m_st = st->tape_m;
+        float dcx = st->tape_dc_x, dcy = st->tape_dc;
+        uint8_t wi = st->sg_wi;
+        for (i = 0; i < n; i++) {
+            int32_t x = b[i];
+            float xf = (float)x * (1.0f / 32768.0f);
+            float in_m = xf * drv + 0.24f * m_st + bias_off;
+            float sat = fm_tanhf(in_m) - fm_tanhf(bias_off);
+            m_st += kb * (sat - m_st);
+            /* DC block so asymmetric BIAS adds warm even harmonics without DC offset */
+            float dc = m_st - dcx + 0.995f * dcy;
+            dcx = m_st;
+            dcy = dc;
+            st->sg_ring[wi] = dc;
+            float mod = (float)osc_sine(st->ph) * (1.0f / 32768.0f);
+            float dly = 16.0f + fl_depth * (0.5f + 0.5f * mod);
+            if (pc == 0) dly = 0.0f;
+            int32_t d0 = (int32_t)dly;
+            float frac = dly - (float)d0;
+            uint32_t r0 = ((uint32_t)wi - (uint32_t)d0) & 127u;
+            uint32_t r1 = (r0 - 1u) & 127u;
+            float tap = st->sg_ring[r0] + frac * (st->sg_ring[r1] - st->sg_ring[r0]);
+            wi = (uint8_t)((wi + 1u) & 127u);
+            st->ph += inc_fl;
+            float yo = tap * comp * 32000.0f;
+            w += clamp(tw - w, -SL_SLOPE, SL_SLOPE);
+            b[i] = ul_ins_mix(x, clamp((int32_t)yo, -32767, 32767), w);
+        }
+        st->tape_m = (m_st >= -8.0f && m_st <= 8.0f) ? m_st : 0.0f;
+        st->tape_dc_x = (dcx >= -8.0f && dcx <= 8.0f) ? dcx : 0.0f;
+        st->tape_dc = (dcy >= -8.0f && dcy <= 8.0f) ? dcy : 0.0f;
+        st->sg_wi = wi;
+    } else if (ty == 43u) { /* ROTRY: Dual-rotor stereo Leslie speaker w/ horn/drum split (A=RATE, B=DEPTH, C=HORN) */
+        float tgt_hz = 0.7f + (float)clamp(a, 0, 127) * (7.8f / 127.0f);
+        st->rot_rate += 0.035f * (tgt_hz - st->rot_rate);
+        if (st->rot_rate < 0.2f || st->rot_rate > 12.0f) st->rot_rate = tgt_hz;
+        uint32_t inc_h = (uint32_t)(st->rot_rate * (4294967296.0f / (float)FS));
+        uint32_t inc_d = (uint32_t)(st->rot_rate * 0.78f * (4294967296.0f / (float)FS));
+        float dep = (float)clamp(pb, 0, 127) * (1.0f / 127.0f);
+        float horn_mix = 0.35f + (float)clamp(pc, 0, 127) * (1.15f / 127.0f);
+        float drum_mix = 1.15f - (float)clamp(pc, 0, 127) * (0.65f / 127.0f);
+        float lp = st->rot_lp;
+        uint8_t wi = st->sg_wi;
+        for (i = 0; i < n; i++) {
+            int32_t x = b[i];
+            float xf = (float)x * (1.0f / 32768.0f);
+            lp += 0.105f * (xf - lp); /* ~750 Hz crossover */
+            float hi = xf - lp;
+            st->sg_ring[wi] = hi;
+            float sh = (float)osc_sine(st->rot_ph_h) * (1.0f / 32768.0f);
+            float sd = (float)osc_sine(st->rot_ph_d) * (1.0f / 32768.0f);
+            float ch = (float)osc_sine(st->rot_ph_h + 0x40000000u) * (1.0f / 32768.0f);
+            /* Doppler delay tap for spinning horn */
+            float dh_l = 12.0f + dep * 9.5f * (0.5f + 0.5f * sh);
+            float dh_r = 12.0f + dep * 9.5f * (0.5f - 0.5f * sh);
+            int32_t ih0 = (int32_t)dh_l, jh0 = (int32_t)dh_r;
+            float fhl = dh_l - (float)ih0, fhr = dh_r - (float)jh0;
+            uint32_t al0 = ((uint32_t)wi - (uint32_t)ih0) & 127u;
+            uint32_t ar0 = ((uint32_t)wi - (uint32_t)jh0) & 127u;
+            float hi_l = (st->sg_ring[al0] + fhl * (st->sg_ring[(al0 - 1u) & 127u] - st->sg_ring[al0])) * (1.0f + dep * 0.42f * ch);
+            float hi_r = (st->sg_ring[ar0] + fhr * (st->sg_ring[(ar0 - 1u) & 127u] - st->sg_ring[ar0])) * (1.0f - dep * 0.42f * ch);
+            float lo_l = lp * (1.0f + dep * 0.34f * sd);
+            float lo_r = lp * (1.0f - dep * 0.34f * sd);
+            float yl = (lo_l * drum_mix + hi_l * horn_mix) * 26000.0f;
+            float yr = (lo_r * drum_mix + hi_r * horn_mix) * 26000.0f;
+            int32_t mid = clamp((int32_t)(0.5f * (yl + yr)), -32767, 32767);
+            int32_t side = clamp((int32_t)(0.5f * (yl - yr)), -32767, 32767);
+            wi = (uint8_t)((wi + 1u) & 127u);
+            st->rot_ph_h += inc_h;
+            st->rot_ph_d += inc_d;
+            w += clamp(tw - w, -SL_SLOPE, SL_SLOPE);
+            b[i] = ul_ins_mix(x, mid, w);
+            if (ti < NPART) {
+                int32_t sw = mulq16(side, (uint32_t)w << 1);
+                if (ins_ul_sd[ti]) ins_ul_side[ti][i] += sw;
+                else ins_ul_side[ti][i] = sw;
+            }
+        }
+        st->rot_lp = (lp >= -8.0f && lp <= 8.0f) ? lp : 0.0f;
+        st->sg_wi = wi;
+        if (ti < NPART) ins_ul_sd[ti] = 1;
+    } else if (ty == 44u) { /* EXCIT: Split-band harmonic exciter / air brilliance (A=FREQ, B=DRIVE, C=BLEND) */
+        float hz = 1000.0f * fm_exp2f((float)clamp(a, 0, 127) * (3.15f / 127.0f));
+        if (hz > 11000.0f) hz = 11000.0f;
+        float kl = 1.0f - fm_exp2f(-1.442695f * (6.2831853f * hz / (float)FS));
+        float drv = 1.0f + (float)clamp(pb, 0, 127) * (4.5f / 127.0f);
+        float bln = (float)clamp(pc, 0, 127) * (1.25f / 127.0f);
+        float lp1 = st->exc_lp1, lp2 = st->exc_lp2;
+        float hpx = st->exc_hp_x, hpy = st->exc_hp_y;
+        for (i = 0; i < n; i++) {
+            int32_t x = b[i];
+            float xf = (float)x * (1.0f / 32768.0f);
+            lp1 += kl * (xf - lp1);
+            lp2 += kl * (lp1 - lp2);
+            float hp = xf - lp2;
+            float harm = fm_tanhf(hp * drv + 0.22f * hp * hp * drv) - 0.18f * hp;
+            float hdc = harm - hpx + 0.992f * hpy;
+            hpx = harm;
+            hpy = hdc;
+            float out_f = xf + bln * hdc;
+            w += clamp(tw - w, -SL_SLOPE, SL_SLOPE);
+            b[i] = ul_ins_mix(x, clamp((int32_t)(out_f * 32000.0f), -32767, 32767), w);
+        }
+        st->exc_lp1 = (lp1 >= -8.0f && lp1 <= 8.0f) ? lp1 : 0.0f;
+        st->exc_lp2 = (lp2 >= -8.0f && lp2 <= 8.0f) ? lp2 : 0.0f;
+        st->exc_hp_x = (hpx >= -8.0f && hpx <= 8.0f) ? hpx : 0.0f;
+        st->exc_hp_y = (hpy >= -8.0f && hpy <= 8.0f) ? hpy : 0.0f;
     }
     *w_inout = w;
 }

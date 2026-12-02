@@ -43,6 +43,8 @@ enum {
     SM_SRC_MSEG, SM_SRC_ML1, SM_SRC_ML2, SM_SRC_ML3, SM_SRC_ML4,
     /* Lote 05: XYZ Touch Pad Axes */
     SM_SRC_PADX, SM_SRC_PADY, SM_SRC_PADZ,
+    /* Lote 11 (Surge XT): Audio Envelope Follower & Per-Note Alternating Polarity */
+    SM_SRC_ENVF, SM_SRC_ALT,
     SM_SRC_N
 };
 
@@ -131,6 +133,9 @@ static int16_t ul_smat_out[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool"))
 static int32_t ul_smat_ldep1[NTRK] __attribute__((section(".pool")));
 static int32_t ul_smat_ldep2[NTRK] __attribute__((section(".pool")));
 static uint8_t ul_smat_has[NTRK] __attribute__((section(".pool")));   /* bit0=any, bit1=voice, bit2=block, bit3=vel */
+static int16_t ul_envfol_q15[NTRK] __attribute__((section(".pool")));
+static uint8_t ul_alt_trk[NTRK] __attribute__((section(".pool")));
+static int8_t  ul_alt_voice[NTRK][NVOICE] __attribute__((section(".pool")));
 
 static void ul_mpe_ensure_defaults(void)
 {
@@ -160,6 +165,7 @@ static void ul_smat_refresh_flags(uint32_t ti);
 static void ul_smat_block_begin(track_t *t, uint32_t ti);
 static void ul_smat_block_end(track_t *t, uint32_t ti);
 static void ul_smat_voice(const track_t *t, const voice_t *v, int32_t *pit, int32_t *cut, int32_t *shp, int32_t *gain, int32_t envq15);
+static void ul_smat_note_on(uint32_t ti, uint32_t vi);
 static int32_t ul_smat_vel_off(const track_t *t, uint32_t note, uint32_t vel, int32_t rnd);
 static int32_t ul_mpe_voice_bend_q8(uint32_t ti, uint32_t vi);
 

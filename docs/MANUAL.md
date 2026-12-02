@@ -1,10 +1,10 @@
-# Felucca Unleashed — User Manual (`v0.28`)
+# Felucca Unleashed — User Manual (`v0.32`)
 
-> **Target Platform:** Felucca Unleashed (`v0.28`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak 49** using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones** (with `fs1` storage and optional host `ain1` audio-in support).
+> **Target Platform:** Felucca Unleashed (`v0.32`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak 49** using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones** (with `fs1` storage and optional host `ain1` audio-in support).
 
 > **Tutoriales paso a paso (Español):**
 > 1. [Tutorial 01 — Primeros Pasos, Controles Generales y Navegación](tutorials/01_primeros_pasos_controles.md)
-> 2. [Tutorial 02 — Guía Maestra de los 52 Motores de Síntesis](tutorials/02_motores_sintesis.md)
+> 2. [Tutorial 02 — Guía Maestra de los Motores de Síntesis](tutorials/02_motores_sintesis.md)
 > 3. [Tutorial 03 — Esculpido Sonoro: Filtros ZDF, Envolventes, LFOs y Super-Matriz](tutorials/03_modulacion_y_filtros.md)
 > 4. [Tutorial 04 — Cadena de Efectos (`FX`): Inserts 1→2→3, Reverbs, Delays y Master](tutorials/04_efectos_y_cadena_audio.md)
 > 5. [Tutorial 05 — Secuenciador Híbrido `Skiff + Tessera`, Arpegiador Moderno y Directo](tutorials/05_secuenciador_arp_y_directo.md)
@@ -40,13 +40,14 @@
 25. [Batch B: Two-Layer `Skiff + Tessera` Sequencer (`SEQ MIX`) & Modern `ARP PRO` (`v0.26`)](#25-batch-b-two-layer-skiff--tessera-sequencer-seq-mix--modern-arp-pro-v026)
 26. [Batch C: `#51 PHYS 2` Waveguide & `#52 VOX PRO` FOF Vocal Engines (`v0.27`)](#26-batch-c-51-phys-2-waveguide--52-vox-pro-fof-vocal-engines-v027)
 27. [Batch D: Empirical Loudness Calibration & `34` `"UL ..."` Showcase Presets (`v0.28`)](#27-batch-d-empirical-loudness-calibration--34-ul--showcase-presets-v028)
+28. [Batches S1–S4: Surge XT Integration Suite (`v0.29–v0.32`)](#28-batches-s1s4-surge-xt-integration-suite-v029v032)
 
 ---
 
 ## 1. Getting Started on Remote FM-1
 
-1. Download the latest `felucca_unleashed-0.28.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **Remote FM-1 (`v0.3.0+`)** and import `felucca_unleashed-0.28.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`).
+1. Download the latest `felucca_unleashed-0.32.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **Remote FM-1 (`v0.3.0+`)** and import `felucca_unleashed-0.32.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`).
 3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)**, **one-handed `SELECT` page navigation**, **`GLO + SELECT` global `BPM` adjustment**, and **family-color footer indicators**:
    - **`SELECT` & `GLO + SELECT` (`v0.25`):** Turning **`SELECT`** steps smoothly across pages inside the active button group without changing tempo; hold **`GLO` + turn `SELECT`** anywhere to adjust global **`BPM`** (`40..240`).
    - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `PARTS 2` → `HOME`**.
@@ -264,8 +265,8 @@ Select **`DRUM-X`** (`#34`) via `SAVE → PRESETS` to access 12 dedicated Microt
 
 ## 7. Expanded Track Insert FX, Reverbs, `DLY 2`, Live Punch-In FX & Master Bus
 
-### Per-Track Insert FX (`FX → INSERT`, `INSERT 2` / `2M`, `INSERT 3` / `3M` — 41 Algorithms)
-Each track can chain **three serial insert slots** (`INSERT` → `INSERT 2` → `INSERT 3`, each with independent `MIX`, plus bipolar DJ `FILT` on **`INSRT 2M`**; see [Section 12.3](#123-dual-serial-track-inserts-insert--insert-2--effects-onoff) and [Section 22.2](#222-triple-multi-fx-rack-fx--insert-3--insrt-3m--ott--dstr--phas8--maxm)). Alongside Felucca's 8 stock inserts (`SOFT`, `HARD`, `FOLD`, `FUZZ`, `CRUSH`, `PHASR`, `FLANG`, `CHOR`), 5 Stallion inserts (`PITCH`, `PIT2`, `PHAS6`, `DELAY`, `LOCMP`), `#35 VINYL`, Tessera `#36 TWID` & `#37 TDRV`, and **4 Lote 06 FX (`OTT`, `DSTR`, `PHAS8`, `MAXM`)**, Felucca Unleashed provides **19 core inserts** + 2 MI Warps inserts — **41 total**, available on every track:
+### Per-Track Insert FX (`FX → INSERT`, `INSERT 2` / `2M`, `INSERT 3` / `3M` — 44 Algorithms)
+Each track can chain **three serial insert slots** (`INSERT` → `INSERT 2` → `INSERT 3`, each with independent `MIX`, plus bipolar DJ `FILT` on **`INSRT 2M`**; see [Section 12.3](#123-dual-serial-track-inserts-insert--insert-2--effects-onoff) and [Section 22.2](#222-triple-multi-fx-rack-fx--insert-3--insrt-3m--ott--dstr--phas8--maxm)). Alongside Felucca's 8 stock inserts (`SOFT`, `HARD`, `FOLD`, `FUZZ`, `CRUSH`, `PHASR`, `FLANG`, `CHOR`), 5 Stallion inserts (`PITCH`, `PIT2`, `PHAS6`, `DELAY`, `LOCMP`), `#35 VINYL`, Tessera `#36 TWID` & `#37 TDRV`, **4 Lote 06 FX (`OTT`, `DSTR`, `PHAS8`, `MAXM`)**, and **3 Batch S3 Surge-inspired inserts (`#42 TAPE+` hysteresis/flutter, `#43 ROTRY` stereo Leslie horn/drum speaker, `#44 EXCIT` split-band air exciter)**, Felucca Unleashed provides **44 total inserts**, available on every track:
 
 | Insert | Knob 2 | Knob 3 | Knob 4 | What It Does |
 | --- | --- | --- | --- | --- |
@@ -633,10 +634,10 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 
 ### 18.1 Per-Sample `Audio-Rate Filter FM`, `FolderADAA` & Poly Ring Mod (`EDIT > AUDIO FM`)
 - **`FM SRC` (`OFF`, `OSC`, `SUB`, `TIDES`, `NOISE`) & `FM AMT` (`-100..+100%`):** Modulates Twin Filter cutoff sample-by-sample (`44.1 kHz`, up to `±48` st) per voice with zero-divergence clamping.
-- **`FOLD` (`0..100%`):** Anti-aliased piecewise-linear first-order antiderivative wavefolder ported from [`sst-waveshapers`](https://github.com/surge-synthesizer/sst-waveshapers) (`FolderADAA`, GPL-3.0-or-later).
+- **`FOLD` (`0..100%`) & `6` ADAA Waveshapers (`GLO + K3`):** Anti-aliased first-order antiderivative waveshaping ported from [`sst-waveshapers`](https://github.com/surge-synthesizer/sst-waveshapers) (`FOLD`, `ASYM`, `SIN`, `WEST`, `CHEB`, `SOFT`, GPL-3.0-or-later).
 - **`RING` (`0..100%`):** Per-voice polyphonic audio-rate ring modulator driven by `FM SRC`.
 
-### 18.2 Nonlinear ZDF & Z-Plane Twin Filters (`EDIT > TWIN FLT`: `13` Total Modes)
+### 18.2 Nonlinear ZDF & Z-Plane Twin Filters (`EDIT > TWIN FLT`: `16` Total Modes)
 - Alongside DUELL's original 6 filters (`LP`, `BP`, `HP`, `NOTCH`, `LADDR`, `COMB`), adds:
   - **`OBX12` / `OBX24` (`sst-filters` `OBXDFilter`):** Diode-pair 2-pole multimode & `atan`-damped 4-pole Newton-Raphson ladder.
   - **`K35` (`sst-filters` `K35Filter`):** Korg MS-20 Sallen-Key ZDF with `tanh` inside the resonance loop.
@@ -777,10 +778,27 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 
 ---
 
+## 28. Batches S1–S4: Surge XT Integration Suite (`v0.29–v0.32`)
+
+- **Batch S1 (`v0.29` — Nonlinear `sst-filters`, `6` ADAA Waveshapers & Mod Sources):**
+  - Expanded **`EDIT > TWIN FLT`** to **`16` modes** adding **`CWARP`** (Cutoff Warp nonlinear ZDF), **`RWARP`** (Resonance Warp saturated feedback ZDF), and **`TRIPL`** (Tri-Pole 3-pole asymmetric multimode ZDF).
+  - Expanded `FolderADAA` on **`EDIT > AUDIO FM`** (`GLO + K3`) to **6 antiderivative ADAA shapes**: `FOLD`, `ASYM`, `SIN`, `WEST`, `CHEB`, `SOFT`.
+  - Added Super-Matrix sources **`ENVF`** (`SM_SRC_ENVF` live audio envelope follower) and **`ALT`** (`SM_SRC_ALT` alternating `-1/+1` polarity per voice).
+- **Batch S2 (`v0.30` — Surge `.wt` `"vawt"` Importer & Engine `#53 SURGE`):**
+  - Extended **`#49 DWAVE`** (`USR1..USR3`) to natively import Surge XT **`"vawt"`** multi-frame `.wt` wavetables (both `int16` `flags&4` and `float32`).
+  - Added 16-voice **`#53 SURGE`** (`eng_surge.c`): 6 synthesis modes (**`CLAS`**, **`MODRN`**, **`WINDW`**, **`ALIAS`**, **`FM3`**, **`WTBL`**) + Simper ZDF SVF filter + **28 factory presets** + **53/53 Universal `INIT`** (**53 selectable engines**).
+- **Batch S3 (`v0.31` — Surge-Inspired Insert FX `#42..#44`):**
+  - Expanded `INSERT 1..3` to **`44` active algorithms** (`IT_N = 45`): **`42 TAPE+`** (magnetic hysteresis drive, asymmetric bias & flutter), **`43 ROTRY`** (dual-rotor stereo Leslie horn/drum crossover), and **`44 EXCIT`** (split-band air harmonic exciter).
+- **Batch S4 (`v0.32` — `.fxp` Transpiler & `10` `"SX ..."` Showcase Presets):**
+  - Added **`surge_fxp2ul.py`** in `FM-1 CFW 2 RFM1/tools/` to extract `<patch>` XML from Surge XT `.fxp` files and transpile oscillators, filters, waveshapers, and FX into Felucca Unleashed `.syx`/C specs.
+  - Added **10 curated `"SX ..."` showcase presets** across `#53 SURGE` (`SX REESE`, `SX TAPRTR`, `SX CWARP`, `SX RWARP`, `SX TRIPL`), `#49 DWAVE` (`SX ROTWT`), `#35 PRISM` (`SX EXCIT`), `#46 FMX` (`SX FMWSH`), `#44 RODEO` (`SX CWARP`), and `#45 MARE` (`SX TAPRTR`) — bringing the core preset library to **`1,247`** engine presets (**`1,417`** total browsable presets).
+
+---
+
 ## Tutoriales en Español (`docs/tutorials/`)
 
 1. [01 — Primeros Pasos, Controles Generales y Navegación Rápida](tutorials/01_primeros_pasos_controles.md)
-2. [02 — Guía Maestra de los 52 Motores de Síntesis](tutorials/02_motores_sintesis.md)
+2. [02 — Guía Maestra de los Motores de Síntesis](tutorials/02_motores_sintesis.md)
 3. [03 — Esculpido Sonoro: Filtros ZDF, Envolventes, LFOs y Super-Matriz](tutorials/03_modulacion_y_filtros.md)
 4. [04 — Cadena de Efectos (`FX`): Inserts 1→2→3, Reverbs, Delays y Master](tutorials/04_efectos_y_cadena_audio.md)
 5. [05 — Secuenciador Híbrido `Skiff + Tessera`, Arpegiador Moderno y Directo](tutorials/05_secuenciador_arp_y_directo.md)

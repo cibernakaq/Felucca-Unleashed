@@ -26,6 +26,16 @@ enum {
     T2M_N
 };
 
+enum {
+    AR_SHP_FOLD = 0, /* Surge FolderADAA<4> (0 = Lote 02 bit-identical default) */
+    AR_SHP_ASYM,     /* Surge Asymmetric Diode / Tube */
+    AR_SHP_SIN,      /* Surge Sin West-Coast Fold */
+    AR_SHP_WEST,     /* Surge Dual West-Coast Wavefolder */
+    AR_SHP_CHEB,     /* Surge Chebyshev Harmonic Shaper */
+    AR_SHP_SOFT,     /* Surge Cubic ADAA Soft Clipper */
+    AR_SHP_N
+};
+
 typedef struct {
     uint8_t fm_src;    /* AR_FMS_* */
     int8_t  fm_amt;    /* -100..+100%: audio-rate Filter FM depth */
@@ -37,7 +47,8 @@ typedef struct {
     uint8_t t2_smooth; /* 0..100: <50 = 2-pole smooth LP, >50 = Tides wavefold */
     uint8_t t2_ktrk;   /* 0..100%: pitch key tracking for Tides2 */
     int8_t  t2_tune;   /* -60..+60: semitone/rate tuning offset */
-    uint8_t rsv[2];
+    uint8_t fold_type; /* AR_SHP_* (uses previously reserved byte 0; size unchanged) */
+    uint8_t rsv_pad;
 } ul_ar_trk_t;
 
 typedef struct {

@@ -755,7 +755,7 @@ enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANG
        IT_HRTH, IT_FLUX, IT_COMB, IT_SCRM, IT_NTCH, IT_APAN,
        IT_WARPS, IT_FREQS,
        IT_PITCH, IT_PIT2, IT_PHAS6, IT_DELAY, IT_LOCMP, IT_VINYL, IT_TWIDTH, IT_TDRIVE,
-       IT_OTT, IT_DSTR, IT_PHAS8, IT_MAXM, IT_N };
+       IT_OTT, IT_DSTR, IT_PHAS8, IT_MAXM, IT_TAPE2, IT_ROTRY, IT_EXCIT, IT_N };
 #else
 enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANGER, IT_CHORUS, IT_N };
 #endif
@@ -1158,6 +1158,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
                                              175, 165, 210,                  /* SEM HADES ENSEMB */
                                              210, 290, 240, 280,             /* RODEO MARE FMX HYBRID */
                                              240, 210, 250, 290, 230,        /* P600, DWAVE, GRNSM, PHYS 2, VOX PRO */
+                                            220,                            /* SURGE */
 #endif
 };
 #endif
@@ -1230,6 +1231,19 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
         nr = track_render(t, b, n);
         if (res_slot < 8u)
             t->p[P_E0 + res_slot] = res_saved;
+        {
+            uint32_t ti2 = (uint32_t)(t - trk) % NTRK, ki;
+            int32_t pk = 0;
+            if (nr) {
+                for (ki = 0; ki < n; ki++) {
+                    int32_t av = b[ki] < 0 ? -b[ki] : b[ki];
+                    if (av > pk) pk = av;
+                }
+            }
+            if (pk > 32767) pk = 32767;
+            int32_t prev = ul_envfol_q15[ti2];
+            ul_envfol_q15[ti2] = (int16_t)(pk > prev ? (prev + ((pk - prev) >> 1)) : (prev - (prev >> 4)));
+        }
     }
 #else
     nr = track_render(t, b, n);

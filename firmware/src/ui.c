@@ -136,6 +136,7 @@ static uint32_t sel_mode(void) { return ((ui_prefs2 >> 4) & 1u) | ((ui_prefs2 >>
 #define UL_PREF_FX_OFF     2u
 #define UL_PREF_MKNOBS_OFF 4u
 #define UL_PREF_G3D_INIT   8u
+#define UL_PREF_DETAIL     16u
 #endif
 static uint32_t leds_inv(void) { return settings_leds == LEDS_INV && ui_leds_inv - 1u < 2u ? ui_leds_inv : 0u; }
 enum { HV_SCOPE, HV_TRACKS, HV_LEVELS, HV_COUNT };
@@ -168,8 +169,9 @@ static void draw_gaps(uint32_t y, uint32_t h);        /* (ui_draw.c) */
 
 static uint8_t sync_reload;                  /* engine / preset / project / user preset loaded: editor RELOAD push */
 
+static uint32_t col_dest_base, col_dest_y, col_dest_h;
 #define ACC T_THEME                /* values, curves */
-#define VAL(c) ((c) == ui.hot_col && ui.hot_t ? T_ACCENT : T_THEME)   /* the knob just turned: accent */
+#define VAL(c) (((col_dest_base + (c)) == ui.hot_col && ui.hot_t) ? T_ACCENT : T_THEME)   /* the knob just turned: accent */
 #define RATIO(d, v) ((d)->max > (d)->min ? ((int32_t)(v) - (d)->min) * 1000 / ((d)->max - (d)->min) : -1)
 /* layout: header 0..24, four cards 28..72 (57 px at x 3 + 59 c),
  * the panel 76..198 (a SURF area; the graphs live in it), footer 202..240; BG between them */
@@ -189,6 +191,9 @@ static uint8_t sync_reload;                  /* engine / preset / project / user
 #define LG_CARD_H 104
 #define LG_Y_GRAPH 136
 #define LG_H_GRAPH 62
+#if FELUCCA_UNLEASHED
+#include "unleashed/lote13/ul_view.h"
+#endif
 
 static struct {
     uint8_t home;
@@ -241,15 +246,15 @@ static struct {
     char msg2[24];               /* a second message, shown when the first is over */
     uint32_t enc_t[NE];
     /* drawn-state cache */
-    char col[4][32];
+    char col[8][32];
     uint32_t graph_sig, head_sig, foot_sig, frame;
-    /* rolling digits (ui_draw.c roll_*): the four card values and the header BPM */
+    /* rolling digits (ui_draw.c roll_*): the eight cards (STD 0..3, DETAIL 0..7) and the header BPM */
     struct {
         char from[7];            /* the value rolling out; "" = idle */
         uint8_t t0;              /* (ui.frame) of the value's last change */
         int8_t dir;              /* +1: it went up (the old digit leaves upward), -1: down */
         uint8_t sig;             /* a card: what its value is of (label, unit, track, engine, palette) */
-    } roll[5];
+    } roll[9];
     int16_t roll_bpm;            /* the BPM last drawn */
     struct {                     /* MIDI LEARN (midi_learn.c; here, not loose globals: the audio ISR's data keeps its
                                   * layout and its cost, tests/target_budget.py) */
@@ -426,6 +431,10 @@ enum { LK_OFF, LK_LABEL, LK_TALL };
 static uint32_t large_kind(void)
 {
     uint32_t g;
+#if FELUCCA_UNLEASHED
+    if (ul_view_dense_active())
+        return LK_OFF;
+#endif
     if (!(ui_prefs & PREF_LARGE))
         return LK_OFF;
     if (ui.layer)
@@ -433,7 +442,7 @@ static uint32_t large_kind(void)
     if (ui.home)                                        /* (HOME > TRACKS: its rows need the panel, the cards as on */
         return home_tracks() ? LK_LABEL : LK_TALL;      /* a list page; the rows' names in M: draw_home_tracks) */
     g = cur_page()->graph;
-    return g == GR_BROWSE || g == GR_SLOTS || g == GR_USER || g == GR_PATS || g == GR_SONG || g == GR_ROLL ||
+    return g == GR_BROWSE || g == GR_SLOTS || g == GR_USER || g == GR_PATS || g == GR_SONG || GR_ROLL == g ||
            g == GR_SLICES || g == GR_EVENTS
 #if FELUCCA_UNLEASHED
            || g == GR_BFIND || g == GR_PARTS || g == GR_PARTS2 || g == GR_FILES
@@ -441,9 +450,30 @@ static uint32_t large_kind(void)
            ? LK_LABEL : LK_TALL;
 }
 /* the geometry of the page shown: the cards' height, the panel's top and height */
-static uint32_t card_h(void) { return large_kind() == LK_TALL ? LG_CARD_H : CARD_H; }
-static uint32_t graph_y(void) { return large_kind() == LK_TALL ? LG_Y_GRAPH : Y_GRAPH; }
-static uint32_t graph_h(void) { return large_kind() == LK_TALL ? LG_H_GRAPH : H_GRAPH; }
+static uint32_t card_h(void)
+{
+#if FELUCCA_UNLEASHED
+    return ul_lay.card_h ? ul_lay.card_h : (large_kind() == LK_TALL ? LG_CARD_H : CARD_H);
+#else
+    return large_kind() == LK_TALL ? LG_CARD_H : CARD_H;
+#endif
+}
+static uint32_t graph_y(void)
+{
+#if FELUCCA_UNLEASHED
+    return ul_lay.graph_y ? ul_lay.graph_y : (large_kind() == LK_TALL ? LG_Y_GRAPH : Y_GRAPH);
+#else
+    return large_kind() == LK_TALL ? LG_Y_GRAPH : Y_GRAPH;
+#endif
+}
+static uint32_t graph_h(void)
+{
+#if FELUCCA_UNLEASHED
+    return ul_lay.graph_h ? ul_lay.graph_h : (large_kind() == LK_TALL ? LG_H_GRAPH : H_GRAPH);
+#else
+    return large_kind() == LK_TALL ? LG_H_GRAPH : H_GRAPH;
+#endif
+}
 static int large_face_has(const char *s)                /* every glyph of s in the sparse L face */
 {
     for (; *s; s++)
@@ -2500,3 +2530,6 @@ static int act_ready(void)
         return !seq_is_empty(TSEL);
     return 1;
 }
+#if FELUCCA_UNLEASHED
+#include "unleashed/lote13/ul_view.c"
+#endif

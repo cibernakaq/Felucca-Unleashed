@@ -1058,6 +1058,15 @@ static int env_mod(void)
     ui.pg_down &= (uint16_t)~(1u << panel.btn[B_ENV]);
     return 1;
 }
+#if FELUCCA_UNLEASHED
+static int arp_mod(void)
+{
+    if (!((fm1_in.buttons >> panel.btn[B_ARP]) & 1u) || ui.menu || ui.confirm || name_on() || ui.layer || ui.uboot)
+        return 0;
+    ui.pg_down &= (uint16_t)~(1u << panel.btn[B_ARP]);
+    return 1;
+}
+#endif
 static void knob_back(uint32_t k)
 {
     int16_t *vp = 0;
@@ -1913,8 +1922,13 @@ static void ui_input(void)
         notes = 0;                                      /* (the keys are the layer's, not the grid's or a step's) */
         if (pressed & (1u << panel.btn[B_SAVE]))       /* no UNDO, no page */
             ui.save_t0 |= 2u;
-        if (pressed & (1u << panel.btn[B_HOME]))       /* no menu, no HOME */
+        if (pressed & (1u << panel.btn[B_HOME])) {     /* no menu, no HOME; GLO + HOME toggles STD/DETAIL */
             ui.home_t0 |= 2u;
+#if FELUCCA_UNLEASHED
+            if (glo && !ui.menu && !ui.confirm && !name_on())
+                ul_view_toggle();
+#endif
+        }
         for (k = 0; k < 4u; k++)                        /* KNOB 1..4: the layer's (ui_layer.c layer_knob) */
             if ((ks[k] = panel_enc(EN_K1 + k)) != 0)
                 combo = 1;
@@ -2244,6 +2258,33 @@ static void ui_input(void)
             ui.hot_t = 40;
             continue;
         }
+#if FELUCCA_UNLEASHED
+        if (ul_view_dense_active() && ul_lay.card2_h && arp_mod()) {   /* DETAIL: ARP + K1..K4 edits Row 2 */
+            if (ui.home) {
+                int edit_lv = !home_levels();
+                track_t *ht = edit_lv ? &trk[k & 3u] : TSEL;
+                uint32_t pid = edit_lv ? (uint32_t)P_LEVEL : ENGINES[TSEL->eng_req % NENGINES]->knob[k & 3u];
+                int16_t *vp = &ht->p[pid];
+                const param_desc_t *d = track_desc(ht, pid);
+                if (part_off((uint32_t)(ht - trk))) {
+                    ui_message("PART OFF (PARTS 2)");
+                    continue;
+                }
+                orig_note(vp, ht);
+                *vp = (int16_t)param_turn(d, *vp, accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
+                motion_capture(ht, pid, *vp);
+                ml_knob(ht, pid);
+            } else if (ul_lay.comp_page < NPAGES) {
+                const page_t *prev_over = page_over;
+                page_over = &PAGES[ul_lay.comp_page];
+                edit_param(k, s);
+                page_over = prev_over;
+            }
+            ui.hot_col = (uint8_t)(4u + k);
+            ui.hot_t = 40;
+            continue;
+        }
+#endif
         if (ui.home || pg->scope == SC_STEP || pg->scope == SC_TRK || page_desc(pg, k, &hv) ||
             ((pg->graph == GR_USER || pg->graph == GR_MOD || pg->graph == GR_PATS) && k == 0u)
             || pg->graph == GR_SONG || (pg->graph == GR_SLICES && k < 2u) || fop_page(pg->graph)

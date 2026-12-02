@@ -17,7 +17,7 @@
  * nothing of theirs is in the settings record (MI_PROJECT: menu_get / menu_put read and write song.g) */
 enum { MI_COLOR, MI_STYLE, MI_LARGE, MI_ANIM, MI_LEDS, MI_SCROFF, MI_SCOPE, MI_HOME,
 #if FELUCCA_UNLEASHED
-       MI_3D,
+       MI_3D, MI_VIEW,
 #endif
        MI_HOLD, MI_ACCEL, MI_LATCH, MI_BPMLOCK, MI_SCLLED,
        MI_PREVIEW, MI_CHADD, MI_SELECT, MI_LOWCUT, MI_USB,
@@ -56,7 +56,7 @@ static int menu_valued(uint32_t row) { return row < MI_VALUES && row != MI_LCLEA
 #define MI_TCH(row) ((row) >= MI_TCH1 && (row) <= MI_TCH4)   /* 1.5.5 (#202): T1..T4 CHANNEL, MIDI IN TRACK's */
 static const char *const MI_NAME[MI_COUNT] = {"COLOR", "STYLE", "LARGE", "ANIM", "LEDS", "SCREEN OFF", "SCOPE", "HOME",
 #if FELUCCA_UNLEASHED
-                                              "3D",
+                                              "3D", "VIEW",
 #endif
                                               "HOLD", "KNOB ACCEL",
                                               "FX LATCH", "BPM LOCK", "SCALE LEDS", "STEP PREVIEW", "CHORD ENTRY", "SELECT",
@@ -82,7 +82,7 @@ static const char *const MI_NAME[MI_COUNT] = {"COLOR", "STYLE", "LARGE", "ANIM",
  * joins a tab here. Tabs are in the order the device shows them; a tab's index is what the editor is told, not an id
  * (1.2: MIDI came in before SYSTEM, SYSTEM's index 3 -> 4) */
 enum { MTAB_DISPLAY, MTAB_CONTROL, MTAB_AUDIO, MTAB_MIDI, MTAB_SYSTEM, MTAB_COUNT };
-#define MTAB_ROWS 9u
+#define MTAB_ROWS 10u
 static const char *const MTAB_NAME[MTAB_COUNT] = {"DISPLAY", "CONTROL", "AUDIO", "MIDI", "SYSTEM"};
 static const uint8_t MI_TAB[MI_COUNT] = {
     MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY,   /* COLOR STYLE LARGE ANIM LEDS */
@@ -90,7 +90,7 @@ static const uint8_t MI_TAB[MI_COUNT] = {
     MTAB_DISPLAY,                                                           /* SCOPE (1.2) */
     MTAB_DISPLAY,                                                           /* HOME (1.3) */
 #if FELUCCA_UNLEASHED
-    MTAB_DISPLAY,                                                           /* 3D visualizer (Guru-600) */
+    MTAB_DISPLAY, MTAB_DISPLAY,                                             /* 3D visualizer, VIEW (STD/DETAIL) */
 #endif
     MTAB_CONTROL, MTAB_CONTROL, MTAB_CONTROL, MTAB_CONTROL,                 /* HOLD KNOB ACCEL FX LATCH BPM LOCK */
     MTAB_CONTROL,                                                           /* SCALE LEDS (1.2) */
@@ -177,6 +177,7 @@ static const char *const CLKLVL_N[3] = {"LOW", "MID", "HIGH"};
 static const char *const COUNTIN_N[3] = {"OFF", "1 BAR", "2 BARS"};
 #if FELUCCA_UNLEASHED
 static const char *const CURVE_N[2] = {"PRO", "STOCK"};
+static const char *const VIEW_N[2] = {"STD", "DETAIL"};
 #endif
 /* 1.1.5: SCREEN OFF (ui.c scr_*: the screen dark after this long without panel input; NEVER the default since 1.1.5.1) */
 static const char *const SCROFF_N[5] = {"NEVER", "5 MIN", "15 MIN", "30 MIN", "60 MIN"};
@@ -257,6 +258,7 @@ static uint32_t menu_get(uint32_t row)
     case MI_TUNE: return (uint32_t)(clamp(song.g[G_TUNE], TUNE_MIN, TUNE_MIN + (int32_t)TUNE_N - 1) - TUNE_MIN);
 #if FELUCCA_UNLEASHED
     case MI_3D: return ui_ul_g3d % NELEM(G3D_N);
+    case MI_VIEW: return ul_view_on();
     case MI_CURVE: return (ui_ul_prefs & UL_PREF_STOCK) != 0u;
     case MI_FXOFF: return (ui_ul_prefs & UL_PREF_FX_OFF) != 0u;
     case MI_MKNOBS: return (ui_ul_prefs & UL_PREF_MKNOBS_OFF) != 0u;
@@ -290,6 +292,7 @@ static const char *menu_vname(uint32_t row, uint32_t v)
     case MI_SELECT: return SELECT_N[v % SEL_N];
 #if FELUCCA_UNLEASHED
     case MI_3D: return G3D_N[v % NELEM(G3D_N)];
+    case MI_VIEW: return VIEW_N[v & 1u];
     case MI_CURVE: return CURVE_N[v & 1u];
     case MI_FXOFF: return N_ONOFF[(v & 1u) ^ 1u];   /* 0 = EFFECTS ON, 1 = EFFECTS OFF */
     case MI_MKNOBS: return N_ONOFF[(v & 1u) ^ 1u];  /* 0 = MIDI KNOBS ON, 1 = OFF */
@@ -371,6 +374,9 @@ static void menu_put(uint32_t row, uint32_t v)
     case MI_3D:
         ui_ul_g3d = (uint8_t)(v % NELEM(G3D_N));
         ui.force = 1;
+        break;
+    case MI_VIEW:
+        ul_view_set(v & 1u);
         break;
     case MI_CURVE:
         ui_ul_prefs = (uint8_t)(v ? (ui_ul_prefs | UL_PREF_STOCK) : (ui_ul_prefs & ~UL_PREF_STOCK));

@@ -1,6 +1,6 @@
-# Felucca Unleashed — User Manual (`v0.35`)
+# Felucca Unleashed — User Manual (`v0.36`)
 
-> **Target Platform:** Felucca Unleashed (`v0.35`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak 49** using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones** (with `fs1` storage and optional host `ain1` audio-in support).
+> **Target Platform:** Felucca Unleashed (`v0.36`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak / MiniFreak 49**, **ASM Leviasynth**, and similar flagships using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones** (with `fs1` storage and optional host `ain1` audio-in support).
 
 > **Step-by-Step Tutorials (`docs/tutorials/`):**
 > 1. [Tutorial 01 — Getting Started, General Controls & Navigation](tutorials/01_getting_started_controls.md)
@@ -43,13 +43,14 @@
 27. [Batch D: Empirical Loudness Calibration & `34` `"UL ..."` Showcase Presets (`v0.28`)](#27-batch-d-empirical-loudness-calibration--34-ul--showcase-presets-v028)
 28. [Batches S1–S6: Surge XT Integration Suite, Auto-Sync & Visual Overhaul (`v0.29–v0.34`)](#28-batches-s1s6-surge-xt-integration-suite-auto-sync--visual-overhaul-v029v034)
 29. [Lotes L1–L5: `SEQARP`, `#54 VOX SING`, `#55 HYPER8`, `VOICE PRO` & `LFO STEP` (`v0.35`)](#29-lotes-l1l5-seqarp-54-vox-sing-55-hyper8-voice-pro--lfo-step-v035)
+30. [Lote UI-1: Dual UI Density `VIEW: STD / DETAIL` & Runtime Geometry (`v0.36`)](#30-lote-ui-1-dual-ui-density-view-std--detail--runtime-geometry-v036)
 
 ---
 
 ## 1. Getting Started on Remote FM-1
 
-1. Download the latest `felucca_unleashed-0.35.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **Remote FM-1 (`v0.3.0+`)** and import `felucca_unleashed-0.35.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`).
+1. Download the latest `felucca_unleashed-0.36.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **Remote FM-1 (`v0.3.0+`)** and import `felucca_unleashed-0.36.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`).
 3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)**, **one-handed `SELECT` page navigation**, **`GLO + SELECT` global `BPM` adjustment**, and **family-color footer indicators**:
    - **`SELECT` & `GLO + SELECT` (`v0.25`):** Turning **`SELECT`** steps smoothly across pages inside the active button group without changing tempo; hold **`GLO` + turn `SELECT`** anywhere to adjust global **`BPM`** (`40..240`).
    - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `PARTS 2` → `HOME`**.
@@ -829,6 +830,20 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
   - Expanded `EDIT > TWIN FLT` to **18 modes** adding **`VOWEL`** (morphing 3-band A–E–I–O–U formant resonator) and **`V.LPG`** (West Coast vactrol strike/decay Low-Pass Gate).
 - **Lote L5 — `LFO > LFO STEP` (`64-Step LFO`, `Phase Stagger`, `Env Quantize` & `Env Loop`):**
   - Added **`LFO > LFO STEP`** (`GR_LFO_STEP`): **64-step LFO** (`STEP` clocked/slew vs `SEMI` `-24..+24` semitone quantizer lock + Note-On Step Advance + `SM_SRC_SLFO`), per-voice **LFO Phase Stagger (`0..360°`)**, **Envelope Quantize (`1..64`)**, **AD Envelope Loop (`ELOOP+`)**, `L45V` project persistence, and `ED_CRV 76`.
+
+---
+
+## 30. Lote UI-1: Dual UI Density `VIEW: STD / DETAIL` & Runtime Geometry (`v0.36`)
+
+- **Instant Layout Mode Toggle (`GLO + HOME`) & Persistent Setting (`MENU > DISPLAY > VIEW`):**
+  - **`STD` (Default):** Classic `1 × 4` card strip (`y = 28..72`, `44 px`) with full `122 px` visual graph panel (`y = 76..198`), `100%` bit-identical to original FM-1 / Remote FM-1 layout.
+  - **`DETAIL` (Recommended on Medium/Large Screens):** Displays **`2 × 4` (`8` simultaneous parameters)**:
+    - **Row 1 (`y = 27..67`, `40 px`):** Edited directly with **`K1..K4`** (current page).
+    - **Row 2 (`y = 69..106`, `37 px`):** Edited directly by holding **`[ARP] + K1..K4`** — displays and edits the companion sibling page in the current family (e.g., `EDIT 1` + `EDIT 2`, `LFO 2A` + `LFO STEP`, or on `HOME`: `E1..E4` on Row 1 + `T1..T4 LEVEL` mixer on Row 2).
+    - **Visual Graph Panel (`y = 109..199`, `90 px`):** Scales live envelopes, LFOs, filter Bode curves, scopes, and 3D visualizers proportionally cleanly inside `90 px`.
+    - **Automatic List/Overlay Exemption:** Entering browser/grid/timeline screens (`PRESETS`, `STEP` piano roll, `PROJECT`, `USER`, `SONG`, `AUTOMATION`, `FILES`, `PARTS`, `MORPH`) or quick layers temporarily expands the panel back to `122 px` automatically.
+- **SysEx & Future Widescreen/SBC Readiness (`ul_view.h` / `ul_view.c`):**
+  - `MENU > DISPLAY > VIEW` is exposed over Web/MIDI SysEx (`ED_MENU` id `38`), while `ED_CRV` op `77` inspects/sets `ul_layout_t ul_lay` (`view_mode`, `rows_shown`, card/graph coordinates, `scr_w`, `scr_h`) for future rectangular host screens (`WIDE`) and native Linux SBC targets (e.g. Raspberry Pi 5).
 
 ---
 

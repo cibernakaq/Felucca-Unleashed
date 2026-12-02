@@ -1,15 +1,15 @@
 # Felucca Unleashed
 
-[![Version: v0.35](https://img.shields.io/badge/version-v0.35-brightgreen.svg)](#development-status)
+[![Version: v0.36](https://img.shields.io/badge/version-v0.36-brightgreen.svg)](#development-status)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 [![Target: Remote FM-1 (Android)](https://img.shields.io/badge/target-Remote%20FM--1%20(Android)-brightgreen.svg)](#target-platform--requirements)
 
-**Felucca Unleashed** (`v0.35`) is an **Open Source fantasy custom firmware** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments), running as a `.rfm1` WebAssembly core inside **Remote FM-1 (`v0.3.0+`)**.
+**Felucca Unleashed** (`v0.36`) is an **Open Source fantasy custom firmware** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments), running as a `.rfm1` WebAssembly core inside **Remote FM-1 (`v0.3.0+`)**.
 
 > **Project Goal:** Create a modern, deeply expressive open-source workstation synthesizer capable of matching and surpassing flagship commercial hardware synthesizers such as the **Arturia MiniFreak / MiniFreak 49**, **ASM Leviasynth**, and similar algorithmic/hybrid flagships in synthesis diversity, sound sculpting, per-voice modulation, integrated studio effects, hybrid generative sequencing, and live control — built **100% on Open Source technologies** (GPL-3.0 / MIT / MPL-2.0 / Apache-2.0).
 
 > **Documentation & Tutorials:**
-> - Read the full **[Felucca Unleashed User Manual (`v0.35`)](docs/MANUAL.md)**
+> - Read the full **[Felucca Unleashed User Manual (`v0.36`)](docs/MANUAL.md)**
 > - Step-by-step **Tutorials (English)**:
 >   - [Tutorial 01 — Getting Started, General Controls & Navigation](docs/tutorials/01_getting_started_controls.md)
 >   - [Tutorial 02 — Master Guide to All 55 Synthesis Engines](docs/tutorials/02_synthesis_engines_guide.md)
@@ -22,7 +22,7 @@
 
 Instead of shrinking features to fit the physical M-VAVE FM-1's microcontroller limits, Felucca Unleashed unleashes its DSP engine inside Remote FM-1 on Android:
 
-| Capability | Commercial Flagships (MiniFreak 49 / ASM Leviasynth / etc.) | Felucca Unleashed (`v0.35`, Open Source) |
+| Capability | Commercial Flagships (MiniFreak 49 / ASM Leviasynth / etc.) | Felucca Unleashed (`v0.36`, Open Source) |
 | --- | --- | --- |
 | **Polyphony & Multitimbrality** | 6–12 voices, bi-timbral | **32 shared voices**, **4 independent parts** (`MONO` / 11-combo `LAYER` / `SPLIT` / `XFADE` / `DUEL`) |
 | **Sound Engines** | ~22 oscillator types (VA, FM, Karplus, MicroFreak speech, granular) | **55 selectable engines** incl. **`#55 HYPER8`** (`8-Op`, `7` mod modes, `Algo Morph`), **`#54 VOX SING`** (`<=60` char ES/EN Text-to-Singing), **`#53 SURGE`** (`120` presets), **`#51 PHYS 2`**, **`#52 VOX PRO`**, **`#50 GRNSM`**, **`P600`**, **`P5 REV4`**, **`RODEO`**, **`MARE`**, **`FMX`**, **`HYBRID`**, **`DWAVE`** (`.wt`/`.wav`), **MI `PRISM`/`MACRO`/`ELEM`/`RINGS`/`BEADS`**, **`HEX`**, + **Dual-Engine `ENG A+ENG B` per voice** (`LYR`/`FLTFM`/`XFM`/`WRPS`/`VLKY`) |
@@ -43,6 +43,8 @@ Felucca Unleashed exists thanks to an extraordinary open-source M-VAVE FM-1 cust
 - **Cultural Expressivity, Microtuning & Specialty Engines (`FuMi-1`, `Quantum GammaWave`, `Mutable Instruments`, `Erica Synths`, `OPQuencer`, `mvave-fm1-mpe`):** **FuMi-1 (`cartesive`)** inspired authentic Japanese `FM6` timbres, `SUIKO`/`KOTO` microtonal temperaments, `Yoin`/`Hikiiro`/`Atooshi`/`Oshide` articulations, and `ARP TRILL`/`OROSHI`; **Quantum GammaWave** added `ADDTV`, `DRUM-X`, spectral reverbs (`SHIMR`/`RESO`/`CLOUD`), and `HRTH..APAN` FX; **Mutable Instruments** (MIT/GPL, Émilie Gillet) powers `PRISM`, `ELEM`, `RINGS`, `MACRO`, `BEADS`, `Clouds`, `Warps`/`Vocoder`, `Tides2`, `Grids`, and `Marbles`; **Erica Synths** open-source `LXR-02` DSP powers `#40 HEX`; and **OPQuencer** / MPE community work shaped per-step probability, per-track TX routing, and MPE/Poly-AT tracking.
 
 ---
+
+> **Lote UI-1 (`v0.36` — Dual UI Density & Runtime Geometry Layer):** Added **`VIEW: STD | DETAIL`** (`MENU > DISPLAY > VIEW`, instant button combo **`GLO + HOME`**, SysEx `ED_MENU 38` & `ED_CRV 77`) displaying **`2 × 4` = `8` simultaneous knobs** (`K1..K4` on Row 1 `40 px`, **`[ARP] + K1..K4`** on companion Row 2 `37 px`, and responsive `90 px` visual panel, automatically reverting to `1 × 4` on list/roll/layer screens) backed by centralized runtime geometry **`ul_layout_t ul_lay`** (`ul_view.h` / `ul_view.c`) ready for future widescreen hosts & SBC targets (Raspberry Pi 5).
 
 > **Lotes L1–L5 Feature Expansion (`55` Engines & Expressive Modulation):** **L1:** Added **`SEQARP`** (`AM_SEQARP` #24, transposable Sequence/Pattern Arpeggiator with `TRK SEQ` / Factory / User Preset sources, `LOW/1ST/C4` root, Key Sync, Scale Lock, Step Offset & Entropy Shuffle); **L2:** **`#54 VOX SING`** (16-voice bilingual Spanish/English `<= 60` char Text-to-Singing engine + `/data/text/*.txt` + 60-char in-device editor); **L3:** **`#55 HYPER8`** (16-voice 8-op `PM`/`FM`/`PW`/`SYNC`/`PD1..3` synth w/ `32` algos, `8`-slot `Algo Morph`, Env Bias & Free `8×8` Grid); **L4:** **`EDIT > VOICE PRO`** (`16` Panner Maps, `VoiceMod`, `Snap` DCA, Sostenuto `CC 66`) & `18`-mode Twin Filters (`VOWEL`, `V.LPG`); **L5:** **`LFO > LFO STEP`** (`64-Step LFO` w/ `Semi Lock`, Note Step Advance, `0..360°` LFO Phase Stagger, Env Quantize & AD Env Loop).
 
@@ -236,9 +238,9 @@ Ported and adapted from [FuMi-1](https://github.com/cartesive/fumi-1) (`v1.1.1`,
 
 ## Development Status
 
-**Current version: `v0.35` (`felucca_unleashed-0.35.rfm1`)**
+**Current version: `v0.36` (`felucca_unleashed-0.36.rfm1`)**
 
-- Core audio, **32-voice polyphony**, **4-timbral `PARTS` / `PARTS 2`** (`XFADE` & `DUEL`) + `PRO` curves, **`PRISM` colorful default UI (`17` themes)** + **3D visualizers ON (`AUTO`)**, redesigned **`EDIT > DUAL ENG`**, **`FELUCCA Unleashed` `ABOUT`**, **Lotes L1–L5** (`AM_SEQARP` transposable arp + Entropy, **`#54 VOX SING`** bilingual text-to-singing, **`#55 HYPER8`** 8-op hybrid synth, **`EDIT > VOICE PRO`** 16 Panner Maps/`VoiceMod`/`Snap`/Sostenuto `CC66`, `18`-mode Twin Filter w/ `VOWEL`/`V.LPG`, and **`LFO > LFO STEP`** 64-Step LFO w/ `Semi Lock`/Phase Stagger/Env Loop & Quantize), **Surge XT Suite (`S1–S6`)**, **Batch A–D**, **Lotes 01–07**, **Tessera**, **Skiff**, **FuMi-1**, **DUELL 1.5.1**, **Guru-600**, **Stallion 1.1**, **1,361 core engine presets** (`1,531` total across all banks), and **39 automated `wasm3` verification suites** (`test_unleashed_*.py`) are implemented and verified.
+- Core audio, **32-voice polyphony**, **4-timbral `PARTS` / `PARTS 2`** (`XFADE` & `DUEL`) + `PRO` curves, **Dual UI Density `VIEW: STD | DETAIL` (`2 × 4` `8`-knob panel via `GLO + HOME` & `[ARP] + K1..K4`, backed by runtime `ul_layout_t`)**, **`PRISM` colorful default UI (`17` themes)** + **3D visualizers ON (`AUTO`)**, redesigned **`EDIT > DUAL ENG`**, **`FELUCCA Unleashed` `ABOUT`**, **Lotes L1–L5** (`AM_SEQARP` transposable arp + Entropy, **`#54 VOX SING`** bilingual text-to-singing, **`#55 HYPER8`** 8-op hybrid synth, **`EDIT > VOICE PRO`** 16 Panner Maps/`VoiceMod`/`Snap`/Sostenuto `CC66`, `18`-mode Twin Filter w/ `VOWEL`/`V.LPG`, and **`LFO > LFO STEP`** 64-Step LFO w/ `Semi Lock`/Phase Stagger/Env Loop & Quantize), **Surge XT Suite (`S1–S6`)**, **Batch A–D**, **Lotes 01–07**, **Tessera**, **Skiff**, **FuMi-1**, **DUELL 1.5.1**, **Guru-600**, **Stallion 1.1**, **1,361 core engine presets** (`1,531` total across all banks), and **40 automated `wasm3` verification suites** (`test_unleashed_*.py`) are implemented and verified.
 - Complete documentation in **[MANUAL.md](docs/MANUAL.md)** and **6 step-by-step English tutorials** under [`docs/tutorials/`](docs/tutorials/).
 - Real-device testing targets **Remote FM-1 `v0.3.0+` for Android** on flagship tablets and smartphones.
 

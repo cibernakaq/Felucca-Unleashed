@@ -41,7 +41,7 @@ static const uint8_t ED_MENU[][2] = {
                                                         * SYSTEM, from the next power-on (a FELUCCA_CPU2=0 build: 0..31) */
 #endif
 #if FELUCCA_UNLEASHED
-    {MI_CURVE, 33}, {MI_FXOFF, 34}, {MI_MKNOBS, 35}, {MI_3D, 36}, {MI_TEMPER, 37},
+    {MI_CURVE, 33}, {MI_FXOFF, 34}, {MI_MKNOBS, 35}, {MI_3D, 36}, {MI_TEMPER, 37}, {MI_VIEW, 38},
 #endif
 };
 #define ED_MENU_N NELEM(ED_MENU)

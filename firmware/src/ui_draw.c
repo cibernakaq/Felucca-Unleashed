@@ -69,7 +69,7 @@ static void draw_battery(int32_t bx)
  * engine / palette change (ui.roll[].sig), ui.force (a page change), a card's first draw; MENU > ANIM OFF (#46). */
 #define ROLL_FRAMES 9u
 #define ROLL_SNAP 3u                                    /* frames (~45 ms) */
-#define ROLL_BPM 4u                                     /* ui.roll[]: the four cards, then the header BPM */
+#define ROLL_BPM 8u                                     /* ui.roll[]: eight cards (0..7), then the header BPM */
 #define ROLL_Y 18                                       /* a card's value strip: rows 18..34, its figures (21..31) in the middle, */
 #define ROLL_H 17                                       /* the label (MONO's chip: to row 17) above it, the gauge (38) below */
 static const uint8_t ROLL_EASE[17] = {0, 45, 84, 118, 147, 172, 193, 210, 223, 234, 242, 247, 251, 253, 254, 255, 255};
@@ -468,11 +468,18 @@ static void draw_gaps(uint32_t y, uint32_t h)
 /* full redraw: the strips (header, cards, panel, footer) cover the rest; only the BG between them is filled */
 static void draw_frame(void)
 {
-    uint32_t ch = card_h(), gy = graph_y(), gh = graph_h();   /* (MENU > LARGE: tall cards, a strip) */
-    gap_rows(H_HEAD, Y_LABEL);
-    gap_rows(Y_LABEL + ch, gy);
+    uint32_t cy = ul_lay.card_y ? ul_lay.card_y : Y_LABEL, ch = card_h();
+    uint32_t c2h = ul_lay.card2_h, gy = graph_y(), gh = graph_h();
+    gap_rows(H_HEAD, cy);
+    if (c2h) {
+        gap_rows(cy + ch, ul_lay.card2_y);
+        gap_rows(ul_lay.card2_y + c2h, gy);
+        draw_gaps(ul_lay.card2_y, c2h);
+    } else {
+        gap_rows(cy + ch, gy);
+    }
     gap_rows(gy + gh, Y_FOOT);
-    draw_gaps(Y_LABEL, ch);
+    draw_gaps(cy, ch);
 }
 
 #ifndef CARD_HOOK
@@ -482,7 +489,8 @@ static void draw_frame(void)
  * (motion.c motion_mask: PLAY ON and an event for the id), once per draw_columns; card_mot_next is set just
  * before a draw_column of a track parameter (card_mot_of) and taken by it; card_mot: the cards drawn with it. */
 static uint32_t card_mot_mask[(P_COUNT + 31u) / 32u];
-static uint8_t card_mot_next, card_mot;
+static uint8_t card_mot_next;
+static uint16_t card_mot;
 static void card_mot_of(const int16_t *vp)
 {
     uintptr_t id = ((uintptr_t)vp - (uintptr_t)TSEL->p) / sizeof *vp;   /* (not the track's: huge) */
@@ -666,18 +674,20 @@ static int page_track_locked(void)
     if (!part_off(song.sel))
         return 0;
     if (ui.home)
-        return !home_levels();
+        return !(col_dest_base ? !home_levels() : home_levels());
     return cur_page()->scope != SC_GLOBAL;
 }
 #endif
-static void draw_column(uint32_t c, const char *label, const char *val, const char *unit, uint16_t vc,
-                        int32_t ratio, uint32_t icon)
+static void draw_column_ex(uint32_t cache_idx, uint32_t c, uint32_t cy_box, uint32_t ch_box,
+                           const char *label, const char *val, const char *unit, uint16_t vc,
+                           int32_t ratio, uint32_t icon)
 {
     char key[48];
-    int hot = c == ui.hot_col && ui.hot_t, named = fmt_named, mot = card_mot_next && label[0], strip, snap;
+    int hot = (int)(cache_idx == ui.hot_col && ui.hot_t), named = fmt_named, mot = card_mot_next && label[0], strip, snap;
     uint32_t kind = large_kind();                       /* MENU > LARGE: tall (draw_column_tall), or the label in M */
     uint8_t sig;
     uint16_t lc = hot ? T_ACCENT : T_MID;
+    int32_t compact = (int32_t)(ch_box < COL_H);
 #if FELUCCA_UNLEASHED
     if (!ui.layer && page_track_locked()) {
         vc = T_DIM;
@@ -693,7 +703,7 @@ static void draw_column(uint32_t c, const char *label, const char *val, const ch
     card_span.fn = 0;
     fmt_named = 0;                                      /* (params.c: a name, for this card only) */
     card_mot_next = 0;                                  /* (the same: MOTION, this card only) */
-    card_mot = (uint8_t)((card_mot & ~(1u << c)) | (uint32_t)mot << c);
+    card_mot = (uint16_t)((card_mot & ~(1u << cache_idx)) | ((uint32_t)mot << cache_idx));
     if (str_eq(unit, label))
         unit = "";                                      /* "BPM 124 BPM", "USB OFF USB": the label says it */
     if (icon == ICON_AUTO)
@@ -712,51 +722,52 @@ static void draw_column(uint32_t c, const char *label, const char *val, const ch
     key[n + 4] = (char)(' ' + (ratio < 0 ? 0 : 1 + ratio * (COL_W - 10) / 1000));   /* the gauge's own pixel (as
                                                         * drawn: gw; ratio / 20 missed a pixel inside a step, #63 soak) */
     key[n + 5] = (char)(icon == ICON_NONE ? '~' : '!' + icon % 90u);
-    key[n + 6] = (char)('0' + hot + 2 * mot + 4 * (int)kind);
-    key[n + 7] = 0;
+    key[n + 6] = (char)('0' + hot + 2 * mot + 4 * (int)kind + (compact ? 16 : 0));
+    key[n + 7] = (char)('A' + (ch_box & 15u));
+    key[n + 8] = 0;
     uw = unit[0] ? text_w(&AF_S, unit) + 3 : 0;
     if (text_w(vf, val) + uw > room) {
         vf = &AF_S;
         CARD_HOOK(val, unit);                           /* (host: the values set in S) */
     }
     sig = (uint8_t)str_hash(str_hash(song.sel + TSEL->eng_req * 4u + ux.gen * 64u, label), unit);
-    snap = ui.force || sig != ui.roll[c].sig;           /* what the value is of: label, unit, track, engine, palette */
-    if (kind == LK_TALL)
-        ui.roll[c].from[0] = 0;                         /* (a tall card: no rolling digits) */
-    strip = !snap && str_eq(key, ui.col[c]);
-    if (strip && !ui.roll[c].from[0])
+    snap = ui.force || sig != ui.roll[cache_idx].sig;   /* what the value is of: label, unit, track, engine, palette */
+    if (kind == LK_TALL || compact)
+        ui.roll[cache_idx].from[0] = 0;                 /* (a tall/compact card: no rolling digits) */
+    strip = !snap && str_eq(key, ui.col[cache_idx]);
+    if (strip && !ui.roll[cache_idx].from[0])
         return;
     if (strip) {                                        /* rolling: the value strip only */
         cv_begin(COL_W, ROLL_H, T_SURF);
         cv_oy = -ROLL_Y;
     } else {
         char ov[16];                                    /* the value drawn before (in the cache key) */
-        const char *k = ui.col[c];
+        const char *k = ui.col[cache_idx];
         uint32_t i = 0;
         while (*k && *k != '|')
             k++;
         while (*k && k[1] && k[1] != '|' && i + 1u < sizeof ov)
             ov[i++] = *++k;
         ov[i] = 0;
-        ui.roll[c].sig = sig;
+        ui.roll[cache_idx].sig = sig;
         if (!str_eq(ov, val))
-            roll_note(c, ov, val, snap || named || vf != &AF_M || kid >= 0 || kind == LK_TALL);
+            roll_note(cache_idx, ov, val, snap || named || vf != &AF_M || kid >= 0 || kind == LK_TALL || compact);
         else if (snap)
-            ui.roll[c].from[0] = 0;
-        str_cpy(ui.col[c], key, sizeof ui.col[c]);
+            ui.roll[cache_idx].from[0] = 0;
+        str_cpy(ui.col[cache_idx], key, sizeof ui.col[cache_idx]);
         if (kind == LK_TALL) {
             draw_column_tall(c, label, val, unit, vc, ratio, icon, hot, mot, kid, &sp);
             return;
         }
-        cv_begin(COL_W, COL_H, T_BG);
-        cv_rrect(0, 0, COL_W, COL_H, 4, T_SURF, T_BG);
+        cv_begin(COL_W, ch_box, T_BG);
+        cv_rrect(0, 0, COL_W, (int32_t)ch_box, 4, T_SURF, T_BG);
     }
     if (label[0] || val[0]) {
+        int32_t vy_m = compact ? 13 : 17, vy_s = compact ? 15 : 20, gy = compact ? (int32_t)ch_box - 5 : 38;
         if (!strip && label[0]) {
-            /* MENU > LARGE on a list / graph page or a layer (LK_LABEL): the label in M where it fits the card (its
-             * capitals rows 5..15, the icon on them when it fits too), else in S as without LARGE */
-            const aafont_t *lf = kind == LK_LABEL && 5 + text_w(&AF_M, label) <= COL_W - 2 ? &AF_M : &AF_S;
-            int32_t lw = text_w(lf, label), ix = 5, ly = lf == &AF_M ? 1 : 3;
+            /* MENU > LARGE on a list / graph page or a layer (LK_LABEL): the label in M where it fits the card */
+            const aafont_t *lf = (!compact && kind == LK_LABEL && 5 + text_w(&AF_M, label) <= COL_W - 2) ? &AF_M : &AF_S;
+            int32_t lw = text_w(lf, label), ix = 5, ly = compact ? 2 : (lf == &AF_M ? 1 : 3);
             int32_t cy = ly + (lf == &AF_M ? AF_M_CAP_Y : AF_S_CAP_Y), chh = lf == &AF_M ? AF_M_CAP_H : AF_S_CAP_H;
             uint32_t ic = mot ? ICON_X_MOTION : icon;
             if (mot && ix + ICON_CELL + ICON_GAP + lw > COL_W - 2)
@@ -781,35 +792,42 @@ static void draw_column(uint32_t c, const char *label, const char *val, const ch
                 cv_text_fit(lx, ly, lf, label, lc, T_SURF, COL_W - 2 - lx);
         }
         if (kid >= 0)                                   /* "[OCT+]": the keycap (accent: it would act; DIM: it would not) */
-            x = cv_keycap(5, 20, (uint32_t)kid, vc == T_ACCENT || vc == T_DIM ? vc : T_KEY, T_INK, T_SURF);
+            x = cv_keycap(5, vy_s, (uint32_t)kid, vc == T_ACCENT || vc == T_DIM ? vc : T_KEY, T_INK, T_SURF);
         else if (vf == &AF_M) {
-            if (!ui.roll[c].from[0] && val[0])
+            if (!ui.roll[cache_idx].from[0] && val[0])
                 GFX_HOOK_ALIGN(0, ROLL_Y, COL_W, ROLL_Y + ROLL_H, AL_V, "card value in its roll window");
-            x = roll_text(c, 5, 17, val, vc);
+            x = roll_text(cache_idx, 5, vy_m, val, vc);
         } else
-            x = cv_text_fit(5, 20, vf, val, vc, T_SURF, room - uw);
+            x = cv_text_fit(5, vy_s, vf, val, vc, T_SURF, room - uw);
         if (unit[0]) {
-            GFX_HOOK_ALIGN(0, 0, 0, vf == &AF_M ? 17 + AF_M.asc : 20 + AF_S.asc, AL_B, "card unit on its value's baseline");
-            cv_text_on(x + 3, 20, &AF_S, unit, T_MID, T_SURF);     /* on the value's baseline (S) */
+            GFX_HOOK_ALIGN(0, 0, 0, vf == &AF_M ? vy_m + AF_M.asc : vy_s + AF_S.asc, AL_B, "card unit on its value's baseline");
+            cv_text_on(x + 3, vy_s, &AF_S, unit, T_MID, T_SURF);     /* on the value's baseline (S) */
         }
         if (!strip && ratio >= 0) {
             int32_t gw = COL_W - 10, fx = ratio * gw / 1000;
 #if FELUCCA_UNLEASHED
-            if (!sk_theme_gauge(5, 37, gw, ratio, hot)) {
-                cv_rrect(5, 38, gw, 3, 1, ux.style ? T_LINE : T_BG, T_SURF);
-                cv_rrect(5, 38, fx < 3 ? 3 : fx, 3, 1, hot ? T_ACCENT : vc == T_DIM ? T_DIM : T_THEME, T_BG);
+            if (!sk_theme_gauge(5, gy - 1, gw, ratio, hot)) {
+                cv_rrect(5, gy, gw, 3, 1, ux.style ? T_LINE : T_BG, T_SURF);
+                cv_rrect(5, gy, fx < 3 ? 3 : fx, 3, 1, hot ? T_ACCENT : vc == T_DIM ? T_DIM : T_THEME, T_BG);
             }
 #else
-            cv_rrect(5, 38, gw, 3, 1, ux.style ? T_LINE : T_BG, T_SURF);   /* (LINE: no card to cut it from) */
-            cv_rrect(5, 38, fx < 3 ? 3 : fx, 3, 1, hot ? T_ACCENT : vc == T_DIM ? T_DIM : T_THEME, T_BG);
+            cv_rrect(5, gy, gw, 3, 1, ux.style ? T_LINE : T_BG, T_SURF);   /* (LINE: no card to cut it from) */
+            cv_rrect(5, gy, fx < 3 ? 3 : fx, 3, 1, hot ? T_ACCENT : vc == T_DIM ? T_DIM : T_THEME, T_BG);
 #endif
         }
 #if FELUCCA_UNLEASHED
-        if (!strip) sk_theme_decorate_card(0, 0, COL_W, COL_H, hot);
+        if (!strip) sk_theme_decorate_card(0, 0, COL_W, (int32_t)ch_box, hot);
 #endif
     }
     cv_oy = 0;
-    cv_blit((uint32_t)CARD_X(c), Y_LABEL + (strip ? ROLL_Y : 0));
+    cv_blit((uint32_t)CARD_X(c), cy_box + (strip ? ROLL_Y : 0));
+}
+static void draw_column(uint32_t c, const char *label, const char *val, const char *unit, uint16_t vc,
+                        int32_t ratio, uint32_t icon)
+{
+    uint32_t cy = col_dest_y ? col_dest_y : Y_LABEL;
+    uint32_t ch = col_dest_h ? col_dest_h : card_h();
+    draw_column_ex(col_dest_base + c, c, cy, ch, label, val, unit, vc, ratio, icon);
 }
 
 /* an action's column (act_cols): picked, the OCT+ keycap (accent while it would do something); else "--" */
@@ -1049,20 +1067,29 @@ static void engine_columns(void)
     draw_column(2, "FAV", preset_favorite() ? "ON" : "OFF", "", VAL(2u), -1, ICON_X_STAR);
     draw_column(3, "", "", "", T_THEME, -1, ICON_NONE);
 }
-static void draw_columns(void)
+static void draw_columns_row(void)
 {
     uint32_t c;
     char val[12];
     const char *unit;
     (void)motion_mask(song.sel, card_mot_mask);       /* (PLAY OFF: no scan) */
     if (ui.home) {
+        int show_lv = col_dest_base ? !home_levels() : home_levels();
         for (c = 0; c < 4u; c++) {
             int16_t *vp;
-            const param_desc_t *d = home_param(c, &vp);
+            const param_desc_t *d;
+            if (show_lv) {
+                vp = &trk[c].p[P_LEVEL];
+                d = track_desc(&trk[c], P_LEVEL);
+            } else {
+                uint32_t id = ENGINES[TSEL->eng_req % NENGINES]->knob[c];
+                vp = &TSEL->p[id];
+                d = track_desc(TSEL, id);
+            }
             param_format(d, *vp, val, &unit);
             card_mot_of(vp);
             card_span_of(d);
-            if (home_levels())                         /* 1.5: T1..T4 LEVEL, the track's cushion, muted / PART OFF: DIM */
+            if (show_lv)                               /* T1..T4 LEVEL, muted / PART OFF: DIM */
                 draw_column(c, "LEVEL", val, unit,
                             (trk[c].p[P_MUTE]
 #if FELUCCA_UNLEASHED
@@ -1261,7 +1288,7 @@ static void draw_columns(void)
     }
 #if FELUCCA_UNLEASHED
     if (cur_page()->graph == GR_FILES) {
-        static const char *const KT[FS1_KIND_N] = {"PROJ", "PAT", "SONG", "P600", "WTAB", "SAMP", "PRST"};
+        static const char *const KT[FS1_KIND_N] = {"PROJ", "PAT", "SONG", "P600", "WTAB", "SAMP", "PRST", "TXT"};
         uint32_t cnt = fs1_ui_count(), cur = fs1_ui_cur(), kind = fs1_ui_kind() % FS1_KIND_N;
         uint32_t bopen = (uint32_t)fs1_ui_bank_open();
         char u[8];
@@ -1631,6 +1658,33 @@ static void draw_columns(void)
                     param_icon(d, *vp));
     }
 }
+static void draw_columns(void)
+{
+#if FELUCCA_UNLEASHED
+    col_dest_base = 0u;
+    col_dest_y = ul_lay.card_y ? ul_lay.card_y : Y_LABEL;
+    col_dest_h = ul_lay.card_h ? ul_lay.card_h : 0u;
+    draw_columns_row();
+    if (ul_view_dense_active() && ul_lay.card2_h) {
+        const page_t *prev_over = page_over;
+        if (!ui.home && ul_lay.comp_page < NPAGES)
+            page_over = &PAGES[ul_lay.comp_page];
+        col_dest_base = 4u;
+        col_dest_y = ul_lay.card2_y;
+        col_dest_h = ul_lay.card2_h;
+        draw_columns_row();
+        page_over = prev_over;
+        col_dest_base = 0u;
+        col_dest_y = ul_lay.card_y;
+        col_dest_h = 0u;
+    }
+#else
+    col_dest_base = 0u;
+    col_dest_y = Y_LABEL;
+    col_dest_h = 0u;
+    draw_columns_row();
+#endif
+}
 
 
 /* The power-on splash (main.c fm1_main, web/emu felucca_web.c; 1.1.5): a RAISE square centred on the screen, square
@@ -1910,6 +1964,9 @@ static void ui_draw(void)
 }
 static void ui_draw_page(uint32_t counting)
 {
+#if FELUCCA_UNLEASHED
+    ul_lay_sync();
+#endif
     if (ui.uboot) {
         draw_uboot();
         draw_head();

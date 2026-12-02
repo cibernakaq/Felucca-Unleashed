@@ -1775,6 +1775,28 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b((uint32_t)clamp(slq / 512 + 64, 0, 127));
         return 1;
     }
+    if (op == 77u) { /* Lote UI-1 VIEW & layout geometry: [77, act(0=get,1=set), on(0/1)] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        if (act == 1u && n >= 3u)
+            ul_view_set(a[2] ? 1u : 0u);
+        ul_lay_sync();
+        ed_b(77u);
+        ed_b(ul_lay.view_mode & 127u);
+        ed_b(ul_lay.rows_shown & 127u);
+        ed_b(ul_lay.card_y & 127u);
+        ed_b(ul_lay.card_h & 127u);
+        ed_b(ul_lay.card2_y & 127u);
+        ed_b(ul_lay.card2_h & 127u);
+        ed_b(ul_lay.graph_y & 127u);
+        ed_b((ul_lay.graph_y >> 7) & 127u);
+        ed_b(ul_lay.graph_h & 127u);
+        ed_b(ul_lay.comp_page == 0xFFu ? 127u : (ul_lay.comp_page & 127u));
+        ed_b(ul_lay.scr_w & 127u);
+        ed_b((ul_lay.scr_w >> 7) & 127u);
+        ed_b(ul_lay.scr_h & 127u);
+        ed_b((ul_lay.scr_h >> 7) & 127u);
+        return 1;
+    }
 
     ed_b(op);
     ed_b(1u);

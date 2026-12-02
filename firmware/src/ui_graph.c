@@ -82,7 +82,7 @@ static void graph_filt(const track_t *t, uint16_t c)
     int32_t ftype = clamp(t->p[P_FTYPE], 0, 2);
     int32_t cut = clamp(t->p[P_E4], 0, 127);
     int32_t res = clamp(t->p[P_E5], 0, 127);
-    int32_t x0 = PANEL_X0 + 4, w = PANEL_W - 8, top = 8, bot = 88, hgt = bot - top, i, px = 0, py = 0;
+    int32_t x0 = PANEL_X0 + 4, w = PANEL_W - 8, top = 8 * graph_ht / 100, bot = 88 * graph_ht / 100, hgt = bot - top, i, px = 0, py = 0;
     int32_t cut_x = x0 + cut * (w - 1) / 127;
     uint16_t fill = ux_mix(T_SURF, c, 24);
     cv_rect(x0, bot + 2, w, 1, T_RAISE);
@@ -1391,6 +1391,7 @@ static uint32_t graph_signature(void)
 #if FELUCCA_UNLEASHED
     if (g3_kind())                                   /* (3D: animate every other frame) */
         h ^= (ui.frame / 2u) * 2654435761u + (uint32_t)ui_ul_g3d * 131u;
+    h ^= (uint32_t)graph_h() * 65537u + (uint32_t)ul_lay.view_mode * 257u;
 #endif
     h ^= (uint32_t)pg->graph * 131u + TSEL->eng_req + song.sel * 7777u + ui.page * 1291u;
     if (strip_kind() == SK_TITLE)                    /* MENU > LARGE: the page's title (its engine, its number) */
@@ -2843,11 +2844,18 @@ static void draw_graph(void)
     ui.graph_sig = sig;
     cv_begin(240, graph_h(), T_BG);
     cv_rrect(3, 0, 234, graph_h(), 5, T_SURF, T_BG);   /* the panel (MENU > LARGE: the strip) */
-    cv_bg = T_SURF;                                  /* (text drawn with cv_text lands on it) */
     cv_oy = GOY;                                     /* graphs on a 100 px scale */
+#if FELUCCA_UNLEASHED
+    if (graph_h() < H_GRAPH && strip_kind() == SK_NONE) {
+        cv_oy = 3;
+        graph_ht = (int32_t)graph_h() - 6;
+    }
+#endif
+    cv_bg = T_SURF;                                  /* (text drawn with cv_text lands on it) */
 #if FELUCCA_UNLEASHED
     if (g3_kind()) {
         g3_draw(g3_kind());
+        graph_ht = 100;
         cv_oy = 0;
         cv_blit(0, graph_y());
         return;
@@ -3070,6 +3078,7 @@ static void draw_graph(void)
             break;
         }
     }
+    graph_ht = 100;
     cv_oy = 0;
     cv_blit(0, graph_y());
 }

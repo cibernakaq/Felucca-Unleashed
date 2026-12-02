@@ -1386,6 +1386,103 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         return 1;
     }
 
+    if (op == 68u) { /* Lote A Preset Browser Sort & 4-Char Find: [68, act(0=get,1=set,2=clear), az, c0, c1, c2, c3] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        if (act == 1u && n >= 7u) {
+            br_sort_az = a[2] ? 1u : 0u;
+            br_find[0] = a[3] < BR_ALPHA_N ? a[3] : 0u;
+            br_find[1] = a[4] < BR_ALPHA_N ? a[4] : 0u;
+            br_find[2] = a[5] < BR_ALPHA_N ? a[5] : 0u;
+            br_find[3] = a[6] < BR_ALPHA_N ? a[6] : 0u;
+            ui.force = 1;
+        } else if (act == 2u) {
+            br_sort_az = 0u;
+            br_find[0] = br_find[1] = br_find[2] = br_find[3] = 0u;
+            ui.force = 1;
+        }
+        uint32_t total = 0u, cur = preset_pos(&total), ni = 0u, fe = NENGINES, fk = 0u;
+        char nm[16] = {0};
+        if (total) {
+            fe = preset_at(0u, &fk);
+            br_entry_name(fe, fk, nm);
+        }
+        ed_b(68u);
+        ed_b(br_sort_az ? 1u : 0u);
+        ed_b(br_find[0]); ed_b(br_find[1]); ed_b(br_find[2]); ed_b(br_find[3]);
+        ed_b(total & 127u); ed_b((total >> 7) & 127u);
+        ed_b(cur & 127u); ed_b((cur >> 7) & 127u);
+        ed_b(fe & 127u);
+        while (nm[ni] && ni < 12u) {
+            ed_b((uint8_t)nm[ni] & 127u);
+            ni++;
+        }
+        return 1;
+    }
+    if (op == 69u) { /* Lote B Skiff+Tessera Hybrid Sequencer: [69, act(0=get,1=set,2=commit,3=undo), trk, lyr, live_src, prt, bars] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ts_trk_cfg_t *tc = &ts_cfg.trk[ti];
+        const ts_trk_run_t *tr = &ts_run[ti];
+        if (act == 1u) {
+            if (n >= 4u) tc->lyr_mode = a[3] % TS_LYR_N;
+            if (n >= 5u) tc->live_src = a[4] % 6u;
+            if (n >= 6u) tc->prt_mode = a[5] % TS_PRT_N;
+            ui.force = 1;
+        } else if (act == 2u) {
+            uint32_t bars = (n >= 7u && a[6] >= 1u) ? clamp(a[6], 1, 32) : 1u;
+            uint32_t pm = (n >= 6u) ? (a[5] % TS_PRT_N) : tc->prt_mode;
+            ts_commit_to_steps(ti, bars, pm);
+            ui.force = 1;
+        } else if (act == 3u) {
+            ts_undo_commit(ti);
+            ui.force = 1;
+        }
+        uint32_t sl = (uint32_t)clamp(trk[ti].p[P_SLEN], 0, 512);
+        ed_b(69u);
+        ed_b(ti & 127u);
+        ed_b(tc->lyr_mode & 127u);
+        ed_b(tc->live_src & 127u);
+        ed_b(tc->prt_mode & 127u);
+        ed_b(tc->mode & 127u);
+        ed_b(sl & 127u); ed_b((sl >> 7) & 127u);
+        ed_b(tr->live_root & 127u);
+        ed_b(tr->live_cnt & 127u);
+        ed_b(tr->last_commit & 127u); ed_b((tr->last_commit >> 7) & 127u);
+        ed_b(tr->undo_valid ? 1u : 0u);
+        return 1;
+    }
+    if (op == 70u) { /* Lote B Modern Arp Pro: [70, act(0=get,1=set,2=capture,3=undo), trk, ratch, oct, mutate, euclid_k] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_arp_cfg_t *ac = &ul_arp_cfg[ti];
+        const ul_arp_rt_t *rt = &ul_arp_rt[ti];
+        if (act == 1u) {
+            if (n >= 4u) ac->ratch_prob = (uint8_t)clamp(a[3], 0, 100);
+            if (n >= 5u) ac->oct_prob = (uint8_t)clamp(a[4], 0, 100);
+            if (n >= 6u) ac->mutate = (uint8_t)clamp(a[5], 0, 100);
+            if (n >= 7u) ac->euclid_k = (uint8_t)clamp(a[6], 0, 16);
+            ui.force = 1;
+        } else if (act == 2u) {
+            ul_arp_capture_to_seq(ti);
+            ui.force = 1;
+        } else if (act == 3u) {
+            ul_arp_undo_capture(ti);
+            ui.force = 1;
+        }
+        uint32_t sl = (uint32_t)clamp(trk[ti].p[P_SLEN], 0, 512);
+        ed_b(70u);
+        ed_b(ti & 127u);
+        ed_b(ac->ratch_prob & 127u);
+        ed_b(ac->oct_prob & 127u);
+        ed_b(ac->mutate & 127u);
+        ed_b(ac->euclid_k & 127u);
+        ed_b(rt->hist_cnt & 127u);
+        ed_b(rt->last_cap & 127u);
+        ed_b(sl & 127u); ed_b((sl >> 7) & 127u);
+        ed_b(rt->undo_valid ? 1u : 0u);
+        return 1;
+    }
+
     ed_b(op);
     ed_b(1u);
     return 1;

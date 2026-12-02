@@ -107,7 +107,11 @@ static uint32_t up_gen;                      /* bumped on every user bank change
  * ui_prefs2 (0 in every older setting = BPM; 1.5.5's PAGE keeps its bit; firmware before 1.5.6 reads MODW as BPM and
  * VEL as PAGE (its bit 4), before 1.5.5 both as BPM) */
 enum { SEL_BPM, SEL_PAGE, SEL_MODW, SEL_VEL, SEL_N };
+#if FELUCCA_UNLEASHED
+static uint32_t sel_mode(void) { return (((ui_prefs2 >> 4) & 1u) ^ 1u) | ((ui_prefs2 >> 5) & 2u); }
+#else
 static uint32_t sel_mode(void) { return ((ui_prefs2 >> 4) & 1u) | ((ui_prefs2 >> 5) & 2u); }
+#endif
 /* 1.3 (Discussions #112, #134): MENU > DISPLAY > HOME, what the HOME page shows under its four cards: 0 SCOPE (the
  * oscilloscope, as before), 1 TRACKS (the four tracks as rows: ui_graph.c draw_home_tracks), 2 LEVELS (1.5, #134: the
  * rows of TRACKS, and KNOB 1..4 the LEVEL of T1..T4 in place of the engine's four: home_param). A byte of its own no
@@ -428,7 +432,7 @@ static uint32_t large_kind(void)
     return g == GR_BROWSE || g == GR_SLOTS || g == GR_USER || g == GR_PATS || g == GR_SONG || g == GR_ROLL ||
            g == GR_SLICES || g == GR_EVENTS
 #if FELUCCA_UNLEASHED
-           || g == GR_PARTS || g == GR_PARTS2 || g == GR_FILES
+           || g == GR_BFIND || g == GR_PARTS || g == GR_PARTS2 || g == GR_FILES
 #endif
            ? LK_LABEL : LK_TALL;
 }
@@ -1406,6 +1410,7 @@ static void set_engine_of(track_t *t, uint32_t ei);
 /* preset pi of the engine the track asked for: the sound only (not the steps, not param_kept) */
 #if FELUCCA_UNLEASHED
 static uint8_t trk_init_flag[NTRK];
+#include "unleashed/lote10/ul_showcase.c"
 #endif
 static void preset_params(uint32_t eng, uint32_t pi, int16_t *p)
 {
@@ -1471,6 +1476,7 @@ static void apply_preset_to(track_t *t, uint32_t pi)
 #if FELUCCA_UNLEASHED
     if (t->eng_req % NENGINES == ENGI_P5)
         p5s_load_preset(trk_index(t), pi);
+    ul_showcase_apply(t, trk_index(t), t->eng_req % NENGINES, pi);
 #endif
     load_end(t);
 }
@@ -1519,6 +1525,10 @@ static void clean_engine_of(track_t *t)
 #endif
     load_begin(t, UNDO_SOUND);
     set_engine_of(t, ei);                             /* (nested in this load: one undo copy, from before) */
+#if FELUCCA_UNLEASHED
+    ul_showcase_clear(trk_index(t));
+    ul_ext.duell[trk_index(t)].trim_off = 0;
+#endif
     fm1_irq_off();
     for (i = 0; i < P_E0; i++)
         if (!param_kept(i))
@@ -1988,6 +1998,138 @@ static uint32_t track_cat(const track_t *t)
     return u < UP_SLOTS ? up_cat(u) : preset_cat(t->eng_req % NENGINES, t->preset);
 }
 
+#if FELUCCA_UNLEASHED
+#define BR_MAX_CACHE 2560u
+static const char BR_ALPHA[] = "_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
+#define BR_ALPHA_N (sizeof(BR_ALPHA) - 1u)
+static uint8_t br_sort_az;
+static uint8_t br_find[4];
+static uint16_t br_list[BR_MAX_CACHE];
+static uint16_t br_n;
+static uint32_t br_sig;
+
+static int br_has_find(void)
+{
+    return br_find[0] || br_find[1] || br_find[2] || br_find[3];
+}
+static char br_up(char c) { return (c >= 'a' && c <= 'z') ? (char)(c - 32) : c; }
+
+static void br_entry_name(uint32_t e, uint32_t k, char *nm)
+{
+    if (e == NENGINES) {
+        up_name(k, nm);
+    } else if (k == PRESET_INIT_SLOT) {
+        str_cpy(nm, "INIT", 16);
+    } else {
+        str_cpy(nm, ENGINES[e]->presets[k].name, 16);
+    }
+}
+
+static int br_name_matches(const char *nm)
+{
+    char q[4];
+    uint32_t ql = 0u, i, j;
+    for (i = 0; i < 4u; i++) {
+        uint8_t idx = br_find[i];
+        if (idx > 0u && idx < BR_ALPHA_N)
+            q[ql++] = BR_ALPHA[idx];
+    }
+    if (!ql) return 1;
+    for (i = 0; nm[i]; i++) {
+        for (j = 0; j < ql && nm[i + j]; j++)
+            if (br_up(nm[i + j]) != q[j]) break;
+        if (j == ql) return 1;
+    }
+    return 0;
+}
+
+static int br_cmp_raw(uint16_t ia, uint16_t ib)
+{
+    uint32_t ka, kb, ea = preset_all_at(ia, &ka), eb = preset_all_at(ib, &kb), i = 0u;
+    char na[16], nb[16];
+    br_entry_name(ea, ka, na);
+    br_entry_name(eb, kb, nb);
+    while (na[i] && nb[i]) {
+        int32_t ca = (uint8_t)br_up(na[i]), cb = (uint8_t)br_up(nb[i]);
+        if (ca != cb) return ca - cb;
+        i++;
+    }
+    if (na[i] != nb[i]) return na[i] ? 1 : -1;
+    return ia < ib ? -1 : ia > ib ? 1 : 0;
+}
+
+static uint32_t br_calc_sig(uint32_t all)
+{
+    uint32_t m = list_mode(), h = 2166136261u, i;
+    h = (h ^ all) * 16777619u;
+    h = (h ^ m) * 16777619u;
+    h = (h ^ (uint32_t)br_sort_az) * 16777619u;
+    for (i = 0; i < 4u; i++) h = (h ^ br_find[i]) * 16777619u;
+    h = (h ^ up_gen) * 16777619u;
+    if (m == 1u) {
+        for (i = 0; i < 16u; i++)
+            h = (h ^ favorites.factory[i][0] ^ ((uint32_t)favorites.factory[i][1] << 8)) * 16777619u;
+        h = (h ^ favorites.user) * 16777619u;
+    }
+    return h | 1u;
+}
+
+static void br_rebuild(uint32_t all)
+{
+    static const uint16_t gaps[8] = {701, 301, 132, 57, 23, 10, 4, 1};
+    uint32_t sig = br_calc_sig(all), i, g;
+    int has_f = br_has_find();
+    if (sig == br_sig) return;
+    br_sig = sig;
+    br_n = 0u;
+    for (i = 0; i < all && br_n < BR_MAX_CACHE; i++) {
+        uint32_t k, e = preset_all_at(i, &k);
+        if (!list_keep(e, k)) continue;
+        if (has_f) {
+            char nm[16];
+            br_entry_name(e, k, nm);
+            if (!br_name_matches(nm)) continue;
+        }
+        br_list[br_n++] = (uint16_t)i;
+    }
+    if (br_sort_az && br_n > 1u) {
+        for (g = 0; g < 8u; g++) {
+            uint32_t gap = gaps[g];
+            if (gap >= br_n) continue;
+            for (i = gap; i < br_n; i++) {
+                uint16_t tmp = br_list[i];
+                uint32_t j = i;
+                while (j >= gap && br_cmp_raw(br_list[j - gap], tmp) > 0) {
+                    br_list[j] = br_list[j - gap];
+                    j -= gap;
+                }
+                br_list[j] = tmp;
+            }
+        }
+    }
+}
+
+static uint32_t preset_pos(uint32_t *total)
+{
+    uint32_t all, current = preset_all_pos(&all), i;
+    if (!list_mode() && !br_sort_az && !br_has_find()) { *total = all; return current; }
+    br_rebuild(all);
+    *total = br_n;
+    for (i = 0; i < br_n; i++)
+        if (br_list[i] == current) return i;
+    return br_n;
+}
+static uint32_t preset_at(uint32_t n, uint32_t *k)
+{
+    uint32_t all;
+    if (!list_mode() && !br_sort_az && !br_has_find()) return preset_all_at(n, k);
+    preset_all_pos(&all);
+    br_rebuild(all);
+    if (n < br_n) return preset_all_at(br_list[n], k);
+    *k = UP_SLOTS;
+    return NENGINES;
+}
+#else
 static uint32_t preset_pos(uint32_t *total)
 {
     uint32_t all, current = preset_all_pos(&all), n = 0, pos = 0xFFFFFFFFu;
@@ -2013,6 +2155,7 @@ static uint32_t preset_at(uint32_t n, uint32_t *k)
     *k = UP_SLOTS;
     return NENGINES;
 }
+#endif
 static int preset_favorite(void)
 {
     uint32_t k = user_of(TSEL);
@@ -2188,7 +2331,11 @@ static uint32_t preset_visible(uint32_t cur, uint32_t total, uint32_t row)
 {
     uint32_t first, last;
     if (!total || row >= 7u) return total;
+#if FELUCCA_UNLEASHED
+    if (!list_mode() && !br_has_find() && !br_sort_az)
+#else
     if (!list_mode())
+#endif
         return (cur + total * 4u + row - 3u) % total;
     first = cur < total && cur > 3u ? cur - 3u : 0u;
     last = total > 7u ? total - 7u : 0u;
@@ -2253,6 +2400,8 @@ static uint32_t act_cols(void)                   /* the columns that are actions
 #if FELUCCA_UNLEASHED
     if (pg->graph == GR_FILES)
         return 12u;                              /* FILES: LOAD (col 2), SAVE (col 3) */
+    if (pg->graph == GR_BFIND)
+        return 16u;                              /* PRST FIND: OCT+ toggles A-Z/ORIG, OCT- clears search */
     if (pg->graph == GR_MORPH)
         return 8u;                               /* MORPH: OCT+ runs MUTATE (col 3) */
     if (pg->graph == GR_CHORD)
@@ -2272,6 +2421,7 @@ static uint32_t act_col(void)
     if (!ui.home && cur_page()->graph == GR_EVENTS) return 5u;
 #if FELUCCA_UNLEASHED
     if (!ui.home && cur_page()->graph == GR_MORPH) return 4u;
+    if (!ui.home && cur_page()->graph == GR_BFIND) return 5u;
 #endif
     return !ui.home && cur_page()->graph == GR_PATS ? 2u : ui.act;
 }
@@ -2298,6 +2448,8 @@ static const char *act_name(uint32_t c)          /* column c's action (the foote
 #if FELUCCA_UNLEASHED
     if (cur_page()->graph == GR_FILES)
         return c == 2u ? "LOAD" : "SAVE";
+    if (cur_page()->graph == GR_BFIND)
+        return br_sort_az ? "ORIG" : "A-Z";
     if (cur_page()->graph == GR_MORPH)
         return "MUTATE";
     if (cur_page()->graph == GR_CHORD)
@@ -2332,7 +2484,7 @@ static int act_ready(void)
 #if FELUCCA_UNLEASHED
     if (cur_page()->graph == GR_FILES)
         return fs1_ui_avail() && (c == 3u ? !song.playing : fs1_ui_cur() < fs1_ui_count() && !chain_busy());
-    if (cur_page()->graph == GR_MORPH)
+    if (cur_page()->graph == GR_MORPH || cur_page()->graph == GR_BFIND)
         return 1;
 #endif
     id = cur_page()->id[c & 3u];

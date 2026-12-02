@@ -250,6 +250,8 @@ static const preset_t RODEO_PRESETS[] = {
     {"SYNC PLUCK",   {OW_OFF,  OW_SYSAW,  7,  0,  63,  78, 26, OM_LP12},  { 0,  96,  20,  70}, 24, 0, ROD_FX0},
     {"BRIGHT PLUCK", {OW_BOTH, OW_SAW,    0, 28,  -6,  56, 24, OM_LP24},  { 0,  90,  16,  64}, 36, 0, ROD_FX0},
     {"MORPH PLUCK",  {OW_SAW,  OW_PLS,   12, 16, -10,  68, 50, OM_MORPH}, { 0,  84,  10,  64}, 36, 0, ROD_FX0},
+    {"UL SYNC80",    {OW_BOTH, OW_BOTH,   7, 24,   0,  64, 34, OM_LP24},  { 4,  88, 114,  54}, 28, 0, FX(0, 32, 24, 54)},
+    {"UL ZPLANE",    {OW_SAW,  OW_SYSAW,  0, 32,   8,  72, 42, OM_LP12},  {18,  92, 118,  68}, 24, 0, FX(0, 24, 30, 62)},
 };
 #undef ROD_FX0
 

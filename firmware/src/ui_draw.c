@@ -823,6 +823,13 @@ static void draw_act_column(uint32_t c, const char *label, uint16_t vc, uint32_t
 static void foot_hint(char *a, char *b)
 {
     uint32_t c = act_col();
+#if FELUCCA_UNLEASHED
+    if (cur_page()->graph == GR_BFIND) {
+        str_cpy(a, br_sort_az ? "OCT+ ORIG" : "OCT+ A-Z", 16);
+        str_cpy(b, br_has_find() ? "OCT- CLR" : "OCT- BACK", 16);
+        return;
+    }
+#endif
     str_cpy(a, "OCT+ ", 8);
     str_cpy(a + 5, c ? act_name(c - 1u) : "--", 8);
     str_cpy(b, ui.act && cur_page()->graph != GR_PATS ? "OCT- CANCEL" : "OCT- BACK", 16);
@@ -1013,6 +1020,18 @@ static void draw_foot(void)
             cv_icon_in(tx, 19 + AF_S_CAP_Y, 0, AF_S_CAP_H, 12, pi, T_MID, T_BG);
         }
         cv_text_r(r, 19, &AF_S, ti, T_MID, T_BG);
+#if FELUCCA_UNLEASHED
+        {
+            static const uint16_t FAM_COL[FAM_COUNT] = {
+                0, RGB(96, 206, 96), RGB(222, 84, 192), RGB(244, 172, 44), RGB(96, 160, 255),
+                RGB(0, 196, 206), RGB(120, 214, 150), RGB(250, 210, 90), RGB(250, 124, 60),
+                RGB(240, 96, 120), RGB(160, 128, 250)
+            };
+            uint16_t fc = ui.home ? T_THEME : ux_mix(T_THEME, FAM_COL[pg->fam % FAM_COUNT], 65);
+            int32_t tw = text_w(&AF_S, ti);
+            cv_rect(r - tw, 35, tw, 2, fc);
+        }
+#endif
     }
     cv_blit(0, Y_FOOT);
 }
@@ -1192,14 +1211,35 @@ static void draw_columns(void)
         char u[8];
         if (cur < total) fmt_int(val, (int32_t)cur + 1);
         else str_cpy(val, "--", 8);
-        str_cpy(u, "/", 8);
-        fmt_int(u + 1, (int32_t)total);
+#if FELUCCA_UNLEASHED
+        if (br_sort_az) {
+            str_cpy(u, "A-Z", 8);
+        } else
+#endif
+        {
+            str_cpy(u, "/", 8);
+            fmt_int(u + 1, (int32_t)total);
+        }
         draw_column(0, "No.", val, u, VAL(0u), -1, ICON_NONE);
         draw_column(1, "ENG", ENGINES[TSEL->eng_req]->name, "", VAL(1u), -1, engine_icon(ENGINES[TSEL->eng_req]->name));
         draw_column(2, "FAV", preset_favorite() ? "ON" : "OFF", "", VAL(2u), -1, ICON_X_STAR);
         draw_column(3, "LIST", list_name(list_mode()), "", VAL(3u), -1, ICON_X_FOLDER);
         return;
     }
+#if FELUCCA_UNLEASHED
+    if (cur_page()->graph == GR_BFIND) {
+        static const char *const CL[4] = {"CH 1", "CH 2", "CH 3", "CH 4"};
+        for (c = 0; c < 4u; c++) {
+            uint8_t idx = br_find[c] % (uint8_t)BR_ALPHA_N;
+            val[0] = idx ? (BR_ALPHA[idx] == ' ' ? 'S' : BR_ALPHA[idx]) : '_';
+            val[1] = (idx && BR_ALPHA[idx] == ' ') ? 'P' : 0;
+            val[2] = 0;
+            draw_column(c, CL[c], val, "", idx ? T_ACCENT : VAL(c),
+                        (int32_t)idx * 1000 / (int32_t)(BR_ALPHA_N - 1u), ICON_NONE);
+        }
+        return;
+    }
+#endif
     if (cur_page()->graph == GR_PATS) {                  /* PAT, then LOAD (a GO button) */
         uint32_t n = pat_count(), k = pat_pick();
         char tag[4], nm[13];

@@ -361,7 +361,7 @@ static const uint8_t MIDI_CC_ENG[NENGINES] = {
     0x34, 0x34, 0x34, 0x23, 0x73, 0x45,               /* PRISM, ELEM, RINGS, MACRO, BEADS (CUT/GRN), HEX (CUT/RES) */
     0x56, 0x56, 0x32,                                 /* SEM (CUT/RES), HADES (CUT/RES), ENSEMB (TONE/MORPH) */
     0x67, 0x56, 0x34, 0x12,                           /* RODEO (CUT/RES), MARE (CUT/RES), FMX (MOD/FB), HYBRID (CUT/RES) */
-    0x56, 0x78, 0x67,                                 /* P600 (CUT/RES), DWAVE (CUT/RES), GRNSM (CUT/RES) */
+    0x56, 0x78, 0x67, 0x56, 0x52,                     /* P600, DWAVE, GRNSM, PHYS 2 (DAMP/TIMB), VOX PRO (FSHFT/VOWEL) */
 #endif
 };
 static volatile uint16_t cc_hit;

@@ -23,7 +23,9 @@ static const struct { const char *title, *hint; } HELP_PAGE[] = {
     {"FX", "[K1-4]SENDS[FX]HOLD: PERFORM"},
     {"SLICER", "[K1]ON[K2]PATTERN[FX]INSERT"},
     {"INSERT", "[K1]TYPE[FX]DRY / WET"},
-    {"INSERT 2", "[K1]DRY / WET[FX]DLY"},
+    {"INSRT 1M", "[K1]DRY / WET[FX]INSERT 2"},
+    {"PRESETS", "[K2]ENGINE[K3]FAV[K4]LIST"},
+    {"PRST FIND", "[K1-4]4-CHAR FIND[OCT+]SORT A-Z"},
     {"DLY", "[K1-4]ALL TRACKS[FX]REVERB"},
     {"REVERB", "[K1]ROOM SPRING HALL[FX]CHORUS"},
     {"CHORUS", "[K1-4]ALL TRACKS[FX]FX"},
@@ -43,12 +45,13 @@ static const struct { const char *title, *hint; } HELP_PAGE[] = {
     {"VOICE 3", "[K1]SPREAD[K2]AFTERTOUCH F3-C5"},
     {"SONG", "[K1]SECTION[KEYS]A-D[PLAY]SONG"},
     {"USER", "[K1]SLOT[OCT+]SAVE[SAVE]PRESETS"},
-    {"PRESETS", "[K2]ENGINE[K3]FAV[K4]LIST"},
     {"PHRASES", "[K1]PHRASE[OCT+]LOAD[SAVE]PROJECT"},
     {"PROJECT", "[K2]ERASE[K3]LOAD[K4]SAVE"},   /* (1.5.5, #199: ERASE; 1.8: LOAD) */
     {"TOOLS", "[K1]CLEAR[K2]INIT, CLEAN[OCT+]DO"},   /* (1.5.5, #190: KNOB 2 on, CLEAN INIT) */
     {"ARP", "[K1]MODE[KEYS]CHORD[ARP]ARP 2"},
-    {"ARP 2", "[K3]HOLD[K4]ORDER[ARP]ARP"},   /* (1.8: as its card) */
+    {"ARP 2", "[K3]HOLD[K4]ORDER[ARP]ARP 3"},   /* (1.8: as its card) */
+    {"ARP PRO", "[K1]RATCH[K2]OCT+[K4]ARP>SEQ"},
+    {"SEQ MIX", "[K1]LAYER[K2]KEYS[K4]ADD>SEQ"},
     {"STEP", "[REC]WRITE[K1]STEP[SEQ]DETAIL"},   /* (1.5.1: SEQ to DETAIL; 1.8: the keys write once armed) */
     {"DETAIL", "[PRESETS]STEP[K1]CHANCE, 1:4, FILL"},   /* (1.5.5: the conditions past 100 %) */
     {"AUTOMATION", "[K1]ROW[OCT+]DO[EDIT]DELETE"},

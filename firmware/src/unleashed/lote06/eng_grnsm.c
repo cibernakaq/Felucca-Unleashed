@@ -432,6 +432,8 @@ static const preset_t GRNSM_PRESETS[] = {
     {"TIME DRFT", {GRM_STRETCH, 1, 26, 70, 10, 106, 22, 30}, { 36,  94, 108,  74}, 16, 0, FX(0, 28, 30, 58), PAT(5)},
     {"CLOUD STR", {GRM_CLOUD,   6, 34, 92, 58, 104, 14, 20}, { 44,  96, 112,  80}, 14, 0, FX(0, 42, 24, 62), PAT(5)},
     {"LIVE SAMP", {GRM_LIVEIN,  7, 16, 68, 44, 118, 12, 16}, {  6,  86, 110,  46}, 12, 0, FX(0, 18, 24, 44), PAT(0)},
+    {"UL GRNLSH", {GRM_CLOUD,   0, 32, 88, 72, 116, 20, 32}, { 28,  92, 118,  72}, 18, 0, FX(0, 32, 30, 66), PAT(5)},
+    {"UL SPLATX", {GRM_SPLAT,   4, 24, 52, 92, 120, 24, 36}, { 10,  82,  96,  64}, 24, 0, FX(0, 28, 34, 60), PAT(7)},
 };
 
 static const engine_t ENG_GRNSM = {

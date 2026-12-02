@@ -1157,7 +1157,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
                                              250, 280, 300, 190, 260, 130,   /* PRISM ELEM RINGS MACRO BEADS HEX */
                                              175, 165, 210,                  /* SEM HADES ENSEMB */
                                              210, 290, 240, 280,             /* RODEO MARE FMX HYBRID */
-                                             240, 210, 250,                  /* P600, DWAVE, GRNSM */
+                                             240, 210, 250, 290, 230,        /* P600, DWAVE, GRNSM, PHYS 2, VOX PRO */
 #endif
 };
 #endif

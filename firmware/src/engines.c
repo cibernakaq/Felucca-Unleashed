@@ -92,6 +92,8 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "unleashed/p600/eng_p600.c"             /* 48 P600: Prophet-600 voice + 255 presets + SysEx (Guru-600) */
 #include "unleashed/eng_dwave.c"                 /* 49 DWAVE: DUELL band-limited wavetable engine + USR1..3 */
 #include "unleashed/lote06/eng_grnsm.c"          /* 50 GRNSM: Lote 06 8-mode polyphonic Sample / Grain / Stretch / Live-In */
+#include "unleashed/lote09/eng_wguide.c"         /* 51 PHYS 2: Waveguide + Modal + Body Physical Modeling */
+#include "unleashed/lote09/eng_voxpro.c"         /* 52 VOX PRO: Extended FOF + 5-Formant Vocal Tract */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -156,6 +158,8 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_P600,                   /* 48 (ENGI_P600) */
     &ENG_DWAVE,                  /* 49 (ENGI_DWAVE) */
     &ENG_GRNSM,                  /* 50 (ENGI_GRNSM) */
+    &ENG_PHYS2,                  /* 51 (ENGI_PHYS2) */
+    &ENG_VOXPRO,                 /* 52 (ENGI_VOXPRO) */
 #endif
 };
 
@@ -252,7 +256,8 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_BEADS,                  /* BEADS */
     ENGI_PLAITS,                 /* PLAITS */
     9,                           /* PHYS */
-    /* Family 5: Samples, Granular, Vocal, Drone & Noise (8) */
+    ENGI_PHYS2,                  /* PHYS 2 */
+    /* Family 5: Samples, Granular, Vocal, Drone & Noise (9) */
     4,                           /* SAMPLE */
     14,                          /* ADPCM */
     13,                          /* SLICE */
@@ -260,6 +265,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_STRETCH,                /* STRETCH */
     ENGI_GRNSM,                  /* GRNSM */
     5,                           /* VOICE */
+    ENGI_VOXPRO,                 /* VOX PRO */
     ENGI_DRONE,                  /* DRONE */
     11,                          /* NOISE */
     /* Family 6: Drums & Percussion (3) */

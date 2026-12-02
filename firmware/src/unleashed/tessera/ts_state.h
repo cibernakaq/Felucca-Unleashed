@@ -131,7 +131,12 @@ typedef struct {
     uint8_t seq_dir, sub_shape, sub_chance, sub_split, sub_ratch, nl_mode, nl_len;
     uint8_t form, contrast, develop, ev_skip, org_speed, org_rate;
     int8_t  flourish;
+    /* Lote B: Skiff+Tessera Hybrid Layering (zero-default = OVERRIDE) */
+    uint8_t lyr_mode, live_src, prt_mode;
 } ts_trk_cfg_t;
+
+enum { TS_LYR_OVR = 0, TS_LYR_FILL, TS_LYR_HARM, TS_LYR_ACCOMP, TS_LYR_N };
+enum { TS_PRT_OVR = 0, TS_PRT_ADD, TS_PRT_APPND, TS_PRT_N };
 
 typedef struct {
     uint8_t on, src, src_trk, dst, dst_trk, kind, hold_clk, cc_num, scale_mode;
@@ -213,6 +218,11 @@ typedef struct {
     uint8_t  gv_pulses, gv_mk_dens, gv_pos, gv_valid;
     /* Form section state */
     uint8_t  fm_sec, fm_rep;
+    /* Lote B: Live keyboard/MIDI guide + Commit undo state */
+    uint8_t  live_notes[8], live_vel[8], live_cnt, live_root, live_held, live_w;
+    uint32_t live_seq;
+    uint16_t undo_plen, last_commit;
+    uint8_t  undo_valid;
 } ts_trk_run_t;
 
 static ts_trk_run_t ts_run[NTRK] __attribute__((section(".pool")));
@@ -279,7 +289,7 @@ static void ts_ensure_defaults(void)
         if (!c->tur_len) c->tur_len = 8u;
         if (!c->tur_span) c->tur_span = 2u;
         if (!c->euc_steps) c->euc_steps = 16u;
-        if (!c->euc_pulses && c->mode == TS_ENG_OFF) c->euc_pulses = 5u;
+        if (!c->euc_pulses) c->euc_pulses = 5u;
         if (!c->mkv_span) c->mkv_span = 2u;
         if (!c->mkv_dens) c->mkv_dens = 75u;
         if (!c->mrp_b) c->mrp_b = 3u;
@@ -374,5 +384,9 @@ static void ts_generate_piece(void);
 static void ts_generate_swap(void);
 static int  ts_has_active_gen(uint32_t ti);
 static void ts_reset_track_seed(uint32_t ti);
+static void ts_note_off(uint32_t ti, uint8_t note);
+static int  ts_live_guide(uint32_t ti, uint8_t *out_note, uint8_t *out_vel, uint8_t *out_cnt);
+static uint8_t ts_snap_to_scale(const track_t *t, int32_t note);
+static void ts_hybrid_step(track_t *t, uint32_t ti, uint32_t idx, const step_t *sk_s, step_t *out, int *skip_hit);
 
 #endif /* UNLEASHED_TS_STATE_H */

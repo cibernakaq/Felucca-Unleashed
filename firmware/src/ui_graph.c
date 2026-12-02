@@ -36,31 +36,73 @@ static void graph_adsr(const track_t *t, uint16_t c)
     int32_t top = 6 * graph_ht / 100, bot = 88 * graph_ht / 100, sus = t->p[pg->id[2]] * 1000 / 127;   /* 0..1000 */
     int32_t x0 = 12, x1 = x0 + a, x3 = 226 - r, i, px, py;
     int32_t e = 32768;                                                  /* exp(-4.6 u), Q15 */
+    uint16_t fill = ux_mix(T_SURF, c, 24);
 #define EGY(lvl) (bot - (lvl) * (bot - top) / 1000)
+    for (i = 1; i <= a; i++) {
+        int32_t ay = bot - (bot - top) * i / a;
+        if (ay < bot) cv_rect(x0 + i, ay, 1, bot - ay, fill);
+    }
     cv_rect(PANEL_X0, bot + 2, PANEL_W, 1, T_RAISE);
     cv_line_t(x0, bot, x1, top, c, 2);                                  /* attack: linear */
     px = x1;
     py = top;
     for (i = 1; i <= d; i++) {                                          /* decay: exponential to SUS */
-        int32_t lvl;
+        int32_t lvl, dy;
         e = (e * (32768 - 150733 / d)) >> 15;           /* k^d = exp(-4.6) */
         lvl = sus + ((1000 - sus) * e >> 15);
-        cv_line_t(px, py, x1 + i, EGY(lvl), c, 2);
+        dy = EGY(lvl);
+        if (dy < bot) cv_rect(x1 + i, dy, 1, bot - dy, fill);
+        cv_line_t(px, py, x1 + i, dy, c, 2);
         px = x1 + i;
-        py = EGY(lvl);
+        py = dy;
     }
+    if (x3 > px && EGY(sus) < bot)
+        cv_rect(px, EGY(sus), x3 - px, bot - EGY(sus), fill);
     cv_line_t(px, py, x3, EGY(sus), c, 2);                               /* sustain */
+    cv_rect(x3, top, 1, bot - top, ux_mix(T_SURF, T_DIM, 45));          /* gate-off guide */
     px = x3;
     py = EGY(sus);
     e = 32768;
     for (i = 1; i <= r; i++) {                                          /* release: exponential to 0 */
+        int32_t ry;
         e = (e * (32768 - 150733 / r)) >> 15;
-        cv_line_t(px, py, x3 + i, EGY(sus * e >> 15), c, 2);
+        ry = EGY(sus * e >> 15);
+        if (ry < bot) cv_rect(x3 + i, ry, 1, bot - ry, fill);
+        cv_line_t(px, py, x3 + i, ry, c, 2);
         px = x3 + i;
-        py = EGY(sus * e >> 15);
+        py = ry;
     }
 #undef EGY
 }
+
+#if FELUCCA_UNLEASHED
+/* NanoFreak-inspired live Bode filter response graph (LP / BP / HP + Res + Ktr) */
+static void graph_filt(const track_t *t, uint16_t c)
+{
+    int32_t ftype = clamp(t->p[P_FTYPE], 0, 2);
+    int32_t cut = clamp(t->p[P_E4], 0, 127);
+    int32_t res = clamp(t->p[P_E5], 0, 127);
+    int32_t x0 = PANEL_X0 + 4, w = PANEL_W - 8, top = 8, bot = 88, hgt = bot - top, i, px = 0, py = 0;
+    int32_t cut_x = x0 + cut * (w - 1) / 127;
+    uint16_t fill = ux_mix(T_SURF, c, 24);
+    cv_rect(x0, bot + 2, w, 1, T_RAISE);
+    cv_rect(cut_x, top, 1, hgt, ux_mix(T_SURF, T_DIM, 55));
+    for (i = 0; i < w; i++) {
+        int32_t f = i * 1000 / w, fc = cut * 1000 / 127, d = f - fc, ad = d < 0 ? -d : d, db10, bump, y;
+        if (ftype == 0)      db10 = d <= 0 ? 0 : -(ad * 18) / 10;
+        else if (ftype == 2) db10 = d >= 0 ? 0 : -(ad * 18) / 10;
+        else                 db10 = -(ad * 15) / 10;
+        bump = (res * 220 / 127) * 1000 / (1000 + (ad * ad) / 4);
+        db10 += bump;
+        y = bot - (db10 + 480) * hgt / 720;
+        y = clamp(y, top, bot);
+        if (bot > y) cv_rect(x0 + i, y, 1, bot - y, fill);
+        if (i) cv_line_t(px, py, x0 + i, y, c, 2);
+        px = x0 + i;
+        py = y;
+    }
+}
+#endif
 
 static void graph_lfo(const track_t *t, uint16_t c)
 {
@@ -1492,6 +1534,19 @@ static uint32_t graph_signature(void)
             h = (h ^ pr_held()) * 16777619u;
         }
     }
+#if FELUCCA_UNLEASHED
+    if (pg->graph == GR_BFIND || pg->graph == GR_BROWSE)
+        h ^= ((uint32_t)br_sort_az << 28) ^ ((uint32_t)br_find[0] << 21) ^ ((uint32_t)br_find[1] << 14) ^
+             ((uint32_t)br_find[2] << 7) ^ (uint32_t)br_find[3] ^ ((uint32_t)list_mode() * 977u);
+    if (pg->graph == GR_ARP || pg->graph == GR_ARP_PRO)
+        h ^= ((uint32_t)ul_arp_rt[song.sel % NTRK].hist_w << 24) ^ ((uint32_t)ul_arp_cfg[song.sel % NTRK].ratch_prob << 16) ^
+             ((uint32_t)ul_arp_cfg[song.sel % NTRK].oct_prob << 8) ^ (uint32_t)ul_arp_cfg[song.sel % NTRK].mutate ^
+             ((uint32_t)ul_arp_cfg[song.sel % NTRK].euclid_k << 20);
+    if (pg->graph == GR_TS_MIX)
+        h ^= ts_run[song.sel % NTRK].live_seq ^ ((uint32_t)ts_cfg.trk[song.sel % NTRK].lyr_mode << 16) ^
+             ((uint32_t)ts_cfg.trk[song.sel % NTRK].live_src << 20) ^ ((uint32_t)ts_cfg.trk[song.sel % NTRK].prt_mode << 24) ^
+             ((uint32_t)ts_run[song.sel % NTRK].last_commit << 8);
+#endif
     return h;
 }
 /* 4-letter engine tags of the preset list (<= 4 chars so they never overlap LIST_NX=64) */
@@ -1513,7 +1568,7 @@ static const char *eng_abbr(const char *name)
                                        {"ADDTV", "ADDT"}, {"DRUM-X", "DRMX"}, {"PRISM", "PRSM"},
                                        {"RINGS", "RNGS"}, {"MACRO", "MACR"}, {"BEADS", "BEDS"},
                                        {"HADES", "HADS"}, {"ENSEMB", "ENSM"},
-                                       {"RODEO", "RODO"}, {"HYBRID", "HYBR"}, {"P600", "P600"}, {"DWAVE", "DWAV"}, {"GRNSM", "GRNS"}
+                                       {"RODEO", "RODO"}, {"HYBRID", "HYBR"}, {"P600", "P600"}, {"DWAVE", "DWAV"}, {"GRNSM", "GRNS"}, {"PHYS 2", "PHY2"}, {"VOX PRO", "VOXP"}
 #endif
     };
     uint32_t i;
@@ -1582,31 +1637,31 @@ static void panel_alert(uint32_t id, const char *a)
 
 /* preset browser: the global list (every engine), the current one selected; tag DIM, name TEXT,
  * favourites starred (the accent), the selected row's suggested pattern at its right */
-static void graph_browse(void)
+static void graph_browse_rows(uint32_t cur, uint32_t total, int32_t y0, int32_t nrows)
 {
-    uint32_t total, cur = preset_pos(&total), e, k;
-    int32_t row;
-    if (!total) {
-        char b[24];
-        if (list_mode() == 1u) {
-            panel_note("NO FAVORITES", "LIST ALL TO ADD SOUNDS", 0);
-            return;
-        }
-        str_cpy(b, "NO ", sizeof b);                    /* a category with no sound (OTHER: tag your own) */
-        str_cpy(b + 3, list_name(list_mode()), sizeof b - 3);
-        str_cpy(b + str_len(b), " SOUNDS", sizeof b - str_len(b));
-        panel_note(b, "[K4] ANOTHER LIST", "TAG YOURS WHEN SAVING");
-        return;
-    }
-    for (row = -3; row <= 3; row++) {
-        int32_t y = LIST_Y(row + 3), x1 = 212;
+    int32_t row, half = nrows / 2;
+    for (row = 0; row < nrows; row++) {
+        int32_t y = y0 + 17 * row, x1 = 212;
         char tag[6], nm[13], pt[4], pn[13];
-        uint32_t index = preset_visible(cur, total, (uint32_t)(row + 3));
-        int sel = index == cur;
-        int32_t hint = sel ? preset_pat_hint() : -1;    /* the suggested pattern */
+        uint32_t first = cur < total && cur > (uint32_t)half ? cur - (uint32_t)half : 0u;
+        uint32_t last = total > (uint32_t)nrows ? total - (uint32_t)nrows : 0u;
+        uint32_t index, e, k;
+        int sel;
+        int32_t hint;
+#if FELUCCA_UNLEASHED
+        if (nrows == 7 && !list_mode() && !br_has_find() && !br_sort_az)
+            index = preset_visible(cur, total, (uint32_t)row);
+        else
+#endif
+        {
+            if (first > last) first = last;
+            index = first + (uint32_t)row < total ? first + (uint32_t)row : total;
+        }
         if (index >= total) continue;
+        sel = index == cur;
+        hint = sel ? preset_pat_hint() : -1;
         e = preset_at(index, &k);
-        if (e == NENGINES) {                             /* user preset: "U07" and its name */
+        if (e == NENGINES) {
             up_slot_label(tag, k);
             up_name(k, nm);
         } else {
@@ -1633,6 +1688,55 @@ static void graph_browse(void)
         }
     }
 }
+
+static void graph_browse(void)
+{
+    uint32_t total, cur = preset_pos(&total);
+    if (!total) {
+        char b[24];
+#if FELUCCA_UNLEASHED
+        if (br_has_find()) {
+            panel_note("NO MATCH", "[OCT+] CLEAR ON FIND", "[K4] ANOTHER LIST");
+            return;
+        }
+#endif
+        if (list_mode() == 1u) {
+            panel_note("NO FAVORITES", "LIST ALL TO ADD SOUNDS", 0);
+            return;
+        }
+        str_cpy(b, "NO ", sizeof b);
+        str_cpy(b + 3, list_name(list_mode()), sizeof b - 3);
+        str_cpy(b + str_len(b), " SOUNDS", sizeof b - str_len(b));
+        panel_note(b, "[K4] ANOTHER LIST", "TAG YOURS WHEN SAVING");
+        return;
+    }
+    graph_browse_rows(cur, total, 3, 7);
+}
+
+#if FELUCCA_UNLEASHED
+static void graph_bfind(void)
+{
+    uint32_t total, cur = preset_pos(&total), i;
+    char cnt[12];
+    for (i = 0; i < 4u; i++) {
+        int32_t bx = 10 + (int32_t)i * 25;
+        uint8_t idx = br_find[i] % (uint8_t)BR_ALPHA_N;
+        char ch[2] = {idx ? BR_ALPHA[idx] : '_', 0};
+        cv_rrect(bx, 2, 22, 17, 3, idx ? T_THEME : T_RAISE, T_SURF);
+        cv_text_in(bx, 4, 22, &AF_M, ch, idx ? T_INK : T_DIM, idx ? T_THEME : T_RAISE);
+    }
+    cv_rrect(116, 2, 46, 17, 3, br_sort_az ? T_ACCENT : T_RAISE, T_SURF);
+    cv_text_in(116, 5, 46, &AF_S, br_sort_az ? "A-Z" : "ORIG", br_sort_az ? T_INK : T_TEXT, br_sort_az ? T_ACCENT : T_RAISE);
+    fmt_int(cnt, (int32_t)total);
+    str_cpy(cnt + str_len(cnt), " HITS", sizeof cnt - str_len(cnt));
+    cv_text_r(230, 5, &AF_S, cnt, T_MID, T_SURF);
+    if (!total) {
+        panel_note("NO MATCH", "[OCT-] CLEAR FIND", "TURN K1-K4 TO FILTER");
+        return;
+    }
+    graph_browse_rows(cur, total, 23, 5);
+}
+#endif
 /* the EDIT layer (ui_layer.c): the sound loaded, as the browser's selected row: "03" (its place in KNOB 2's list,
  * the engine's sounds) or "U07", the name, the star of a favourite */
 static void engine_sound_row(int32_t y)
@@ -2705,6 +2809,15 @@ static void draw_graph(void)
             cv_oy = 0;
             graph_browse();
             break;
+#if FELUCCA_UNLEASHED
+        case GR_BFIND:
+            cv_oy = 0;
+            graph_bfind();
+            break;
+        case GR_FILT:
+            graph_filt(t, c);
+            break;
+#endif
         case GR_SLOTS:
             cv_oy = 0;
             graph_slots();
@@ -2804,7 +2917,13 @@ static void draw_graph(void)
         case GR_XYZ:
         case GR_XYZ_MAP:
         case GR_VOCOD:
+        case GR_TS_MIX:
+        case GR_ARP_PRO:
             graph_duell(pg->graph, c);
+            break;
+        case GR_ARP:
+            cv_oy = 0;
+            graph_arp_visual(t, c);
             break;
 #endif
         case GR_TOOLS:

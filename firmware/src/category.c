@@ -84,17 +84,17 @@ static const char *const PRESET_CAT[] = {
     "PPPPPPPPPPPPPPPPPLL",
     "LLPULLBPULPLFBLP"           /* 17 WSEQ (16 + 13 Stallion = 29) */
     "LLLLLUKBBPPPP",
-    "KPPPUFBLKFKP",              /* 18 CS80 (12) */
+    "KPPPUFBLKFKPPP",            /* 18 CS80 (14 + 2 UL) */
     "PPPPPPPPPPPPPPPUPFFP",      /* 19 DRONE (9 + 11 Caravel CELL = 20) */
-    "LPKUL",                     /* 20 SUPER (5) */
+    "LPKULLP",                   /* 20 SUPER (7) */
     "PPUBLPLFKU"                 /* 21 TERRAIN (10 + 25 Stallion = 35) */
     "PPPPPPPPBBBLLLLKKKKUULLLK",
     "PPLKPUBLKPFKLPLP"           /* 22 VECTOR (16 + 25 Stallion = 41) */
     "PPPPPPPPKKLLLBBBBLLLKUPPL",
     "LBLLUDPBBBLLPKLLULPLUBDFLL",/* 23 SID (26) */
-    "OLPLUBPKBFLK",              /* 24 PROPHET (12, 0=INIT) */
+    "OLPLUBPKBFLKPP",            /* 24 PROPHET (12 + 2 UL, 0=INIT) */
     "BLUKPULPLFFF",              /* 25 PLAITS (12) */
-    "OPPLBLPK",                  /* 26 JUNO (8, 0=INIT) */
+    "OPPLBLPKPP",                /* 26 JUNO (8 + 2 UL, 0=INIT) */
     "OBLULPPK",                  /* 27 CZ (8, 0=INIT) */
     "BBBB"                       /* 28 ACID (4 + 26 Stallion = 30) */
     "BBBBBBBBBBBBBBBBBBBBBBBBBB",
@@ -105,25 +105,27 @@ static const char *const PRESET_CAT[] = {
     "OLLLLLLLPPPPPPPPKKKUUUUKBBBBFFFP", /* 32 P5 REV4 (32, 0=INIT) */
     "KUUPKFKFLPKPLUBP",          /* 33 ADDTV (16) */
     "DDDDDDDDDDDD",              /* 34 DRUM-X (12) */
-    "LLPKPLBKUUKKPPPPULFFFDDD",  /* 35 PRISM (24) */
-    "UUUUUUPPPLLUPUPF",          /* 36 ELEM (16) */
-    "UUUPUUUBPUPP",              /* 37 RINGS (12) */
-    "LPLLFBPPLKKLUPPLUDPPPUPF",  /* 38 MACRO (24) */
-    "PPKFUUUPPFPFPPUP",          /* 39 BEADS (16) */
-    "DDDDDDDD",                  /* 40 HEX (8) */
-    "LPPBPLPK",                  /* 41 SEM (8) */
-    "BBBBBBUL",                  /* 42 HADES (8) */
-    "PPPPPPPPPPPPPP",            /* 43 ENSEMB (14) */
-    "OPLLPLLPPPKPPPPLLKKPLPBLLLBBBUUU", /* 44 RODEO (32, 0=INIT) */
-    "OLLLPPPLPPPLLLLLLBBBBBBPLPPKKPUP", /* 45 MARE (32, 0=INIT) */
-    "OKKKKKKKKBBBBBBLLPLPPPPPKUUKLLLL", /* 46 FMX (32, 0=INIT) */
-    "OPPBLKKBBPPPUKLBLPLBLUKLBLPPBLPL", /* 47 HYBRID (32, 0=INIT) */
+    "LLPKPLBKUUKKPPPPULFFFDDDPP",  /* 35 PRISM (24 + 2 UL) */
+    "UUUUUUPPPLLUPUPFPP",          /* 36 ELEM (16 + 2 UL) */
+    "UUUPUUUBPUPPPP",              /* 37 RINGS (12 + 2 UL) */
+    "LPLLFBPPLKKLUPPLUDPPPUPFLP",  /* 38 MACRO (24 + 2 UL) */
+    "PPKFUUUPPFPFPPUPPP",          /* 39 BEADS (16 + 2 UL) */
+    "DDDDDDDD",                    /* 40 HEX (8) */
+    "LPPBPLPKPL",                  /* 41 SEM (8 + 2 UL) */
+    "BBBBBBULBB",                  /* 42 HADES (8 + 2 UL) */
+    "PPPPPPPPPPPPPP",              /* 43 ENSEMB (14) */
+    "OPLLPLLPPPKPPPPLLKKPLPBLLLBBBUUUPP", /* 44 RODEO (32 + 2 UL, 0=INIT) */
+    "OLLLPPPLPPPLLLLLLBBBBBBPLPPKKPUP",   /* 45 MARE (32, 0=INIT) */
+    "OKKKKKKKKBBBBBBLLPLPPPPPKUUKLLLLPP", /* 46 FMX (32 + 2 UL, 0=INIT) */
+    "OPPBLKKBBPPPUKLBLPLBLUKLBLPPBLPL",   /* 47 HYBRID (32, 0=INIT) */
     /* 48 P600 (Guru-600): 1-100 Prophet-600 factory, 101-200 2022 collection, 201-255 Guru-600 */
     "KLPPFLLLPFKLPKKLKLKKKLPKUULBPFKLPLKULBFLKLPLKLPLUFKLPPUUKBUFKLBFFFLBKUKLLKUPLLUFKKPFULPLFFKBUKPFLLFF"
     "KKKKKKKKKKPPPPPPPPPPLLLLLLPLLLLLLLLLLLLLBBBBBBBBBBLKLKLFKKLLFFPFFFFFFFUUUUUUUUUUUUUUUUUUUUPPPPPPPPPP"
     "BBBBBUUFFKLLLLLLLPPPFUUUPPPPBUUULFFFFFFPPLBUFFUFPPLLUPB",
-    "OBBLPUBULULPPLLK", /* 49 DWAVE (16, 0=INIT) */
-    "OPPPPUKPBBPUKPPP", /* 50 GRNSM (16, 0=INIT) */
+    "OBBLPUBULULPPLLKPP",             /* 49 DWAVE (16 + 2 UL, 0=INIT) */
+    "OPPPPUKPBBPUKPPPPP",             /* 50 GRNSM (16 + 2 UL, 0=INIT) */
+    "OLPPPUUUPPPPUKUUUPPPUPPUPP",     /* 51 PHYS 2 (24 + 2 UL, 0=INIT) */
+    "OPPPPKLLPLBPPKPPLPPPKPPLPP",     /* 52 VOX PRO (24 + 2 UL, 0=INIT) */
 #endif
 };
 static uint32_t preset_cat(uint32_t e, uint32_t k)    /* factory preset k of engine e */

@@ -17,6 +17,7 @@ static const char *const N_AMODE[] = {"OFF", "UP", "DN", "UPDN", "RND", "ORD", "
                                        "DNUP", "UP+8", "CONV", "DIVG", "PINKY", "THUMB", "WALK", "CHORD"
 #if FELUCCA_UNLEASHED
                                        , "TURING", "INCL", "TRILL", "OROSHI"
+                                       , "POLY", "EUCLID", "MARKOV", "BROKEN", "HOLLOW"
 #endif
 };
 static const char *const N_DIV[] = {"1/4", "1/8", "1/16", "1/32", "8T", "16T", "1/2", "1/1", "2BAR", "4BAR"};
@@ -155,7 +156,7 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "WAVE", "STRETCH", "TONE", "P5 REV4", "ADDTV", "DRUM-X",
                                              "PRISM", "ELEM", "RINGS", "MACRO", "BEADS", "HEX",
                                              "SEM", "HADES", "ENSEMB",
-                                             "RODEO", "MARE", "FMX", "HYBRID", "P600", "DWAVE",
+                                             "RODEO", "MARE", "FMX", "HYBRID", "P600", "DWAVE", "GRNSM", "PHYS 2", "VOX PRO",
 #endif
 };
 
@@ -683,7 +684,7 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_SHAPER, GR_MSEG, GR_MLANES, GR_SPICE,
        GR_DUAL_A, GR_DUAL_B,
        GR_XYZ, GR_XYZ_MAP, GR_VOCOD,
-       GR_INS3, GR_INS3M }; /* (+ Skiff v0.16..Lote06 v0.23) */
+       GR_INS3, GR_INS3M, GR_BFIND, GR_FILT, GR_TS_MIX, GR_ARP_PRO }; /* (+ Skiff..Lote B) */
 
 typedef struct {
     const char *title;
@@ -693,97 +694,111 @@ typedef struct {
 } page_t;
 
 static const page_t PAGES[] = {
+    /* 1. ENVELOPES (Amp -> Dest -> Mod Env 2 -> Cycle -> MSEG -> Audio-Rate Tides2) */
     {"ENV", FAM_ENV, SC_TRACK, GR_ADSR, {P_ATK, P_DEC, P_SUS, P_REL}},
-    {"ENV DEST", FAM_ENV, SC_TRACK, GR_NONE, {P_ED_FLT, P_ED_PIT, P_ED_SHP, P_ESYNC}},   /* (P_ED_FX: nothing reads it);
-                                                                             * 1.5: ESYNC, ENV's times as note values */
+    {"ENV DEST", FAM_ENV, SC_TRACK, GR_NONE, {P_ED_FLT, P_ED_PIT, P_ED_SHP, P_ESYNC}},
 #if FELUCCA_UNLEASHED
+    {"ENV 2", FAM_ENV, SC_TRACK, GR_SK_ENV2, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Skiff ENV 2 ADSR -> MOD MS_ENV2 */
     {"CYCLE", FAM_ENV, SC_TRACK, GR_CYC1, {0xFF, 0xFF, 0xFF, 0xFF}},        /* DUELL Per-Voice Cycle Env */
     {"CYCLE 2", FAM_ENV, SC_TRACK, GR_CYC2, {0xFF, 0xFF, 0xFF, 0xFF}},      /* DUELL Cycle Env Sync */
-    {"ENV 2", FAM_ENV, SC_TRACK, GR_SK_ENV2, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Skiff ENV 2 ADSR -> MOD MS_ENV2 */
-    {"TIDES 2", FAM_ENV, SC_TRACK, GR_TIDES, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Lote 02 Tides2 Slope Generator (Audio-Rate kHz) */
-    {"MSEG", FAM_ENV, SC_TRACK, GR_MSEG, {0xFF, 0xFF, 0xFF, 0xFF}},         /* Lote 03 Loopable 8-Point MSEG */
+    {"MSEG", FAM_ENV, SC_TRACK, GR_MSEG, {0xFF, 0xFF, 0xFF, 0xFF}},         /* Loopable 8-Point MSEG */
+    {"TIDES 2", FAM_ENV, SC_TRACK, GR_TIDES, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Tides2 Slope Generator (Audio-Rate kHz) */
 #endif
+    /* 2. LFOs & MODULATION MATRIX (LFO1 -> LFO2 -> Shaper -> 4-Slot Mod -> 24-Slot Super-Matrix -> Tessera Modular) */
     {"LFO", FAM_LFO, SC_TRACK, GR_LFO, {P_LRATE, P_LWAVE, P_LPHASE, P_LFADE}},
-    {"LFO 2", FAM_LFO, SC_TRACK, GR_LFO, {P_LSYNC, P_LTRIG, P_LPOL, 0xFF}},   /* 1.2: SYNC TRIG POL */
+    {"LFO 2", FAM_LFO, SC_TRACK, GR_LFO, {P_LSYNC, P_LTRIG, P_LPOL, 0xFF}},
     {"LFO DEST", FAM_LFO, SC_TRACK, GR_NONE, {P_LD_PIT, P_LD_FLT, P_LD_SHP, P_LD_AMP}},
-    {"MOD", FAM_LFO, SC_TRACK, GR_MOD, {0xFF, P_M1SRC, P_M1DST, P_M1AMT}},   /* KNOB 1: the slot (mod_ui_slot) */
 #if FELUCCA_UNLEASHED
     {"LFO 2A", FAM_LFO, SC_TRACK, GR_LFO2A, {0xFF, 0xFF, 0xFF, 0xFF}},       /* Independent LFO 2: RATE WAVE PHS FADE */
     {"LFO 2B", FAM_LFO, SC_TRACK, GR_LFO2B, {0xFF, 0xFF, 0xFF, 0xFF}},       /* Independent LFO 2: SYNC TRIG POL -- */
+    {"SHAPER", FAM_LFO, SC_TRACK, GR_SHAPER, {0xFF, 0xFF, 0xFF, 0xFF}},      /* 16-Node Custom LFO Shaper (LFO1 & LFO2) */
     {"LFO B", FAM_LFO, SC_TRACK, GR_NONE, {P_FM1_LEVEL, P_FM2_LEVEL, P_FM3_LEVEL, 0xFF}, ENGI_P600 + 1u},
-    {"CORDS", FAM_LFO, SC_TRACK, GR_TS_CORDS, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Tessera Modular CORDS + 112-col MOD SCOPE */
-    {"TIDE SWM", FAM_LFO, SC_TRACK, GR_TS_ORG, {0xFF, 0xFF, 0xFF, 0xFF}},    /* Tessera TIDE 1..3 + SWARM 1..8 + BUS A/B */
+#endif
+    {"MOD", FAM_LFO, SC_TRACK, GR_MOD, {0xFF, P_M1SRC, P_M1DST, P_M1AMT}},
+#if FELUCCA_UNLEASHED
     {"MOD 24", FAM_LFO, SC_TRACK, GR_SMAT, {0xFF, 0xFF, 0xFF, 0xFF}},        /* 24-Slot Super-Matrix Slot/Src/Dst/Amt */
     {"MOD ADV", FAM_LFO, SC_TRACK, GR_SMGRID, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Super-Matrix Curve/Polar/VCA + MPE Scope */
-    {"SHAPER", FAM_LFO, SC_TRACK, GR_SHAPER, {0xFF, 0xFF, 0xFF, 0xFF}},      /* Lote 03 16-Node Custom LFO Shaper (LFO1 & LFO2) */
+    {"CORDS", FAM_LFO, SC_TRACK, GR_TS_CORDS, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Tessera Modular CORDS + MOD SCOPE */
+    {"TIDE SWM", FAM_LFO, SC_TRACK, GR_TS_ORG, {0xFF, 0xFF, 0xFF, 0xFF}},    /* Tessera TIDE 1..3 + SWARM 1..8 + BUS A/B */
 #endif
+    /* 3. EFFECTS SIGNAL CHAIN (Track Sends -> Insert 1/2/3 -> Vocoder/Slicer -> Chorus -> MI FX -> Delays -> Reverb/After -> Master) */
     {"FX", FAM_FX, SC_TRACK, GR_FX, {P_DIST, P_CHOR, P_DLY, P_REV}},
+    {"INSERT", FAM_FX, SC_TRACK, GR_INS, {P_ITYPE, P_IA, P_IB, P_IC}},
+#if FELUCCA_UNLEASHED
+    {"INSRT 1M", FAM_FX, SC_TRACK, GR_INS, {P_IMIX, 0xFF, 0xFF, 0xFF}},     /* Insert 1 Mix + Track DJ Filter */
+    {"INSERT 2", FAM_FX, SC_TRACK, GR_INS2, {0xFF, 0xFF, 0xFF, 0xFF}},       /* Second serial per-track insert */
+    {"INSRT 2M", FAM_FX, SC_TRACK, GR_INS2M, {0xFF, 0xFF, 0xFF, 0xFF}},      /* INSERT 2 dry/wet MIX */
+    {"INSERT 3", FAM_FX, SC_TRACK, GR_INS3, {0xFF, 0xFF, 0xFF, 0xFF}},       /* Third serial per-track insert */
+    {"INSRT 3M", FAM_FX, SC_TRACK, GR_INS3M, {0xFF, 0xFF, 0xFF, 0xFF}},      /* INSERT 3 dry/wet MIX */
+    {"VOCODER", FAM_FX, SC_TRACK, GR_VOCOD, {0xFF, 0xFF, 0xFF, 0xFF}},       /* MI 20-Band Vocoder */
     {"SLICER", FAM_FX, SC_TRACK, GR_SLCR, {P_SLCR, P_SLPAT, P_SLRATE, P_SLDEPTH}},
-    {"INSERT", FAM_FX, SC_TRACK, GR_INS, {P_ITYPE, P_IA, P_IB, P_IC}},   /* 1.5: the track's INSERT (fx.c) */
-    {"INSERT 2", FAM_FX, SC_TRACK, GR_INS, {P_IMIX, 0xFF, 0xFF, 0xFF}},  /* .. its dry / wet */
-    {"DLY", FAM_FX, SC_GLOBAL, GR_NONE, {G_DTIME, G_DFDBK, G_DCOLOR, G_DMIX}},
-#if FELUCCA_UNLEASHED
-    {"DLY 2", FAM_FX, SC_GLOBAL, GR_QGDLY, {0xFF, 0xFF, 0xFF, 0xFF}},   /* MODE PITCH SPRAY WIDE (dly_qg.c) */
-#endif
-    {"REVERB", FAM_FX, SC_GLOBAL, GR_NONE, {G_RTYPE, G_RSIZE, G_RDAMP, 0xFF}},   /* TYPE: ROOM / SPRING / HALL */
     {"CHORUS", FAM_FX, SC_GLOBAL, GR_NONE, {G_CRATE, G_CDEPTH, 0xFF, 0xFF}},
-#if FELUCCA_UNLEASHED
+    {"MI FX", FAM_FX, SC_GLOBAL, GR_MIFX, {0xFF, 0xFF, 0xFF, 0xFF}},         /* Clouds/Beads pitch/dens/pos/freeze */
+    {"DLY", FAM_FX, SC_GLOBAL, GR_NONE, {G_DTIME, G_DFDBK, G_DCOLOR, G_DMIX}},
+    {"DLY 2", FAM_FX, SC_GLOBAL, GR_QGDLY, {0xFF, 0xFF, 0xFF, 0xFF}},        /* Quantum GammaWave extended delay */
+    {"DLY 3", FAM_FX, SC_GLOBAL, GR_DLY3, {0xFF, 0xFF, 0xFF, 0xFF}},         /* EV RAND / OCT+ */
+    {"REVERB", FAM_FX, SC_GLOBAL, GR_NONE, {G_RTYPE, G_RSIZE, G_RDAMP, 0xFF}},
+    {"AFTER", FAM_FX, SC_GLOBAL, GR_AFTER, {0xFF, 0xFF, 0xFF, 0xFF}},        /* Post-rev Afterburner 10..60s */
     {"MASTER", FAM_FX, SC_GLOBAL, GR_NONE, {G_DRLVL, G_DRREV, 0xFF, 0xFF}},
-    {"MI FX", FAM_FX, SC_GLOBAL, GR_MIFX, {0xFF, 0xFF, 0xFF, 0xFF}},     /* PITCH DENS POS FREZ (fx_mi.c) */
-    {"AFTER", FAM_FX, SC_GLOBAL, GR_AFTER, {0xFF, 0xFF, 0xFF, 0xFF}},    /* AFTERBURNER post-rev 10..60s (afterburner_crv.c) */
-    {"INSERT 2", FAM_FX, SC_TRACK, GR_INS2, {0xFF, 0xFF, 0xFF, 0xFF}},   /* Second serial per-track insert */
-    {"INSRT 2M", FAM_FX, SC_TRACK, GR_INS2M, {0xFF, 0xFF, 0xFF, 0xFF}},  /* INSERT 2 dry/wet MIX */
-    {"DLY 3", FAM_FX, SC_GLOBAL, GR_DLY3, {0xFF, 0xFF, 0xFF, 0xFF}},     /* EV RAND / OCT+ */
-    {"MASTER 2", FAM_FX, SC_GLOBAL, GR_MAS2, {0xFF, 0xFF, 0xFF, 0xFF}},  /* DUCK SRC / CH / NOTE */
-    {"VOCODER", FAM_FX, SC_TRACK, GR_VOCOD, {0xFF, 0xFF, 0xFF, 0xFF}},   /* Lote 05 MI 20-Band Vocoder */
-    {"INSERT 3", FAM_FX, SC_TRACK, GR_INS3, {0xFF, 0xFF, 0xFF, 0xFF}},   /* Lote 06 Third serial per-track insert */
-    {"INSRT 3M", FAM_FX, SC_TRACK, GR_INS3M, {0xFF, 0xFF, 0xFF, 0xFF}},  /* Lote 06 INSERT 3 dry/wet MIX */
+    {"MASTER 2", FAM_FX, SC_GLOBAL, GR_MAS2, {0xFF, 0xFF, 0xFF, 0xFF}},      /* DUCK SRC / CH / NOTE */
+#else
+    {"INSERT 2", FAM_FX, SC_TRACK, GR_INS, {P_IMIX, 0xFF, 0xFF, 0xFF}},
+    {"SLICER", FAM_FX, SC_TRACK, GR_SLCR, {P_SLCR, P_SLPAT, P_SLRATE, P_SLDEPTH}},
+    {"DLY", FAM_FX, SC_GLOBAL, GR_NONE, {G_DTIME, G_DFDBK, G_DCOLOR, G_DMIX}},
+    {"REVERB", FAM_FX, SC_GLOBAL, GR_NONE, {G_RTYPE, G_RSIZE, G_RDAMP, 0xFF}},
+    {"CHORUS", FAM_FX, SC_GLOBAL, GR_NONE, {G_CRATE, G_CDEPTH, 0xFF, 0xFF}},
 #endif
+    /* 4. SCALES, CHORDS & TUNING */
     {"SCL", FAM_SCL, SC_TRACK, GR_SCALE, {P_ROOT, P_SCALE, P_QUANT, P_TRANS}},
 #if FELUCCA_UNLEASHED
-    {"CHORD", FAM_SCL, SC_TRACK, GR_CHORD, {P_CHRD, P_VOIC, P_LATCH, 0xFF}}, /* SCL again: chords + LATCH (Caravel) */
-    {"EXT", FAM_SCL, SC_TRACK, GR_CEXT, {0xFF, 0xFF, 0xFF, 0xFF}},           /* Live CHORD EXT detector (chord_ext_crv.c) */
-    {"TUNING", FAM_SCL, SC_TRACK, GR_FUMI_TUN, {0xFF, 0xFF, 0xFF, 0xFF}},    /* FuMi-1 Temperament, Depth, A4, Fine */
-    {"MICRO", FAM_SCL, SC_TRACK, GR_FUMI_MIC, {0xFF, 0xFF, 0xFF, 0xFF}},     /* FuMi-1 Per-Degree +-50ct Microtuning */
-    {"STRUM", FAM_SCL, SC_TRACK, GR_SK_STRUM, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Skiff CHORD STRUM, REC FEEL, THROW */
-    {"FOLLOW", FAM_SCL, SC_TRACK, GR_SK_FOL, {0xFF, 0xFF, 0xFF, 0xFF}},      /* Skiff CHORD FOLLOW */
-    {"MICRO 61", FAM_SCL, SC_TRACK, GR_TS_SCL, {0xFF, 0xFF, 0xFF, 0xFF}},    /* Tessera 61 Microtonal Scales + USER + DX7 User */
+    {"CHORD", FAM_SCL, SC_TRACK, GR_CHORD, {P_CHRD, P_VOIC, P_LATCH, 0xFF}},
+    {"EXT", FAM_SCL, SC_TRACK, GR_CEXT, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"TUNING", FAM_SCL, SC_TRACK, GR_FUMI_TUN, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"MICRO", FAM_SCL, SC_TRACK, GR_FUMI_MIC, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"STRUM", FAM_SCL, SC_TRACK, GR_SK_STRUM, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"FOLLOW", FAM_SCL, SC_TRACK, GR_SK_FOL, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"MICRO 61", FAM_SCL, SC_TRACK, GR_TS_SCL, {0xFF, 0xFF, 0xFF, 0xFF}},
 #else
-    {"CHORD", FAM_SCL, SC_TRACK, GR_CHORD, {P_CHRD, P_VOIC, 0xFF, 0xFF}},   /* SCL again: the chord keys (chord.c) */
+    {"CHORD", FAM_SCL, SC_TRACK, GR_CHORD, {P_CHRD, P_VOIC, 0xFF, 0xFF}},
 #endif
-#if FELUCCA_UNLEASHED
-    {"POLY MOD", FAM_EDIT, SC_TRACK, GR_NONE, {P_FM3_ATK, P_FM3_DEC, P_FM3_SUS, 0xFF}, ENGI_P600 + 1u},
-#endif
+    /* 5. SOUND SYNTHESIS SIGNAL FLOW (Osc 1/2 -> Sub -> Dual -> Filter / Twin ZDF / Audio FM -> Engine Deep Edit -> Voice) */
     {"EDIT 1", FAM_EDIT, SC_ENGINE, GR_NONE, {P_E0, P_E1, P_E2, P_E3}},
+    {"EDIT 2", FAM_EDIT, SC_ENGINE, GR_NONE, {P_E4, P_E5, P_E6, P_E7}},
 #if FELUCCA_UNLEASHED
     {"OSC 2", FAM_EDIT, SC_TRACK, GR_NONE, {P_FM2_ATK, P_FM2_DEC, P_FM2_SUS, P_FM2_REL}, ENGI_P600 + 1u},
     {"MIXER", FAM_EDIT, SC_TRACK, GR_NONE, {P_E6, P_GLIDE, P_VOICE, P_FM4_LEVEL}, ENGI_P600 + 1u},
+    {"FILTER", FAM_EDIT, SC_TRACK, GR_FILT, {P_FTYPE, P_E4, P_E5, P_E7}},
     {"FILTER", FAM_EDIT, SC_TRACK, GR_NONE, {P_E4, P_E5, P_E7, P_FM3_REL}, ENGI_P600 + 1u},
-#endif
-    {"EDIT 2", FAM_EDIT, SC_ENGINE, GR_NONE, {P_E4, P_E5, P_E6, P_E7}},
-#if FELUCCA_UNLEASHED
     {"FLT ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM1_ATK, P_FM1_DEC, P_FM1_SUS, P_FM1_REL}, ENGI_P600 + 1u},
+    {"POLY MOD", FAM_EDIT, SC_TRACK, GR_NONE, {P_FM3_ATK, P_FM3_DEC, P_FM3_SUS, 0xFF}, ENGI_P600 + 1u},
     {"EXTRAS", FAM_EDIT, SC_TRACK, GR_NONE, {P_FM4_ATK, P_M4AMT, P_M3AMT, P_DETUNE}, ENGI_P600 + 1u},
     {"EXTRAS 2", FAM_EDIT, SC_TRACK, GR_NONE, {P_FM4_DEC, P_FM4_SUS, P_FM4_REL, 0xFF}, ENGI_P600 + 1u},
-#endif
-    {"FILTER", FAM_EDIT, SC_TRACK, GR_NONE, {P_FTYPE, P_E4, P_E5, P_E7}},   /* ANALOG only (1.5, #104): TYPE CUT RES KTR */
-    {"LANES", FAM_EDIT, SC_TRACK, GR_NONE, {P_LN0, P_LN1, P_LN2, P_LN3}},   /* DRUM only: the lane levels */
+    {"SUB OSC", FAM_EDIT, SC_TRACK, GR_SUB, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"DUAL ENG", FAM_EDIT, SC_TRACK, GR_DUAL_A, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"DUAL MOD", FAM_EDIT, SC_TRACK, GR_DUAL_B, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"TWIN FLT", FAM_EDIT, SC_TRACK, GR_TWIN1, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"TWIN 2/2", FAM_EDIT, SC_TRACK, GR_TWIN2, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"AUDIO FM", FAM_EDIT, SC_TRACK, GR_AR_FM, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"LANES", FAM_EDIT, SC_TRACK, GR_NONE, {P_LN0, P_LN1, P_LN2, P_LN3}},
     {"LANES 2", FAM_EDIT, SC_TRACK, GR_NONE, {P_LN4, P_LN5, P_LN6, P_LN7}},
-#if FELUCCA_UNLEASHED
-    {"LANE MIX", FAM_EDIT, SC_TRACK, GR_SK_LANE, {0xFF, 0xFF, 0xFF, 0xFF}}, /* Skiff DRUM / DRUM-X PAN TUNE DECAY */
-#endif
-    {"SLICES", FAM_EDIT, SC_TRACK, GR_SLICES, {0xFF, 0xFF, 0xFF, 0xFF}},   /* SLICE only: the slices by hand (ui_slice.c) */
-    {"OPERATOR", FAM_EDIT, SC_TRACK, GR_FMOP, {0xFF, 0xFF, 0xFF, 0xFF}},    /* FM6 only: KNOB 1 the operator, then its */
-    {"OP ENV", FAM_EDIT, SC_TRACK, GR_FMENV, {0xFF, 0xFF, 0xFF, 0xFF}},     /* bytes of the track's patch (ui_fm6op.c): */
-    {"OPERATOR 2", FAM_EDIT, SC_TRACK, GR_FMOP2, {0xFF, 0xFF, 0xFF, 0xFF}}, /* CRS FINE LEVEL / STG RATE LEVEL / MODE DTUN VEL */
-#if FELUCCA_UNLEASHED
-    {"ALL OPS", FAM_EDIT, SC_TRACK, GR_SK_OPS, {0xFF, 0xFF, 0xFF, 0xFF}, ENGI_FM6 + 1u}, /* Skiff FM6 All-Ops overview */
-#endif
-#if FELUCCA_UNLEASHED
-    {"P5 OSC", FAM_EDIT, SC_TRACK, GR_P5OSC, {0xFF, 0xFF, 0xFF, 0xFF}},     /* P5 REV4 deep-edit pages (ui_p5.c) */
+    {"LANE MIX", FAM_EDIT, SC_TRACK, GR_SK_LANE, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"SLICES", FAM_EDIT, SC_TRACK, GR_SLICES, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"OPERATOR", FAM_EDIT, SC_TRACK, GR_FMOP, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"OP ENV", FAM_EDIT, SC_TRACK, GR_FMENV, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"OPERATOR 2", FAM_EDIT, SC_TRACK, GR_FMOP2, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"ALL OPS", FAM_EDIT, SC_TRACK, GR_SK_OPS, {0xFF, 0xFF, 0xFF, 0xFF}, ENGI_FM6 + 1u},
+    {"P5 OSC", FAM_EDIT, SC_TRACK, GR_P5OSC, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"P5 FLT", FAM_EDIT, SC_TRACK, GR_P5FLT, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"P5 ENV", FAM_EDIT, SC_TRACK, GR_P5ENV, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"P5 MOD", FAM_EDIT, SC_TRACK, GR_P5MOD, {0xFF, 0xFF, 0xFF, 0xFF}},
+#else
+    {"FILTER", FAM_EDIT, SC_TRACK, GR_NONE, {P_FTYPE, P_E4, P_E5, P_E7}},
+    {"LANES", FAM_EDIT, SC_TRACK, GR_NONE, {P_LN0, P_LN1, P_LN2, P_LN3}},
+    {"LANES 2", FAM_EDIT, SC_TRACK, GR_NONE, {P_LN4, P_LN5, P_LN6, P_LN7}},
+    {"SLICES", FAM_EDIT, SC_TRACK, GR_SLICES, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"OPERATOR", FAM_EDIT, SC_TRACK, GR_FMOP, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"OP ENV", FAM_EDIT, SC_TRACK, GR_FMENV, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"OPERATOR 2", FAM_EDIT, SC_TRACK, GR_FMOP2, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif
     {"OP1 ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM1_ATK, P_FM1_DEC, P_FM1_SUS, P_FM1_REL}},
     {"OP2 ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM2_ATK, P_FM2_DEC, P_FM2_SUS, P_FM2_REL}},
@@ -792,33 +807,28 @@ static const page_t PAGES[] = {
     {"OP LEVEL", FAM_EDIT, SC_TRACK, GR_NONE, {P_FM1_LEVEL, P_FM2_LEVEL, P_FM3_LEVEL, P_FM4_LEVEL}},
     {"VOICE", FAM_EDIT, SC_TRACK, GR_NONE, {P_VOICE, P_GLIDE, P_GLMODE, P_PRIO}},
     {"VOICE 2", FAM_EDIT, SC_TRACK, GR_NONE, {P_ALLOC, P_DETUNE, P_PAN, P_MUTE}},
-    {"VOICE 3", FAM_EDIT, SC_TRACK, GR_NONE, {P_SPRD, P_ATSNS, P_ATDST, P_ATAMT}},   /* #148: SPREAD; 1.8: AFTERTOUCH */
+    {"VOICE 3", FAM_EDIT, SC_TRACK, GR_NONE, {P_SPRD, P_ATSNS, P_ATDST, P_ATAMT}},
 #if FELUCCA_UNLEASHED
-    {"SUB OSC", FAM_EDIT, SC_TRACK, GR_SUB, {0xFF, 0xFF, 0xFF, 0xFF}},      /* DUELL Sub Osc */
-    {"TWIN FLT", FAM_EDIT, SC_TRACK, GR_TWIN1, {0xFF, 0xFF, 0xFF, 0xFF}},   /* DUELL Twin Filter */
-    {"TWIN 2/2", FAM_EDIT, SC_TRACK, GR_TWIN2, {0xFF, 0xFF, 0xFF, 0xFF}},   /* DUELL Twin Filter 2 */
-    {"VOICE 4", FAM_EDIT, SC_TRACK, GR_VOICE4, {0xFF, 0xFF, 0xFF, 0xFF}},   /* DUELL Drift, Trim, KTrk */
-    {"FUMI ART", FAM_EDIT, SC_TRACK, GR_FUMI_ART, {0xFF, 0xFF, 0xFF, 0xFF}}, /* FuMi-1 Yoin, Hikiiro, Atooshi, Oshide */
-    {"FUMI BND", FAM_EDIT, SC_TRACK, GR_FUMI_BND, {0xFF, 0xFF, 0xFF, 0xFF}}, /* FuMi-1 S-Curve Sprung Bend */
-    {"AUDIO FM", FAM_EDIT, SC_TRACK, GR_AR_FM, {0xFF, 0xFF, 0xFF, 0xFF}},    /* Lote 02 Audio-Rate Filter FM + ADAA Fold + Ring */
-    {"DUAL ENG", FAM_EDIT, SC_TRACK, GR_DUAL_A, {0xFF, 0xFF, 0xFF, 0xFF}},   /* Lote 04 True Dual-Engine B + Topology */
-    {"DUAL MOD", FAM_EDIT, SC_TRACK, GR_DUAL_B, {0xFF, 0xFF, 0xFF, 0xFF}},   /* Lote 04 Dual-Engine Tune / XMod / Env */
+    {"VOICE 4", FAM_EDIT, SC_TRACK, GR_VOICE4, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"FUMI ART", FAM_EDIT, SC_TRACK, GR_FUMI_ART, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"FUMI BND", FAM_EDIT, SC_TRACK, GR_FUMI_BND, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif
-    /* 1.2 (Discussion #153): a family's pages go round in this order, a tap of its button each (ui.c open_family) */
-    {"SONG", FAM_GLO, SC_GLOBAL, GR_SONG, {0xFF, 0xFF, 0xFF, 0xFF}},        /* GLO's only page (1.2; up to 1.1.5 SEQ's) */
+    /* 6. GLOBAL SONG / ARRANGEMENT */
+    {"SONG", FAM_GLO, SC_GLOBAL, GR_SONG, {0xFF, 0xFF, 0xFF, 0xFF}},
 #if FELUCCA_UNLEASHED
-    {"SONG SND", FAM_GLO, SC_GLOBAL, GR_SK_SONG, {0xFF, 0xFF, 0xFF, 0xFF}}, /* Skiff per-section preset overrides */
-    {"PIECE", FAM_GLO, SC_GLOBAL, GR_TS_PIECE, {0xFF, 0xFF, 0xFF, 0xFF}},   /* Tessera PIECE 1..240m 10-shape Planner */
-    {"ENTRIES", FAM_GLO, SC_GLOBAL, GR_TS_LONG, {0xFF, 0xFF, 0xFF, 0xFF}},  /* Tessera CHAIN + ENTRIES + ENERGY Tide */
-    {"GENERATE", FAM_GLO, SC_GLOBAL, GR_TS_MAKE, {0xFF, 0xFF, 0xFF, 0xFF}}, /* Tessera 15-Style One-Button Piece Maker */
-    {"LANDSCPE", FAM_GLO, SC_GLOBAL, GR_TS_LAND, {0xFF, 0xFF, 0xFF, 0xFF}}, /* Tessera Night-Sky Note Drop Visualizer */
+    {"SONG SND", FAM_GLO, SC_GLOBAL, GR_SK_SONG, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"PIECE", FAM_GLO, SC_GLOBAL, GR_TS_PIECE, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"ENTRIES", FAM_GLO, SC_GLOBAL, GR_TS_LONG, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"GENERATE", FAM_GLO, SC_GLOBAL, GR_TS_MAKE, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"LANDSCPE", FAM_GLO, SC_GLOBAL, GR_TS_LAND, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif
-    /* SAVE's taps (1.5, #173): USER (SAVE from another page: the quick save, SAVE OCT+ OCT+), PRESETS (the engines and
-     * sounds one tap on; up to 1.4.1 the last), PHRASES, PROJECT, TOOLS */
-    {"USER", FAM_SAVE, SC_GLOBAL, GR_USER, {0xFF, 0xFF, 0xFF, 0xFF}},       /* user presets: SLOT LOAD ERASE SAVE */
-    {"PRESETS", FAM_SAVE, SC_GLOBAL, GR_BROWSE, {0xFF, 0xFF, 0xFF, 0xFF}},   /* browser: PRESETS knob / KNOB 1 */
-    {"PHRASES", FAM_SAVE, SC_GLOBAL, GR_PATS, {0xFF, 0xFF, 0xFF, 0xFF}},    /* pattern loader: PAT LOAD (ui.c pat_load);
-                                                                             * the tap after PRESETS (up to 1.1.5 SEQ's) */
+    /* 7. LIBRARY, PRESET BROWSER (A-Z + 4-CHAR FIND) & PERFORMANCE HUBS */
+    {"USER", FAM_SAVE, SC_GLOBAL, GR_USER, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"PRESETS", FAM_SAVE, SC_GLOBAL, GR_BROWSE, {0xFF, 0xFF, 0xFF, 0xFF}},
+#if FELUCCA_UNLEASHED
+    {"PRST FIND", FAM_SAVE, SC_GLOBAL, GR_BFIND, {0xFF, 0xFF, 0xFF, 0xFF}},
+#endif
+    {"PHRASES", FAM_SAVE, SC_GLOBAL, GR_PATS, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"PROJECT", FAM_SAVE, SC_GLOBAL, GR_SLOTS, {G_SLOT, 0xFF, G_LOAD, G_SAVE}},
     {"TOOLS", FAM_SAVE, SC_GLOBAL, GR_TOOLS, {G_CLRSEQ, G_INITSND, 0xFF, 0xFF}},
 #if FELUCCA_UNLEASHED
@@ -829,34 +839,37 @@ static const page_t PAGES[] = {
     {"XYZ PAD", FAM_SAVE, SC_TRACK, GR_XYZ, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"XYZ MAP", FAM_SAVE, SC_TRACK, GR_XYZ_MAP, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif
+    /* 8. ARPEGGIATOR */
     {"ARP", FAM_ARP, SC_TRACK, GR_ARP, {P_AMODE, P_ARATE, P_AOCT, P_AGATE}},
     {"ARP 2", FAM_ARP, SC_TRACK, GR_NONE, {P_ASWING, P_APROB, P_AHOLD, P_AORDER}},
 #if FELUCCA_UNLEASHED
-    {"ARP 3", FAM_ARP, SC_TRACK, GR_FUMI_ARP, {0xFF, 0xFF, 0xFF, 0xFF}},     /* FuMi-1 Oroshi, KA-ta Pair, Ta, Jitter */
+    {"ARP 3", FAM_ARP, SC_TRACK, GR_FUMI_ARP, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"ARP PRO", FAM_ARP, SC_TRACK, GR_ARP_PRO, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif
+    /* 9. SEQUENCER: SKIFF STEP BASE -> TESSERA GENERATIVE COMPANION */
     {"STEP", FAM_SEQ, SC_STEP, GR_ROLL, {0, 1, 2, 3}},
-    {"DETAIL", FAM_SEQ, SC_STEP, GR_ROLL, {0, 1, 2, 3}},   /* 1.5.1 (#199): the cursor step's CHANCE RATCH NUDGE VEL
-                                                             * (ui.c detail_on, ui_input.c sd_turn) */
-    {"AUTOMATION", FAM_SEQ, SC_TRACK, GR_EVENTS, {0xFF, 0xFF, 0xFF, 0xFF}},  /* the locks, events, CHANCE and RATCH as a
-                                                                             * list, PLAY and CLEAR (ui_events.c) */
+    {"DETAIL", FAM_SEQ, SC_STEP, GR_ROLL, {0, 1, 2, 3}},
 #if FELUCCA_UNLEASHED
-    {"GEN", FAM_SEQ, SC_TRACK, GR_GEN, {0xFF, 0xFF, 0xFF, 0xFF}},            /* GRIDS / MARBL / TB3PO / HARM (ui_gen.c) */
-    {"GEN 2", FAM_SEQ, SC_TRACK, GR_GEN2, {0xFF, 0xFF, 0xFF, 0xFF}},         /* CHAOS/STEPS/SLIDE/OCT + APPLY GO */
-    {"CAPTURE", FAM_SEQ, SC_TRACK, GR_CAP, {0xFF, 0xFF, 0xFF, 0xFF}},        /* Retrospective MIDI looper (capture_crv.c) */
-    {"NOTES", FAM_SEQ, SC_TRACK, GR_SK_NOTES, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Skiff 512-step Note/Span/Tie editor */
-    {"FEEL", FAM_SEQ, SC_TRACK, GR_SK_FEEL, {0xFF, 0xFF, 0xFF, 0xFF}},       /* Skiff 16-tile Nudge64/Vel/Flam/Dir */
-    {"TAKE", FAM_SEQ, SC_TRACK, GR_SK_TAKE, {0xFF, 0xFF, 0xFF, 0xFF}},       /* Skiff FREE TAKE BPM & commit */
-    {"LIVE GEN", FAM_SEQ, SC_TRACK, GR_TS_GEN, {0xFF, 0xFF, 0xFF, 0xFF}},    /* Tessera 13 Live Generators */
-    {"GEN MOD", FAM_SEQ, SC_TRACK, GR_TS_GEN2, {0xFF, 0xFF, 0xFF, 0xFF}},    /* Tessera DIR / NOTE LEN / Freeze->Steps */
-    {"EVOLVE", FAM_SEQ, SC_TRACK, GR_TS_SEVO, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Tessera STEP EVOLVE + ACCUM LIMIT */
-    {"TWEAK", FAM_SEQ, SC_TRACK, GR_TS_TWK1, {0xFF, 0xFF, 0xFF, 0xFF}},      /* Tessera SHIFT / DROP / HUMAN / FOLLOW */
-    {"LOGIC", FAM_SEQ, SC_TRACK, GR_TS_TWK2, {0xFF, 0xFF, 0xFF, 0xFF}},      /* Tessera LOGIC / BRANCH / GRAVITY */
-    {"CHNCE+TX", FAM_SEQ, SC_TRACK, GR_OPQ, {0xFF, 0xFF, 0xFF, 0xFF}},       /* OPQuencer CV-P/R + TX CH + MPE Range */
-    {"MOD LNS", FAM_SEQ, SC_TRACK, GR_MLANES, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Lote 03 4 x 512-Step Mod Lanes */
-    {"SPICE", FAM_SEQ, SC_TRACK, GR_SPICE, {0xFF, 0xFF, 0xFF, 0xFF}},        /* Lote 03 Non-Destructive Spice & Dice */
+    {"NOTES", FAM_SEQ, SC_TRACK, GR_SK_NOTES, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"FEEL", FAM_SEQ, SC_TRACK, GR_SK_FEEL, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"TAKE", FAM_SEQ, SC_TRACK, GR_SK_TAKE, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"AUTOMATION", FAM_SEQ, SC_TRACK, GR_EVENTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"MOD LNS", FAM_SEQ, SC_TRACK, GR_MLANES, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"SPICE", FAM_SEQ, SC_TRACK, GR_SPICE, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"SEQ MIX", FAM_SEQ, SC_TRACK, GR_TS_MIX, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"LIVE GEN", FAM_SEQ, SC_TRACK, GR_TS_GEN, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"GEN MOD", FAM_SEQ, SC_TRACK, GR_TS_GEN2, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"EVOLVE", FAM_SEQ, SC_TRACK, GR_TS_SEVO, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"TWEAK", FAM_SEQ, SC_TRACK, GR_TS_TWK1, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"LOGIC", FAM_SEQ, SC_TRACK, GR_TS_TWK2, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"GEN", FAM_SEQ, SC_TRACK, GR_GEN, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"GEN 2", FAM_SEQ, SC_TRACK, GR_GEN2, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"CAPTURE", FAM_SEQ, SC_TRACK, GR_CAP, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"CHNCE+TX", FAM_SEQ, SC_TRACK, GR_OPQ, {0xFF, 0xFF, 0xFF, 0xFF}},
+#else
+    {"AUTOMATION", FAM_SEQ, SC_TRACK, GR_EVENTS, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif
-    /* HOME's pages (1.2): HOME tapped on HOME the MIXER (up to 1.1.5 GLO's; LEVEL PAN REV MUTE), again CLOCK (up to 1.1.5
-     * GLO > GLOBAL; its TUNE is MENU > AUDIO's now), again HOME (ui.c home_tap) */
+    /* 10. HOME CYCLE */
     {"MIXER", FAM_TRK, SC_TRK, GR_TRK, {0, 1, 2, 3}},
     {"CLOCK", FAM_TRK, SC_GLOBAL, GR_NONE, {G_BPM, G_SWING, G_CLOCK, 0xFF}},
 #if FELUCCA_UNLEASHED

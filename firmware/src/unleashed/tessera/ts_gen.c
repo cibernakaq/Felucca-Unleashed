@@ -510,12 +510,26 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
     r->step_cnt++;
 }
 
-/* Capture live note-on for ANSWER (REPLY/BEND) and SOURCE KEYS */
+/* Monotonic global sequence counter across tracks for LIVE ACCOMP source=ANY */
+static uint32_t ts_live_seq_ctr;
+
+/* Capture live note-on for LIVE ACCOMP guide, ANSWER (REPLY/BEND), and SOURCE KEYS */
 static void ts_note_in(uint32_t ti, uint8_t note, uint8_t vel)
 {
     ti %= NTRK;
     ts_trk_cfg_t *c = &ts_cfg.trk[ti];
     ts_trk_run_t *r = &ts_run[ti];
+    /* Always update 8-slot live melody/chord guide ring */
+    {
+        uint32_t w = r->live_w & 7u;
+        r->live_notes[w] = note;
+        r->live_vel[w] = vel ? vel : 96u;
+        r->live_w = (uint8_t)((w + 1u) & 7u);
+        if (r->live_cnt < 8u) r->live_cnt++;
+        r->live_root = note;
+        if (r->live_held < 16u) r->live_held++;
+        r->live_seq = ++ts_live_seq_ctr;
+    }
     if (c->mode == TS_ENG_ANSWER && c->an_mode == 1u) {
         /* Push BEND tap */
         uint32_t i;
@@ -547,28 +561,10 @@ static void ts_note_in(uint32_t ti, uint8_t note, uint8_t vel)
     }
 }
 
-/* Print / Freeze current generative phrase cleanly into track's NSTEP (512-step) pattern */
+/* Legacy wrapper preserving API: routes to selected Commit mode (OVR / ADD / APPND) */
 static uint32_t ts_print_to_steps(uint32_t ti, uint32_t bars)
 {
-    ti %= NTRK;
-    track_t *t = &trk[ti];
-    uint32_t plen = clamp((int32_t)(bars * 16u), 1, (int32_t)NSTEP), i, written = 0u;
-    step_t tmp;
-    ts_ensure_defaults();
-    if (!ts_cfg.trk[ti].mode) return 0u;
-    /* Save snapshot in .pool for Undo */
-    memcpy(ts_undo_buf, t->step, sizeof ts_undo_buf);
-    memcpy(ts_undo_ext, sk_step[ti], sizeof ts_undo_ext);
-    ts_reset_track_seed(ti);
-    t->p[P_SLEN] = (int16_t)plen;
-    for (i = 0; i < plen; i++) {
-        ts_gen_step(t, ti, i, &tmp);
-        t->step[i] = tmp;
-        sk_step[ti][i] = 0u;
-        if (tmp.time == ST_NOTE) written++;
-    }
-    t->seq_active = written ? 1u : 0u;
-    return written;
+    return ts_commit_to_steps(ti, bars, ts_cfg.trk[ti % NTRK].prt_mode);
 }
 
 /* STEP EVOLVE + STEP ACC + TWEAK 1/2 overlay on written STEP track */
@@ -684,6 +680,247 @@ static uint32_t ts_seq_next_idx(uint32_t ti, uint32_t idx, uint32_t len)
     default:
         return (idx + 1u) % len;
     }
+}
+
+/* Batch B: Scale snapper + Live keyboard guide + Skiff/Tessera Hybrid Combiner + Commit/Undo */
+static void ts_note_off(uint32_t ti, uint8_t note)
+{
+    (void)note;
+    ti %= NTRK;
+    if (ts_run[ti].live_held) ts_run[ti].live_held--;
+}
+
+static uint8_t ts_snap_to_scale(const track_t *t, int32_t note)
+{
+    uint32_t mask = scale_mask(t);
+    int32_t n = clamp(note, 24, 108), root = t->p[P_ROOT] + t->p[P_TRANS];
+    int32_t d, best = n, best_d = 99;
+    if (mask == 0xFFFu) return (uint8_t)n;
+    for (d = -6; d <= 6; d++) {
+        int32_t cand = clamp(n + d, 24, 108);
+        int32_t pc = ((cand - root) % 12 + 12) % 12;
+        if ((mask >> pc) & 1u) {
+            int32_t ad = d < 0 ? -d : d;
+            if (ad < best_d) { best_d = ad; best = cand; }
+        }
+    }
+    return (uint8_t)best;
+}
+
+static int ts_live_guide(uint32_t ti, uint8_t *out_note, uint8_t *out_vel, uint8_t *out_cnt)
+{
+    ti %= NTRK;
+    uint32_t src = ts_cfg.trk[ti].live_src;
+    uint32_t pick = ti, k;
+    if (src >= 1u && src <= NTRK) {
+        pick = src - 1u;
+    } else if (src >= 5u) {
+        uint32_t best_seq = 0u;
+        for (k = 0; k < NTRK; k++) {
+            if (ts_run[k].live_seq > best_seq) {
+                best_seq = ts_run[k].live_seq;
+                pick = k;
+            }
+        }
+    }
+    const ts_trk_run_t *r = &ts_run[pick];
+    if (!r->live_cnt || !r->live_root) return 0;
+    if (out_note) *out_note = r->live_root;
+    if (out_vel)  *out_vel  = r->live_vel[(r->live_w ? r->live_w - 1u : 7u) & 7u];
+    if (out_cnt)  *out_cnt  = r->live_cnt;
+    return 1;
+}
+
+static void ts_step_append_unique(step_t *dst, uint8_t note)
+{
+    uint32_t i;
+    if (!note || dst->n >= 4u) return;
+    for (i = 0; i < dst->n; i++)
+        if (dst->note[i] == note) return;
+    dst->note[dst->n++] = note;
+}
+
+static inline int ts_step_is_empty(const step_t *s)
+{
+    return s->time == ST_REST || (s->time == ST_NOTE && s->n == 0u && !s->hit);
+}
+
+static uint32_t ts_commit_to_steps(uint32_t ti, uint32_t bars, uint32_t prt_mode)
+{
+    ti %= NTRK;
+    track_t *t = &trk[ti];
+    ts_trk_run_t *r = &ts_run[ti];
+    uint32_t written = 0u, i, old_len;
+    step_t tmp;
+    ts_ensure_defaults();
+    if (!ts_cfg.trk[ti].mode && ts_cfg.trk[ti].lyr_mode != TS_LYR_ACCOMP) return 0u;
+
+    /* Snapshot current Skiff steps + extended masks for Undo */
+    memcpy(ts_undo_buf, t->step, sizeof ts_undo_buf);
+    memcpy(ts_undo_ext, sk_step[ti], sizeof ts_undo_ext);
+    r->undo_plen = (uint16_t)clamp(t->p[P_SLEN], 1, (int32_t)NSTEP);
+    r->undo_valid = 1u;
+
+    if (prt_mode == TS_PRT_OVR) {
+        uint32_t plen = (uint32_t)clamp((int32_t)(bars * 16u), 1, (int32_t)NSTEP);
+        ts_reset_track_seed(ti);
+        t->p[P_SLEN] = (int16_t)plen;
+        for (i = 0; i < plen; i++) {
+            ts_gen_step(t, ti, i, &tmp);
+            t->step[i] = tmp;
+            sk_step[ti][i] = 0u;
+            if (tmp.time == ST_NOTE) written++;
+        }
+    } else if (prt_mode == TS_PRT_ADD) {
+        /* ADD / MERGE: keep all existing Skiff notes & sk_step attributes; fill rests & add harmony */
+        uint32_t base_len = (uint32_t)clamp(t->p[P_SLEN] > 0 ? t->p[P_SLEN] : 16, 1, (int32_t)NSTEP);
+        uint32_t req_len = (uint32_t)clamp((int32_t)(bars * 16u), 1, (int32_t)NSTEP);
+        uint32_t plen = req_len > base_len ? req_len : base_len;
+        t->p[P_SLEN] = (int16_t)plen;
+        for (i = 0; i < plen; i++) {
+            int skip = 0;
+            step_t merged;
+            ts_hybrid_step(t, ti, i, &t->step[i], &merged, &skip);
+            if (!skip && merged.time == ST_NOTE && merged.n) {
+                if (ts_step_is_empty(&t->step[i])) {
+                    t->step[i] = merged;
+                    written++;
+                } else if (t->step[i].time == ST_NOTE) {
+                    uint8_t prev_n = t->step[i].n, k;
+                    for (k = 0; k < merged.n; k++)
+                        ts_step_append_unique(&t->step[i], merged.note[k]);
+                    if (t->step[i].n > prev_n) written++;
+                }
+            }
+        }
+    } else {
+        /* APPEND: keep old pattern 0..old_len-1 intact, append new phrase after it */
+        old_len = (uint32_t)clamp(t->p[P_SLEN] > 0 ? t->p[P_SLEN] : 16, 1, (int32_t)NSTEP);
+        uint32_t add = (uint32_t)clamp((int32_t)(bars * 16u), 1, (int32_t)(NSTEP - old_len));
+        if (add > 0u) {
+            t->p[P_SLEN] = (int16_t)(old_len + add);
+            for (i = 0; i < add; i++) {
+                uint32_t dst_i = old_len + i;
+                ts_gen_step(t, ti, dst_i, &tmp);
+                t->step[dst_i] = tmp;
+                sk_step[ti][dst_i] = 0u;
+                if (tmp.time == ST_NOTE) written++;
+            }
+        }
+    }
+    if (written) t->seq_active = 1u;
+    r->last_commit = (uint16_t)written;
+    return written;
+}
+
+static int ts_undo_commit(uint32_t ti)
+{
+    ti %= NTRK;
+    track_t *t = &trk[ti];
+    ts_trk_run_t *r = &ts_run[ti];
+    if (!r->undo_valid) return 0;
+    memcpy(t->step, ts_undo_buf, sizeof ts_undo_buf);
+    memcpy(sk_step[ti], ts_undo_ext, sizeof ts_undo_ext);
+    t->p[P_SLEN] = (int16_t)clamp(r->undo_plen, 1, (int32_t)NSTEP);
+    r->undo_valid = 0u;
+    return 1;
+}
+
+static void ts_hybrid_step(track_t *t, uint32_t ti, uint32_t idx, const step_t *sk_s, step_t *out, int *skip_hit)
+{
+    const ts_trk_cfg_t *c = &ts_cfg.trk[ti];
+    uint32_t lyr = c->lyr_mode;
+    uint8_t guide_n = 0u, guide_v = 96u, guide_c = 0u;
+    step_t gen_s;
+    *skip_hit = 0;
+
+    if (lyr == TS_LYR_OVR) {
+        if (c->mode != TS_ENG_OFF) {
+            ts_gen_step(t, ti, idx, out);
+            ts_step_post_process(t, ti, idx, out);
+            uint8_t ev_vel = step_vel(out) ? step_vel(out) : 96u;
+            if (!ts_energy_allow_hit(ti, c->mode == TS_ENG_CHORD, &ev_vel))
+                *skip_hit = 1;
+            else if (out->time == ST_NOTE)
+                step_set_vel(out, ev_vel);
+        } else {
+            *out = *sk_s;
+        }
+        return;
+    }
+
+    /* Base starts with the Skiff step (preserving sequence notes, flags, ties) */
+    *out = *sk_s;
+    if (c->mode != TS_ENG_OFF) {
+        ts_gen_step(t, ti, idx, &gen_s);
+    } else {
+        memset(&gen_s, 0, sizeof gen_s);
+        gen_s.time = ST_REST;
+    }
+
+    if (lyr == TS_LYR_FILL) {
+        /* FILL RESTS: keep every Skiff note/tie untouched; fill rests/empty steps from Tessera */
+        if (ts_step_is_empty(sk_s) && gen_s.time == ST_NOTE && gen_s.n) {
+            uint8_t ev_vel = step_vel(&gen_s) ? step_vel(&gen_s) : 88u;
+            if (ts_energy_allow_hit(ti, c->mode == TS_ENG_CHORD, &ev_vel)) {
+                *out = gen_s;
+                step_set_vel(out, ev_vel);
+            }
+        }
+        ts_step_post_process(t, ti, idx, out);
+        return;
+    }
+
+    if (lyr == TS_LYR_HARM) {
+        /* HARMONY: add scale-snapped Tessera harmony onto Skiff steps, or fill rests gently */
+        if (sk_s->time == ST_NOTE && sk_s->n) {
+            uint8_t hnote = (gen_s.time == ST_NOTE && gen_s.n)
+                ? gen_s.note[0]
+                : (uint8_t)(sk_s->note[0] + ((idx & 1u) ? 7 : 4));
+            hnote = ts_snap_to_scale(t, hnote);
+            if (hnote == sk_s->note[0])
+                hnote = ts_snap_to_scale(t, (int32_t)sk_s->note[0] + 7);
+            ts_step_append_unique(out, hnote);
+        } else if (ts_step_is_empty(sk_s) && gen_s.time == ST_NOTE && gen_s.n) {
+            uint8_t ev_vel = (uint8_t)clamp((int32_t)step_vel(&gen_s) - 16, 48, 110);
+            if (ts_energy_allow_hit(ti, c->mode == TS_ENG_CHORD, &ev_vel)) {
+                *out = gen_s;
+                step_set_vel(out, ev_vel);
+            }
+        }
+        ts_step_post_process(t, ti, idx, out);
+        return;
+    }
+
+    /* TS_LYR_ACCOMP: Live keyboard-following accompaniment layered over Skiff */
+    int has_guide = ts_live_guide(ti, &guide_n, &guide_v, &guide_c);
+    if (has_guide) {
+        if (c->mode != TS_ENG_OFF && gen_s.time == ST_NOTE && gen_s.n) {
+            int32_t rel = (int32_t)gen_s.note[0] - 60;
+            uint32_t k;
+            for (k = 0; k < gen_s.n; k++) {
+                int32_t shifted = (int32_t)guide_n - 12 + (k == 0u ? (rel % 12) : ((int32_t)gen_s.note[k] - (int32_t)gen_s.note[0] + (rel % 12)));
+                gen_s.note[k] = ts_snap_to_scale(t, shifted);
+            }
+        } else if ((idx & 3u) == 0u || (idx & 3u) == 2u) {
+            /* Even with engine OFF, synthesize rhythmic bass/5th companion following live melody */
+            int32_t ivl = (idx & 3u) == 0u ? -12 : -5;
+            gen_s.time = ST_NOTE;
+            gen_s.n = 1u;
+            gen_s.note[0] = ts_snap_to_scale(t, (int32_t)guide_n + ivl);
+            step_set_vel(&gen_s, (uint8_t)clamp((int32_t)guide_v - 16, 52, 112));
+        }
+    }
+    if (gen_s.time == ST_NOTE && gen_s.n) {
+        if (ts_step_is_empty(out)) {
+            *out = gen_s;
+        } else if (out->time == ST_NOTE) {
+            uint32_t k;
+            for (k = 0; k < gen_s.n; k++)
+                ts_step_append_unique(out, gen_s.note[k]);
+        }
+    }
+    ts_step_post_process(t, ti, idx, out);
 }
 
 #endif /* UNLEASHED_TS_GEN_C */

@@ -1,6 +1,13 @@
-# Felucca Unleashed — User Manual (`v0.24`)
+# Felucca Unleashed — User Manual (`v0.28`)
 
-> **Target Platform:** Felucca Unleashed (`v0.24`) is a **fantasy custom firmware** based on **Felucca 1.8.4**. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones** (with optional host `ain1` audio-in support).
+> **Target Platform:** Felucca Unleashed (`v0.28`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak 49** using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones** (with `fs1` storage and optional host `ain1` audio-in support).
+
+> **Tutoriales paso a paso (Español):**
+> 1. [Tutorial 01 — Primeros Pasos, Controles Generales y Navegación](tutorials/01_primeros_pasos_controles.md)
+> 2. [Tutorial 02 — Guía Maestra de los 52 Motores de Síntesis](tutorials/02_motores_sintesis.md)
+> 3. [Tutorial 03 — Esculpido Sonoro: Filtros ZDF, Envolventes, LFOs y Super-Matriz](tutorials/03_modulacion_y_filtros.md)
+> 4. [Tutorial 04 — Cadena de Efectos (`FX`): Inserts 1→2→3, Reverbs, Delays y Master](tutorials/04_efectos_y_cadena_audio.md)
+> 5. [Tutorial 05 — Secuenciador Híbrido `Skiff + Tessera`, Arpegiador Moderno y Directo](tutorials/05_secuenciador_arp_y_directo.md)
 
 ---
 
@@ -29,22 +36,28 @@
 21. [Lote 05: `XYZ Touch Matrix` & `20-Band Polyphonic Vocoder` (`v0.22`)](#21-lote-05-xyz-touch-matrix--20-band-polyphonic-vocoder-v022)
 22. [Lote 06: `#50 GRNSM` Sample/Granular/Stretch Engine & `MULTI-FX 3` (`v0.23`)](#22-lote-06-50-grnsm-samplegranularstretch-engine--multi-fx-3-v023)
 23. [Lote 07: User Sample Loading (`/data/samples/*.wav`) & `USR1..USR4` (`v0.24`)](#23-lote-07-user-sample-loading-datasampleswav--usr1usr4-v024)
+24. [Batch A: Ergonomic `SELECT`, Signal-Flow Order, `PRST FIND` & Live `FILTER` Bode Graph (`v0.25`)](#24-batch-a-ergonomic-select-signal-flow-order-prst-find--live-filter-bode-graph-v025)
+25. [Batch B: Two-Layer `Skiff + Tessera` Sequencer (`SEQ MIX`) & Modern `ARP PRO` (`v0.26`)](#25-batch-b-two-layer-skiff--tessera-sequencer-seq-mix--modern-arp-pro-v026)
+26. [Batch C: `#51 PHYS 2` Waveguide & `#52 VOX PRO` FOF Vocal Engines (`v0.27`)](#26-batch-c-51-phys-2-waveguide--52-vox-pro-fof-vocal-engines-v027)
+27. [Batch D: Empirical Loudness Calibration & `34` `"UL ..."` Showcase Presets (`v0.28`)](#27-batch-d-empirical-loudness-calibration--34-ul--showcase-presets-v028)
 
 ---
 
 ## 1. Getting Started on Remote FM-1
 
-1. Download the latest `felucca_unleashed-0.23.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **Remote FM-1 (`v0.3.0+`)** and import `felucca_unleashed-0.23.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`).
-3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)** plus all Unleashed pages:
+1. Download the latest `felucca_unleashed-0.28.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **Remote FM-1 (`v0.3.0+`)** and import `felucca_unleashed-0.28.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`).
+3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)**, **one-handed `SELECT` page navigation**, **`GLO + SELECT` global `BPM` adjustment**, and **family-color footer indicators**:
+   - **`SELECT` & `GLO + SELECT` (`v0.25`):** Turning **`SELECT`** steps smoothly across pages inside the active button group without changing tempo; hold **`GLO` + turn `SELECT`** anywhere to adjust global **`BPM`** (`40..240`).
    - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `PARTS 2` → `HOME`**.
-   - **`FX` cycle:** tap `FX` repeatedly to step through **`FX` → `SLICER` → `INSERT` → `INSERT 2` (Mix) → `DLY` → `DLY 2` → `REVERB` (`LOCUT`) → `CHORUS` (`BBD`/`HISS`) → `MASTER` (`WARM`/`BMONO`) → `MI FX` → `AFTER` → `INSERT 2` → `INSRT 2M` (`MIX` + DJ `FILT`) → `DLY 3` (`EV`) → `MASTER 2` (`DUCK`) → `VOCODER` → `INSERT 3` → `INSRT 3M`**.
-   - **`SEQ` cycle:** tap `SEQ` repeatedly to step through **`STEP` → `DETAIL` → `AUTOMATION` → `GEN` → `GEN 2` → `CAPTURE` → `NOTES` → `FEEL` → `TAKE` → `LIVE GEN` → `GEN MOD` → `EVOLVE` → `TWEAK` → `LOGIC` → `CHNCE+TX` → `MOD LNS` → `SPICE`** (with pattern lengths up to **512 steps** and **1,024 motion events**).
+   - **`FX` cycle (Signal-Flow Order):** tap `FX` or turn `SELECT` through **`FX` → `SLICER` → `INSERT` → `INSRT 1M` → `INSERT 2` → `INSRT 2M` → `INSERT 3` → `INSRT 3M` → `DLY` → `DLY 2` → `DLY 3` → `REVERB` (`LOCUT`) → `CHORUS` (`BBD`/`HISS`) → `MI FX` → `VOCODER` → `MASTER` → `MASTER 2` → `AFTER`**.
+   - **`SEQ` cycle (Base `Skiff` → `SEQ MIX` → `Tessera`):** tap `SEQ` or turn `SELECT` through **`STEP` → `DETAIL` → `NOTES` → `FEEL` → `TAKE` → `AUTOMATION` → `MOD LNS` → `SPICE` → `SEQ MIX` → `LIVE GEN` → `GEN MOD` → `EVOLVE` → `TWEAK` → `LOGIC` → `GEN` → `GEN 2` → `CAPTURE` → `CHNCE+TX`** (with pattern lengths up to **512 steps** and **1,024 motion events**).
+   - **`ARP` cycle:** tap `ARP` or turn `SELECT` through **`ARP` → `ARP 2` → `ARP 3` (`TRILL`/`OROSHI`) → `ARP PRO`** (`RATCH%`, `OCT+%`, `MUTAT%`, `ARP>SEQ`, plus live 16-step `graph_arp_visual()`).
    - **`SCL` cycle:** tap `SCL` for **`SCL`** → **`CHORD`** (`CHRD`, `VOIC`, **`LATCH`** `OFF`/`NEW`/`STACK`, **`MEM`** `LEARN`/`KEEP`) → **`EXT`** (`CHORD EXT`) → **`TUNING`** (`TEMPER`/`DEPTH`/`A4`/`FINE`) → **`MICRO`** (`USER` ±50 ct) → **`STRUM`** → **`FOLLOW`** → **`MICRO 61`**.
-   - **`ENV` cycle:** tap `ENV` through **`ENV` → `ENV DEST` → `CYCLE` → `CYCLE 2` → `ENV 2` → `TIDES 2` → `MSEG`**.
-   - **`LFO` cycle:** tap `LFO` through **`LFO` → `LFO 2` → `LFO DEST` → `MOD` → `LFO 2A` → `LFO 2B` → `CORDS` → `TIDE SWM` → `MOD 24` → `MOD ADV` → `SHAPER`**.
-   - **`SAVE` cycle:** tap `SAVE` repeatedly to step through **`USER` → `PRESETS` → `PHRASES` → `PROJECT` → `TOOLS` → `FILES` (`/data/`, incl. `WTAB`) → `MORPH` → `MACROS` → `MACROS 2` → `XYZ PAD` → `XYZ MAP`**, browsing all **50 selectable engines**, **1,260+ factory presets**, and **50/50 universal `INIT`** patches (`LIST = INIT`).
-   - **`EDIT` cycle:** tap `EDIT` to access **`EDIT 1`**, **`EDIT 2`**, engine-specific pages (e.g., `FILTER`, `LANES`, `SLICES`, `OPERATOR`, `P5` pages, `P600` pages), **`VOICE` / `VOICE 2` / `VOICE 3`**, **`SUB OSC` → `TWIN FLT` → `TWIN 2/2` → `VOICE 4` → `FUMI ART` → `FUMI BND` → `AUDIO FM` → `DUAL ENG` → `DUAL MOD`**.
+   - **`ENV` cycle (Signal-Flow Order):** tap `ENV` through **`ENV` → `ENV DEST` → `CYCLE` → `CYCLE 2` → `ENV 2` → `TIDES 2` → `MSEG`**.
+   - **`LFO` cycle (Signal-Flow Order):** tap `LFO` through **`LFO` → `LFO 2` → `LFO DEST` → `LFO 2A` → `LFO 2B` → `SHAPER` → `CORDS` → `TIDE SWM` → `MOD` → `MOD 24` → `MOD ADV`**.
+   - **`SAVE` cycle:** tap `SAVE` repeatedly to step through **`USER` → `PRESETS` → `PRST FIND` (`4-char find` + `OCT+ A-Z sort`) → `PHRASES` → `PROJECT` → `TOOLS` → `FILES` (`/data/`, incl. `WTAB` & `SAMP`) → `MORPH` → `MACROS` → `MACROS 2` → `XYZ PAD` → `XYZ MAP`**, browsing all **52 selectable engines**, **1,384 browsable presets (`1,214` engine patches + expanded banks)**, **34 `"UL ..."` Showcase patches**, and **52/52 universal `INIT`** patches (`LIST = INIT`).
+   - **`EDIT` cycle (Signal-Flow Order):** tap `EDIT` to access **`EDIT 1`**, **`EDIT 2`**, engine-specific pages (e.g., **`FILTER` live Bode curve**, `LANES`, `SLICES`, `OPERATOR`, `P5` pages, `P600` pages), **`DUAL ENG` → `DUAL MOD` → `SUB OSC` → `AUDIO FM` → `TWIN FLT` → `TWIN 2/2` → `VOICE` → `VOICE 2` → `VOICE 3` → `VOICE 4` → `FUMI ART` → `FUMI BND`**.
 
 > **Performance Tip:** Because Felucca Unleashed runs inside `wasm3` with up to 32 simultaneous voices, 4-timbral layering, and stereo algorithmic reverbs, flagship Android devices (such as Snapdragon 8 Elite / 8-series tablets and phones) are strongly recommended.
 
@@ -710,3 +723,64 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 - **`4` `.pool`-Backed Sample Slots (`P_E1 SRC = 8..11` -> `USR1..USR4`):** Up to `524,288` samples (`~11.88 s @ 44.1 kHz`) per slot across all `8` `#50 GRNSM` synthesis modes (`SAMPLE`, `SCAN`, `CLOUD`, `HIT`, `FREEZE`, `SPLAT`, `STRTCH`, `LIVEIN`).
 - **Seamless Crossfade Loop:** When `GRM_SAMPLE` plays a user WAV with embedded `smpl` loop markers (`START = 0`), sustain loops blend across a `32`-sample linear crossfade at the wrap boundary.
 - **`LIVEIN -> USR` Capture & WAV Export:** Snapshot the active track's live `ain1` circular buffer into `USR1..USR4` or export any `USR` slot back to `/data/samples/<name>.wav` (`16-bit` mono PCM + `smpl` chunk), with `"L7US"` cold-boot auto-reload persistence in `FUN11` and SysEx `ED_CRV` ops **`66..67`**.
+
+---
+
+## 24. Batch A: Ergonomic `SELECT`, Signal-Flow Order, `PRST FIND` & Live `FILTER` Bode Graph (`v0.25`)
+
+### 24.1 `SELECT` Navigation vs. `GLO + SELECT` BPM
+- **Default `SELECT` Knob (`SEL_PAGE`):** Turning `SELECT` moves cleanly through pages inside the active button group (`HOME`, `EDIT`, `ENV`, `LFO`, `FX`, `SCL`, `SAVE`, `ARP`, `SEQ`) without accidentally changing tempo.
+- **Quick Tempo (`GLO + SELECT`):** Hold **`GLO`** and turn **`SELECT`** from any page to adjust **`G_BPM`** immediately (you can also adjust BPM in `HOME > CLOCK`).
+
+### 24.2 Signal-Flow Page Ordering & NanoFreak-Inspired Visuals
+- All major groups follow the logical audio/control chain (`EDIT 1/2 → FILTER → DUAL → SUB OSC → AUDIO FM → TWIN FLT → VOICE`; `ENV → ENV DEST → CYCLE → ENV 2 → TIDES 2 → MSEG`; `LFO → LFO 2 → LFO DEST → SHAPER → CORDS → MOD → MOD 24`; `FX → SLICER → INSERT 1/1M → INSERT 2/2M → INSERT 3/3M → DLY 1..3 → REVERB → CHORUS → MI FX → VOCODER → MASTER 1/2 → AFTER`).
+- Duplicate `"INSERT 2"` label ambiguity removed by naming Slot 1 wet/dry mix **`INSRT 1M`**.
+- **Visual Polish:** Dedicated **`EDIT > FILTER`** page renders a real-time **LP / BP / HP Bode magnitude curve**, `ENV` renders a **shaded ADSR envelope**, and every page displays a **group family color bar** in the footer.
+
+### 24.3 `SAVE > PRST FIND` (`GR_BFIND`): 4-Letter Search & `A-Z` Sort
+- **`SAVE > PRST FIND`:** Use **`K1..K4`** (`CH 1..CH 4`) to specify up to 4 characters (`A–Z`, `0–9`, or wildcard space) filtering across all **`1,384` browsable presets** (for example, `B E L L` or `U L`).
+- **Alphabetical Sort (`OCT+`):** Press **`OCT+`** inside `PRESETS` or `PRST FIND` to toggle **`SORT: A-Z`** / **`DEFAULT`**.
+- **Clear Filter (`OCT-`):** Press **`OCT-`** in `PRST FIND` to clear the 4-character query; SysEx `ED_CRV` op **`68`** mirrors/controls search and sort state.
+
+---
+
+## 25. Batch B: Two-Layer `Skiff + Tessera` Sequencer (`SEQ MIX`) & Modern `ARP PRO` (`v0.26`)
+
+### 25.1 Hybrid Sequencer Layers (`SEQ > SEQ MIX` / `GR_TS_MIX`)
+- **`Skiff` Base + `Tessera` Overlay:** Pattern tracks always preserve your deterministic **`Skiff` `STEP`/`NOTES`/`FEEL`/`MOD LNS`** base layer, while **`Tessera` (`LIVE GEN`)** operates non-destructively above it via **`K1 LAYER`**:
+  - **`OVR`:** Classic override (Tessera owns the step stream).
+  - **`FILL`:** Preserves all non-empty Skiff steps/ties/accents and lets Tessera fill **rest steps only**.
+  - **`HARM`:** Keeps your Skiff lead/bass notes intact, adds a scale-quantized generated harmonic voice on top, and optionally embellishes rests.
+  - **`ACMP` (`Live Accompaniment`):** Preserves your Skiff pattern and **tracks live MIDI/keyboard notes** from **`K2 KEYS<-`** (`SELF`, `TRK1..4`, or `ANY`), dynamically transposing and harmonizing live backing accompaniment around your main keyboard melody.
+- **Non-Destructive `COMMIT` & `UNDO` (`K3`/`K4`):** Choose **`OVR`**, **`ADD`** (merge new generative notes/harmonies without erasing Skiff steps), or **`APPND`** (append after `P_SLEN`, growing up to `512` steps), then turn **`K4 ADD>SQ`** clockwise to commit or counter-clockwise to **Undo**; persisted via `ED_CRV` op **`69`**.
+
+### 25.2 Modern Arpeggiator (`ARP` & `ARP > ARP PRO`)
+- **5 New Algorithmic Arpeggiator Modes (`19..23` in `ARP > MODE`):** **`POLY`** (polyrhythmic 5-step accent & jump), **`EUCLID`** (Bjorklund gated advancement), **`MARKOV`** (musical interval probability transitions), **`BROKEN`** (`0-2-1-3-2-4-3-1` broken-chord contour), and **`HOLLOW`** (outer-interval pedal emphasis).
+- **`ARP PRO` Page (`GR_ARP_PRO`):** Adds **`K1 RATCH%` (`0..100%`)**, **`K2 OCT+%` (`0..100%`)**, scale-locked **`K3 MUTAT%` (`0..100%`)**, and **`K4 ARP>SEQ`** (captures the last 16 live triggered steps + velocities + ratchets into the track's `STEP` sequencer, with counter-clockwise Undo / Euclidean overlay), plus a live 16-step **`graph_arp_visual()`** display across all `ARP` pages and `ED_CRV` op **`70`**.
+
+---
+
+## 26. Batch C: `#51 PHYS 2` Waveguide & `#52 VOX PRO` FOF Vocal Engines (`v0.27`)
+
+- **Total Selectable Engines Expanded to `52`** (`SELECTABLE_ENGINES = 0, 2..52`, preserving retired #1 `DIGITAL`), with **`52/52` Universal `INIT`** patches.
+- **`#51 PHYS 2` (`eng_wguide.c`, `8` voices, `26` presets incl. `2` UL Showcase):**
+  - 4 physical synthesis topologies: **`STRBOW`** (continuous stick-slip bowed string), **`AIRJET`** (non-linear jet flute/pipe), **`PLUCK+`** (dispersive stiff plucked string + pickup comb), and **`BARBEL`** (coupled mallet + 4-mode inharmonic modal bar/bell), followed by parallel acoustic **`BODY`** resonance and sympathetic strings (**`SYMP`**).
+- **`#52 VOX PRO` (`eng_voxpro.c`, `12` voices, `26` presets incl. `2` UL Showcase):**
+  - Pitch-synchronous **FOF** wavelets + **5-formant vocal tract filter bank** across 7 tract shapes (**`SOPRAN`**, **`ALTO`**, **`TENOR`**, **`BASS`**, **`CHILD`**, **`ROBOT`**, **`CYBRG`**), featuring attack diphthong **`GLIDE`**, **`NASAL`**, transient **`CONS`** (consonants), throat **`GROWL`**, and stereo **`CHOIR`**.
+
+---
+
+## 27. Batch D: Empirical Loudness Calibration & `34` `"UL ..."` Showcase Presets (`v0.28`)
+
+- **Empirical Preset Gain Calibration (`ul_preset_trim_tab.h`):** All `1,180` baseline presets were audited offline via `rfm1_run`; `404` quiet patches received positive/safety gain trims (up to **`+12 dB`** via `duell_trim_q12`) without clipping, leaving healthy patches (`>= 0.040` RMS) untouched at `0 dB`.
+- **`34` `"UL ..."` Showcase Presets (`ul_showcase.c`):** Appended `+2` signature patches across `17` engines (`JUNO`, `PROPHET`, `CS80`, `SUPER`, `DWAVE`, `FMX`, `RODEO`, `PRISM`, `MACRO`, `BEADS`, `ELEM`, `RINGS`, `SEM`, `HADES`, `GRNSM`, `PHYS 2`, `VOX PRO`) pre-configured with Dual-Engine `ENG B`, ZDF Twin Filter, `Tides2 AUDIO` Filter FM, `FolderADAA`, `MSEG`, `LFO Shaper`, Super-Matrix, and `INSERT 1..3` FX chains (`clean_engine_of()` safely resets showcase DSP state when switching away).
+
+---
+
+## Tutoriales en Español (`docs/tutorials/`)
+
+1. [01 — Primeros Pasos, Controles Generales y Navegación Rápida](tutorials/01_primeros_pasos_controles.md)
+2. [02 — Guía Maestra de los 52 Motores de Síntesis](tutorials/02_motores_sintesis.md)
+3. [03 — Esculpido Sonoro: Filtros ZDF, Envolventes, LFOs y Super-Matriz](tutorials/03_modulacion_y_filtros.md)
+4. [04 — Cadena de Efectos (`FX`): Inserts 1→2→3, Reverbs, Delays y Master](tutorials/04_efectos_y_cadena_audio.md)
+5. [05 — Secuenciador Híbrido `Skiff + Tessera`, Arpegiador Moderno y Directo](tutorials/05_secuenciador_arp_y_directo.md)

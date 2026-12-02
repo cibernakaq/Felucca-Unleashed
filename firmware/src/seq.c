@@ -276,6 +276,7 @@ enum { AM_OFF, AM_UP, AM_DN, AM_UPDN, AM_RND, AM_ORD, AM_REPEAT, AM_DNUP, AM_UP8
        AM_THUMB, AM_WALK, AM_CHORD
 #if FELUCCA_UNLEASHED
        , AM_TURING, AM_INCL, AM_TRILL, AM_OROSHI
+       , AM_POLY, AM_EUCLID, AM_MARKOV, AM_BROKEN, AM_HOLLOW
 #endif
 };
 #if FELUCCA_UNLEASHED
@@ -371,6 +372,12 @@ static void arp_off(track_t *t)                  /* the sounding arp note(s) end
 static __attribute__((noinline)) uint32_t arp_pick(track_t *t, uint32_t *list, uint32_t len)
 {
     uint32_t i = t->arp_idx, m = (uint32_t)t->p[P_AMODE], cyc, k, w;
+#if FELUCCA_UNLEASHED
+    if (m >= AM_POLY || ul_arp_cfg[trk_index(t)].euclid_k > 0u) {
+        if (m >= AM_POLY) return ul_arp_pick(t, m, list, len);
+        (void)ul_arp_pick(t, m, list, len); /* apply global Euclidean gate mask */
+    }
+#endif
     if (m == AM_UP8 && len < 64u)                   /* UP+8: the first note again over the top */
         list[len++] = (uint32_t)clamp((int32_t)list[0] + 12 * t->p[P_AOCT], 0, 127);
     cyc = len > 1u ? 2u * len - 2u : 1u;
@@ -506,9 +513,16 @@ static __attribute__((noinline)) void arp_fire(track_t *t, uint32_t period)
         return;
     }
     t->arp_idx++;
+#if FELUCCA_UNLEASHED
+    ul_arp_rt[trk_index(t)].skip_step = 0u;
+#endif
     j = t->p[P_AMODE] == AM_CHORD ? 0u : arp_pick(t, list, len);
     if (t->arp_note)
         arp_off(t);
+#if FELUCCA_UNLEASHED
+    if (ul_arp_rt[trk_index(t)].skip_step)
+        return;
+#endif
     if ((uint32_t)(rng() & 127u) <= (uint32_t)t->p[P_APROB]) {
         t->arp_off = period * (uint32_t)t->p[P_AGATE] / 128u;
         if (t->p[P_AMODE] == AM_CHORD) {            /* CHORD: the first 4 notes, an octave up each step */
@@ -519,6 +533,7 @@ static __attribute__((noinline)) void arp_fire(track_t *t, uint32_t period)
         {
 #if FELUCCA_UNLEASHED
             uint32_t vel = (t->p[P_AMODE] == AM_TRILL || t->p[P_AMODE] == AM_OROSHI) ? fumi_arp_vel(t) : 100u;
+            t->arp_note = ul_arp_process_note(t, t->arp_note, vel, period);
 #else
             uint32_t vel = 100u;
 #endif
@@ -563,6 +578,9 @@ static void arp_step(track_t *t, uint32_t n, uint32_t gate_n)
             arp_off(t);
         return;
     }
+#if FELUCCA_UNLEASHED
+    ul_arp_ratchet_tick(t, gate_n);
+#endif
     period = div_samples((uint32_t)t->p[P_ARATE]);
     sw = t->p[P_ASWING] * (int32_t)period / 250;
 #if FELUCCA_UNLEASHED
@@ -840,6 +858,7 @@ static void input_off(track_t *t, uint32_t note)
     rec_release(t, note);
     arp_remove(t, note);                            /* both: the note may have started in the */
 #if FELUCCA_UNLEASHED
+    ts_note_off(trk_index(t), (uint8_t)note);
     if (crv_latch_off(t, note))
         return;
 #endif
@@ -1655,15 +1674,11 @@ static __attribute__((noinline)) void seq_play(track_t *t, uint32_t idx, uint32_
 #if FELUCCA_UNLEASHED
     uint32_t ti = trk_index(t);
     step_t ts_tmp;
-    if (ts_cfg.trk[ti].mode != TS_ENG_OFF && !chain.running) {
-        ts_gen_step(t, ti, idx, &ts_tmp);
-        ts_step_post_process(t, ti, idx, &ts_tmp);
+    if ((ts_cfg.trk[ti].mode != TS_ENG_OFF || ts_cfg.trk[ti].lyr_mode != TS_LYR_OVR) && !chain.running) {
+        int ts_skip = 0;
+        ts_hybrid_step(t, ti, idx, s, &ts_tmp, &ts_skip);
         s = &ts_tmp;
-        uint8_t ev_vel = step_vel(s) ? step_vel(s) : 96u;
-        if (!ts_energy_allow_hit(ti, ts_cfg.trk[ti].mode == TS_ENG_CHORD, &ev_vel))
-            skip = SEQ_MISS;
-        else if (s->time == ST_NOTE)
-            step_set_vel(&ts_tmp, ev_vel);
+        if (ts_skip) skip = SEQ_MISS;
     } else if (ts_step_acc[ti][idx % NSTEP] || ts_cfg.trk[ti].se_amount || ts_cfg.trk[ti].tw_drop ||
                ts_cfg.trk[ti].tw_shift || ts_cfg.trk[ti].tw_fol || ts_cfg.trk[ti].tw_logic) {
         ts_tmp = *s;
@@ -2180,4 +2195,5 @@ static void events_block(uint32_t n)
 #include "unleashed/gen/seq_gen.c"
 #include "unleashed/tessera/ts_gen.c"
 #include "unleashed/tessera/ts_longform.c"
+#include "unleashed/lote08/ul_seq_arp.c"
 #endif

@@ -1167,6 +1167,16 @@ static void edit_param(uint32_t slot, int32_t steps)
         }
         return;
     }
+#if FELUCCA_UNLEASHED
+    if (pg->graph == GR_BFIND) {
+        int32_t nv = (int32_t)br_find[slot & 3u] + (steps > 0 ? 1 : -1);
+        if (nv < 0) nv = (int32_t)BR_ALPHA_N - 1;
+        else if (nv >= (int32_t)BR_ALPHA_N) nv = 0;
+        br_find[slot & 3u] = (uint8_t)nv;
+        ui.force = 1;
+        return;
+    }
+#endif
 #if FELUCCA_SLICE
     if (pg->graph == GR_SLICES && slot < 2u) {           /* SLICES: KNOB 1 the marker, 2 moves it (ui_slice.c) */
         if (slice_page_ok())                              /* (the engine changed before ui_draw left the page) */
@@ -1363,6 +1373,12 @@ static void act_do(void)
     if (cur_page()->graph == GR_MORPH) {
         if (act_ready())
             mph_mutate();
+        return;
+    }
+    if (cur_page()->graph == GR_BFIND) {
+        br_sort_az = (uint8_t)!br_sort_az;
+        ui_message(br_sort_az ? "SORT: A-Z" : "SORT: ORIG");
+        ui.force = 1;
         return;
     }
     if (cur_page()->graph == GR_CHORD) {
@@ -1590,7 +1606,11 @@ static void presets_turn(int32_t s)
         nudge_turn(held, s);
         return;
     }
-    if (ui.home || g == GR_BROWSE) {
+    if (ui.home || g == GR_BROWSE
+#if FELUCCA_UNLEASHED
+        || g == GR_BFIND
+#endif
+        ) {
 #if FELUCCA_UNLEASHED
         if (part_off(song.sel)) {
             ui_message("PART OFF (PARTS 2)");
@@ -2100,11 +2120,20 @@ static void ui_input(void)
     if (act_cols() && (oct & 2u)) {                     /* action pages: OCT+ does the picked action, */
         act_do();
     } else if (act_cols() && (oct & 1u)) {              /* OCT- drops it, or (none picked) goes HOME */
-        ui.cl_on = 0;
-        if (cur_page()->graph != GR_PATS && ui.act)
-            ui.act = 0;
-        else
-            go_home();
+#if FELUCCA_UNLEASHED
+        if (cur_page()->graph == GR_BFIND && br_has_find()) {
+            br_find[0] = br_find[1] = br_find[2] = br_find[3] = 0u;
+            ui_message("FIND CLEARED");
+            ui.force = 1;
+        } else
+#endif
+        {
+            ui.cl_on = 0;
+            if (cur_page()->graph != GR_PATS && ui.act)
+                ui.act = 0;
+            else
+                go_home();
+        }
     } else if (ui.ml.on && oct) {                          /* MIDI LEARN: OCT- clears the picked CC, OCT+ done */
         ml_oct(oct);
     }

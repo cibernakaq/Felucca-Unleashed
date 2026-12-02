@@ -144,6 +144,10 @@ typedef struct {
 static ts_cfg_t proj_tess_buf __attribute__((section(".pool")));
 static int8_t   proj_tess_acc[NTRK][NSTEP] __attribute__((section(".pool")));
 static uint8_t  proj_tess_has;
+static ul_smod_slot_t proj_smat_buf[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool")));
+static ul_opq_trk_t   proj_smat_opq[NTRK] __attribute__((section(".pool")));
+static ul_mpe_cfg_t   proj_smat_mpe __attribute__((section(".pool")));
+static uint8_t        proj_smat_has;
 #endif
 /* Historical FUN5/6 types are frozen, independent of today's P_COUNT/step_t/NSTEP. */
 typedef struct { uint8_t note[4], n, time, flags, vel, hit, acc; } step10_t;
@@ -855,6 +859,40 @@ static int proj_pack(project_store_t *out, const project_t *q)
             }
         }
     }
+    {
+        const ul_smod_slot_t (*smat)[UL_SMAT_SLOTS] = proj_smat_has ? proj_smat_buf : ul_smat;
+        const ul_opq_trk_t *opq = proj_smat_has ? proj_smat_opq : ul_opq;
+        const ul_mpe_cfg_t *mpe = proj_smat_has ? &proj_smat_mpe : &ul_mpe_cfg;
+        uint32_t scnt = 0u, nz_sm = 0u, si;
+        for (t = 0; t < NTRK; t++) {
+            for (si = 0; si < UL_SMAT_SLOTS; si++)
+                if (smat[t][si].src || smat[t][si].dst) scnt++;
+            if (opq[t].tx_ch || opq[t].cv_prob || opq[t].cv_range) nz_sm = 1u;
+        }
+        if (mpe->base_ch != 1u || (mpe->bend_semi && mpe->bend_semi != 48u) || mpe->mpe_trk || mpe->cc74_filt) nz_sm = 1u;
+        if (scnt || nz_sm) {
+            uint32_t rec_sz = 2u + (uint32_t)sizeof(ul_smod_slot_t);
+            uint32_t hdr_sz = (uint32_t)sizeof(ul_opq) + (uint32_t)sizeof(ul_mpe_cfg_t);
+            uint32_t need = 8u + hdr_sz + scnt * rec_sz;
+            if (pos + need + 8u <= cap) {
+                static const uint8_t SMAT_MAG[4] = {'S', 'M', 'A', 'T'};
+                uint16_t sz16 = (uint16_t)hdr_sz, sc16 = (uint16_t)scnt;
+                memcpy(b + pos, SMAT_MAG, 4u); pos += 4u;
+                memcpy(b + pos, &sz16, 2u); pos += 2u;
+                memcpy(b + pos, &sc16, 2u); pos += 2u;
+                memcpy(b + pos, opq, sizeof(ul_opq)); pos += (uint32_t)sizeof(ul_opq);
+                memcpy(b + pos, mpe, sizeof(ul_mpe_cfg_t)); pos += (uint32_t)sizeof(ul_mpe_cfg_t);
+                for (t = 0; t < NTRK; t++)
+                    for (si = 0; si < UL_SMAT_SLOTS; si++)
+                        if (smat[t][si].src || smat[t][si].dst) {
+                            b[pos++] = (uint8_t)t;
+                            b[pos++] = (uint8_t)si;
+                            memcpy(b + pos, &smat[t][si], sizeof(ul_smod_slot_t));
+                            pos += (uint32_t)sizeof(ul_smod_slot_t);
+                        }
+            }
+        }
+    }
 #endif
 #endif
     pos = (pos + 3u) & ~3u;
@@ -931,6 +969,10 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
         proj_tess_has = 0u;
         memset(&proj_tess_buf, 0, sizeof proj_tess_buf);
         memset(proj_tess_acc, 0, sizeof proj_tess_acc);
+        proj_smat_has = 0u;
+        memset(proj_smat_buf, 0, sizeof proj_smat_buf);
+        memset(proj_smat_opq, 0, sizeof proj_smat_opq);
+        memset(&proj_smat_mpe, 0, sizeof proj_smat_mpe);
 #endif
         if (rem) {
             uint32_t cp = rem < (uint32_t)sizeof q->ext ? rem : (uint32_t)sizeof q->ext;
@@ -1004,6 +1046,30 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
                             if (ti < NTRK && si < NSTEP) proj_tess_acc[ti][si] = av;
                         }
                         proj_tess_has = 1u;
+                    }
+                }
+                if (sp + 8u <= end && b[sp] == 'S' && b[sp + 1] == 'M' && b[sp + 2] == 'A' && b[sp + 3] == 'T') {
+                    uint16_t sz16 = 0u, sc16 = 0u, k;
+                    sp += 4u;
+                    memcpy(&sz16, b + sp, 2u); sp += 2u;
+                    memcpy(&sc16, b + sp, 2u); sp += 2u;
+                    if (sp + sz16 <= end) {
+                        uint32_t opq_cp = sz16 < (uint32_t)sizeof(proj_smat_opq) ? sz16 : (uint32_t)sizeof(proj_smat_opq);
+                        memcpy(proj_smat_opq, b + sp, opq_cp);
+                        if (sz16 > (uint32_t)sizeof(proj_smat_opq)) {
+                            uint32_t mpe_rem = sz16 - (uint32_t)sizeof(proj_smat_opq);
+                            uint32_t mpe_cp = mpe_rem < (uint32_t)sizeof(proj_smat_mpe) ? mpe_rem : (uint32_t)sizeof(proj_smat_mpe);
+                            memcpy(&proj_smat_mpe, b + sp + sizeof(proj_smat_opq), mpe_cp);
+                        }
+                        sp += sz16;
+                        for (k = 0; k < sc16 && sp + 2u + (uint32_t)sizeof(ul_smod_slot_t) <= end; k++) {
+                            uint8_t ti = b[sp++], si = b[sp++];
+                            ul_smod_slot_t tmp;
+                            memcpy(&tmp, b + sp, sizeof(ul_smod_slot_t));
+                            sp += (uint32_t)sizeof(ul_smod_slot_t);
+                            if (ti < NTRK && si < UL_SMAT_SLOTS) proj_smat_buf[ti][si] = tmp;
+                        }
+                        proj_smat_has = 1u;
                     }
                 }
 #endif
@@ -1288,6 +1354,7 @@ static void project_capture(project_t *p)
     uint32_t f = motion_guard();
 #if FELUCCA_UNLEASHED && !defined(PROJ_HOST)
     proj_tess_has = 0u;
+    proj_smat_has = 0u;
 #endif
     memset(p, 0, sizeof *p);
     p->magic = PROJ_MAGIC;
@@ -1566,6 +1633,19 @@ static int project_restore_runtime(const project_t *input)
     ts_rt.inited = 0u;
     ts_ensure_defaults();
     for (k = 0; k < NTRK; k++) ts_dx7_sel[k] = 0u;
+    if (proj_smat_has) {
+        memcpy(ul_smat, proj_smat_buf, sizeof ul_smat);
+        memcpy(ul_opq, proj_smat_opq, sizeof ul_opq);
+        memcpy(&ul_mpe_cfg, &proj_smat_mpe, sizeof ul_mpe_cfg);
+        proj_smat_has = 0u;
+    } else {
+        memset(ul_smat, 0, sizeof ul_smat);
+        memset(ul_opq, 0, sizeof ul_opq);
+        memset(&ul_mpe_cfg, 0, sizeof ul_mpe_cfg);
+    }
+    ul_mpe_inited = 0u;
+    ul_mpe_ensure_defaults();
+    for (k = 0; k < NTRK; k++) ul_smat_refresh_flags(k);
 #endif
 #endif
     midi_route = MIDI_ROUTE_AGAIN;                      /* (events_block: what the channels no longer hear let go) */
@@ -1651,6 +1731,7 @@ static int project_new(void)
     proj_fm6_init(q);                                   /* (and the sum) */
 #if FELUCCA_UNLEASHED && !defined(PROJ_HOST)
     proj_tess_has = 0u;
+    proj_smat_has = 0u;
 #endif
     if (project_restore_runtime(q))
         return 1;

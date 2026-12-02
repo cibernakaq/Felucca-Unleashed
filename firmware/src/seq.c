@@ -78,12 +78,20 @@ static uint32_t trk_index(const track_t *t) { return (uint32_t)(t - trk); }
 static int32_t midi_base(void)
 {
     uint32_t r = (uint32_t)song.g[G_ROUTE];
+#if FELUCCA_UNLEASHED
+    return (r == ROUTE_SEL || r == ROUTE_MPE) ? -1 : r == ROUTE_TRACK ? -2 : r ? (int32_t)(r - 1u) * 4 : 0;
+#else
     return r == ROUTE_SEL ? -1 : r == ROUTE_TRACK ? -2 : r ? (int32_t)(r - 1u) * 4 : 0;
+#endif
 }
 /* MIDI channel 0..15 of track i (keys -> MIDI out): its channel in ROUT's block (SEL, CH1-4: 1..4); TRACK its own (OMNI,
  * OFF: as CH1-4) */
 static uint32_t trk_midi_ch(uint32_t i)
 {
+#if FELUCCA_UNLEASHED
+    if (ul_opq[i % NTRK].tx_ch)
+        return (uint32_t)((ul_opq[i % NTRK].tx_ch - 1u) & 15u);
+#endif
     int32_t b = midi_base();
     if (b == -2)
         return mch_get(i) < 16u ? mch_get(i) : i % NTRK;
@@ -1390,10 +1398,22 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
         uint32_t x = s->note[i];
         if (qseq) {
             x = (uint32_t)clamp(scale_snap(t, (int32_t)x + qtrn), 0, 127);
+            if (!miss && !(skip & SEQ_REP) && ul_opq[ti].cv_prob && ul_opq[ti].cv_range && (rng() % 100u) < ul_opq[ti].cv_prob) {
+                int32_t rg = (int32_t)ul_opq[ti].cv_range;
+                int32_t off = (int32_t)(rng() % (uint32_t)(2 * rg + 1)) - rg;
+                if (off)
+                    x = (uint32_t)clamp(scale_snap(t, (int32_t)x + off), 0, 127);
+            }
             x = sk_fol_apply(t, x);
             for (j = 0; j < m && nn[j] != x; j++) ;
             if (j < m) { tn |= ((ties >> i) & 1u) << j; continue; }
         } else {
+            if (!miss && !(skip & SEQ_REP) && ul_opq[ti].cv_prob && ul_opq[ti].cv_range && (rng() % 100u) < ul_opq[ti].cv_prob) {
+                int32_t rg = (int32_t)ul_opq[ti].cv_range;
+                int32_t off = (int32_t)(rng() % (uint32_t)(2 * rg + 1)) - rg;
+                if (off)
+                    x = (uint32_t)clamp(scale_snap(t, (int32_t)x + off), 0, 127);
+            }
             x = sk_fol_apply(t, x);
         }
         nn[m] = (uint8_t)x;

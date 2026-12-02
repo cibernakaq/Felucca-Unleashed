@@ -321,11 +321,11 @@ static __attribute__((noinline)) void mod_end(track_t *t)
 static __attribute__((noinline)) void mod_voice(track_t *t, voice_t *v, vmod_t *m, int32_t fine)
 {
     const modw_t *mw = &MOD(t);
-    int32_t pit = mw->pit, cut = mw->cut, shp = mw->shp, gain = mw->gain, env = m->envq15;
+    int32_t pit = mw->on ? mw->pit : 0, cut = mw->on ? mw->cut : 0, shp = mw->on ? mw->shp : 0, gain = mw->on ? mw->gain : 32767, env = m->envq15;
     uint32_t k;
     if (v == &t->v[t->m_vi])
         t->m_env = env;                                 /* ENV of the latest note, for per-block destinations */
-    for (k = 0; k < mw->nv; k++) {
+    for (k = 0; mw->on && k < mw->nv; k++) {
         uint32_t s = mw->vsrc[k];
         int32_t x = s == MS_ENV ? env : s == MS_VEL ? v->mvel * 258 : s == MS_KEY ? mod_key(v->note)
 #if FELUCCA_UNLEASHED
@@ -338,6 +338,7 @@ static __attribute__((noinline)) void mod_voice(track_t *t, voice_t *v, vmod_t *
 #if FELUCCA_UNLEASHED
     int32_t ts_g0 = gain;
     ts_cord_voice(t, v, &pit, &cut, &shp, &gain);
+    ul_smat_voice(t, v, &pit, &cut, &shp, &gain, env);
 #endif
     if (pit) {
         m->pitch16 = clamp(m->pitch16 + pit, 0, 2047);
@@ -348,7 +349,7 @@ static __attribute__((noinline)) void mod_voice(track_t *t, voice_t *v, vmod_t *
     m->cutoff = clamp(m->cutoff + cut, -150 * 256, 150 * 256);
     m->shape = clamp(m->shape + shp, -62 * 256, 190 * 256);
 #if FELUCCA_UNLEASHED
-    if (mw->amp || gain != ts_g0) {
+    if ((mw->on && mw->amp) || gain != ts_g0) {
 #else
     if (mw->amp) {
 #endif
@@ -404,6 +405,10 @@ static uint32_t mod_note(track_t *t, uint32_t note, uint32_t vel)
     int16_t r = mod_rand();
     if (mod_has(t, MD_VEL))
         vel = (uint32_t)clamp((int32_t)vel + mod_at_note(t, MD_VEL, note, vel, r), 1, 127);
+#if FELUCCA_UNLEASHED
+    if (ul_smat_has[(uint32_t)(t - trk) % NTRK] & 8u)
+        vel = (uint32_t)clamp((int32_t)vel + ul_smat_vel_off(t, note, vel, r), 1, 127);
+#endif
     t->m_vel = (uint8_t)vel;
     t->m_key = (uint8_t)note;
     t->m_rnd = r;

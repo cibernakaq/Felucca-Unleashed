@@ -52,8 +52,10 @@ static int32_t lfo2_sh_of(uint32_t ti)
 
 static int32_t lfo2_val_of(uint32_t ti)
 {
-    const lfo2_st_t *s = &lfo2_st[ti % NTRK];
-    return mulq15(s->val, s->fade);
+    uint32_t k = ti % NTRK;
+    const lfo2_st_t *s = &lfo2_st[k];
+    int32_t v = mulq15(s->val, s->fade);
+    return (ul_smat_has[k] & 4u) && ul_smat_ldep2[k] < 32767 ? mulq15(v, ul_smat_ldep2[k]) : v;
 }
 
 static int32_t lfo2_slew_of(uint32_t ti)

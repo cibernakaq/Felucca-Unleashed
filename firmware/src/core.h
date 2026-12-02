@@ -453,6 +453,9 @@ typedef struct {
 } song_t;
 #define ROUTE_SEL 1
 #define ROUTE_TRACK 5                /* G_ROUTE: TRACK, each track on its own channel (song.mch) */
+#if FELUCCA_UNLEASHED
+#define ROUTE_MPE 6                  /* G_ROUTE: MPE lower zone (monch1962/mvave-fm1-mpe) */
+#endif
 #define MCH_OMNI 16u
 #define MCH_OFF 17u
 #define MCH_N 18u                    /* channels 1..16, OMNI, OFF */
@@ -574,6 +577,7 @@ static int16_t panel_mknob[7];               /* CC16..19 -> KNOB 1..4 delta accu
 #include "unleashed/fumi_suite.c"
 #include "unleashed/skiff_state.h"
 #include "unleashed/tessera/ts_state.h"
+#include "unleashed/lote01/ul_smat_state.h"
 #endif
 
 /* SWING of a track's step clock: the track's own plus the global one, at most 100 (#31). The sequencer

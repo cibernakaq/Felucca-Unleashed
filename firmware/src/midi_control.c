@@ -41,6 +41,12 @@ static uint32_t midi_targets(uint32_t ch)
 
 static void midi_expression(track_t *t, const midi_channel_t *c)
 {
+#if FELUCCA_UNLEASHED
+    if (song.g[G_ROUTE] == ROUTE_MPE) {
+        midi_bend_target[trk_index(t)] = 0;
+        return;
+    }
+#endif
     int32_t range = ((int32_t)c->semis * 100 + c->cents) * 256 / 100;
     if (drum_track(t))
         return;
@@ -121,8 +127,11 @@ static void midi_release_mask(uint32_t ch, uint32_t note, uint32_t rmask)
             m->id = 0;
         }
         for (i = 0; i < n; i++)
-            if (!midi_local_held(&trk[ti], nn[i]))
+            if (!midi_local_held(&trk[ti], nn[i])) {
+                ul_mpe_rel_ch = (song.g[G_ROUTE] == ROUTE_MPE) ? (uint8_t)ch : (uint8_t)UL_MCH_NONE;
                 input_off(&trk[ti], nn[i]);
+                ul_mpe_rel_ch = UL_MCH_NONE;
+            }
     }
 }
 
@@ -172,8 +181,11 @@ static void midi_play(track_t *t, uint32_t ch, uint32_t note, uint32_t vel)
         nn[0] = (uint8_t)note;
     }
     for (i = 0; i < n; i++)
-        if (!midi_note_held(t, nn[i]) && !midi_local_held(t, nn[i]))
+        if (((song.g[G_ROUTE] == ROUTE_MPE) ? !(midi_notes[ch][nn[i]] & (1u << trk_index(t))) : !midi_note_held(t, nn[i])) && !midi_local_held(t, nn[i])) {
+            ul_mpe_cur_ch = (uint8_t)ch;
             input_on(t, nn[i], vel);
+            ul_mpe_cur_ch = UL_MCH_NONE;
+        }
     if (n > 1u || nn[0] != note) {
         mchord_t *m = &mchord[f];
         m->ch = (uint8_t)ch;
@@ -542,6 +554,17 @@ static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
     midi_channel_t *c = midi_channel(ch);
     uint32_t i, mask;
 #if FELUCCA_UNLEASHED
+    if (cc == 74u) {
+        uint32_t m74 = midi_targets(ch), ti74, vi74;
+        ul_mpe_ensure_defaults();
+        ul_mpe_ch_cc74[ch & 15u] = (uint8_t)(value & 127u);
+        for (ti74 = 0; ti74 < NTRK; ti74++) {
+            if (!((m74 >> ti74) & 1u)) continue;
+            for (vi74 = 0; vi74 < NVOICE; vi74++)
+                if (trk[ti74].v[vi74].active && (ul_v_mch[ti74][vi74] == UL_MCH_NONE || ul_v_mch[ti74][vi74] == ch))
+                    ul_v_cc74[ti74][vi74] = (uint8_t)(value & 127u);
+        }
+    }
     if ((cc - 16u < 4u || cc - 80u < 4u) && midi_knob_cc(cc, value))
         return;
     if (cc >= 56u && cc <= 60u) {
@@ -579,6 +602,12 @@ static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
         c->bend = 0;
         c->wheel = 0;
         c->rpn_msb = c->rpn_lsb = 127;
+#if FELUCCA_UNLEASHED
+        ul_mpe_ensure_defaults();
+        ul_mpe_ch_bend[ch & 15u] = 0;
+        ul_mpe_ch_at[ch & 15u] = 0u;
+        ul_mpe_ch_cc74[ch & 15u] = 64u;
+#endif
         midi_expression_channel(ch);
         midi_pedal_up(ch);
         break;
@@ -594,10 +623,23 @@ static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
         c->rpn_msb = c->rpn_lsb = 127;
         break;
     case 6: case 38:
-        if (!c->rpn_msb && !c->rpn_lsb) {           /* RPN 0: +/-0..24 semitones, 0..99 cents */
-            if (cc == 6u)
+        if (!c->rpn_msb && !c->rpn_lsb) {           /* RPN 0: +/-0..24 semitones (or 0..96 MPE), 0..99 cents */
+            if (cc == 6u) {
+#if FELUCCA_UNLEASHED
+                if (song.g[G_ROUTE] == ROUTE_MPE) {
+                    uint8_t sm = (uint8_t)(value > 96u ? 96u : value);
+                    ul_mpe_ensure_defaults();
+                    ul_mpe_ch_semi[ch & 15u] = sm;
+                    if (ch == 0u) {
+                        uint32_t k;
+                        ul_mpe_cfg.bend_semi = sm;
+                        for (k = 1u; k < 16u; k++) ul_mpe_ch_semi[k] = sm;
+                    }
+                    c->semis = (uint8_t)(sm > 24u ? 24u : sm);
+                } else
+#endif
                 c->semis = (uint8_t)(value > 24u ? 24u : value);
-            else
+            } else
                 c->cents = (uint8_t)(value > 99u ? 99u : value);
             midi_expression_channel(ch);
         }
@@ -659,12 +701,21 @@ static void __attribute__((noinline)) midi_event(uint32_t st, uint32_t ch, uint3
     if (st == 0x90u && d2)
         duell_duck_midi(ch, d1);
 #endif
+#if FELUCCA_UNLEASHED
+    if (song.g[G_ROUTE] != 1 && song.g[G_ROUTE] != ROUTE_MPE && !midi_in_block(ch))
+        return;
+#else
     if (song.g[G_ROUTE] != 1 && !midi_in_block(ch))
         return;
+#endif
     if (st == 0x90u || st == 0x80u)
         midi_note_event(ch, d1, st == 0x90u ? d2 : 0);
     else if (st == 0xE0u) {
         midi_channel(ch)->bend = (int16_t)((int32_t)(d1 | (d2 << 7)) - 8192);
+#if FELUCCA_UNLEASHED
+        ul_mpe_ensure_defaults();
+        ul_mpe_ch_bend[ch & 15u] = midi_channel(ch)->bend;
+#endif
         midi_expression_channel(ch);
     } else if (st == 0xB0u) {
 #if FELUCCA_UNLEASHED
@@ -676,9 +727,31 @@ static void __attribute__((noinline)) midi_event(uint32_t st, uint32_t ch, uint3
         mod_midi(midi_track(ch), st, d1, d2);
 #endif
         midi_control(ch, d1, d2);
+#if FELUCCA_UNLEASHED
+    } else if (st == 0xA0u) {                       /* Polyphonic Aftertouch -> per-voice ul_v_poly_at */
+        uint32_t ti, vi, m = midi_targets(ch);
+        for (ti = 0; ti < NTRK; ti++) {
+            if (!((m >> ti) & 1u)) continue;
+            for (vi = 0; vi < NVOICE; vi++)
+                if (trk[ti].v[vi].active && trk[ti].v[vi].note == d1 &&
+                    (ul_v_mch[ti][vi] == UL_MCH_NONE || ul_v_mch[ti][vi] == ch))
+                    ul_v_poly_at[ti][vi] = (uint8_t)(d2 & 127u);
+        }
+#endif
     } else if (st == 0xD0u) {
 #if FELUCCA_UNLEASHED
         uint32_t i, m = midi_targets(ch);
+        ul_mpe_ensure_defaults();
+        ul_mpe_ch_at[ch & 15u] = (uint8_t)(d1 & 127u);
+        if (song.g[G_ROUTE] == ROUTE_MPE) {
+            uint32_t vi;
+            for (i = 0; i < NTRK; i++) {
+                if (!((m >> i) & 1u)) continue;
+                for (vi = 0; vi < NVOICE; vi++)
+                    if (trk[i].v[vi].active && ul_v_mch[i][vi] == ch)
+                        ul_v_poly_at[i][vi] = (uint8_t)(d1 & 127u);
+            }
+        }
         for (i = 0; i < NPART; i++)
             if (m & (1u << i))
                 mod_midi(&trk[i], st, d1, d2);

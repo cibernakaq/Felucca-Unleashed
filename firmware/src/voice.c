@@ -327,7 +327,11 @@ static voice_t *voice_alloc(track_t *t, uint32_t note)
     }
 #endif
     for (i = 0; i < np; i++) {
-        if (t->v[i].active && t->v[i].note == note)
+        if (t->v[i].active && t->v[i].note == note
+#if FELUCCA_UNLEASHED
+            && (ul_mpe_cur_ch == UL_MCH_NONE || ul_v_mch[(uint32_t)(t - trk) % NTRK][i] == ul_mpe_cur_ch)
+#endif
+           )
             return voice_reuse(t, &t->v[i]);
         nfree += !t->v[i].active;
     }
@@ -420,6 +424,10 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
 #if FELUCCA_UNLEASHED
     {
         uint32_t ti = (uint32_t)(t - trk) % NTRK, vi = (uint32_t)(v - t->v);
+        ul_mpe_ensure_defaults();
+        ul_v_mch[ti][vi] = ul_mpe_cur_ch;
+        ul_v_poly_at[ti][vi] = 0u;
+        ul_v_cc74[ti][vi] = ul_mpe_cur_ch < 16u ? ul_mpe_ch_cc74[ul_mpe_cur_ch] : 64u;
         sk_v_stage2[ti][vi] = 1u;
         if (!sounding) sk_v_env2[ti][vi] = 0;
     }
@@ -615,7 +623,11 @@ static void trk_note_off(track_t *t, uint32_t note)
         }
     }
     for (i = 0; i < NVOICE; i++)                        /* a fallback above already has its new pitch */
-        if (t->v[i].note == note && t->v[i].gate) {
+        if (t->v[i].note == note && t->v[i].gate
+#if FELUCCA_UNLEASHED
+            && (ul_mpe_rel_ch == UL_MCH_NONE || ul_v_mch[(uint32_t)(t - trk) % NTRK][i] == ul_mpe_rel_ch)
+#endif
+           ) {
             t->v[i].gate = 0;
             t->v[i].stage = 3;
 #if FELUCCA_UNLEASHED
@@ -881,6 +893,10 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
         out[i] = 0;
     if (MOD(t).on && MOD(t).ldep < 32767)                     /* the matrix's DEPTH (mod.c) */
         lfo = mulq15(lfo, MOD(t).ldep);
+#if FELUCCA_UNLEASHED
+    if ((ul_smat_has[ti % NTRK] & 4u) && ul_smat_ldep1[ti % NTRK] < 32767)
+        lfo = mulq15(lfo, ul_smat_ldep1[ti % NTRK]);
+#endif
     if (T_SPREAD(t))
         SPREAD_CLEAR(t);
     if (fade)                                           /* engine switch: the old engine, its own values */
@@ -984,6 +1000,15 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
                 dfine += ffine;
             }
         }
+        if (song.g[G_ROUTE] == ROUTE_MPE) {
+            int32_t mq8 = ul_mpe_voice_bend_q8(ti % NTRK, i);
+            if (mq8 != 0) {
+                int32_t m16 = mq8 >= 0 ? mq8 / 16 : -((-mq8 + 15) / 16);
+                int32_t mfine = (mq8 - m16 * 16) * 2367 / 2560;
+                pitch += m16;
+                dfine += mfine;
+            }
+        }
 #endif
         m.pitch16 = clamp(pitch, 0, 2047);
         m.inc = pitch_inc(m.pitch16);
@@ -991,10 +1016,18 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
         if (m.fine)                                      /* residual below 1/16 semitone */
             m.inc += (uint32_t)((int32_t)(m.inc >> 12) * m.fine);
         m.cutoff = ((lfo * p[P_LD_FLT]) >> 7) + ((m.envq15 * p[P_ED_FLT]) >> 7) + dcut;
+#if FELUCCA_UNLEASHED
+        if (song.g[G_ROUTE] == ROUTE_MPE && !ul_mpe_cfg.cc74_filt && ul_v_mch[ti % NTRK][i] < 16u)
+            m.cutoff += ((int32_t)ul_v_cc74[ti % NTRK][i] - 64) << 7;
+#endif
         if (v->vel > 110)                               /* accent opens the filter with the env */
             m.cutoff += (m.envq15 * 24) >> 7;
         m.shape = (64 << 8) + ((lfo * p[P_LD_SHP]) >> 7) + ((m.envq15 * p[P_ED_SHP]) >> 7);
+#if FELUCCA_UNLEASHED
+        if (MOD(t).on || (ul_smat_has[ti % NTRK] & 2u)) /* modulation matrix + 24-slot Super-Matrix */
+#else
         if (MOD(t).on)                                  /* the modulation matrix (mod.c) */
+#endif
             mod_voice(t, v, &m, m.fine);
 #if FELUCCA_UNLEASHED
         {

@@ -1,0 +1,344 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 Felucca Unleashed Contributors
+ * Lote 01 (v0.18): Unified 24-Slot Per-Track Super-Matrix, Shaping Curves,
+ * M1..M24 VCA/Add Self-Modulation, and Per-Voice MPE Bend/Poly-AT/CC74 Slide. */
+#ifndef UNLEASHED_UL_SMAT_C
+#define UNLEASHED_UL_SMAT_C
+
+static int32_t ul_smat_eff_amt[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool")));
+
+static int sm_src_is_voice(uint32_t s)
+{
+    return s == SM_SRC_ENV || s == SM_SRC_VEL || s == SM_SRC_KEY || s == SM_SRC_RAND ||
+           s == SM_SRC_CYC || s == SM_SRC_ENV2 || s == SM_SRC_POLY_AT || s == SM_SRC_SLIDE;
+}
+
+static int sm_src_is_bipolar(uint32_t s)
+{
+    return s == SM_SRC_LFO || s == SM_SRC_KEY || s == SM_SRC_RAND || s == SM_SRC_SH || s == SM_SRC_SLEW ||
+           s == SM_SRC_LFO2 || s == SM_SRC_SH2 || s == SM_SRC_SLEW2 || s == SM_SRC_CYC ||
+           s == SM_SRC_NOTE || s == SM_SRC_DRIFT || (s >= SM_SRC_TIDE1 && s <= SM_SRC_SWARM8) ||
+           s == SM_SRC_ENERGY || s == SM_SRC_BUSA || s == SM_SRC_BUSB ||
+           (s >= SM_SRC_MAC1 && s <= SM_SRC_MAC5);
+}
+
+static int32_t sm_shape_val(int32_t raw, uint8_t curve, uint8_t pol, int is_bip)
+{
+    int32_t x = raw;
+    if (pol == SM_POL_UNI && is_bip)
+        x = (x + 32768) >> 1;
+    else if (pol == SM_POL_ABS)
+        x = x < 0 ? -x : x;
+    else if (pol == SM_POL_GATE)
+        return (x > 4096) ? 32767 : 0;
+
+    x = clamp(x, -32767, 32767);
+    if (curve == SM_CRV_LIN) return x;
+
+    int32_t sgn = x < 0 ? -1 : 1;
+    int32_t ax = x < 0 ? -x : x;
+    if (curve == SM_CRV_EXP)
+        return sgn * ((ax * ax) / 32767);
+    if (curve == SM_CRV_LOG)
+        return sgn * (2 * ax - (ax * ax) / 32767);
+    if (curve == SM_CRV_SCURVE) {
+        int32_t s = (int32_t)(((uint32_t)((ax * ax) >> 15) * (uint32_t)(98301 - 2 * ax)) >> 15);
+        return sgn * clamp(s, 0, 32767);
+    }
+    /* SM_CRV_STEP: 8 discrete steps */
+    return (x / 4096) * 4096;
+}
+
+static int32_t sm_read_block_src(const track_t *t, uint32_t ti, uint32_t s)
+{
+    int32_t lfo = mulq15(t->lfo_val, t->lfo_fade);
+    int32_t lfo_bi = t->p[P_LPOL] ? (t->lfo_val * 2 - 32768) : t->lfo_val;
+    if (lfo_bi > 32767) lfo_bi = 32767;
+    switch (s) {
+    case SM_SRC_LFO:     return mulq15(lfo_bi, t->lfo_fade);
+    case SM_SRC_ENV:     return clamp(t->m_env, 0, 32767);
+    case SM_SRC_VEL:     return (int32_t)t->m_vel * 258;
+    case SM_SRC_KEY:     return mod_key(t->m_key);
+    case SM_SRC_RAND:    return t->m_rnd;
+    case SM_SRC_MODW:    return t->mw * 258;
+    case SM_SRC_AT:      return t->at * 258;
+    case SM_SRC_EXPR:    return (127 - t->ex_off) * 258;
+    case SM_SRC_SH:      return mod_sh(t);
+    case SM_SRC_SLEW:    return t->lfo_prev + (((mod_sh(t) - t->lfo_prev) * (int32_t)(t->lfo_ph >> 17)) >> 15);
+    case SM_SRC_LFO2:    return lfo2_val_of(ti);
+    case SM_SRC_SH2:     return lfo2_sh_of(ti);
+    case SM_SRC_SLEW2:   return lfo2_slew_of(ti);
+    case SM_SRC_CYC:     return t->v[t->m_vi].active ? duell_cycle_value((track_t *)t, (voice_t *)&t->v[t->m_vi]) : 0;
+    case SM_SRC_ENV2:    return sk_m_env2[ti];
+    case SM_SRC_POLY_AT: return (int32_t)ul_v_poly_at[ti][t->m_vi % NVOICE] * 258;
+    case SM_SRC_SLIDE:   return clamp(((int32_t)ul_v_cc74[ti][t->m_vi % NVOICE] - 64) * 512, -32767, 32767);
+    case SM_SRC_DRIFT:   return ts_rt.drift_a[ti];
+    case SM_SRC_TIDE1:   return ts_organic_out(ti, 0u);
+    case SM_SRC_TIDE2:   return ts_organic_out(ti, 1u);
+    case SM_SRC_TIDE3:   return ts_organic_out(ti, 2u);
+    case SM_SRC_EOC:     return ts_rt.eoc_cnt[ti] ? 32767 : 0;
+    case SM_SRC_ENERGY:  return ts_rt.energy_q15;
+    case SM_SRC_BUSA:    return ts_rt.bus_val[0];
+    case SM_SRC_BUSB:    return ts_rt.bus_val[1];
+    case SM_SRC_GATE:    return (ts_run[ti].gate_on || t->seq_n || t->arp_note) ? 32767 : 0;
+    case SM_SRC_NOTE:    return ts_run[ti].last_note ? mod_key(ts_run[ti].last_note) : 0;
+    case SM_SRC_CV:      return (int32_t)ts_run[ti].cv_q7 * 258;
+    default:
+        if (s >= SM_SRC_SWARM1 && s <= SM_SRC_SWARM8)
+            return ts_organic_out(ti, 3u + (s - SM_SRC_SWARM1));
+        if (s >= SM_SRC_MAC1 && s <= SM_SRC_MAC5)
+            return clamp((int32_t)ul_mac_v[ti][s - SM_SRC_MAC1] * 327, -32767, 32767);
+        (void)lfo;
+        return 0;
+    }
+}
+
+static void ul_smat_refresh_flags(uint32_t ti)
+{
+    uint32_t i;
+    uint8_t f = 0u;
+    ti %= NTRK;
+    for (i = 0; i < UL_SMAT_SLOTS; i++) {
+        const ul_smod_slot_t *sl = &ul_smat[ti][i];
+        if (!sl->src || !sl->dst || (!sl->amt && !sl->scale_vca)) continue;
+        f |= 1u;
+        if (sl->dst >= SM_DST_PITCH && sl->dst <= SM_DST_AMP) f |= 2u;
+        else if (sl->dst == SM_DST_VEL) f |= 8u;
+        else f |= 4u;
+    }
+    ul_smat_has[ti] = f;
+}
+
+static int32_t sm_gain_q15(uint8_t pol, int32_t raw_q15, int32_t amt_100)
+{
+    int32_t u = (pol == SM_POL_BI) ? ((raw_q15 + 32768) >> 1) : clamp(raw_q15, 0, 32767);
+    int32_t a64 = (amt_100 * 64) / 100;
+    return clamp(32767 - (a64 > 0 ? (((32767 - u) * a64) >> 6) : ((u * -a64) >> 6)), 0, 32767);
+}
+
+/* Backup buffers in .pool for safe per-block restoration (CPU2-safe by track index) */
+static int16_t       sm_bak_p[NTRK][24] __attribute__((section(".pool")));
+static uint8_t       sm_bak_id[NTRK][24] __attribute__((section(".pool")));
+static uint8_t       sm_bak_n[NTRK];
+static ul_duell_trk_t sm_duell_bak[NTRK] __attribute__((section(".pool")));
+static ul_ins2_cfg_t sm_ins2_bak[NTRK] __attribute__((section(".pool")));
+static uint8_t       sm_l2rate_bak[NTRK] __attribute__((section(".pool")));
+static uint8_t       sm_extra_bak[NTRK];
+
+static uint32_t sm_dst_to_pid(uint32_t d)
+{
+    switch (d) {
+    case SM_DST_PAN:      return P_PAN;
+    case SM_DST_LEVEL:    return P_LEVEL;
+    case SM_DST_DIST:     return P_DIST;
+    case SM_DST_CHO:      return P_CHOR;
+    case SM_DST_DLY:      return P_DLY;
+    case SM_DST_REV:      return P_REV;
+    case SM_DST_LFO1_RTE: return P_LRATE;
+    case SM_DST_LFO1_VIB: return P_LD_PIT;
+    case SM_DST_ATK:      return P_ATK;
+    case SM_DST_DEC:      return P_DEC;
+    case SM_DST_SUS:      return P_SUS;
+    case SM_DST_REL:      return P_REL;
+    case SM_DST_INS1_A:   return P_IA;
+    case SM_DST_INS1_B:   return P_IB;
+    case SM_DST_INS1_C:   return P_IC;
+    case SM_DST_INS1_MIX: return P_IMIX;
+    default:
+        if (d >= SM_DST_E1 && d <= SM_DST_E8) return P_E0 + (d - SM_DST_E1);
+        return 0xFFu;
+    }
+}
+
+static void ul_smat_block_begin(track_t *t, uint32_t ti)
+{
+    uint32_t i, j;
+    static int32_t raw_blk[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool")));
+    static int32_t vca_q12[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool")));
+    ti %= NTRK;
+    sm_bak_n[ti] = 0u;
+    sm_extra_bak[ti] = 0u;
+    ul_smat_ldep1[ti] = 32767;
+    ul_smat_ldep2[ti] = 32767;
+    if (!(ul_smat_has[ti] & 1u)) return;
+
+    for (i = 0; i < UL_SMAT_SLOTS; i++) {
+        const ul_smod_slot_t *sl = &ul_smat[ti][i];
+        ul_smat_eff_amt[ti][i] = sl->amt;
+        vca_q12[ti][i] = 4096;
+        if (!sl->src || !sl->dst) {
+            raw_blk[ti][i] = 0;
+            ul_smat_out[ti][i] = 0;
+            continue;
+        }
+        int32_t rv = sm_read_block_src(t, ti, sl->src);
+        raw_blk[ti][i] = sm_shape_val(rv, sl->curve, sl->pol, sm_src_is_bipolar(sl->src));
+    }
+
+    /* Self-Modulation pass: M1..M24 AMT modifiers (additive or VCA) */
+    for (i = 0; i < UL_SMAT_SLOTS; i++) {
+        const ul_smod_slot_t *sl = &ul_smat[ti][i];
+        if (!sl->src || sl->dst < SM_DST_M1_AMT || sl->dst > SM_DST_M24_AMT) continue;
+        uint32_t tgt = sl->dst - SM_DST_M1_AMT;
+        int32_t mv = (raw_blk[ti][i] * sl->amt) / 32767;
+        if (sl->scale_vca) {
+            int32_t sc = 4096 + (mv * 4096) / 100;
+            vca_q12[ti][tgt] = (vca_q12[ti][tgt] * (sc < 0 ? 0 : sc)) >> 12;
+        } else {
+            ul_smat_eff_amt[ti][tgt] = clamp(ul_smat_eff_amt[ti][tgt] + mv, -100, 100);
+        }
+    }
+    for (i = 0; i < UL_SMAT_SLOTS; i++) {
+        ul_smat_eff_amt[ti][i] = clamp((ul_smat_eff_amt[ti][i] * vca_q12[ti][i]) >> 12, -100, 100);
+        ul_smat_out[ti][i] = (int16_t)clamp((raw_blk[ti][i] * ul_smat_eff_amt[ti][i]) / 100, -32767, 32767);
+    }
+
+    /* Apply block destinations */
+    for (i = 0; i < UL_SMAT_SLOTS; i++) {
+        const ul_smod_slot_t *sl = &ul_smat[ti][i];
+        int32_t a = ul_smat_eff_amt[ti][i], sx = raw_blk[ti][i], o = ul_smat_out[ti][i];
+        uint32_t pid;
+        if (!sl->src || !sl->dst || (!a && !sl->scale_vca)) continue;
+        if (sl->dst >= SM_DST_PITCH && sl->dst <= SM_DST_AMP) continue;
+        if (sl->dst >= SM_DST_M1_AMT && sl->dst <= SM_DST_M24_AMT) continue;
+        if (sl->dst == SM_DST_VEL) continue;
+
+        if (sl->dst == SM_DST_LFO1_DEP) {
+            ul_smat_ldep1[ti] = mulq15(ul_smat_ldep1[ti], sm_gain_q15(sl->pol, sx, a));
+            continue;
+        }
+        if (sl->dst == SM_DST_LFO2_DEP) {
+            ul_smat_ldep2[ti] = mulq15(ul_smat_ldep2[ti], sm_gain_q15(sl->pol, sx, a));
+            continue;
+        }
+        if (sl->dst == SM_DST_CUT2) {
+            ul_f2_mod_cut[ti] = (int16_t)clamp((int32_t)ul_f2_mod_cut[ti] + (o >> 1), -127 << 8, 127 << 8);
+            continue;
+        }
+        if (sl->dst == SM_DST_RES2) {
+            ul_f2_mod_res[ti] = (int16_t)clamp((int32_t)ul_f2_mod_res[ti] + ((o * 127) >> 15), -127, 127);
+            continue;
+        }
+        if (sl->dst == SM_DST_MRPH) {
+            ul_mac_block_mrph[ti] = (int8_t)clamp((int32_t)ul_mac_block_mrph[ti] + ((o * 100) >> 15), -100, 100);
+            continue;
+        }
+        if (sl->dst == SM_DST_BLEND2 || (sl->dst >= SM_DST_SUB_LVL && sl->dst <= SM_DST_CYC_FALL)) {
+            if (!(sm_extra_bak[ti] & 1u)) { sm_duell_bak[ti] = ul_ext.duell[ti]; sm_extra_bak[ti] |= 1u; }
+            if (sl->dst == SM_DST_BLEND2)   ul_ext.duell[ti].f2_blend     = (int8_t)clamp((int32_t)ul_ext.duell[ti].f2_blend + ((o * 127) >> 15), -64, 63);
+            if (sl->dst == SM_DST_SUB_LVL)  ul_ext.duell[ti].sub_lvl      = (uint8_t)clamp((int32_t)ul_ext.duell[ti].sub_lvl + ((o * 127) >> 15), 0, 127);
+            if (sl->dst == SM_DST_SUB_HARM) ul_ext.duell[ti].sub_harm     = (uint8_t)clamp((int32_t)ul_ext.duell[ti].sub_harm + ((o * 127) >> 15), 0, 127);
+            if (sl->dst == SM_DST_DRIFT)    ul_ext.duell[ti].drift        = (uint8_t)clamp((int32_t)ul_ext.duell[ti].drift + ((o * 100) >> 15), 0, 100);
+            if (sl->dst == SM_DST_CYC_RISE) ul_ext.duell[ti].cyc_rise_off = (int8_t)clamp((int32_t)ul_ext.duell[ti].cyc_rise_off + ((o * 64) >> 15), -64, 63);
+            if (sl->dst == SM_DST_CYC_FALL) ul_ext.duell[ti].cyc_fall_off = (int8_t)clamp((int32_t)ul_ext.duell[ti].cyc_fall_off + ((o * 64) >> 15), -64, 63);
+            continue;
+        }
+        if (sl->dst >= SM_DST_INS2_A && sl->dst <= SM_DST_INS2_MIX) {
+            if (!(sm_extra_bak[ti] & 2u)) { sm_ins2_bak[ti] = ul_ext.ins2[ti]; sm_extra_bak[ti] |= 2u; }
+            if (sl->dst == SM_DST_INS2_A)   ul_ext.ins2[ti].a   = (uint8_t)clamp((int32_t)ul_ext.ins2[ti].a + ((o * 127) >> 15), 0, 127);
+            if (sl->dst == SM_DST_INS2_B)   ul_ext.ins2[ti].b   = (uint8_t)clamp((int32_t)ul_ext.ins2[ti].b + ((o * 127) >> 15), 0, 127);
+            if (sl->dst == SM_DST_INS2_C)   ul_ext.ins2[ti].c   = (uint8_t)clamp((int32_t)ul_ext.ins2[ti].c + ((o * 127) >> 15), 0, 127);
+            if (sl->dst == SM_DST_INS2_MIX) ul_ext.ins2[ti].mix = (uint8_t)clamp((int32_t)ul_ext.ins2[ti].mix + ((o * 127) >> 15), 0, 127);
+            continue;
+        }
+        if (sl->dst == SM_DST_LFO2_RTE) {
+            if (!(sm_extra_bak[ti] & 4u)) { sm_l2rate_bak[ti] = lfo2_cfg[ti].p[L2_RATE]; sm_extra_bak[ti] |= 4u; }
+            lfo2_cfg[ti].p[L2_RATE] = (uint8_t)clamp((int32_t)lfo2_cfg[ti].p[L2_RATE] + ((o * 127) >> 15), 0, 127);
+            continue;
+        }
+
+        pid = sm_dst_to_pid(sl->dst);
+        if (pid < P_COUNT) {
+            const param_desc_t *pd = pid >= P_E0 ? &ENGINES[t->engine]->edit[pid - P_E0] : &TP[pid];
+            if (pd->max <= pd->min) continue;
+            for (j = 0; j < sm_bak_n[ti] && sm_bak_id[ti][j] != pid; j++) ;
+            if (j == sm_bak_n[ti] && j < 24u) {
+                sm_bak_id[ti][j] = (uint8_t)pid;
+                sm_bak_p[ti][j] = t->p[pid];
+                sm_bak_n[ti]++;
+            }
+            int32_t rng = pd->max - pd->min;
+            t->p[pid] = (int16_t)clamp((int32_t)t->p[pid] + ((o * rng) >> 15), pd->min, pd->max);
+        }
+    }
+}
+
+static void ul_smat_block_end(track_t *t, uint32_t ti)
+{
+    uint32_t j;
+    ti %= NTRK;
+    for (j = 0; j < sm_bak_n[ti]; j++)
+        t->p[sm_bak_id[ti][j]] = sm_bak_p[ti][j];
+    sm_bak_n[ti] = 0u;
+    if (sm_extra_bak[ti] & 1u) ul_ext.duell[ti] = sm_duell_bak[ti];
+    if (sm_extra_bak[ti] & 2u) ul_ext.ins2[ti]  = sm_ins2_bak[ti];
+    if (sm_extra_bak[ti] & 4u) lfo2_cfg[ti].p[L2_RATE] = sm_l2rate_bak[ti];
+    sm_extra_bak[ti] = 0u;
+}
+
+static void ul_smat_voice(const track_t *t, const voice_t *v, int32_t *pit, int32_t *cut, int32_t *shp, int32_t *gain, int32_t envq15)
+{
+    uint32_t ti = (uint32_t)(t - trk) % NTRK, vi = (uint32_t)(v - t->v) % NVOICE, i;
+    if (!(ul_smat_has[ti] & 2u)) return;
+    for (i = 0; i < UL_SMAT_SLOTS; i++) {
+        const ul_smod_slot_t *sl = &ul_smat[ti][i];
+        int32_t a = ul_smat_eff_amt[ti][i];
+        if (!sl->src || !sl->dst || !a) continue;
+        if (sl->dst < SM_DST_PITCH || sl->dst > SM_DST_AMP) continue;
+
+        int32_t rv, sx, o;
+        if (sm_src_is_voice(sl->src)) {
+            switch (sl->src) {
+            case SM_SRC_ENV:     rv = envq15; break;
+            case SM_SRC_VEL:     rv = (int32_t)v->mvel * 258; break;
+            case SM_SRC_KEY:     rv = mod_key(v->note); break;
+            case SM_SRC_CYC:     rv = duell_cycle_value((track_t *)t, (voice_t *)v); break;
+            case SM_SRC_ENV2:    rv = sk_v_env2[ti][vi] >> 9; break;
+            case SM_SRC_POLY_AT: rv = (int32_t)ul_v_poly_at[ti][vi] * 258; break;
+            case SM_SRC_SLIDE:   rv = clamp(((int32_t)ul_v_cc74[ti][vi] - 64) * 512, -32767, 32767); break;
+            default:             rv = v->mrnd; break;
+            }
+            sx = sm_shape_val(rv, sl->curve, sl->pol, sm_src_is_bipolar(sl->src));
+            o = (sx * a) / 100;
+        } else {
+            sx = sm_read_block_src(t, ti, sl->src);
+            sx = sm_shape_val(sx, sl->curve, sl->pol, sm_src_is_bipolar(sl->src));
+            o = ul_smat_out[ti][i];
+        }
+
+        if (sl->dst == SM_DST_PITCH)    *pit += (o * 192) >> 15;
+        else if (sl->dst == SM_DST_CUT) *cut += o >> 1;
+        else if (sl->dst == SM_DST_SHP) *shp += o >> 1;
+        else if (sl->dst == SM_DST_AMP) *gain = mulq15(*gain, sm_gain_q15(sl->pol, sx, a));
+    }
+}
+
+static int32_t ul_smat_vel_off(const track_t *t, uint32_t note, uint32_t vel, int32_t rnd)
+{
+    uint32_t ti = (uint32_t)(t - trk) % NTRK, i;
+    int32_t sum = 0;
+    if (!(ul_smat_has[ti] & 8u)) return 0;
+    for (i = 0; i < UL_SMAT_SLOTS; i++) {
+        const ul_smod_slot_t *sl = &ul_smat[ti][i];
+        if (!sl->src || sl->dst != SM_DST_VEL || !sl->amt) continue;
+        int32_t rv = (sl->src == SM_SRC_VEL) ? (int32_t)vel * 258
+                   : (sl->src == SM_SRC_KEY) ? mod_key(note)
+                   : (sl->src == SM_SRC_RAND) ? rnd
+                   : sm_read_block_src(t, ti, sl->src);
+        int32_t sx = sm_shape_val(rv, sl->curve, sl->pol, sm_src_is_bipolar(sl->src));
+        sum += (((sx * sl->amt) / 100) * 127) >> 15;
+    }
+    return sum;
+}
+
+static int32_t ul_mpe_voice_bend_q8(uint32_t ti, uint32_t vi)
+{
+    uint8_t ch = ul_v_mch[ti % NTRK][vi % NVOICE];
+    if (ch >= 16u) return 0;
+    uint32_t semis = ul_mpe_ch_semi[ch] ? ul_mpe_ch_semi[ch] : (ul_mpe_cfg.bend_semi ? ul_mpe_cfg.bend_semi : 48u);
+    int32_t b = ul_mpe_ch_bend[ch];
+    int32_t range = (int32_t)semis * 256;
+    return b * range / (b < 0 ? 8192 : 8191);
+}
+
+#endif /* UNLEASHED_UL_SMAT_C */

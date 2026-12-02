@@ -959,6 +959,85 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(49u); ed_b(ti); ed_b(ts_dx7_sel[ti]); ed_b(ts_dx7_used & 127u);
         return 1;
     }
+    if (op == 50u) { /* Lote 01 24-Slot Super-Matrix: [50, act(0=get,1=set,2=clr_trk), trk, slot, src, dst, amt_abs, amt_neg, crv, pol, vca] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        uint32_t si = (n >= 4u ? a[3] : 0u) % UL_SMAT_SLOTS;
+        ul_smod_slot_t *sl = &ul_smat[ti][si];
+        if (act == 1u && n >= 11u) {
+            int32_t ab = a[6] > 100u ? 100 : (int32_t)a[6];
+            sl->src = a[4] < SM_SRC_N ? a[4] : 0u;
+            sl->dst = a[5] < SM_DST_N ? a[5] : 0u;
+            sl->amt = (int8_t)(a[7] ? -ab : ab);
+            sl->curve = a[8] < SM_CRV_N ? a[8] : 0u;
+            sl->pol = a[9] < SM_POL_N ? a[9] : 0u;
+            sl->scale_vca = a[10] ? 1u : 0u;
+            ul_smat_refresh_flags(ti);
+            ui.force = 1;
+        } else if (act == 2u) {
+            memset(ul_smat[ti], 0, sizeof ul_smat[ti]);
+            ul_smat_refresh_flags(ti);
+            ui.force = 1;
+        }
+        int32_t av = sl->amt;
+        uint32_t aneg = av < 0 ? 1u : 0u, aabs = (uint32_t)(av < 0 ? -av : av);
+        uint32_t uo = (uint32_t)((int32_t)ul_smat_out[ti][si] + 32768);
+        ed_b(50u); ed_b(ti); ed_b(si); ed_b(sl->src); ed_b(sl->dst);
+        ed_b(aabs & 127u); ed_b(aneg); ed_b(sl->curve); ed_b(sl->pol); ed_b(sl->scale_vca);
+        ed_b(ul_smat_has[ti] & 127u);
+        ed_b(uo & 127u); ed_b((uo >> 7) & 127u); ed_b((uo >> 14) & 3u);
+        return 1;
+    }
+    if (op == 51u) { /* Lote 01 MPE + Poly-AT + CC74: [51, act(0=get,1=set_cfg,2=get_voice), trk, arg1, arg2, arg3, arg4] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_mpe_ensure_defaults();
+        if (act == 1u && n >= 7u) {
+            uint32_t k;
+            ul_mpe_cfg.base_ch = a[3] & 15u;
+            ul_mpe_cfg.bend_semi = a[4] > 96u ? 96u : (a[4] ? a[4] : 48u);
+            ul_mpe_cfg.mpe_trk = a[5] % NTRK;
+            ul_mpe_cfg.cc74_filt = a[6] ? 1u : 0u;
+            for (k = 0; k < 16u; k++) ul_mpe_ch_semi[k] = ul_mpe_cfg.bend_semi;
+            ui.force = 1;
+        }
+        if (act == 2u) {
+            uint32_t vi = (n >= 4u ? a[3] : 0u) % NVOICE;
+            int32_t bq8 = ul_mpe_voice_bend_q8(ti, vi);
+            uint32_t uq = (uint32_t)(bq8 + 32768);
+            ed_b(51u); ed_b(ti); ed_b(vi);
+            ed_b(trk[ti].v[vi].active ? 1u : 0u);
+            ed_b(trk[ti].v[vi].note & 127u);
+            ed_b(ul_v_mch[ti][vi] == UL_MCH_NONE ? 127u : (ul_v_mch[ti][vi] & 15u));
+            ed_b(ul_v_poly_at[ti][vi] & 127u);
+            ed_b(ul_v_cc74[ti][vi] & 127u);
+            ed_b(uq & 127u); ed_b((uq >> 7) & 127u); ed_b((uq >> 14) & 3u);
+            return 1;
+        }
+        ed_b(51u); ed_b(ti);
+        ed_b(ul_mpe_cfg.base_ch & 15u);
+        ed_b(ul_mpe_cfg.bend_semi & 127u);
+        ed_b(ul_mpe_cfg.mpe_trk % NTRK);
+        ed_b(ul_mpe_cfg.cc74_filt & 1u);
+        ed_b((uint32_t)song.g[G_ROUTE] & 127u);
+        return 1;
+    }
+    if (op == 52u) { /* Lote 01 OPQuencer Pitch Chance & TX Channel: [52, act(0=get,1=set), trk, tx_ch, cv_prob, cv_range] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        if (act == 1u && n >= 6u) {
+            ul_opq[ti].tx_ch = a[3] <= 16u ? a[3] : 16u;
+            ul_opq[ti].cv_prob = a[4] <= 100u ? a[4] : 100u;
+            ul_opq[ti].cv_range = a[5] <= 12u ? a[5] : 12u;
+            ui.force = 1;
+        }
+        ed_b(52u); ed_b(ti);
+        ed_b(ul_opq[ti].tx_ch);
+        ed_b(ul_opq[ti].cv_prob);
+        ed_b(ul_opq[ti].cv_range);
+        ed_b(trk_midi_ch(ti) & 127u);
+        return 1;
+    }
 
     ed_b(op);
     ed_b(1u);

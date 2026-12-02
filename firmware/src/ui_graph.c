@@ -2782,6 +2782,9 @@ static void draw_graph(void)
         case GR_TS_MAKE:
         case GR_TS_LAND:
         case GR_TS_SCL:
+        case GR_SMAT:
+        case GR_SMGRID:
+        case GR_OPQ:
             graph_duell(pg->graph, c);
             break;
 #endif

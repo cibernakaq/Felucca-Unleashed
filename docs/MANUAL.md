@@ -577,3 +577,27 @@ Ported from [Tessera `v3.7.x`](https://github.com/Rastapopolix/tessera) by Theo 
 
 ### 16.5 `ED_CRV` Ops `40..49`
 - `40..49`: Programmatic access for generators (`40`), freeze-to-steps (`41`), evolve/acc/tweak/logic (`42`), cords (`43`), TIDE/SWARM/BUS (`44`), long-form CHAIN/ENTRIES/ENERGY (`45`), PIECE (`46`), 15-style GENERATE/SWAP (`47`), 61 microtonal scales (`48`), and DX7 32-voice user VMEM bank (`49`).
+
+---
+
+## 17. Lote 01: 24-Slot Super-Matrix, Per-Voice MPE & `OPQuencer` (`v0.18`)
+
+Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architecture alongside community FM-1 custom firmwares [mvave-fm1-mpe](https://github.com/monch1962/mvave-fm1-mpe) and [OPQuencer](https://github.com/andrixb/OPQuencer), **v0.18 (Lote 01)** expands Felucca Unleashed's expressive modulation, polyphonic MPE/Poly-AT input, and generative pitch randomness without altering stock presets or `voice_t` ABI.
+
+### 17.1 Unified 24-Slot Per-Track Super-Matrix (`LFO > MOD 24` & `MOD ADV`)
+- **`24` Independent Slots per Track (`M1..M24`):** Stored in `.pool`-backed `ul_smat[NTRK][24]` alongside Felucca's stock 4-slot matrix and Tessera Cords.
+- **`30` Modulation Sources:** `OFF`, `LFO1`, `ENV1`, `VEL`, `KEY`, `RAND`, `MODW`, `AFTT`, `BEND`, `LFO2`, `CYC`, `ENV2`, `TID1..3`, `SWM1..8`, `MAC1..5`, per-voice **`POLY AT`**, per-voice **`CC74 SLIDE`**, and **`EXPR`**.
+- **Shaping Curves & Polarities (`MOD ADV`):** Every slot independently applies **`LIN`**, **`EXP`**, **`LOG`**, **`SCRV`** (smooth S-curve), or **`STEP`** (5-level staircase) shaping, plus **`BI`**, **`UNI`**, **`ABS`** (full-wave rectify), or **`GATE`** (>50% digital switch) polarity.
+- **Full Destination Reach + Self-Modulation (`M1..M24 AMT`):** Modulates voice pitch/cutoff/shape/amp, sends, ADSR (`ATK/DEC/SUS/REL`), LFO1/LFO2 rate/depth/vib, engine params **`E1..E8`**, **`INSERT 1` & `INSERT 2`** (`A/B/C/MIX`), **`TWIN FLT`** (`CUT2/RES2/BLND2`), **`SUB OSC`** (`SUBLV/SUBHM`), `DRIFT`, `CYC RISE/FALL`, `MORPH`, `VEL`, and **`M1..M24 AMT`** self-modulation in **`ADD`** or **`VCA`** multiplicative scaling mode.
+
+### 17.2 Per-Voice `MPE` (`ROUTE_MPE = 6`), Poly-AT (`0xA0`) & `CC74` Slide
+- **Enable MPE:** Set **`MENU > MIDI > MIDI IN`** to **`MPE`** (`ROUTE_MPE = 6`).
+- **Simultaneous Per-Voice Expression:** Active voices track their originating MIDI channel (`ul_v_mch`), enabling conflicting/opposing polyphonic pitch bends across identical notes (`C4` on Ch 2 bent `+12` st while `C4` on Ch 3 bends `-12` st simultaneously, default `±48` st or RPN 0 up to `±96` st), selective per-channel note-off, **`CC74`** timbre/brightness slide, **`0xA0`** Polyphonic Key Pressure, and MPE Member Channel Pressure (`0xD0`).
+
+### 17.3 `OPQuencer` Fixed MIDI TX & Pitch Chance (`SEQ > CHNCE+TX`)
+- **`TX CH` (`AUTO` or `1..16`):** Overrides external MIDI TX channel per track independently of `MENU > MIDI > MIDI IN`.
+- **`CV PRB` (`0..100%`) & `CV RNG` (`0..12` st):** Applies scale-quantized per-step pitch probability variation via the track's active scale and transpose settings.
+
+### 17.4 Persistence (`"SMAT"`) & `ED_CRV` Ops `50..52`
+- **Project v11 `"SMAT"` Tail Block:** Sparsely serializes `ul_smat[4][24]`, `ul_opq[4]`, and `ul_mpe_cfg` inside `FUN11` cleanly after `"TESS"`.
+- **`ED_CRV` Ops:** `50` (read/write/clear 24 Super-Matrix slots + read live `ul_smat_out`), `51` (configure MPE zone/semi & inspect live per-voice channel/Poly-AT/CC74/bend_q8), and `52` (read/write OPQuencer `tx_ch`, `cv_prob`, `cv_range` + live `trk_midi_ch`).

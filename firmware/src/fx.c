@@ -1142,6 +1142,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
  * the LFO tick and a cleared buffer only (after the DIST tail has run out) */
 #if FELUCCA_UNLEASHED
 #include "unleashed/tessera/ts_cords.c"
+#include "unleashed/lote01/ul_smat.c"
 #endif
 static void mix_part_(track_t *t, uint32_t n SM_DECL);
 static void mix_part(track_t *t, uint32_t n SM_DECL)
@@ -1182,6 +1183,7 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
     duell_macro_begin(t);
     sk_throw_begin(t);
     ts_cord_block_begin(t, (uint32_t)(t - trk) % NTRK);
+    ul_smat_block_begin(t, (uint32_t)(t - trk) % NTRK);
     {
         uint32_t ti = (uint32_t)(t - trk) % NPART;
         sk_dpan_on[ti] = 0u;
@@ -1223,6 +1225,7 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
         sk_throw_end(t);
         duell_macro_end(t);
         ts_cord_block_end(t, (uint32_t)(t - trk) % NTRK);
+        ul_smat_block_end(t, (uint32_t)(t - trk) % NTRK);
 #endif
         if (MOD(t).on)
             mod_end(t);
@@ -1355,6 +1358,7 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
     sk_throw_end(t);
     duell_macro_end(t);
     ts_cord_block_end(t, (uint32_t)(t - trk) % NTRK);
+    ul_smat_block_end(t, (uint32_t)(t - trk) % NTRK);
 #endif
     if (MOD(t).on)
         mod_end(t);                                     /* the stored values back */

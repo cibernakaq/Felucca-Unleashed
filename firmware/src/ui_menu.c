@@ -451,6 +451,8 @@ static void draw_menu(void)
                                        {{KC_ALGO, "TAB"}, {KC_PRESETS, "ROW"}, {KC_OCTUP, "OPEN"}},
                                        {{KC_ALGO, "TAB"}, {KC_PRESETS, "ROW"}, {KC_OCTUP, "CLEAR"}}};
     uint32_t pass, k, first, n, split, sig;
+    uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : 240u, sh = ul_lay.scr_h ? ul_lay.scr_h : 240u;
+    uint32_t ox = sw > 240u ? (sw - 240u) / 2u : 0u, oy = sh > 240u ? (sh - 240u) / 2u : 0u;
     int32_t pos0 = mt.pos;
     if (ui.menu == 1)
         mt_follow();
@@ -462,18 +464,21 @@ static void draw_menu(void)
           (uint32_t)(song.g[G_TUNE] + 64) * 8191u + (uint32_t)song.g[G_ROUTE] * 27449u +   /* (1.2: the project's rows) */
           (song.mch[0] | (uint32_t)song.mch[1] << 8 | (uint32_t)song.mch[2] << 16 | (uint32_t)song.mch[3] << 24) *
           2246822519u +                                   /* (1.5.5: T1..T4 CHANNEL) */
-          (ui.menu == 2 ? ui.menu_scroll * 48611u : 0u) + (ui.menu == 3 ? info_sig() * 2654435761u : 0u);
+          (ui.menu == 2 ? ui.menu_scroll * 48611u : 0u) + (ui.menu == 3 ? info_sig() * 2654435761u : 0u) +
+          sw * 65537u + sh * 257u;
     if (!ui.force && sig == ui.menu_sig) {
         if (ui.menu == 1 && mt.pos != pos0) {          /* only the tabs slid: their strip */
             cv_begin(240, MP_Y - H_HEAD, T_BG);
             cv_oy = -H_HEAD;
             menu_tabs();
             cv_oy = 0;
-            cv_blit(0, H_HEAD);
+            cv_blit(ox, H_HEAD + oy);
         }
         return;
     }
     ui.menu_sig = sig;
+    if (ui.force && (ox || oy))
+        lcd_fill(0, 0, sw, sh, T_BG);
     menu_head();
     if (ui.menu == 3) {                                /* INFO: its rows in the first band, the second clear */
         for (pass = 0; pass < 2u; pass++) {
@@ -483,7 +488,7 @@ static void draw_menu(void)
             if (!pass)
                 info_rows();
             cv_oy = 0;
-            cv_blit(0, top_y);
+            cv_blit(ox, top_y + oy);
         }
         return;
     }
@@ -500,11 +505,11 @@ static void draw_menu(void)
             cv_rrect(235, 2, 3, MENU_DOC_H - 4, 1, T_LINE, T_BG);           /* the scroll bar */
             cv_rrect(235, 2 + (max ? scroll * (MENU_DOC_H - 4 - thumb) / max : 0), 3, thumb, 1, T_MID, T_LINE);
             cv_oy = 0;
-            cv_blit(0, H_HEAD + pass * 124u);
+            cv_blit(ox, H_HEAD + pass * 124u + oy);
         }
         cv_begin(240, 240 - (H_HEAD + MENU_DOC_H), T_BG);
         cv_key_hint(8, 4, KC_PRESETS, "SCROLL", 1, T_BG);
-        cv_blit(0, H_HEAD + MENU_DOC_H);
+        cv_blit(ox, H_HEAD + MENU_DOC_H + oy);
         return;
     }
     first = mtab_first(menu_tab());
@@ -524,7 +529,7 @@ static void draw_menu(void)
         if (pass)
             cv_key_row(8, 232, MK_Y, KEYS[ui.menu_sel == MI_LCLEAR ? 2 : !menu_valued(ui.menu_sel)], 3, 7u, T_BG);
         cv_oy = 0;
-        cv_blit(0, (uint32_t)top_y);
+        cv_blit(ox, (uint32_t)top_y + oy);
     }
 }
 static void enc_drop(void)                             /* knob turns nobody takes */

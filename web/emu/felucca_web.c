@@ -127,30 +127,36 @@ static void fm1_irq_off(void) {}
 static void fm1_irq_on(void) {}
 
 /* ----------------------------------------------------------- the screen --- */
+#if FELUCCA_UNLEASHED
+static uint32_t web_fb_w = 240u, web_fb_h = 240u;
+static uint16_t web_fb[480u * 320u];     /* RGB565 BE framebuffer (up to 480x320 via fb1; default 240x240) */
+#else
+static const uint32_t web_fb_w = 240u, web_fb_h = 240u;
 static uint16_t web_fb[240 * 240];       /* RGB565 as the panel gets it (high byte first) */
+#endif
 static uint32_t web_draws;
 static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
 {
     uint32_t i, j;
     uint16_t sw = (uint16_t)((c >> 8) | (c << 8));
-    for (j = 0; j < h && y + j < 240u; j++)
-        for (i = 0; i < w && x + i < 240u; i++)
-            web_fb[(y + j) * 240u + x + i] = sw;
+    for (j = 0; j < h && y + j < web_fb_h; j++)
+        for (i = 0; i < w && x + i < web_fb_w; i++)
+            web_fb[(y + j) * web_fb_w + x + i] = sw;
     web_draws++;
 }
 static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *p)
 {
     uint32_t i, j;
-    for (j = 0; j < h && y + j < 240u; j++)
-        for (i = 0; i < w && x + i < 240u; i++)
-            web_fb[(y + j) * 240u + x + i] = p[j * w + i];
+    for (j = 0; j < h && y + j < web_fb_h; j++)
+        for (i = 0; i < w && x + i < web_fb_w; i++)
+            web_fb[(y + j) * web_fb_w + x + i] = p[j * w + i];
     web_draws++;
 }
 static void lcd_sync(void) {}
 static void lcd_power(uint32_t s)              /* MENU > SCREEN OFF (lcd.c): off, the page dark; on: redrawn before */
 {
     if (!s) {
-        memset(web_fb, 0, sizeof web_fb);
+        memset(web_fb, 0, (size_t)web_fb_w * web_fb_h * sizeof web_fb[0]);
         web_draws++;
     }
 }

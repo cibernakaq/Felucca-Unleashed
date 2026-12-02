@@ -1287,9 +1287,11 @@ static void draw_layer(void)
         sig += snd_id() * 31u + (uint32_t)preset_favorite() * 5u + (uint32_t)chain_busy() * 3u + up_gen * 101u +
                eqa_sig() * 2654435761u;
     if (ui.force || sig != ui.layer_sig) {
+        uint32_t gx = ul_lay.graph_x, gy = ul_lay.graph_y ? ul_lay.graph_y : Y_GRAPH;
+        uint32_t gh = ul_lay.graph_h ? ul_lay.graph_h : H_GRAPH;
         ui.layer_sig = sig;
-        cv_begin(240, H_GRAPH, T_BG);
-        cv_rrect(3, 0, 234, H_GRAPH, 5, T_SURF, T_BG);
+        cv_begin(240, gh, T_BG);
+        cv_rrect(3, 0, 234, (int32_t)gh, 5, T_SURF, T_BG);
         cv_bg = T_SURF;
         if (l == LAYER_FX)
             layer_fx();
@@ -1303,17 +1305,19 @@ static void draw_layer(void)
             layer_rec();
         else
             layer_edit();
-        cv_blit(0, Y_GRAPH);
+        cv_blit(gx, gy);
     }
     if (ui.force) {                                     /* the footer: what the keys, knobs and buttons do */
-        cv_begin(240, H_FOOT, T_BG);
+        uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : 240u, fy = ul_lay.foot_y ? ul_lay.foot_y : Y_FOOT;
+        int32_t ox = (int32_t)(sw - 240u) / 2;
+        cv_begin(sw, H_FOOT, T_BG);
         const khint_t *ft = l == LAYER_FX && fx_key_held() ? FX_KEY_FOOT : l == LAYER_FX && perf_latch_on ? FX_LATCH_FOOT :
                             l == LAYER_GLO && ui.lock == LAYER_GLO ? GLO_LOCK_FOOT : l == LAYER_SEQ && eu.on ? EU_FOOT :
                             LAYERS[l].foot;
         int h = help_on() && help_row(l == LAYER_SEQ && eu.on ? H_EUCLID : HELP_LAYER[l], 21);   /* 1.5, HELP ON: a
                                                          * second row, what this one does not say */
-        cv_key_row(8, 232, h ? 2 : 9, ft, ft[2].act ? 3u : 2u, 7u, T_BG);
-        cv_blit(0, Y_FOOT);
+        cv_key_row(8 + ox, (int32_t)sw - 8 - ox, h ? 2 : 9, ft, ft[2].act ? 3u : 2u, 7u, T_BG);
+        cv_blit(0, fy);
         ui.foot_sig = 0;
     }
 }

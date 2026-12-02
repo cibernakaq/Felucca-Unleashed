@@ -1,6 +1,6 @@
-# Felucca Unleashed — User Manual (`v0.36`)
+# Felucca Unleashed — User Manual (`v0.37`)
 
-> **Target Platform:** Felucca Unleashed (`v0.36`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak / MiniFreak 49**, **ASM Leviasynth**, and similar flagships using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones** (with `fs1` storage and optional host `ain1` audio-in support).
+> **Target Platform:** Felucca Unleashed (`v0.37`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak / MiniFreak 49**, **ASM Leviasynth**, and similar flagships using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones** (with `fs1` storage and optional host `ain1` audio-in support).
 
 > **Step-by-Step Tutorials (`docs/tutorials/`):**
 > 1. [Tutorial 01 — Getting Started, General Controls & Navigation](tutorials/01_getting_started_controls.md)
@@ -44,13 +44,14 @@
 28. [Batches S1–S6: Surge XT Integration Suite, Auto-Sync & Visual Overhaul (`v0.29–v0.34`)](#28-batches-s1s6-surge-xt-integration-suite-auto-sync--visual-overhaul-v029v034)
 29. [Lotes L1–L5: `SEQARP`, `#54 VOX SING`, `#55 HYPER8`, `VOICE PRO` & `LFO STEP` (`v0.35`)](#29-lotes-l1l5-seqarp-54-vox-sing-55-hyper8-voice-pro--lfo-step-v035)
 30. [Lote UI-1: Dual UI Density `VIEW: STD / DETAIL` & Runtime Geometry (`v0.36`)](#30-lote-ui-1-dual-ui-density-view-std--detail--runtime-geometry-v036)
+31. [Lote UI-2: Widescreen `fb1` Extension & `480×272` Dual-Zone UI (`v0.37`)](#31-lote-ui-2-widescreen-fb1-extension--480272-dual-zone-ui-v037)
 
 ---
 
 ## 1. Getting Started on Remote FM-1
 
-1. Download the latest `felucca_unleashed-0.36.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **Remote FM-1 (`v0.3.0+`)** and import `felucca_unleashed-0.36.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`).
+1. Download the latest `felucca_unleashed-0.37.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **Remote FM-1 (`v0.3.0+`)** and import `felucca_unleashed-0.37.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`).
 3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)**, **one-handed `SELECT` page navigation**, **`GLO + SELECT` global `BPM` adjustment**, and **family-color footer indicators**:
    - **`SELECT` & `GLO + SELECT` (`v0.25`):** Turning **`SELECT`** steps smoothly across pages inside the active button group without changing tempo; hold **`GLO` + turn `SELECT`** anywhere to adjust global **`BPM`** (`40..240`).
    - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `PARTS 2` → `HOME`**.
@@ -844,6 +845,19 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
     - **Automatic List/Overlay Exemption:** Entering browser/grid/timeline screens (`PRESETS`, `STEP` piano roll, `PROJECT`, `USER`, `SONG`, `AUTOMATION`, `FILES`, `PARTS`, `MORPH`) or quick layers temporarily expands the panel back to `122 px` automatically.
 - **SysEx & Future Widescreen/SBC Readiness (`ul_view.h` / `ul_view.c`):**
   - `MENU > DISPLAY > VIEW` is exposed over Web/MIDI SysEx (`ED_MENU` id `38`), while `ED_CRV` op `77` inspects/sets `ul_layout_t ul_lay` (`view_mode`, `rows_shown`, card/graph coordinates, `scr_w`, `scr_h`) for future rectangular host screens (`WIDE`) and native Linux SBC targets (e.g. Raspberry Pi 5).
+
+---
+
+## 31. Lote UI-2: Widescreen `fb1` Extension & `480×272` Dual-Zone UI (`v0.37`)
+
+- **Backward-Compatible `fb1` Host Extension (`rfm1_fb1.h`):**
+  - Manifest declares `"wants": ["ain1", "fb1"]` alongside optional Wasm exports `rfm1_fb()` (returns `rfm1_fb1_t*` descriptor with `magic = "RFB1"`, active `width`/`height`/`stride`, `px_addr`, `writes`) and `rfm1_fb_resize(w, h)` (supporting `240..480` × `240..320` RGB565 BE framebuffers).
+  - Classic `240×240` hosts ignore `fb1` and continue reading `fm1panel_t.lcd` with zero changes.
+- **Dual-Zone Widescreen Architecture (`UL_VIEW_WIDE` at `480×272`):**
+  - **Left Column (`x = 0..238`):** Simultaneous **`2 × 4` (`8` knobs)** at full `46 px` card height (`y = 28..74` Row 1 `K1..K4`, `y = 80..126` Row 2 **`[ARP]+K1..K4`**) plus the **Left Lower Aux Dock** (`y = 132..230`) displaying companion indicator and real-time `T1..T4` engine/level/peak bars.
+  - **Right Viewport (`x = 240..480`, `202 px` tall):** Dedicated visual panel (`y = 28..230`) expanding waveforms, filter Bode plots, envelopes, LFOs, piano roll, browser, and 3D visualizers alongside a bottom info strip.
+  - **Full-Width Header/Footer & Centered Dialogs:** Header (`0..24`) and Footer (`234..272`) span the full width cleanly; `MENU`, `ABOUT`, `INFO`, `CONFIRM`, splash, and `COUNT-IN` center cleanly inside the wider viewport.
+- **SysEx Control & Diagnostic Inspection (`ED_CRV 78`):** `[78, 0]` queries framebuffer dimensions, `[78, 1, w_lo, w_hi, h_lo, h_hi]` triggers `ul_fb_resize(w, h)`, and `[78, 2/3, ...]` reads pixel/rect verification telemetry.
 
 ---
 

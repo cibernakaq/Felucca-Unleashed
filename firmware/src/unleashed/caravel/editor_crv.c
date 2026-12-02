@@ -1795,6 +1795,77 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b((ul_lay.scr_w >> 7) & 127u);
         ed_b(ul_lay.scr_h & 127u);
         ed_b((ul_lay.scr_h >> 7) & 127u);
+        ed_b(ul_lay.graph_x & 127u);
+        ed_b((ul_lay.graph_x >> 7) & 127u);
+        ed_b(ul_lay.foot_y & 127u);
+        ed_b((ul_lay.foot_y >> 7) & 127u);
+        ed_b((ul_lay.graph_h >> 7) & 127u);
+        return 1;
+    }
+    if (op == 78u) { /* Lote UI-2 fb1 control & pixel inspect: [78, act, ...] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        if (act == 1u && n >= 6u) {
+            int32_t rw = (int32_t)((uint32_t)a[2] | ((uint32_t)a[3] << 7));
+            int32_t rh = (int32_t)((uint32_t)a[4] | ((uint32_t)a[5] << 7));
+            (void)ul_fb_resize(rw, rh);
+        }
+#ifdef RFM1_FB1_H
+        if (act == 2u && n >= 6u) {
+            uint32_t px = (uint32_t)a[2] | ((uint32_t)a[3] << 7);
+            uint32_t py = (uint32_t)a[4] | ((uint32_t)a[5] << 7);
+            uint16_t val = (px < web_fb_w && py < web_fb_h) ? web_fb[py * web_fb_w + px] : 0u;
+            ed_b(78u);
+            ed_b(val & 127u);
+            ed_b((val >> 7) & 127u);
+            ed_b((val >> 14) & 3u);
+            return 1;
+        }
+        if (act == 3u && n >= 10u) {
+            uint32_t rx = (uint32_t)a[2] | ((uint32_t)a[3] << 7);
+            uint32_t ry = (uint32_t)a[4] | ((uint32_t)a[5] << 7);
+            uint32_t rw = (uint32_t)a[6] | ((uint32_t)a[7] << 7);
+            uint32_t rh = (uint32_t)a[8] | ((uint32_t)a[9] << 7);
+            uint16_t bg_sw = (uint16_t)((T_BG >> 8) | (T_BG << 8));
+            uint32_t non_bg = 0u, trans = 0u, h = 2166136261u, j, i;
+            ui_draw();
+            for (j = 0; j < rh && ry + j < web_fb_h; j++) {
+                uint16_t prev = bg_sw;
+                for (i = 0; i < rw && rx + i < web_fb_w; i++) {
+                    uint16_t p = web_fb[(ry + j) * web_fb_w + rx + i];
+                    if (p != bg_sw) non_bg++;
+                    if (i && p != prev) trans++;
+                    prev = p;
+                    h = (h ^ p) * 16777619u;
+                }
+            }
+            ed_b(78u);
+            ed_b(non_bg & 127u);
+            ed_b((non_bg >> 7) & 127u);
+            ed_b((non_bg >> 14) & 127u);
+            ed_b(trans & 127u);
+            ed_b((trans >> 7) & 127u);
+            ed_b(h & 127u);
+            ed_b((h >> 7) & 127u);
+            return 1;
+        }
+        ed_b(78u);
+        ed_b(web_fb_w & 127u);
+        ed_b((web_fb_w >> 7) & 127u);
+        ed_b(web_fb_h & 127u);
+        ed_b((web_fb_h >> 7) & 127u);
+        ed_b(web_draws & 127u);
+        ed_b((web_draws >> 7) & 127u);
+        ed_b(ul_view_wide() ? 1u : 0u);
+#else
+        ed_b(78u);
+        ed_b(ul_lay.scr_w & 127u);
+        ed_b((ul_lay.scr_w >> 7) & 127u);
+        ed_b(ul_lay.scr_h & 127u);
+        ed_b((ul_lay.scr_h >> 7) & 127u);
+        ed_b(0u);
+        ed_b(0u);
+        ed_b(ul_view_wide() ? 1u : 0u);
+#endif
         return 1;
     }
 

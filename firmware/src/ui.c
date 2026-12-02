@@ -432,7 +432,7 @@ static uint32_t large_kind(void)
 {
     uint32_t g;
 #if FELUCCA_UNLEASHED
-    if (ul_view_dense_active())
+    if (ul_view_wide() || ul_view_dense_active())
         return LK_OFF;
 #endif
     if (!(ui_prefs & PREF_LARGE))

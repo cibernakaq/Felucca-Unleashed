@@ -9,6 +9,7 @@
  * bars rounded; a list's selected row is a THEME bar with INK text. */
 #define PANEL_X0 10                                  /* the graphs' inner area: x 10..230 */
 #define PANEL_W 220
+#define UIG_GX (ul_lay.graph_x)
 #define GOY 11                                       /* graphs drawn on a 100 px scale sit at y 11..111 */
 /* the height ADSR and LFO are drawn on: 100 px, or (MENU > LARGE's strip: draw_graph) the strip's ~ 56 */
 static int32_t graph_ht = 100;
@@ -2291,7 +2292,7 @@ static void draw_tracks(void)
             GFX_HOOK_ALIGN(42 - KNOB_SMALL_R, 0, 42 + KNOB_SMALL_R, 0, AL_H, "mixer value under its knob");
             cv_text_in(42 - KNOB_SMALL_R, KS_Y + 17, 2 * KNOB_SMALL_R, &AF_S, v, rc, T_SURF);
         }
-        cv_blit((uint32_t)CARD_X(c), Y_GRAPH);
+        cv_blit(UIG_GX + (uint32_t)CARD_X(c), Y_GRAPH);
     }
 }
 /* HOME > TRACKS (1.3, Discussions #112 / #134: MENU > DISPLAY > HOME TRACKS): the four tracks as rows in the panel, one
@@ -2429,23 +2430,23 @@ static void home_track_row(uint32_t c)
         for (i = 0; i < np; i++)
             cv_rect(TR_PX, TR_SB - 3 * (int32_t)(np - i) + 1, 3, 2, i == pg ? (sel ? T_INK : T_THEME) : cs);
     tr_meter(TR_MX, TR_MY, c, cs, sel ? T_INK : T_MID, bg);
-    cv_blit(3, (uint32_t)y);
+    cv_blit(UIG_GX + 3u, (uint32_t)y);
 }
 static void draw_home_tracks(void)
 {
-    uint32_t c;
+    uint32_t c, gy = graph_y();
     if (ui.force) {                                  /* the BG round the rows only, they cover the rest (#181) */
-        lcd_fill(0, Y_GRAPH, 3, H_GRAPH, T_BG);
-        lcd_fill(3 + TR_W, Y_GRAPH, 240 - 3 - TR_W, H_GRAPH, T_BG);
+        lcd_fill(UIG_GX, gy, 3, H_GRAPH, T_BG);
+        lcd_fill(UIG_GX + 3u + TR_W, gy, 240u - 3u - TR_W, H_GRAPH, T_BG);
         for (c = 0; c < NTRK; c++)
             ts.meter[c] = 0;
         for (c = 1; c < NTRK; c++) {                 /* the 2 rows between two rows; LINE: a rule on the first */
-            uint32_t y = (uint32_t)(Y_GRAPH + (int32_t)c * TR_PITCH - 2);
+            uint32_t y = (uint32_t)((int32_t)gy + (int32_t)c * TR_PITCH - 2);
             if (ux.style) {
-                lcd_fill(3, y, TR_W, 1, T_RULE);
-                GFX_HOOK_RULE(3, y, TR_W, 1);
+                lcd_fill(UIG_GX + 3u, y, TR_W, 1, T_RULE);
+                GFX_HOOK_RULE(UIG_GX + 3u, y, TR_W, 1);
             }
-            lcd_fill(3, ux.style ? y + 1u : y, TR_W, ux.style ? 1u : 2u, T_BG);
+            lcd_fill(UIG_GX + 3u, ux.style ? y + 1u : y, TR_W, ux.style ? 1u : 2u, T_BG);
         }
     }
     for (c = 0; c < NTRK; c++)
@@ -2849,6 +2850,9 @@ static void draw_graph(void)
     if (graph_h() < H_GRAPH && strip_kind() == SK_NONE) {
         cv_oy = 3;
         graph_ht = (int32_t)graph_h() - 6;
+    } else if (graph_h() > H_GRAPH && strip_kind() == SK_NONE) {
+        cv_oy = 6;
+        graph_ht = (int32_t)graph_h() - 36;
     }
 #endif
     cv_bg = T_SURF;                                  /* (text drawn with cv_text lands on it) */
@@ -2857,7 +2861,7 @@ static void draw_graph(void)
         g3_draw(g3_kind());
         graph_ht = 100;
         cv_oy = 0;
-        cv_blit(0, graph_y());
+        cv_blit(UIG_GX, graph_y());
         return;
     }
 #endif
@@ -3080,5 +3084,19 @@ static void draw_graph(void)
     }
     graph_ht = 100;
     cv_oy = 0;
-    cv_blit(0, graph_y());
+#if FELUCCA_UNLEASHED
+    if (graph_h() > H_GRAPH) {
+        int32_t gh = (int32_t)graph_h();
+        char btm[32];
+        const char *en = ENGINES[t->eng_req % NENGINES]->name;
+        const char *pt = ui.home ? "OSCILLOSCOPE" : pg->title;
+        cv_rect(8, gh - 24, 224, 1, T_RAISE);
+        str_cpy(btm, en, sizeof btm);
+        str_cpy(btm + str_len(btm), " / ", sizeof btm - str_len(btm));
+        str_cpy(btm + str_len(btm), pt, sizeof btm - str_len(btm));
+        cv_free_text(10, gh - 18, &AF_S, btm, T_THEME, T_SURF, 160);
+        cv_text_r(228, gh - 18, &AF_S, "WIDE VIEW", T_MID, T_SURF);
+    }
+#endif
+    cv_blit(UIG_GX, graph_y());
 }

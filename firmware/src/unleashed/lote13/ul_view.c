@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * Lote UI-1: Dual UI Density Mode (STD 1x4 / DETAIL 2x4) & Runtime Layout Geometry.
+ * Lote UI-1 / UI-2: Dual UI Density Mode (STD 1x4 / DETAIL 2x4) & Widescreen Runtime Geometry (`fb1`).
  */
 #ifndef UL_VIEW_C
 #define UL_VIEW_C
@@ -7,6 +7,11 @@
 static int ul_view_on(void)
 {
     return (ui_ul_prefs & UL_PREF_DETAIL) != 0u;
+}
+
+static int ul_view_wide(void)
+{
+    return ul_lay.host_w > 240u;
 }
 
 static int ul_graph_exempt(uint32_t g)
@@ -34,10 +39,8 @@ static uint32_t ul_companion_page(uint32_t pg_idx)
     return pg_idx;
 }
 
-static int ul_view_dense_active(void)
+static int ul_has_companion(void)
 {
-    if (!ul_view_on())
-        return 0;
     if (ui.menu || ui.confirm || ui.layer || ui.uboot)
         return 0;
     if (ui.home)
@@ -47,36 +50,93 @@ static int ul_view_dense_active(void)
     return ul_companion_page(ui.page) != ui.page;
 }
 
+static int ul_view_dense_active(void)
+{
+    if (ul_view_wide())
+        return ul_has_companion();
+    if (!ul_view_on())
+        return 0;
+    return ul_has_companion();
+}
+
 static void ul_lay_sync(void)
 {
-    int dense = ul_view_dense_active();
-    ul_lay.scr_w = 240u;
-    ul_lay.scr_h = 240u;
+    uint16_t old_w = ul_lay.scr_w, old_h = ul_lay.scr_h;
+    uint16_t old_cy = ul_lay.card_y, old_ch = ul_lay.card_h;
+    uint16_t old_c2h = ul_lay.card2_h, old_gx = ul_lay.graph_x, old_gh = ul_lay.graph_h;
+    uint8_t old_rows = ul_lay.rows_shown, old_comp = ul_lay.comp_page, old_vm = ul_lay.view_mode;
+
+    if (ul_lay.host_w < 240u) ul_lay.host_w = 240u;
+    if (ul_lay.host_h < 240u) ul_lay.host_h = 240u;
+
     ul_lay.head_h = H_HEAD;
-    ul_lay.foot_y = Y_FOOT;
     ul_lay.foot_h = H_FOOT;
     ul_lay.cols_per_row = 4u;
-    ul_lay.view_mode = ul_view_on() ? UL_VIEW_DETAIL : UL_VIEW_STD;
 
-    if (dense) {
-        ul_lay.card_y = 27u;
-        ul_lay.card_h = 40u;
-        ul_lay.card2_y = 69u;
-        ul_lay.card2_h = 37u;
-        ul_lay.graph_y = 109u;
-        ul_lay.graph_h = 90u;
-        ul_lay.rows_shown = 2u;
-        ul_lay.comp_page = ui.home ? 0xFFu : (uint8_t)ul_companion_page(ui.page);
-    } else {
-        uint32_t lk = large_kind();
+    if (ul_view_wide()) {
+        int comp = ul_has_companion();
+        ul_lay.scr_w = ul_lay.host_w;
+        ul_lay.scr_h = ul_lay.host_h;
+        ul_lay.foot_y = (uint16_t)(ul_lay.scr_h - H_FOOT);
+        ul_lay.view_mode = UL_VIEW_WIDE;
+        ul_lay.card_x = 0u;
         ul_lay.card_y = Y_LABEL;
-        ul_lay.card_h = (uint16_t)(lk == LK_TALL ? LG_CARD_H : CARD_H);
-        ul_lay.card2_y = 0u;
-        ul_lay.card2_h = 0u;
-        ul_lay.graph_y = (uint16_t)(lk == LK_TALL ? LG_Y_GRAPH : Y_GRAPH);
-        ul_lay.graph_h = (uint16_t)(lk == LK_TALL ? LG_H_GRAPH : H_GRAPH);
-        ul_lay.rows_shown = 1u;
-        ul_lay.comp_page = 0xFFu;
+        ul_lay.card_h = 46u;
+        if (comp) {
+            ul_lay.card2_x = 0u;
+            ul_lay.card2_y = 80u;
+            ul_lay.card2_h = 46u;
+            ul_lay.rows_shown = 2u;
+            ul_lay.comp_page = ui.home ? 0xFFu : (uint8_t)ul_companion_page(ui.page);
+        } else {
+            ul_lay.card2_x = 0u;
+            ul_lay.card2_y = 0u;
+            ul_lay.card2_h = 0u;
+            ul_lay.rows_shown = 1u;
+            ul_lay.comp_page = 0xFFu;
+        }
+        ul_lay.graph_x = 240u;
+        ul_lay.graph_w = (uint16_t)(ul_lay.scr_w - 240u);
+        ul_lay.graph_y = Y_LABEL;
+        ul_lay.graph_h = (uint16_t)(ul_lay.foot_y > Y_LABEL + 4u ? ul_lay.foot_y - Y_LABEL - 4u : H_GRAPH);
+    } else {
+        int dense = ul_view_on() && ul_has_companion();
+        ul_lay.scr_w = 240u;
+        ul_lay.scr_h = 240u;
+        ul_lay.foot_y = Y_FOOT;
+        ul_lay.view_mode = ul_view_on() ? UL_VIEW_DETAIL : UL_VIEW_STD;
+        ul_lay.card_x = 0u;
+        ul_lay.card2_x = 0u;
+        ul_lay.graph_x = 0u;
+        ul_lay.graph_w = 240u;
+        if (dense) {
+            ul_lay.card_y = 27u;
+            ul_lay.card_h = 40u;
+            ul_lay.card2_y = 69u;
+            ul_lay.card2_h = 37u;
+            ul_lay.graph_y = 109u;
+            ul_lay.graph_h = 90u;
+            ul_lay.rows_shown = 2u;
+            ul_lay.comp_page = ui.home ? 0xFFu : (uint8_t)ul_companion_page(ui.page);
+        } else {
+            uint32_t lk = large_kind();
+            ul_lay.card_y = Y_LABEL;
+            ul_lay.card_h = (uint16_t)(lk == LK_TALL ? LG_CARD_H : CARD_H);
+            ul_lay.card2_y = 0u;
+            ul_lay.card2_h = 0u;
+            ul_lay.graph_y = (uint16_t)(lk == LK_TALL ? LG_Y_GRAPH : Y_GRAPH);
+            ul_lay.graph_h = (uint16_t)(lk == LK_TALL ? LG_H_GRAPH : H_GRAPH);
+            ul_lay.rows_shown = 1u;
+            ul_lay.comp_page = 0xFFu;
+        }
+    }
+
+    if (old_w != ul_lay.scr_w || old_h != ul_lay.scr_h || old_vm != ul_lay.view_mode ||
+        old_rows != ul_lay.rows_shown || old_cy != ul_lay.card_y || old_ch != ul_lay.card_h ||
+        old_c2h != ul_lay.card2_h || old_gx != ul_lay.graph_x || old_gh != ul_lay.graph_h ||
+        old_comp != ul_lay.comp_page) {
+        memset(ui.col, 0, sizeof ui.col);
+        ui.force = 1;
     }
 }
 
@@ -94,8 +154,35 @@ static void ul_view_set(uint32_t on)
 
 static void ul_view_toggle(void)
 {
+    if (ul_view_wide()) {
+        ui_say("WIDE ", "2x4 ACTIVE");
+        return;
+    }
     ul_view_set(!ul_view_on());
     ui_say("VIEW ", ul_view_on() ? "DETAIL" : "STD");
+}
+
+static int32_t ul_fb_resize(int32_t w, int32_t h)
+{
+    if (w < 240 || w > 480 || h < 240 || h > 320)
+        return 0;
+#ifdef RFM1_FB1_H
+    web_fb_w = (uint32_t)w;
+    web_fb_h = (uint32_t)h;
+#endif
+    ul_lay.host_w = (uint16_t)w;
+    ul_lay.host_h = (uint16_t)h;
+    memset(ui.col, 0, sizeof ui.col);
+    ui.hot_t = 0;
+    ui.head_sig = ~0u;
+    ui.foot_sig = ~0u;
+    ui.graph_sig = ~0u;
+    ui.menu_sig = ~0u;
+    ui.layer_sig = ~0u;
+    ui.force = 1;
+    ul_lay_sync();
+    lcd_fill(0, 0, (uint32_t)w, (uint32_t)h, T_BG);
+    return 1;
 }
 
 #endif

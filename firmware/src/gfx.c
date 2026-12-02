@@ -67,7 +67,11 @@ typedef struct { uint16_t off; uint8_t w; const char *label; } kc_t;
 #define AL_CELLS 32u                               /* the next cells (cv_rrect), not ink: a row of keys, a fill */
 #define AL_N(n) ((uint32_t)(n) << 8)
 
-#define CV_MAX (240u * 124u)      /* the graph strip is 240 x 124 */
+#if FELUCCA_UNLEASHED && defined(FM1CORE_RFM1)
+#define CV_MAX (480u * 124u)     /* expanded off-screen strip for WIDE headers/footers & tall 240x202 panes */
+#else
+#define CV_MAX (240u * 124u)     /* the graph strip is 240 x 124 */
+#endif
 static uint16_t cv_px[CV_MAX] __attribute__((section(".pool")));
 static uint32_t cv_w, cv_h;
 static uint16_t cv_bg;           /* what cv_begin cleared the canvas to */

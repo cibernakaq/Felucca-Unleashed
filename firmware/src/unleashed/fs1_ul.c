@@ -42,8 +42,9 @@ enum {
     FS1_KIND_PRST = 6
 };
 
-#define FS1_MAX_FILES 64u
+#define FS1_MAX_FILES 256u
 #define FS1_MAX_BANK  200u
+#define FS1_MAX_LIB   1024u
 #define FS1_NAME_LEN  24u
 #define FS1_BUF_CAP   (2048u * 1024u)
 #define FS1_CHUNK_CAP (512u * 1024u)
@@ -156,17 +157,32 @@ static struct {
     uint8_t ready;          /* 1 after folder probed and /data subdirs checked */
     uint8_t available;      /* 1 if host has RemoteFM1 folder active */
     uint8_t kind;           /* selected browser category FS1_KIND_* */
-    uint8_t cursor[FS1_KIND_N];
-    uint8_t count[FS1_KIND_N];
+    uint16_t cursor[FS1_KIND_N];
+    uint16_t count[FS1_KIND_N];
     uint8_t scanned[FS1_KIND_N];
     char names[FS1_KIND_N][FS1_MAX_FILES][FS1_NAME_LEN];
     int32_t last_changed;
     uint32_t ui_ver;
-    uint8_t bank_open;
-    uint8_t bank_count;
-    uint8_t bank_cur;
+    uint8_t bank_open;      /* 0=files, 1=single ULB1 bank_recs, 2=unified lib_recs */
+    uint16_t bank_count;
+    uint16_t bank_cur;
     char bank_file[FS1_NAME_LEN];
     ul_ulp1_rec_t bank_recs[FS1_MAX_BANK];
+
+    /* Batch auto-sync & deduplicated library (v0.34) */
+    uint16_t lib_count;
+    uint16_t lib_dedup_skip;
+    uint16_t wt_dedup_skip;
+    uint16_t prst_files_n;
+    uint32_t prst_files_hash[FS1_MAX_FILES];
+    uint32_t lib_hashes[FS1_MAX_LIB];
+    ul_ulp1_rec_t lib_recs[FS1_MAX_LIB];
+    uint8_t sync_active;
+    uint8_t sync_phase;     /* 0=idle, 1=scan wtab, 2=load wtab, 3=scan prst, 4=load prst */
+    uint8_t sync_manual;
+    uint16_t sync_idx;
+    uint16_t sync_added_prst;
+    uint16_t sync_added_wt;
 
     int32_t req_id;
     uint8_t job;
@@ -260,6 +276,8 @@ static void fs1_queue_boot_op(uint8_t op, uint32_t kind, const char *name)
         fs1.pend_name[0] = 0;
 }
 
+static void fs1_sync_start(int manual);
+
 static int fs1_start_mkdir(uint32_t step)
 {
     if (step >= FS1_KIND_N) {
@@ -274,6 +292,8 @@ static int fs1_start_mkdir(uint32_t step)
             (void)fs1_start_read(pk, fs1.pend_name, fs1_on_read_done);
         else if (pop == 3u)
             (void)fs1_start_list(pk);
+        else
+            fs1_sync_start(0);
         return 0;
     }
     fs1.job = FS1_JOB_MKDIR;
@@ -408,6 +428,7 @@ static void fs1_parse_list_chunk(uint32_t kind, uint32_t entries)
 static void fs1_boot(void)
 {
     memset(&fs1, 0, sizeof fs1);
+    dwv_wt_names();
     fs1.last_changed = rfm1_fs_changed();
     (void)fs1_start_mkdir(0);
 }
@@ -434,6 +455,8 @@ static void fs1_on_auto_smp_done(int rc, uint32_t bytes)
     }
 }
 
+static void fs1_sync_tick(void);
+
 static void fs1_poll_tick(void)
 {
     int32_t chg = rfm1_fs_changed();
@@ -441,8 +464,11 @@ static void fs1_poll_tick(void)
     if (chg != fs1.last_changed) {
         fs1.last_changed = chg;
         fs1_invalidate_all();
+        fs1.prst_files_n = 0;
         if (!fs1.available && !fs1_busy())
             (void)fs1_start_mkdir(0);
+        else if (fs1.available)
+            fs1_sync_start(0);
     }
     if (!fs1_busy()) {
         if (fs1.ready && fs1.available) {
@@ -467,6 +493,8 @@ static void fs1_poll_tick(void)
                     }
                 }
             }
+            if (!fs1_busy() && fs1.sync_active)
+                fs1_sync_tick();
         }
         return;
     }
@@ -494,7 +522,7 @@ static void fs1_poll_tick(void)
             fs1.scanned[fs1.job_kind] = 1;
             fs1.job = FS1_JOB_NONE;
             if (fs1.cursor[fs1.job_kind] >= fs1.count[fs1.job_kind] && fs1.count[fs1.job_kind] > 0)
-                fs1.cursor[fs1.job_kind] = (uint8_t)(fs1.count[fs1.job_kind] - 1u);
+                fs1.cursor[fs1.job_kind] = (uint16_t)(fs1.count[fs1.job_kind] - 1u);
         } else {
             fs1_parse_list_chunk(fs1.job_kind, (uint32_t)r);
             fs1.list_off += (uint32_t)r;
@@ -866,18 +894,225 @@ static void fs1_bank_close(void)
 static int fs1_bank_load_idx(uint32_t idx)
 {
     char msg[24] = "SX: ";
+    const ul_ulp1_rec_t *rec;
     uint32_t i;
     if (!fs1.bank_open || idx >= fs1.bank_count)
         return 0;
-    if (!ul_ulp1_apply(TSEL, &fs1.bank_recs[idx]))
+    rec = (fs1.bank_open == 2u) ? &fs1.lib_recs[idx] : &fs1.bank_recs[idx];
+    if (!ul_ulp1_apply(TSEL, rec))
         return 0;
-    fs1.bank_cur = (uint8_t)(idx + 1u);
+    fs1.bank_cur = (uint16_t)(idx + 1u);
     fs1.ui_ver++;
-    for (i = 0; i < 12u && fs1.bank_recs[idx].name[i]; i++)
-        msg[4u + i] = fs1.bank_recs[idx].name[i];
+    for (i = 0; i < 12u && rec->name[i]; i++)
+        msg[4u + i] = rec->name[i];
     msg[4u + i] = 0;
     ui_message(msg);
     return 1;
+}
+
+static void fs1_ulp1_norm10(char *out, const char *s)
+{
+    uint32_t n = 0, i;
+    for (i = 0; i < 12u && s[i] && n < 10u; i++) {
+        char c = s[i];
+        if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+            out[n++] = c;
+    }
+    out[n] = 0;
+}
+
+static uint32_t fs1_ulp1_sig(const ul_ulp1_rec_t *r)
+{
+    char nm[12];
+    uint32_t h = 2166136261u, i;
+    fs1_ulp1_norm10(nm, r->name);
+    h = (h ^ r->engine) * 16777619u;
+    for (i = 0; nm[i]; i++)
+        h = (h ^ (uint8_t)nm[i]) * 16777619u;
+    for (i = 0; i < 8u; i++)
+        h = (h ^ (uint8_t)r->e[i] ^ (uint8_t)((uint16_t)r->e[i] >> 8)) * 16777619u;
+    h = (h ^ r->f2_type ^ r->fold_type ^ r->du_eng) * 16777619u;
+    return h ? h : 1u;
+}
+
+static int fs1_is_builtin_surge_dup(const ul_ulp1_rec_t *r)
+{
+    char na[12], nb[12];
+    uint32_t i;
+    const engine_t *en = ENGINES[ENGI_SURGE];
+    if (r->engine != ENGI_SURGE || !en || !en->presets)
+        return 0;
+    fs1_ulp1_norm10(na, r->name);
+    if (!na[0]) return 0;
+    for (i = 0; i < en->npresets; i++) {
+        fs1_ulp1_norm10(nb, en->presets[i].name);
+        if (strcmp(na, nb) == 0 && r->e[0] == en->presets[i].e[0])
+            return 1;
+    }
+    return 0;
+}
+
+/* Add one ULP1 preset into the unified RAM library with strict dedup (1=added, 0=dup, -1=full/bad). */
+static int fs1_lib_add_dedup(const ul_ulp1_rec_t *r)
+{
+    uint32_t sig, i;
+    if (!r || memcmp(r->magic, "ULP1", 4u) != 0 || r->engine >= NENGINES)
+        return -1;
+    if (fs1_is_builtin_surge_dup(r)) {
+        fs1.lib_dedup_skip++;
+        return 0;
+    }
+    sig = fs1_ulp1_sig(r);
+    for (i = 0; i < fs1.lib_count; i++) {
+        if (fs1.lib_hashes[i] == sig) {
+            fs1.lib_dedup_skip++;
+            return 0;
+        }
+    }
+    if (fs1.lib_count >= FS1_MAX_LIB)
+        return -1;
+    fs1.lib_hashes[fs1.lib_count] = sig;
+    fs1.lib_recs[fs1.lib_count] = *r;
+    fs1.lib_count++;
+    return 1;
+}
+
+static int fs1_prst_file_done(const char *fn)
+{
+    uint32_t fh = dwv_name_hash(fn), i;
+    if (!fh) return 1;
+    for (i = 0; i < fs1.prst_files_n; i++)
+        if (fs1.prst_files_hash[i] == fh)
+            return 1;
+    return 0;
+}
+
+static void fs1_mark_prst_file_done(const char *fn)
+{
+    uint32_t fh = dwv_name_hash(fn);
+    if (fh && !fs1_prst_file_done(fn) && fs1.prst_files_n < FS1_MAX_FILES)
+        fs1.prst_files_hash[fs1.prst_files_n++] = fh;
+}
+
+static int fs1_import_prst_blob_dedup(const uint8_t *buf, uint32_t bytes, const char *fn)
+{
+    int added = 0;
+    if (bytes >= sizeof(ul_ulp1_rec_t) && memcmp(buf, "ULP1", 4u) == 0) {
+        ul_ulp1_rec_t rec;
+        memcpy(&rec, buf, sizeof rec);
+        if (fs1_lib_add_dedup(&rec) > 0) added++;
+    } else if (bytes >= 8u && memcmp(buf, "ULB1", 4u) == 0) {
+        uint32_t cnt = fs1_rd16(buf + 4), rsz = fs1_rd16(buf + 6), i;
+        if (rsz == sizeof(ul_ulp1_rec_t)) {
+            for (i = 0; i < cnt && 8u + (i + 1u) * rsz <= bytes; i++) {
+                ul_ulp1_rec_t rec;
+                memcpy(&rec, buf + 8u + i * rsz, sizeof rec);
+                if (fs1_lib_add_dedup(&rec) > 0) added++;
+            }
+        }
+    }
+    if (fn) fs1_mark_prst_file_done(fn);
+    return added;
+}
+
+static void fs1_on_sync_wt_done(int rc, uint32_t bytes)
+{
+    if (rc == FS1_OK && bytes > 0u) {
+        const char *base = fs1.job_path, *q = fs1.job_path;
+        while (*q) { if (*q == '/') base = q + 1; q++; }
+        int rv = dwv_ext_import_dedup(fs1.buf, bytes, base);
+        if (rv > 0) fs1.sync_added_wt++;
+        else if (rv == 0) fs1.wt_dedup_skip++;
+    }
+    fs1.ui_ver++;
+    ui.force = 1;
+}
+
+static void fs1_on_sync_prst_done(int rc, uint32_t bytes)
+{
+    if (rc == FS1_OK && bytes > 0u) {
+        const char *base = fs1.job_path, *q = fs1.job_path;
+        while (*q) { if (*q == '/') base = q + 1; q++; }
+        fs1.sync_added_prst += (uint16_t)fs1_import_prst_blob_dedup(fs1.buf, bytes, base);
+    }
+    fs1.ui_ver++;
+    ui.force = 1;
+}
+
+static void fs1_sync_start(int manual)
+{
+    if (!fs1.available) return;
+    if (manual) {
+        fs1_invalidate_all();
+        fs1.prst_files_n = 0;
+        fs1.sync_manual = 1u;
+    } else if (fs1.sync_active) {
+        return;
+    }
+    fs1.sync_active = 1u;
+    fs1.sync_phase = 1u;
+    fs1.sync_idx = 0u;
+    fs1.sync_added_prst = 0u;
+    fs1.sync_added_wt = 0u;
+}
+
+static void fs1_sync_tick(void)
+{
+    if (!fs1.sync_active || !fs1.available || fs1_busy())
+        return;
+    if (fs1.sync_phase == 1u) {
+        fs1.sync_phase = 2u;
+        fs1.sync_idx = 0u;
+        if (!fs1.scanned[FS1_KIND_WTAB]) {
+            if (fs1_start_list(FS1_KIND_WTAB) > 0)
+                return;
+        }
+    }
+    if (fs1.sync_phase == 2u) {
+        while (fs1.sync_idx < fs1.count[FS1_KIND_WTAB] && dwv_xcount < DWV_NX) {
+            const char *fn = fs1.names[FS1_KIND_WTAB][fs1.sync_idx++];
+            if (!dwv_ext_has_file(fn)) {
+                if (fs1_start_read(FS1_KIND_WTAB, fn, fs1_on_sync_wt_done) > 0)
+                    return;
+            } else {
+                fs1.wt_dedup_skip++;
+            }
+        }
+        fs1.sync_phase = 3u;
+        fs1.sync_idx = 0u;
+    }
+    if (fs1.sync_phase == 3u) {
+        fs1.sync_phase = 4u;
+        fs1.sync_idx = 0u;
+        if (!fs1.scanned[FS1_KIND_PRST]) {
+            if (fs1_start_list(FS1_KIND_PRST) > 0)
+                return;
+        }
+    }
+    if (fs1.sync_phase == 4u) {
+        while (fs1.sync_idx < fs1.count[FS1_KIND_PRST] && fs1.lib_count < FS1_MAX_LIB) {
+            const char *fn = fs1.names[FS1_KIND_PRST][fs1.sync_idx++];
+            if (!fs1_prst_file_done(fn)) {
+                if (fs1_start_read(FS1_KIND_PRST, fn, fs1_on_sync_prst_done) > 0)
+                    return;
+            }
+        }
+        fs1.sync_active = 0u;
+        fs1.sync_phase = 0u;
+        fs1.ui_ver++;
+        if (fs1.sync_manual) {
+            char msg[24];
+            fs1.sync_manual = 0u;
+            if (!fs1.sync_added_prst && !fs1.sync_added_wt) {
+                ui_message("ALREADY SYNCED");
+            } else {
+                snprintf(msg, sizeof msg, "SYNC+%uP +%uW", fs1.sync_added_prst, fs1.sync_added_wt);
+                ui_message(msg);
+            }
+        }
+        ui.force = 1;
+    }
 }
 
 static void fs1_on_read_done(int rc, uint32_t bytes)
@@ -951,7 +1186,7 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
                         char msg[24];
                         while (*q) { if (*q == '/') base = q + 1; q++; }
                         memcpy(fs1.bank_recs, fs1.buf + 8u, cnt * rsz);
-                        fs1.bank_count = (uint8_t)cnt;
+                        fs1.bank_count = (uint16_t)cnt;
                         fs1.bank_open = 1;
                         fs1.bank_cur = 1;
                         str_cpy(fs1.bank_file, base, sizeof fs1.bank_file);
@@ -989,12 +1224,26 @@ static void fs1_auto_name(uint32_t kind, char *out, uint32_t cap)
 
 static int fs1_ui_avail(void) { return fs1.available != 0; }
 static int fs1_ui_bank_open(void) { return fs1.kind == FS1_KIND_PRST && fs1.bank_open != 0u; }
+static uint32_t fs1_vrows(uint32_t k)
+{
+    if (fs1_ui_bank_open()) return 0u;
+    if (k == FS1_KIND_PRST) return 2u;
+    if (k == FS1_KIND_WTAB) return 1u;
+    return 0u;
+}
+static int fs1_ui_is_virtual(uint32_t i)
+{
+    uint32_t k = fs1.kind % FS1_KIND_N;
+    if (fs1_ui_bank_open()) return i == 0u;
+    return i < fs1_vrows(k);
+}
 static uint32_t fs1_ui_kind(void) { return fs1.kind; }
 static uint32_t fs1_ui_count(void)
 {
+    uint32_t k = fs1.kind % FS1_KIND_N;
     if (fs1_ui_bank_open())
         return 1u + (uint32_t)fs1.bank_count;
-    return fs1.count[fs1.kind % FS1_KIND_N];
+    return fs1_vrows(k) + (uint32_t)fs1.count[k];
 }
 static uint32_t fs1_ui_cur(void)
 {
@@ -1004,18 +1253,27 @@ static uint32_t fs1_ui_cur(void)
 }
 static const char *fs1_ui_name(uint32_t i)
 {
-    static char bnm[16];
-    uint32_t k = fs1.kind % FS1_KIND_N, j;
+    static char bnm[24];
+    uint32_t k = fs1.kind % FS1_KIND_N, j, vr = fs1_vrows(k);
     if (fs1_ui_bank_open()) {
+        const ul_ulp1_rec_t *rec;
         if (i == 0u) return "< BACK";
         if (i <= fs1.bank_count) {
-            for (j = 0; j < 12u && fs1.bank_recs[i - 1u].name[j]; j++)
-                bnm[j] = fs1.bank_recs[i - 1u].name[j];
+            rec = (fs1.bank_open == 2u) ? &fs1.lib_recs[i - 1u] : &fs1.bank_recs[i - 1u];
+            for (j = 0; j < 12u && rec->name[j]; j++)
+                bnm[j] = rec->name[j];
             bnm[j] = 0;
             return bnm[0] ? bnm : "PRESET";
         }
         return "+ NEW";
     }
+    if (k == FS1_KIND_PRST) {
+        if (i == 0u) { snprintf(bnm, sizeof bnm, "[ALL:%u PRST]", fs1.lib_count); return bnm; }
+        if (i == 1u) return fs1.sync_active ? "[SYNCING...]" : "[SYNC ALL]";
+    } else if (k == FS1_KIND_WTAB) {
+        if (i == 0u) { snprintf(bnm, sizeof bnm, "[SYNC:%u WT]", dwv_xcount); return bnm; }
+    }
+    i -= vr;
     return i < fs1.count[k] ? fs1.names[k][i] : "+ NEW";
 }
 static void fs1_ui_ensure_scan(void)
@@ -1034,13 +1292,13 @@ static void fs1_ui_set_kind(uint32_t k)
 static void fs1_ui_move(int32_t d)
 {
     if (fs1_ui_bank_open()) {
-        fs1.bank_cur = (uint8_t)clamp((int32_t)fs1.bank_cur + d, 0, (int32_t)fs1.bank_count);
+        fs1.bank_cur = (uint16_t)clamp((int32_t)fs1.bank_cur + d, 0, (int32_t)fs1.bank_count);
         fs1.ui_ver++;
         return;
     }
     uint32_t k = fs1.kind % FS1_KIND_N;
-    int32_t mx = (int32_t)fs1.count[k];
-    fs1.cursor[k] = (uint8_t)clamp((int32_t)fs1.cursor[k] + d, 0, mx);
+    int32_t mx = (int32_t)(fs1_vrows(k) + fs1.count[k]);
+    fs1.cursor[k] = (uint16_t)clamp((int32_t)fs1.cursor[k] + d, 0, mx);
     fs1.ui_ver++;
 }
 static uint32_t fs1_ui_sig(void)
@@ -1049,7 +1307,8 @@ static uint32_t fs1_ui_sig(void)
     uint32_t cur = fs1_ui_bank_open() ? fs1.bank_cur : fs1.cursor[k];
     uint32_t cnt = fs1_ui_bank_open() ? (uint32_t)fs1.bank_count : (uint32_t)fs1.count[k];
     return (fs1.ui_ver + 1u) * 2654435761u ^ ((uint32_t)fs1.available << 24) ^ ((uint32_t)fs1.ready << 23) ^
-           ((uint32_t)fs1.job << 16) ^ ((uint32_t)k << 12) ^ (cur << 6) ^ cnt ^ ((uint32_t)fs1.bank_open << 20);
+           ((uint32_t)fs1.job << 16) ^ ((uint32_t)k << 12) ^ (cur << 6) ^ cnt ^
+           ((uint32_t)fs1.bank_open << 20) ^ ((uint32_t)fs1.lib_count << 3) ^ ((uint32_t)dwv_xcount << 1);
 }
 
 static int fs1_save_named(uint32_t kind, const char *name)
@@ -1131,21 +1390,39 @@ static int fs1_ui_load_cur(void)
         }
         return fs1_bank_load_idx((uint32_t)fs1.bank_cur - 1u) ? 0 : 1;
     }
-    uint32_t k = fs1.kind % FS1_KIND_N, c = fs1.cursor[k];
+    uint32_t k = fs1.kind % FS1_KIND_N, c = fs1.cursor[k], vr = fs1_vrows(k);
     if (!fs1.available) { ui_message("NO /data FOLDER"); return FS1_ENOFOLDER; }
+    if (k == FS1_KIND_PRST && c == 0u) {
+        if (!fs1.lib_count) {
+            fs1_sync_start(1);
+            ui_message("SYNCING LIBRARY");
+            return 0;
+        }
+        if (chain_busy()) { ui_message("STOP TO LOAD"); return 1; }
+        fs1.bank_open = 2u;
+        fs1.bank_count = fs1.lib_count;
+        fs1.bank_cur = 1u;
+        (void)fs1_bank_load_idx(0u);
+        return 0;
+    }
+    if ((k == FS1_KIND_PRST && c == 1u) || (k == FS1_KIND_WTAB && c == 0u)) {
+        fs1_sync_start(1);
+        ui_message("SYNCING /data...");
+        return 0;
+    }
     if (fs1_busy()) { ui_message("DISK BUSY"); return FS1_EBUSY; }
-    if (c >= fs1.count[k]) { ui_message("PICK A FILE"); return 1; }
+    if (c < vr || (c - vr) >= fs1.count[k]) { ui_message("PICK A FILE"); return 1; }
     if (chain_busy()) { ui_message("STOP TO LOAD"); return 1; }
-    return fs1_start_read(k, fs1.names[k][c], fs1_on_read_done);
+    return fs1_start_read(k, fs1.names[k][c - vr], fs1_on_read_done);
 }
 
 static int fs1_ui_delete_cur(void)
 {
     if (fs1_ui_bank_open()) { ui_message("CLOSE BANK FIRST"); return 1; }
-    uint32_t k = fs1.kind % FS1_KIND_N, c = fs1.cursor[k];
+    uint32_t k = fs1.kind % FS1_KIND_N, c = fs1.cursor[k], vr = fs1_vrows(k);
     if (!fs1.available) { ui_message("NO /data FOLDER"); return FS1_ENOFOLDER; }
     if (fs1_busy()) { ui_message("DISK BUSY"); return FS1_EBUSY; }
-    if (c >= fs1.count[k]) { ui_message("PICK A FILE"); return 1; }
-    return fs1_start_delete(k, fs1.names[k][c], fs1_on_delete_done);
+    if (c < vr || (c - vr) >= fs1.count[k]) { ui_message("PICK A FILE"); return 1; }
+    return fs1_start_delete(k, fs1.names[k][c - vr], fs1_on_delete_done);
 }
 #endif

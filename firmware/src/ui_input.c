@@ -1712,7 +1712,7 @@ static int page_tap(uint32_t b)
     if (b == B_EDIT && !ui.home && cur_page()->graph == GR_FILES) {
         if (!fs1_ui_avail()) ui_message("NO /data FOLDER");
         else if (fs1_ui_bank_open()) ui_message("CLOSE BANK FIRST");
-        else if (fs1_ui_cur() >= fs1_ui_count()) ui_message("PICK A FILE");
+        else if (fs1_ui_is_virtual(fs1_ui_cur()) || fs1_ui_cur() >= fs1_ui_count()) ui_message("PICK A FILE");
         else if (transport_busy()) ui_message("STOP TO EDIT");
         else confirm_open(CF_ERASE_FILE, fs1_ui_cur());
         return 1;

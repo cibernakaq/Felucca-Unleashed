@@ -283,7 +283,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(fs1.job);
         ed_b(fs1.kind);
         for (k = 0; k < FS1_KIND_N; k++)
-            ed_b(fs1.count[k]);
+            ed_b(fs1.count[k] > 127u ? 127u : fs1.count[k]);
         return 1;
     }
     if (op == 17u) {
@@ -539,7 +539,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(29u);
         ed_b(slot);
         ed_b((dwv_used >> slot) & 1u);
-        ed_b(DWV_NT);
+        ed_b(DWV_NTF + DWV_NU);
         return 1;
     }
     if (op == 30u) { /* GET/SET FuMi-1 Global Tuning: [30, sub(0=get,1=set), temper(0..3), depth_lo7, depth_hi1, a4_hz-430, u0+50..u11+50] */
@@ -1566,13 +1566,63 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             ul_ulp1_pack(TSEL, "SELFTEST", &rec);
             set_engine_of(TSEL, 0u);
             rc = ul_ulp1_apply(TSEL, &rec);
+        } else if (sub == 6u) { /* dedup selftest or trigger sync_start: [73, 6, 0=selftest/1=sync] */
+            uint32_t act = n >= 3u ? a[2] : 0u;
+            if (act == 1u) {
+                fs1_sync_start(1);
+                rc = 1;
+            } else {
+                ul_ulp1_rec_t rec;
+                uint16_t p0 = fs1.lib_count, w0 = dwv_xcount;
+                ul_ulp1_pack(TSEL, "DEDUPTST", &rec);
+                int r_a1 = fs1_lib_add_dedup(&rec);
+                int r_a2 = fs1_lib_add_dedup(&rec);
+                /* Built-in duplicate check against SURGE preset #28 */
+                ul_ulp1_rec_t bdup;
+                memset(&bdup, 0, sizeof bdup);
+                memcpy(bdup.magic, "ULP1", 4u);
+                bdup.engine = ENGI_SURGE;
+                bdup.e[0] = ENGINES[ENGI_SURGE]->presets[28].e[0];
+                str_cpy(bdup.name, ENGINES[ENGI_SURGE]->presets[28].name, sizeof bdup.name);
+                int r_bd = fs1_lib_add_dedup(&bdup);
+                /* Tiny valid 'vawt' 64x2 i16 wavetable for DWAVE extended dedup check */
+                uint8_t wt[12 + 2 * 64 * 2];
+                uint32_t f, i;
+                wt[0] = 'v'; wt[1] = 'a'; wt[2] = 'w'; wt[3] = 't';
+                wt[4] = 64; wt[5] = 0; wt[6] = 0; wt[7] = 0;
+                wt[8] = 2; wt[9] = 0; wt[10] = 4; wt[11] = 0;
+                for (f = 0; f < 2u; f++)
+                    for (i = 0; i < 64u; i++) {
+                        int16_t v = (int16_t)((fm_sinf(6.2831853f * (float)(i * (f + 1u)) / 64.0f)) * 24000.0f);
+                        wt[12u + (f * 64u + i) * 2u] = (uint8_t)(v & 255);
+                        wt[13u + (f * 64u + i) * 2u] = (uint8_t)((v >> 8) & 255);
+                    }
+                int w1 = dwv_ext_import_dedup(wt, sizeof wt, "DEDUP.wt");
+                int w2 = dwv_ext_import_dedup(wt, sizeof wt, "DEDUP.wt");
+                int w3 = dwv_ext_import_dedup(wt, sizeof wt, "DEDUP_CLONE.wt");
+                rc = (r_a1 == 1 && r_a2 == 0 && r_bd == 0 && w1 == 1 && w2 == 0 && w3 == 0 &&
+                      fs1.lib_count == p0 + 1u && dwv_xcount == w0 + 1u) ? 1 : 0;
+            }
+        } else if (sub == 7u) { /* query synced library + extended DWAVE stats */
+            ed_b(73u);
+            ed_b(1u);
+            ed_b(fs1.lib_count & 127u);
+            ed_b((fs1.lib_count >> 7) & 127u);
+            ed_b(dwv_xcount & 127u);
+            ed_b((dwv_xcount >> 7) & 127u);
+            ed_b(fs1.lib_dedup_skip & 127u);
+            ed_b(fs1.wt_dedup_skip & 127u);
+            return 1;
+        } else if (sub == 8u && n >= 3u) { /* load idx from unified lib_recs */
+            uint32_t idx = (uint32_t)a[2] + (n >= 4u ? ((uint32_t)a[3] << 7) : 0u);
+            rc = (idx < fs1.lib_count) ? ul_ulp1_apply(TSEL, &fs1.lib_recs[idx]) : 0;
         }
         ed_b(73u);
         ed_b(rc ? 1u : 0u);
-        ed_b(fs1.count[FS1_KIND_PRST] & 127u);
+        ed_b(fs1.count[FS1_KIND_PRST] > 127u ? 127u : fs1.count[FS1_KIND_PRST]);
         ed_b(fs1.bank_open ? 1u : 0u);
-        ed_b(fs1.bank_count & 127u);
-        ed_b(fs1.bank_cur & 127u);
+        ed_b(fs1.bank_count > 127u ? 127u : fs1.bank_count);
+        ed_b(fs1.bank_cur > 127u ? 127u : fs1.bank_cur);
         ed_b((uint32_t)(TSEL->eng_req % NENGINES) & 127u);
         return 1;
     }

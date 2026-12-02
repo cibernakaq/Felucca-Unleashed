@@ -96,6 +96,13 @@ static void sk_theme_decorate_card(int32_t x, int32_t y, int32_t w, int32_t h, i
         }
     } else if (ux.quark) {
         qk_corners(x, y, w, h, hot ? T_ACCENT : T_DIM, 4);
+    } else if (ux.prism || ux.aurora || ux.solar) {
+        if (hot) {
+            cv_frame(x - 1, y - 1, w + 2, h + 2, T_THEME);
+            cv_frame(x, y, w, h, T_ACCENT);
+        } else {
+            qk_corners(x, y, w, h, ux_mix(T_SURF, T_THEME, 35), 3);
+        }
     }
 }
 
@@ -104,6 +111,12 @@ static int sk_theme_rule(int32_t y, int back)
     if (ux.neon) { ne_rule(y, back); return 1; }
     if (ux.quark) { qk_rule(y); return 1; }
     if (ux.crypt) { cv_rect(0, y, 240, 1, CR_EMBER); return 1; }
+    if (ux.prism || ux.aurora || ux.solar) {
+        uint16_t st[4] = {T_TRK(0), T_THEME, T_ACCENT, T_TRK(3)};
+        if (back) { uint16_t t = st[0]; st[0] = st[3]; st[3] = t; }
+        ne_hgrad(0, y, 240, 1, st, 4);
+        return 1;
+    }
     return 0;
 }
 
@@ -111,6 +124,18 @@ static int sk_theme_gauge(int32_t x, int32_t y, int32_t w, int32_t ratio, int ho
 {
     if (ux.neon) { ne_dash(x, y, w, ratio, hot); return 1; }
     if (ux.quark) { qk_dots(x, y + 1, w, ratio, hot); return 1; }
+    if (ux.prism || ux.aurora || ux.solar) {
+        const uint16_t st[4] = {T_THEME, T_TRK(1), T_ACCENT, T_TRK(0)};
+        int32_t n = (w - 2) / 4, lit, k;
+        if (n <= 0) return 0;
+        lit = (n * (ratio > 1000 ? 1000 : ratio < 0 ? 0 : ratio) + 500) / 1000;
+        for (k = 0; k < n; k++) {
+            uint16_t c = k < lit ? (hot ? T_INK : ne_ramp(st, 4, n > 1 ? k * 1000 / (n - 1) : 0))
+                                 : (hot ? ux_mix(T_INK, T_BG, 50) : ux_mix(T_SURF, T_TEXT, 14));
+            cv_rect(x + k * 4, y + 1, 3, 4, c);
+        }
+        return 1;
+    }
     return 0;
 }
 

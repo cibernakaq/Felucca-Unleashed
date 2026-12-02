@@ -38,6 +38,7 @@ static void project_cur_name(char *b);
 #define FS1_KIND_N 7u
 static int fs1_ui_avail(void);
 static int fs1_ui_bank_open(void);
+static int fs1_ui_is_virtual(uint32_t i);
 static uint32_t fs1_ui_kind(void);
 static uint32_t fs1_ui_count(void);
 static uint32_t fs1_ui_cur(void);
@@ -134,6 +135,7 @@ static uint32_t sel_mode(void) { return ((ui_prefs2 >> 4) & 1u) | ((ui_prefs2 >>
 #define UL_PREF_STOCK      1u
 #define UL_PREF_FX_OFF     2u
 #define UL_PREF_MKNOBS_OFF 4u
+#define UL_PREF_G3D_INIT   8u
 #endif
 static uint32_t leds_inv(void) { return settings_leds == LEDS_INV && ui_leds_inv - 1u < 2u ? ui_leds_inv : 0u; }
 enum { HV_SCOPE, HV_TRACKS, HV_LEVELS, HV_COUNT };

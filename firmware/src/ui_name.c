@@ -102,7 +102,7 @@ static void name_open(uint32_t kind, uint32_t slot)
     } else if (kind == NK_FS1_SAVE) {
         uint32_t fc = fs1_ui_cur(), cnt = fs1_ui_count();
         fs1_auto_name(slot, nm.ph, sizeof nm.ph);
-        if (fc < cnt && fs1_ui_name(fc)[0] != '<') {
+        if (fc < cnt && !fs1_ui_is_virtual(fc) && fs1_ui_name(fc)[0] != '<') {
             const char *fn = fs1_ui_name(fc);
             uint32_t j = 0;
             while (fn[j] && fn[j] != '.' && j < NM_LEN) { b[j] = fn[j]; j++; }

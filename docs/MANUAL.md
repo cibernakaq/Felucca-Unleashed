@@ -1,13 +1,14 @@
-# Felucca Unleashed — User Manual (`v0.33`)
+# Felucca Unleashed — User Manual (`v0.34`)
 
-> **Target Platform:** Felucca Unleashed (`v0.33`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak 49** using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones** (with `fs1` storage and optional host `ain1` audio-in support).
+> **Target Platform:** Felucca Unleashed (`v0.34`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak 49** using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones** (with `fs1` storage and optional host `ain1` audio-in support).
 
-> **Tutoriales paso a paso (Español):**
-> 1. [Tutorial 01 — Primeros Pasos, Controles Generales y Navegación](tutorials/01_primeros_pasos_controles.md)
-> 2. [Tutorial 02 — Guía Maestra de los Motores de Síntesis](tutorials/02_motores_sintesis.md)
-> 3. [Tutorial 03 — Esculpido Sonoro: Filtros ZDF, Envolventes, LFOs y Super-Matriz](tutorials/03_modulacion_y_filtros.md)
-> 4. [Tutorial 04 — Cadena de Efectos (`FX`): Inserts 1→2→3, Reverbs, Delays y Master](tutorials/04_efectos_y_cadena_audio.md)
-> 5. [Tutorial 05 — Secuenciador Híbrido `Skiff + Tessera`, Arpegiador Moderno y Directo](tutorials/05_secuenciador_arp_y_directo.md)
+> **Step-by-Step Tutorials (`docs/tutorials/`):**
+> 1. [Tutorial 01 — Getting Started, General Controls & Navigation](tutorials/01_getting_started_controls.md)
+> 2. [Tutorial 02 — Master Guide to All 53 Synthesis Engines](tutorials/02_synthesis_engines_guide.md)
+> 3. [Tutorial 03 — Sound Sculpting: ZDF Filters, Envelopes, LFOs & Super-Matrix](tutorials/03_sound_sculpting_filters_mod.md)
+> 4. [Tutorial 04 — Effects Chain (`FX`): Triple Inserts 1→2→3, Reverbs, Delays & Master](tutorials/04_effects_audio_chain.md)
+> 5. [Tutorial 05 — Hybrid `Skiff + Tessera` Sequencer, Modern Arpeggiator & Live](tutorials/05_hybrid_sequencer_arp_live.md)
+> 6. [Tutorial 06 — Loading & Using the Surge XT Data Pack on Remote FM-1 (Android)](tutorials/06_surge_data_pack_guide.md)
 
 ---
 
@@ -40,14 +41,14 @@
 25. [Batch B: Two-Layer `Skiff + Tessera` Sequencer (`SEQ MIX`) & Modern `ARP PRO` (`v0.26`)](#25-batch-b-two-layer-skiff--tessera-sequencer-seq-mix--modern-arp-pro-v026)
 26. [Batch C: `#51 PHYS 2` Waveguide & `#52 VOX PRO` FOF Vocal Engines (`v0.27`)](#26-batch-c-51-phys-2-waveguide--52-vox-pro-fof-vocal-engines-v027)
 27. [Batch D: Empirical Loudness Calibration & `34` `"UL ..."` Showcase Presets (`v0.28`)](#27-batch-d-empirical-loudness-calibration--34-ul--showcase-presets-v028)
-28. [Batches S1–S5: Surge XT Integration Suite (`v0.29–v0.33`)](#28-batches-s1s5-surge-xt-integration-suite-v029v033)
+28. [Batches S1–S6: Surge XT Integration Suite, Auto-Sync & Visual Overhaul (`v0.29–v0.34`)](#28-batches-s1s6-surge-xt-integration-suite-auto-sync--visual-overhaul-v029v034)
 
 ---
 
 ## 1. Getting Started on Remote FM-1
 
-1. Download the latest `felucca_unleashed-0.33.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **Remote FM-1 (`v0.3.0+`)** and import `felucca_unleashed-0.33.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`).
+1. Download the latest `felucca_unleashed-0.34.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **Remote FM-1 (`v0.3.0+`)** and import `felucca_unleashed-0.34.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`).
 3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)**, **one-handed `SELECT` page navigation**, **`GLO + SELECT` global `BPM` adjustment**, and **family-color footer indicators**:
    - **`SELECT` & `GLO + SELECT` (`v0.25`):** Turning **`SELECT`** steps smoothly across pages inside the active button group without changing tempo; hold **`GLO` + turn `SELECT`** anywhere to adjust global **`BPM`** (`40..240`).
    - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `PARTS 2` → `HOME`**.
@@ -472,7 +473,7 @@ Version **`v0.13`** turns Felucca Unleashed into a true **Fantasy Custom Firmwar
   - **`ENV + KNOB`:** Instant snap back to default/original value.
 
 ### 12.7 11-Mode Q16 3D Audio Visualizer (`MENU > DISPLAY > 3D`)
-- Open **`MENU > DISPLAY > 3D`** to choose between **`OFF`**, **`AUTO`** (rotates styles), or any of the **11 fixed-point Q16 3D audio-reactive visualizers** (`DISC` .. `HELIX`) driven in real time by the stereo audio output (`L`/`R` scope buffers).
+- Open **`MENU > DISPLAY > 3D`** to choose between **`OFF`**, **`AUTO`** (**default**, rotates styles), or any of the **11 fixed-point Q16 3D audio-reactive visualizers** (`DISC` .. `HELIX`) driven in real time by the stereo audio output (`L`/`R` scope buffers).
 
 ### 12.8 Editor / Automation SysEx (`ED_CRV` Ops `12..24`)
 - Programmatic Web Editor / harness access (`F0 7D 46 4C 63 <op> ... F7`) covers `P600` SysEx dump & preset selection, dual serial insert routing (`INSERT 2`), `EFFECTS ON/OFF`, `MORPH` / `MUTATE`, `CHORD MEM`, `MIDI KNOBS` & `cc_hit`, GliGli CCs, `3D` visualizer style selection, expanded sequencer lengths (`512` steps / `127` song rows / `8` slots), and `SAVE > FILES`.
@@ -785,7 +786,7 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 
 ---
 
-## 28. Batches S1–S5: Surge XT Integration Suite (`v0.29–v0.33`)
+## 28. Batches S1–S6: Surge XT Integration Suite, Auto-Sync & Visual Overhaul (`v0.29–v0.34`)
 
 - **Batch S1 (`v0.29` — Nonlinear `sst-filters`, `6` ADAA Waveshapers & Mod Sources):**
   - Expanded **`EDIT > TWIN FLT`** to **`16` modes** adding **`CWARP`** (Cutoff Warp nonlinear ZDF), **`RWARP`** (Resonance Warp saturated feedback ZDF), and **`TRIPL`** (Tri-Pole 3-pole asymmetric multimode ZDF).
@@ -803,14 +804,20 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
   - Added **`FS1_KIND_PRST` (`SAVE > FILES > PRST`)**: loads & saves 80-byte **`ULP1`** `.u1p` presets (`/data/presets/*.u1p`) and browses **`ULB1`** multi-preset banks (up to `200` presets per file in RAM via `< BACK` + scrollable rows + `LOAD`), plus SysEx `ED_CRV` op `73`.
   - Batch-transpiled **611 compatible Surge XT Factory `.fxp` patches** into **`15` `SX_*.u1p` category banks** (`BASSES`, `BRASS`, `CHORDS`, `FX`, `KEYS`, `LEADS`, `MPE`, `PADS`, `PERCUSSI`, `PLUCKS`, `POLYSYNT`, `SEQUENCE`, `SPLITS`, `VOCODER`, `WINDS`) alongside **`177` `.wt` wavetables** in **`data_pack/`**.
   - Integrated **`92` audio-audited Surge XT Factory patches** (`ul_surge_pack.h`) directly into `#53 SURGE` (**`120` presets total**), bringing the firmware's built-in library to **`1,339` core engine presets (`1,509` total browsable presets)**!
-- **`ED_CRV` Surge Ops (`71..73`):** `op 71` (read/set `FolderADAA` `fold_type`, read Twin `f2_type` & live `ENVF` telemetry), `op 72` (import/inspect `"vawt"` `.wt` wavetables on `DWAVE` `USR1..3`), and `op 73` (`/data/presets/*.u1p` `ULP1` save/load, `ULB1` bank index selection/close, and WASM self-test).
+- **`ED_CRV` Surge Ops (`71..73`):** `op 71` (read/set `FolderADAA` `fold_type`, read Twin `f2_type` & live `ENVF` telemetry), `op 72` (import/inspect `"vawt"` `.wt` wavetables on `DWAVE` `USR1..3`), and `op 73` (`/data/presets/*.u1p` `ULP1` save/load, `ULB1` bank index selection/close, background dedup sync trigger `sub=6..8`, and WASM self-test).
+- **Batch S6 (`v0.34` — Bulk Auto-Sync with Deduplication & Visual Overhaul):**
+  - **Background Bulk Sync & Strict Dedup:** Automatically scans `/data/presets/*.u1p` (`FS1_MAX_FILES = 256u`) and `/data/wavetables/*.wt`/`.wav` on boot, indexing up to **`1,024` unique presets** in the unified RAM library (`* [ALL: N PRST]` / `* [SYNC ALL]` in `SAVE > FILES > PRST`) while skipping duplicates and presets already built into `#53 SURGE` (`0..119`), and importing up to **`192` extended wavetables** (`DWV_NX = 192u`) into `#49 DWAVE` slots `29..220` with filename + content hash deduplication.
+  - **Vibrant Default Theme & 3 New High-Gamut Palettes (`17` Total):** Added **`#14 PRISM`** (new default), **`#15 AURORA`**, and **`#16 SOLAR`** (`NPALETTES = 17`) with WCAG-verified contrast and dual-hue gradient rules.
+  - **3D Visualizers Enabled by Default:** Clean boot initializes `MENU > DISPLAY > 3D` to **`AUTO`** (`1`).
+  - **Visual Overhauls:** Redesigned **`EDIT > DUAL ENG`** (`GR_DUAL_A`/`GR_DUAL_B`) with live A/B oscillator scopes, center topology router badge, crossfade balance gauge, and 3-column voice telemetry; redesigned **`HOME > SYSTEM > ABOUT`** with a minimalist English `"FELUCCA Unleashed"` / `"Standing on the shoulders of giants"` tribute layout; and standardized all **6 tutorials** (`01..06`, including the Android Surge Data Pack guide) in **English**.
 
 ---
 
-## Tutoriales en Español (`docs/tutorials/`)
+## Tutorials (`docs/tutorials/`)
 
-1. [01 — Primeros Pasos, Controles Generales y Navegación Rápida](tutorials/01_primeros_pasos_controles.md)
-2. [02 — Guía Maestra de los Motores de Síntesis](tutorials/02_motores_sintesis.md)
-3. [03 — Esculpido Sonoro: Filtros ZDF, Envolventes, LFOs y Super-Matriz](tutorials/03_modulacion_y_filtros.md)
-4. [04 — Cadena de Efectos (`FX`): Inserts 1→2→3, Reverbs, Delays y Master](tutorials/04_efectos_y_cadena_audio.md)
-5. [05 — Secuenciador Híbrido `Skiff + Tessera`, Arpegiador Moderno y Directo](tutorials/05_secuenciador_arp_y_directo.md)
+1. [01 — Getting Started, General Controls & Navigation](tutorials/01_getting_started_controls.md)
+2. [02 — Master Guide to All 53 Synthesis Engines](tutorials/02_synthesis_engines_guide.md)
+3. [03 — Sound Sculpting: ZDF Filters, Envelopes, LFOs & Super-Matrix](tutorials/03_sound_sculpting_filters_mod.md)
+4. [04 — Effects Chain (`FX`): Triple Inserts 1→2→3, Reverbs, Delays & Master](tutorials/04_effects_audio_chain.md)
+5. [05 — Hybrid `Skiff + Tessera` Sequencer, Modern Arpeggiator & Live](tutorials/05_hybrid_sequencer_arp_live.md)
+6. [06 — Loading & Using the Surge XT Data Pack on Remote FM-1 (Android)](tutorials/06_surge_data_pack_guide.md)

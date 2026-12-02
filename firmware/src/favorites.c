@@ -89,6 +89,12 @@ static const char *palette_name(uint32_t v) { return v == NPALETTES ? "CUSTOM" :
 /* the palette in use into gfx.c (the settings changed under it: a start, an import, a restore, a STYLE change) */
 static void palette_apply(void)
 {
+#if FELUCCA_UNLEASHED
+    if (!(favorites.factory[ENGI_DIGITAL][31] & 8u)) {
+        favorites.factory[ENGI_DIGITAL][31] |= 8u;
+        favorites.factory[ENGI_DIGITAL][30] = 1u;   /* G3M_AUTO: 3D waveforms ON by default (v0.34) */
+    }
+#endif
     cpal_fix();
     if (cpal_on()) {
         palette_custom_load(ui_cpal);

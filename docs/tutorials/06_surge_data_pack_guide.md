@@ -1,0 +1,68 @@
+# Tutorial 06 — Loading & Using the Surge XT Data Pack on Remote FM-1 (Android)
+
+Starting in **`v0.33`**, **Felucca Unleashed** ships with a complete external **`Surge Data Pack`** (`felucca_unleashed-X.YY-surge_data_pack.zip` or `data_pack/` in this repository) containing:
+- **611 compatible Surge XT Factory presets** organized into **`15` category `.u1p` (`ULB1`) banks** (`SX_BASSES`, `SX_BRASS`, `SX_CHORDS`, `SX_FX`, `SX_KEYS`, `SX_LEADS`, `SX_MPE`, `SX_PADS`, `SX_PERCUSSI`, `SX_PLUCKS`, `SX_POLYSYNT`, `SX_SEQUENCE`, `SX_SPLITS`, `SX_VOCODER`, `SX_WINDS`).
+- **177 Surge XT `.wt` (`"vawt"`) multi-frame wavetables** compatible with `#49 DWAVE`.
+
+> **Important Distinction:** **`120` curated Surge XT presets** (including the 92 audio-audited factory patches + `"SX ..."` showcases) are **already embedded** inside `felucca_unleashed-0.34.rfm1` under **`#53 SURGE`**. Installing the Data Pack expands your Remote FM-1 shared storage with the **full 611-patch library + all 177 `.wt` wavetables**!
+
+---
+
+## 1. Where Remote FM-1 Maps `/data/` on Android
+
+Under the Remote FM-1 (`fs1`) virtual storage specification (`VIRTUAL-CARTS.md`), the shared Storage Access Framework (SAF) folder you pick in Remote FM-1 on Android maps each `.rfm1` core's `/data/` to:
+
+```text
+<Your_Selected_Android_Folder>/RemoteFM1/data/felucca_unleashed/
+  ├── presets/      <-- Copy all 15 SX_*.u1p banks here
+  ├── wavetables/   <-- Copy all 177 .wt files here
+  ├── projects/     <-- Saved .f11 projects
+  ├── patterns/     <-- Saved .fpt patterns
+  ├── songs/        <-- Saved .fsg song chains
+  ├── p600/         <-- Prophet-600 .syx patches
+  └── samples/      <-- User .wav samples for #50 GRNSM (USR1..USR4)
+```
+
+---
+
+## 2. Step-by-Step Installation on Android
+
+1. **Boot Felucca Unleashed once inside Remote FM-1 (`v0.3.0+`):**
+   - Make sure you have granted Remote FM-1 your shared folder.
+   - On first boot, Felucca Unleashed **automatically creates** all 7 folders (`presets`, `wavetables`, `projects`, `patterns`, `songs`, `p600`, `samples`) inside `RemoteFM1/data/felucca_unleashed/`.
+2. **Extract `felucca_unleashed-0.34-surge_data_pack.zip`** on your tablet, phone, or PC.
+3. **Copy all files into your Android Remote FM-1 folders:**
+   - Copy **`presets/*.u1p`** (`15` files) into:
+     `RemoteFM1/data/felucca_unleashed/presets/`
+   - Copy **`wavetables/*.wt`** (up to `192` `.wt` files; all **`177`** fit at once in `v0.34`!) into:
+     `RemoteFM1/data/felucca_unleashed/wavetables/`
+
+---
+
+## 3. Automatic Bulk Loading & Strict Deduplication (`v0.34`)
+
+In **`v0.34`**, you do **not** need to load presets or wavetables one by one:
+
+1. **Auto-Sync at Startup & Folder Changes (`fs1_sync`):**
+   - As soon as Felucca Unleashed boots (or whenever Remote FM-1 detects newly copied files in `/data/`), a **non-blocking background task** automatically scans `/data/wavetables/` and `/data/presets/`.
+   - **Zero Duplicates Guaranteed:**
+     - Every `.wt` file is checked by both **filename hash** and **waveform content hash** (`dwv_ext_import_dedup`) before importing into `#49 DWAVE` extended slots (`29..220`), so already-loaded wavetables are skipped cleanly without re-decoding or creating clones.
+     - Every preset inside `.u1p` / `.u1p` (`ULB1`) banks is checked by **preset signature** (engine + normalized name + `E1..E8` + Filter2 + ADAA + Dual Engine `ENG B`) against both already-synced presets and the `120` presets built directly into `#53 SURGE`!
+2. **Manual Rescan (`[SYNC ALL]`):**
+   - If you add files while the app is open, go to **`SAVE > FILES`**, choose **`PRST`** or **`WTAB`**, highlight **`* [SYNC ALL]`** (or **`* [SYNC: N WT]`**), and trigger **`LOAD`**.
+   - If no new files were added, Felucca reports **`ALREADY SYNCED`**; otherwise it imports only the newly discovered files (`SYNC+XXP +YYW`).
+
+---
+
+## 4. Browsing All Synced Presets & Wavetables
+
+### Playing Any of the 611 Synced Presets (`SAVE > FILES > PRST`)
+1. Open **`SAVE > FILES`**, turn **`K2` (`TYPE`)** to **`PRST`**.
+2. Select Row **`* [ALL: N PRST]`** and press **`LOAD`** to open the entire unified preset library in RAM, **or** scroll down to open a specific bank file (e.g., `SX_LEADS.u1p`, `SX_BASSES.u1p`, `SX_PADS.u1p`).
+3. Turn **`K1`** to scroll through the presets and press **`LOAD`** on any entry to apply its engine, `E1..E8`, envelope, FX sends, `Twin Filter`, `FolderADAA`, `ENG B`, and `INSERT 1..3` rack onto the current track.
+4. Select **`< BACK`** at row `0` + **`LOAD`** to return to the file list.
+5. You can also save your own sculpted track patches as standalone `80-byte` `ULP1` `.u1p` files with **`SAVE`**!
+
+### Playing All 177 Synced `.wt` Wavetables (`#49 DWAVE`)
+1. Select **`#49 DWAVE`** on any track (`SAVE > PRESETS` or holding `EDIT`).
+2. Turn **`K1` (`TBL`)** on **`EDIT 1`** past the 26 factory tables (`0..25`) and 3 manual `USR1..USR3` slots (`26..28`): starting at **`29`**, all auto-synced Surge XT `.wt` wavetables appear with their real names (`B3WAVES`, `CHIME`, `CHOIR`, `VOX`, etc.) ready to sweep (`POS`), warp (`BEND`), and hard-sync (`SYNC`)!

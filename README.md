@@ -1,27 +1,28 @@
 # Felucca Unleashed
 
-[![Version: v0.33](https://img.shields.io/badge/version-v0.33-brightgreen.svg)](#development-status)
+[![Version: v0.34](https://img.shields.io/badge/version-v0.34-brightgreen.svg)](#development-status)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 [![Target: Remote FM-1 (Android)](https://img.shields.io/badge/target-Remote%20FM--1%20(Android)-brightgreen.svg)](#target-platform--requirements)
 
-**Felucca Unleashed** (`v0.33`) is an **Open Source fantasy custom firmware** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments), running as a `.rfm1` WebAssembly core inside **Remote FM-1 (`v0.3.0+`)**.
+**Felucca Unleashed** (`v0.34`) is an **Open Source fantasy custom firmware** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments), running as a `.rfm1` WebAssembly core inside **Remote FM-1 (`v0.3.0+`)**.
 
 > **Project Goal:** Create a modern, deeply expressive open-source workstation synthesizer capable of matching and surpassing flagship commercial hardware keyboards such as the **Arturia MiniFreak / MiniFreak 49** in synthesis diversity, sound sculpting, per-voice modulation, integrated studio effects, hybrid generative sequencing, and live control — built **100% on Open Source technologies** (GPL-3.0 / MIT / MPL-2.0 / Apache-2.0).
 
 > **Documentation & Tutorials:**
-> - Read the full **[Felucca Unleashed User Manual (`v0.33`)](docs/MANUAL.md)**
-> - Step-by-step **Spanish Tutorials**:
->   - [Tutorial 01 — Primeros Pasos, Controles Generales y Navegación](docs/tutorials/01_primeros_pasos_controles.md)
->   - [Tutorial 02 — Guía Maestra de los Motores de Síntesis](docs/tutorials/02_motores_sintesis.md)
->   - [Tutorial 03 — Esculpido Sonoro: Filtros ZDF, Envolventes, LFOs y Super-Matriz](docs/tutorials/03_modulacion_y_filtros.md)
->   - [Tutorial 04 — Cadena de Efectos (`FX`): Inserts 1→2→3, Reverbs, Delays y Master](docs/tutorials/04_efectos_y_cadena_audio.md)
->   - [Tutorial 05 — Secuenciador Híbrido `Skiff + Tessera`, Arpegiador Moderno y Directo](docs/tutorials/05_secuenciador_arp_y_directo.md)
+> - Read the full **[Felucca Unleashed User Manual (`v0.34`)](docs/MANUAL.md)**
+> - Step-by-step **Tutorials (English)**:
+>   - [Tutorial 01 — Getting Started, General Controls & Navigation](docs/tutorials/01_getting_started_controls.md)
+>   - [Tutorial 02 — Master Guide to All 53 Synthesis Engines](docs/tutorials/02_synthesis_engines_guide.md)
+>   - [Tutorial 03 — Sound Sculpting: ZDF Filters, Envelopes, LFOs & Super-Matrix](docs/tutorials/03_sound_sculpting_filters_mod.md)
+>   - [Tutorial 04 — Effects Chain (`FX`): Triple Inserts 1→2→3, Reverbs, Delays & Master](docs/tutorials/04_effects_audio_chain.md)
+>   - [Tutorial 05 — Hybrid `Skiff + Tessera` Sequencer, Modern Arpeggiator & Live](docs/tutorials/05_hybrid_sequencer_arp_live.md)
+>   - [Tutorial 06 — Loading & Using the Surge XT Data Pack on Remote FM-1 (Android)](docs/tutorials/06_surge_data_pack_guide.md)
 
 ## Open Source Vision vs. Hardware Flagships (Arturia MiniFreak Benchmark)
 
 Instead of shrinking features to fit the physical M-VAVE FM-1's microcontroller limits, Felucca Unleashed unleashes its DSP engine inside Remote FM-1 on Android:
 
-| Capability | Commercial Benchmark (e.g. MiniFreak 49) | Felucca Unleashed (`v0.33`, Open Source) |
+| Capability | Commercial Benchmark (e.g. MiniFreak 49) | Felucca Unleashed (`v0.34`, Open Source) |
 | --- | --- | --- |
 | **Polyphony & Multitimbrality** | 6–12 voices, bi-timbral | **32 shared voices**, **4 independent parts** (`MONO` / 11-combo `LAYER` / `SPLIT` / `XFADE` / `DUEL`) |
 | **Sound Engines** | ~22 oscillator types (VA, FM, Karplus, MicroFreak speech, granular) | **53 selectable engines** incl. **`#53 SURGE`** (`120` presets, `CLAS`/`MODRN`/`WINDW`/`ALIAS`/`FM3`/`WTBL`), **`#51 PHYS 2`**, **`#52 VOX PRO`**, **`#50 GRNSM`**, **`P600`**, **`P5 REV4`**, **`RODEO`**, **`MARE`**, **`FMX`**, **`HYBRID`**, **`DWAVE`** (`.wt` `"vawt"` int16/f32 & `.wav`), **MI `PRISM`/`MACRO`/`ELEM`/`RINGS`/`BEADS`**, **`HEX`**, + **Dual-Engine `ENG A+ENG B` per voice** (`LYR`/`FLTFM`/`XFM`/`WRPS`/`VLKY`) |
@@ -43,9 +44,9 @@ Felucca Unleashed exists thanks to an extraordinary open-source M-VAVE FM-1 cust
 
 ---
 
-> **v0.29–v0.33 Surge XT Integration Suite (`S1–S5`):** `v0.29` (Batch S1) added 3 nonlinear `sst-filters` (`CWARP`, `RWARP`, `TRIPL` -> `16` Twin Filter modes), **6 ADAA waveshapers** (`FOLD`/`ASYM`/`SIN`/`WEST`/`CHEB`/`SOFT`), and Super-Matrix `ENVF` + `ALT`; `v0.30` (Batch S2) added native Surge `.wt` (`"vawt"` int16/f32) multi-frame import into `#49 DWAVE` and the 16-voice **`#53 SURGE`** hybrid synth (`CLAS`/`MODRN`/`WINDW`/`ALIAS`/`FM3`/`WTBL`, **53 selectable engines**); `v0.31` (Batch S3) added **3 Surge-inspired inserts (`#42 TAPE+`, `#43 ROTRY`, `#44 EXCIT` -> 44 FX)** across `INSERT 1..3`; `v0.32` (Batch S4) added **`surge_fxp2ul.py`** + **10 `"SX ..."`** showcase presets; and **`v0.33` (Batch S5)** adds **`FS1_KIND_PRST` (`SAVE > FILES > PRST`)** for `80B` `ULP1` & `ULB1` multi-preset `.u1p` banks, **611 batch-transpiled Surge XT Factory patches + 177 `.wt` wavetables** (`data_pack/`), and **+92 curated audio-audited Surge XT presets** directly inside `#53 SURGE` (**`120` presets**, **`1,339` core / `1,509` total**).
+> **v0.29–v0.34 Surge XT Integration Suite (`S1–S6`):** `v0.29` (Batch S1) added 3 nonlinear `sst-filters` (`CWARP`, `RWARP`, `TRIPL` -> `16` Twin Filter modes), **6 ADAA waveshapers** (`FOLD`/`ASYM`/`SIN`/`WEST`/`CHEB`/`SOFT`), and Super-Matrix `ENVF` + `ALT`; `v0.30` (Batch S2) added native Surge `.wt` (`"vawt"` int16/f32) multi-frame import into `#49 DWAVE` and the 16-voice **`#53 SURGE`** hybrid synth (`CLAS`/`MODRN`/`WINDW`/`ALIAS`/`FM3`/`WTBL`, **53 selectable engines**); `v0.31` (Batch S3) added **3 Surge-inspired inserts (`#42 TAPE+`, `#43 ROTRY`, `#44 EXCIT` -> 44 FX)** across `INSERT 1..3`; `v0.32` (Batch S4) added **`surge_fxp2ul.py`** + **10 `"SX ..."`** showcase presets; `v0.33` (Batch S5) added **`FS1_KIND_PRST` (`SAVE > FILES > PRST`)** for `80B` `ULP1` & `ULB1` multi-preset `.u1p` banks, **611 batch-transpiled Surge XT Factory patches + 177 `.wt` wavetables** (`data_pack/`), and **+92 curated audio-audited Surge XT presets** directly inside `#53 SURGE` (**`120` presets**, **`1,339` core / `1,509` total**); and **`v0.34` (Batch S6)** adds automatic background `/data/` bulk sync with **strict dedup** (`1,024` presets + `192` `#49 DWAVE` extended `.wt` slots), the vibrant **`#14 PRISM`** default theme (`17` themes), **`3D = AUTO`** on by default, redesigned **`EDIT > DUAL ENG`** & **`HOME > SYSTEM > ABOUT`**, and **6 English tutorials**.
 
-> **v0.25–v0.28 Release Highlights:** `v0.25` (Lote A) re-architected UX ergonomics (`SELECT` page-turn default + `GLO+SELECT` BPM, coherent signal-flow `PAGES[]` ordering, `PRST FIND` 4-char search + `A-Z` sorting, `FILTER` live Bode graph, shaded ADSR, footer color bar); `v0.26` (Lote B) unified **`Skiff + Tessera`** into a two-layer live sequencer (`SEQ MIX`: `OVR`/`FILL`/`HARM`/`ACMP` + key follow + non-destructive `COMMIT`) and expanded the arpeggiator (**`POLY`/`EUCLID`/`MARKOV`/`BROKEN`/`HOLLOW`**, **`ARP PRO`** `RATCH%`/`OCT+%`/`MUTAT%`/`ARP>SEQ`); `v0.27` (Lote C) added two dedicated open-source DSP engines (**`#51 PHYS 2`** & **`#52 VOX PRO`**); and `v0.28` (Lote D–E) calibrated factory preset loudness (`ul_preset_trim_tab.h`), added **34 `"UL ..."` Showcase presets**, and authored **5 Spanish tutorials**.
+> **v0.25–v0.28 Release Highlights:** `v0.25` (Lote A) re-architected UX ergonomics (`SELECT` page-turn default + `GLO+SELECT` BPM, coherent signal-flow `PAGES[]` ordering, `PRST FIND` 4-char search + `A-Z` sorting, `FILTER` live Bode graph, shaded ADSR, footer color bar); `v0.26` (Lote B) unified **`Skiff + Tessera`** into a two-layer live sequencer (`SEQ MIX`: `OVR`/`FILL`/`HARM`/`ACMP` + key follow + non-destructive `COMMIT`) and expanded the arpeggiator (**`POLY`/`EUCLID`/`MARKOV`/`BROKEN`/`HOLLOW`**, **`ARP PRO`** `RATCH%`/`OCT+%`/`MUTAT%`/`ARP>SEQ`); `v0.27` (Lote C) added two dedicated open-source DSP engines (**`#51 PHYS 2`** & **`#52 VOX PRO`**); and `v0.28` (Lote D–E) calibrated factory preset loudness (`ul_preset_trim_tab.h`), added **34 `"UL ..."` Showcase presets**, and launched the step-by-step tutorial series (all 6 tutorials now in English as of `v0.34`).
 
 ---
 
@@ -213,12 +214,12 @@ Ported and adapted from [FuMi-1](https://github.com/cartesive/fumi-1) (`v1.1.1`,
 - **`#51 PHYS 2` (`eng_wguide.c`, 8 voices, 26 presets):** Continuous Helmholtz stick-slip **`STRBOW`**, non-linear **`AIRJET`**, dispersive stiff **`PLUCK+`**, and coupled **`BARBEL`** modal bars, followed by parallel acoustic **`BODY`** resonance and **`SYMP`** sympathetic strings.
 - **`#52 VOX PRO` (`eng_voxpro.c`, 12 voices, 26 presets):** Pitch-synchronous **FOF** wavelets + **5-formant resonator bank** across 7 vocal tracts (`SOPRAN`, `ALTO`, `TENOR`, `BASS`, `CHILD`, `ROBOT`, `CYBRG`) with diphthong **`GLIDE`**, **`NASAL`**, transient **`CONS`**, throat **`GROWL`**, and **`CHOIR`** stereo ensemble.
 
-### Surge XT Integration Suite (`S1–S5`, `v0.29–v0.33`)
+### Surge XT Integration Suite (`S1–S6`, `v0.29–v0.34`)
 - **Batch S1 (`v0.29` — Nonlinear Filters, 6 ADAA Waveshapers & Mod Sources):** Expanded `Twin Filter` to **`16` modes** adding **`CWARP`**, **`RWARP`**, and **`TRIPL`**; expanded `FolderADAA` in `EDIT > AUDIO FM` (`GLO + K3`) to **6 ADAA shapes** (`FOLD`, `ASYM`, `SIN`, `WEST`, `CHEB`, `SOFT`); and added Super-Matrix **`ENVF`** (audio envelope follower) and **`ALT`** (per-voice alternating polarity).
 - **Batch S2 (`v0.30` — Surge `.wt` `"vawt"` Importer & `#53 SURGE` Engine):** Extended `#49 DWAVE` (`USR1..USR3`) to natively import Surge XT **`"vawt"`** multi-frame `.wt` wavetables (both `int16` and `float32`) and added 16-voice **`#53 SURGE`** (`eng_surge.c`: `CLAS`, `MODRN`, `WINDW`, `ALIAS`, `FM3`, `WTBL`, ZDF Simper SVF + presets, bringing selectable engines to **53** / Universal `INIT` **53/53**).
 - **Batch S3 (`v0.31` — Stereo & Saturation Insert FX `#42..#44`):** Expanded `INSERT 1..3` to **`44` active algorithms** adding **`42 TAPE+`**, **`43 ROTRY`** (dual-rotor stereo Leslie), and **`44 EXCIT`**.
 - **Batch S4 (`v0.32` — `.fxp` Transpiler & `10` `"SX ..."` Showcases):** Added **`tools/surge_fxp2ul.py`** in `FM-1 CFW 2 RFM1` (transpiles Surge `.fxp` XML patches into Felucca Unleashed `.syx`/C/ULP1 specs) and **10 curated `"SX ..."` showcase presets** across `SURGE`, `DWAVE`, `PRISM`, `FMX`, `RODEO`, and `MARE`.
-- **Batch S5 (`v0.33` — Full `611`-Preset Library & `120`-Preset `#53 SURGE` Pack):** Added **`SAVE > FILES > PRST`** (`FS1_KIND_PRST` `/data/presets/*.u1p`, `80B` `ULP1` save/load + `ULB1` multi-preset bank browser up to 200 presets/bank & `ED_CRV` op `73`), exported **`611` compatible Surge XT Factory `.fxp` patches** (`15` `SX_*.u1p` banks) + **`177` `.wt` wavetables** into [`data_pack/`](data_pack/README.md), and integrated **`92` audio-audited Surge XT Factory presets** (`ul_surge_pack.h`) into `#53 SURGE` (**`120` built-in presets**, bringing total firmware library to `1,339` core / **`1,509` browsable presets**).
+- **Batch S5–S6 (`v0.33–v0.34` — Full `611`-Preset Library, Auto-Sync Dedup & Visual Overhaul):** Added **`SAVE > FILES > PRST`** (`FS1_KIND_PRST` `/data/presets/*.u1p`, `80B` `ULP1` save/load + `ULB1` bank browser & `ED_CRV` op `73`), exported **`611` Surge XT Factory patches** (`15` `SX_*.u1p` banks) + **`177` `.wt` wavetables** into [`data_pack/`](data_pack/README.md), integrated **`92` audio-audited Surge XT presets** into `#53 SURGE` (**`120` presets** / **`1,509` total**); and in **`v0.34`** added automatic background `/data/` bulk sync with strict preset/wavetable **deduplication** (`1,024`-preset library + `192`-slot `#49 DWAVE` extended `.wt` bank), vibrant **`PRISM`** colorful default palette (+ `AURORA` & `SOLAR` -> **`17` themes**), **3D waveform visualizers ON by default (`AUTO`)**, redesigned **`EDIT > DUAL ENG`** routing & waveform UI, minimalist **`FELUCCA Unleashed`** (*"Standing on the shoulders of giants"*) `ABOUT` screen, and **6 English tutorials**.
 
 ### Lote D: Calibrated Preset Loudness Leveling & `34` `"UL ..."` Showcase Presets (`v0.28`)
 - **Empirical Level Calibration (`ul_preset_trim_tab.h`):** Audited all `1,180` patches via offline RMS/Peak rendering and generated `404` non-clipping positive/safety gain trims (up to `+12 dB`) preserving all healthy patches `>= 0.040` RMS at `0 dB`.
@@ -233,10 +234,10 @@ Ported and adapted from [FuMi-1](https://github.com/cartesive/fumi-1) (`v1.1.1`,
 
 ## Development Status
 
-**Current version: `v0.33` (`felucca_unleashed-0.33.rfm1`)**
+**Current version: `v0.34` (`felucca_unleashed-0.34.rfm1`)**
 
-- Core audio, **32-voice polyphony**, **4-timbral `PARTS` / `PARTS 2`** (`XFADE` & `DUEL`) + `PRO` curves, **Surge XT Suite (`S1–S5`)** (`16`-mode Twin Filter w/ `CWARP`/`RWARP`/`TRIPL`, `6` ADAA shapers, `ENVF`/`ALT`, `.wt` `"vawt"` loader, **`#53 SURGE`** 6-algo synth w/ **`120` presets**, **`44` Inserts** w/ `TAPE+`/`ROTRY`/`EXCIT`, **`SAVE > FILES > PRST`** `ULP1`/`ULB1` bank loader, & `611`-preset `data_pack/`), **Batch A** (`SELECT` page-turn + `GLO+SELECT` BPM, signal-flow `PAGES[]`, `PRST FIND` + `A-Z`, `FILTER` Bode curve), **Batch B** (`Skiff + Tessera` `SEQ MIX` + `ARP PRO`), **Batch C** (`#51 PHYS 2` & `#52 VOX PRO` — **53 selectable engines** + **53/53 Universal `INIT`**), **Batch D** (`404`-entry empirical loudness calibration + **34 `"UL ..."` + 10 `"SX ..."` Showcase presets**), **Lotes 01–07**, **Tessera**, **Skiff**, **FuMi-1**, **DUELL 1.5.1**, **Guru-600**, **Stallion 1.1**, **1,509 built-in browsable presets** (`1,339` core engine patches + `611` `/data/presets/` patches), and **34 automated `wasm3` verification suites** (`test_unleashed_*.py`) are implemented and verified.
-- Complete documentation in **[MANUAL.md](docs/MANUAL.md)** and **5 Spanish tutorials** under [`docs/tutorials/`](docs/tutorials/).
+- Core audio, **32-voice polyphony**, **4-timbral `PARTS` / `PARTS 2`** (`XFADE` & `DUEL`) + `PRO` curves, **`PRISM` colorful default UI (`17` themes)** + **3D visualizers ON (`AUTO`)**, redesigned **`EDIT > DUAL ENG`**, **`FELUCCA Unleashed` `ABOUT`**, **Surge XT Suite (`S1–S6`)** (`16`-mode Twin Filter w/ `CWARP`/`RWARP`/`TRIPL`, `6` ADAA shapers, `ENVF`/`ALT`, `.wt` `"vawt"` `192`-slot loader, **`#53 SURGE`** `120` presets, **`44` Inserts**, **`SAVE > FILES > PRST`** w/ auto-sync dedup, & `611`-preset `data_pack/`), **Batch A–D**, **Lotes 01–07**, **Tessera**, **Skiff**, **FuMi-1**, **DUELL 1.5.1**, **Guru-600**, **Stallion 1.1**, **1,509 built-in browsable presets**, and **34 automated `wasm3` verification suites** (`test_unleashed_*.py`) are implemented and verified.
+- Complete documentation in **[MANUAL.md](docs/MANUAL.md)** and **6 step-by-step English tutorials** under [`docs/tutorials/`](docs/tutorials/).
 - Real-device testing targets **Remote FM-1 `v0.3.0+` for Android** on flagship tablets and smartphones.
 
 ---

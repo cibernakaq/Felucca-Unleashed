@@ -36,6 +36,18 @@ static void draw_about_qr(int32_t x, int32_t y)
 enum { MC_TEXT, MC_TITLE, MC_URL };
 typedef struct { const char *text; uint8_t kind; } menu_credit_t;
 static const menu_credit_t MENU_CREDITS[] = {
+#if FELUCCA_UNLEASHED
+    {"FELUCCA UNLEASHED", MC_TITLE},
+    {"Fantasy Open-Source Workstation CFW", MC_TEXT},
+    {"https://github.com/cibernakaq/Felucca-Unleashed", MC_URL},
+    {"", MC_TEXT},
+    {"OPEN-SOURCE ECOSYSTEM GIANTS", MC_TITLE},
+    {"Surge XT (Surge Synth Team) / GPL-3.0", MC_TEXT},
+    {"Mutable Instruments (Emilie Gillet) / MIT & GPL-3.0", MC_TEXT},
+    {"Stallion 1.1 (Eberon Ltd), Guru-600 (MarcGoudy), DUELL (OSCILL/R) / GPL-3.0", MC_TEXT},
+    {"Skiff (illuminus5), Tessera (Rastapopolix), FuMi-1 (cartesive), Caravel, QG, Saadet / GPL-3.0 & MPL-2.0", MC_TEXT},
+    {"", MC_TEXT},
+#endif
     {"H\xFCgelton Instruments", MC_TITLE},  /* Felucca's own: above; these are ours too */
     {"Leo Kuroshita", MC_TEXT},
     {"The DRUM engine: GPL-3.0", MC_TEXT},
@@ -122,6 +134,23 @@ static int32_t menu_document(int32_t y, int draw)
 {
     uint32_t i;
     if (draw) {
+#if FELUCCA_UNLEASHED
+        int32_t ux0 = cv_text(6, y + 2, &AF_L, "FELUCCA", T_THEME);
+        cv_text(ux0 + 5, y + 11, &AF_M, "Unleashed", T_ACCENT);
+        cv_rect(6, y + 36, 228, 2, T_THEME);
+        cv_rect(6, y + 36, 76, 2, T_ACCENT);
+        cv_text(6, y + 43, &AF_S, "Standing on the shoulders of giants", T_TEXT);
+        cv_rrect(6, y + 62, 52, 16, 4, T_THEME, T_BG);
+        cv_text_in(6, y + 62 + CAP_IN(S, 16), 52, &AF_S, FELUCCA_VERSION, T_INK, T_THEME);
+        cv_text(64, y + 64, &AF_S, "GPL-3.0-only", T_MID);
+        cv_text_r(234, y + 64, &AF_S, __DATE__, T_DIM, T_BG);
+        cv_text(6, y + 90, &AF_S, "Upstream: Felucca 1.8.4", T_TEXT);
+        cv_text(6, y + 108, &AF_S, "(C) 2026 Leo Kuroshita", T_MID);
+        cv_text(6, y + 126, &AF_S, "H\xFCgelton Instruments", T_MID);
+        cv_text(6, y + 146, &AF_S, "cibernakaq/Felucca", T_DIM);
+        cv_text(6, y + 163, &AF_S, "  -Unleashed (RFM1)", T_DIM);
+        draw_about_qr(158, y + 96);
+#else
         cv_text(6, y + 2, &AF_L, "FELUCCA", T_THEME);
         cv_text(6, y + 38, &AF_S, "Multi-engine synthesizer", T_TEXT);
         cv_text(6, y + 58, &AF_M, FELUCCA_VERSION, T_THEME);
@@ -133,6 +162,7 @@ static int32_t menu_document(int32_t y, int draw)
         cv_text(6, y + 156, &AF_S, "/Felucca", T_MID);
         cv_text(6, y + 180, &AF_S, "hugelton.com", T_MID);
         draw_about_qr(158, y + 122);
+#endif
     }
     y = menu_text("CREDITS", y + 216, T_THEME, draw) + 8;
     for (i = 0; i < NELEM(MENU_CREDITS); i++) {

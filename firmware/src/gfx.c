@@ -86,7 +86,7 @@ static struct {
     uint16_t bg, surf, text, theme, accent;
     uint16_t mid, dim, line, sel, tint, ink, rec, raise, key, lane, grid, ok;
     uint16_t trk[UI_NTRK];       /* per-track identity colours (Skiff T_TRK) */
-    uint8_t crypt, neon, quark, skiff;
+    uint8_t crypt, neon, quark, skiff, prism, aurora, solar;
     uint8_t light, mono;
     uint8_t style;               /* MENU > STYLE (ui.c style_apply): ST_FLAT, ST_LINE */
     uint32_t gen;                /* bumped by palette_set (the text ramps follow) */
@@ -165,6 +165,9 @@ static void palette_set(uint32_t i)
     ux.neon = !cust && i == UI_NEON_INDEX;
     ux.quark = !cust && i == UI_QUARK_INDEX;
     ux.skiff = !cust && i == UI_SKIFF_INDEX;
+    ux.prism = !cust && i == UI_PRISM_INDEX;
+    ux.aurora = !cust && i == UI_AURORA_INDEX;
+    ux.solar = !cust && i == UI_SOLAR_INDEX;
     ux.pal[0] = p->c1; ux.pal[1] = p->c2; ux.pal[2] = p->c3; ux.pal[3] = p->primary; ux.pal[4] = p->secondary;
     ux.bg = p->c1; ux.text = p->c3; ux.theme = p->c2; ux.accent = p->secondary; ux.rec = p->primary;
     ux.mono = !cust && i == UI_GREY_INDEX;

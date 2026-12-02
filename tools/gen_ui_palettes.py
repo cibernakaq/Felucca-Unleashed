@@ -60,6 +60,10 @@ PALETTES = [
     ("CRYPT",  (10, 7, 5),      (242, 176, 48),  (236, 214, 172), RED,       (255, 222, 120)),
     ("NEON",   (12, 4, 26),     (255, 96, 196),  (244, 236, 255), RED,       (48, 224, 255)),
     ("QUARK",  (3, 7, 12),      (79, 209, 255),  (216, 243, 255), RED,       (255, 224, 102)),
+    # v0.34: vibrant multi-color palettes (PRISM is default)
+    ("PRISM",  (10, 10, 26),    (36, 224, 212),  (246, 240, 255), RED,       (255, 196, 48)),
+    ("AURORA", (6, 16, 16),     (88, 244, 148),  (236, 252, 248), RED,       (255, 118, 218)),
+    ("SOLAR",  (20, 8, 18),     (255, 186, 56),  (252, 242, 232), RED,       (64, 224, 255)),
 ]
 UI_NTRK = 4
 TRACK_COLORS = {
@@ -70,6 +74,9 @@ TRACK_COLORS = {
     "CRYPT":  [(236, 110, 50),  (242, 182, 60),  (222, 206, 166), (232, 88, 66)],
     "NEON":   [(255, 64, 176),  (48, 224, 255),  (255, 222, 90),  (255, 128, 56)],
     "QUARK":  [(255, 84, 96),   (70, 220, 130),  (90, 140, 255),  (60, 220, 240)],
+    "PRISM":  [(255, 72, 164),  (36, 228, 200),  (255, 196, 48),  (110, 152, 255)],
+    "AURORA": [(88, 244, 148),  (255, 118, 218), (64, 212, 255),  (255, 220, 80)],
+    "SOLAR":  [(255, 96, 68),   (255, 198, 52),  (64, 224, 255),  (210, 124, 255)],
 }
 DEFAULT_TRACKS = [(255, 96, 64), (48, 206, 192), (255, 196, 44), (156, 132, 255)]
 BW = "MONO"
@@ -217,6 +224,10 @@ def main():
                 f"#define UI_CRYPT_INDEX {names.index('CRYPT')}u",
                 f"#define UI_NEON_INDEX {names.index('NEON')}u",
                 f"#define UI_QUARK_INDEX {names.index('QUARK')}u",
+                f"#define UI_PRISM_INDEX {names.index('PRISM')}u",
+                f"#define UI_AURORA_INDEX {names.index('AURORA')}u",
+                f"#define UI_SOLAR_INDEX {names.index('SOLAR')}u",
+                "#define UI_DEFAULT_INDEX UI_PRISM_INDEX",
                 f"#define UI_BW_GREY 0x{to565(BW_GREY):04x}u          /* MONO's one grey: DIM LINE RAISE LANE */",
                 "static const uint16_t UI_TRACKS[UI_NPALETTES][UI_NTRK] = {"]
         for p in PALETTES:

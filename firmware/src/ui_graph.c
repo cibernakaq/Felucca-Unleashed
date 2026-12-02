@@ -1959,10 +1959,11 @@ static void graph_files(void)
         int32_t y = 26 + (int32_t)i * 23;
         char num[6];
         if (bopen && idx == 0u) str_cpy(num, "<", sizeof num);
+        else if (!bopen && fs1_ui_is_virtual(idx)) str_cpy(num, "*", sizeof num);
         else if (idx < cnt) fmt_int(num, (int32_t)(bopen ? idx : idx + 1u));
         else str_cpy(num, "+", sizeof num);
-        list_row(y, idx == cur, num, idx < cnt ? T_MID : T_ACCENT, fs1_ui_name(idx),
-                 idx < cnt ? T_TEXT : T_ACCENT, 232);
+        list_row(y, idx == cur, num, (!bopen && fs1_ui_is_virtual(idx)) ? T_THEME : (idx < cnt ? T_MID : T_ACCENT),
+                 fs1_ui_name(idx), (!bopen && fs1_ui_is_virtual(idx)) ? T_THEME : (idx < cnt ? T_TEXT : T_ACCENT), 232);
     }
 }
 #endif

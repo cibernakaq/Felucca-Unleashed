@@ -11,8 +11,9 @@
 #define UNLEASHED_ENG_DWAVE_C
 
 #define DWV_NU     3u
+#define DWV_NX     192u
 #define DWV_NTF    26u
-#define DWV_NT     (DWV_NTF + DWV_NU)
+#define DWV_NT     (DWV_NTF + DWV_NU + DWV_NX)
 #define DWV_F      19u
 #define DWV_NL     5u
 #define DWV_H      64u
@@ -47,7 +48,8 @@ typedef struct {
 ENG_MEM_FITS("DWAVE", sizeof(dwv_mem_t));
 
 static char dwv_uname[DWV_NU][9] = {"USR1", "USR2", "USR3"};
-static const char *const N_DWV_TABLE[DWV_NT] = {
+static char dwv_xname[DWV_NX][9] __attribute__((section(".pool")));
+static const char *N_DWV_TABLE[DWV_NT] = {
     "SAWSQ", "PWM", "HARM", "ODD", "ORGAN", "VOWEL", "BRASS", "BOWED", "RESO", "COMB", "DIGI",
     "GLASS", "CHIME", "ROUGH", "BAND", "DUAL", "THIN", "PIPE", "REESE", "HOOVR", "GROWL",
     "WOBBL", "YELL", "METAL", "STAIR", "AIR",
@@ -60,6 +62,11 @@ static const char *const N_DWV_STEPS[19] = {
 
 static dwv_wt_obj_t dwv_utab[DWV_NU];
 static uint8_t dwv_used, dwv_uver[DWV_NU];
+static dwv_wt_obj_t dwv_xtab[DWV_NX] __attribute__((section(".pool")));
+static uint32_t dwv_xhash[DWV_NX] __attribute__((section(".pool")));
+static uint32_t dwv_xchash[DWV_NX] __attribute__((section(".pool")));
+static uint8_t dwv_xver[DWV_NX] __attribute__((section(".pool")));
+static uint16_t dwv_xcount __attribute__((section(".pool")));
 static int32_t dwv_build_a[DWV_H + 1u];
 static int32_t dwv_build_oe[2u * DWV_NPT];
 static int32_t dwv_ic1[NTRK][NVOICE], dwv_ic2[NTRK][NVOICE];
@@ -82,15 +89,22 @@ static void dwv_wt_names(void)
         const char *src = dwv_utab[u].name;
         for (i = 0; i < 9u; i++)
             dwv_uname[u][i] = 0;
-        if (!(dwv_used >> u & 1u)) {
-            dwv_uname[u][0] = 'U'; dwv_uname[u][1] = 'S'; dwv_uname[u][2] = 'R';
-            dwv_uname[u][3] = (char)('1' + u);
-        } else if (!src[0]) {
+        if (!(dwv_used >> u & 1u) || !src[0]) {
             dwv_uname[u][0] = 'U'; dwv_uname[u][1] = 'S'; dwv_uname[u][2] = 'R';
             dwv_uname[u][3] = (char)('1' + u);
         } else {
             for (i = 0; i < 8u && src[i]; i++)
                 dwv_uname[u][i] = src[i];
+        }
+    }
+    for (u = 0; u < DWV_NX; u++) {
+        N_DWV_TABLE[DWV_NTF + DWV_NU + u] = dwv_xname[u];
+        if (u < dwv_xcount && dwv_xtab[u].name[0]) {
+            for (i = 0; i < 8u && dwv_xtab[u].name[i]; i++)
+                dwv_xname[u][i] = dwv_xtab[u].name[i];
+            dwv_xname[u][i] = 0;
+        } else {
+            dwv_xname[u][0] = '-'; dwv_xname[u][1] = '-'; dwv_xname[u][2] = '-'; dwv_xname[u][3] = 0;
         }
     }
 }
@@ -117,7 +131,30 @@ static inline uint32_t dwv_rd32(const uint8_t *p)
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
-static void dwv_encode_frame_samples(uint32_t slot, uint32_t f, const int32_t *sv_128)
+static uint32_t dwv_fnv32(const uint8_t *p, uint32_t n)
+{
+    uint32_t h = 2166136261u, i;
+    for (i = 0; i < n; i++) {
+        h ^= p[i];
+        h *= 16777619u;
+    }
+    return h ? h : 1u;
+}
+
+static uint32_t dwv_name_hash(const char *s)
+{
+    uint32_t h = 2166136261u;
+    if (!s) return 0u;
+    while (*s) {
+        uint8_t c = (uint8_t)*s++;
+        if (c >= 'A' && c <= 'Z') c = (uint8_t)(c + 32u);
+        h ^= c;
+        h *= 16777619u;
+    }
+    return h ? h : 1u;
+}
+
+static void dwv_encode_frame_samples_obj(dwv_wt_obj_t *dst, uint32_t f, const int32_t *sv_128)
 {
     int32_t mag[DWV_H + 1u], maxm = 1;
     uint32_t n, k;
@@ -144,30 +181,30 @@ static void dwv_encode_frame_samples(uint32_t slot, uint32_t f, const int32_t *s
             }
             enc = (uint8_t)lv;
         }
-        dwv_utab[slot].amp[f * DWV_H + k - 1u] = enc;
+        dst->amp[f * DWV_H + k - 1u] = enc;
     }
 }
 
-static void dwv_utab_init_slot(uint32_t slot, const char *name)
+static void dwv_utab_init_obj(dwv_wt_obj_t *dst, const char *name)
 {
     uint32_t k;
-    memset(&dwv_utab[slot], 0, sizeof dwv_utab[slot]);
-    dwv_utab[slot].ver = DWV_WT_VER;
-    dwv_utab[slot].nf = DWV_F;
-    dwv_utab[slot].nh = DWV_H;
+    memset(dst, 0, sizeof *dst);
+    dst->ver = DWV_WT_VER;
+    dst->nf = DWV_F;
+    dst->nh = DWV_H;
     if (name) {
         for (k = 0; k < 8u && name[k] && name[k] != '.'; k++) {
             char ch = name[k];
             if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
-            dwv_utab[slot].name[k] = (ch >= 32 && ch <= 126) ? ch : '_';
+            dst->name[k] = (ch >= 32 && ch <= 126) ? ch : '_';
         }
     }
 }
 
-/* Native Surge XT ("vawt") .wt multi-frame importer (int16 flags&4 or IEEE float32) */
-static int dwv_import_surge_wt(uint32_t slot, const uint8_t *b, uint32_t len, const char *name)
+/* Native Surge XT ("vawt") .wt multi-frame decoder (int16 flags&4 or IEEE float32) */
+static int dwv_decode_vawt_obj(dwv_wt_obj_t *dst, const uint8_t *b, uint32_t len, const char *name)
 {
-    if (slot >= DWV_NU || len < 16u || b[0] != 'v' || b[1] != 'a' || b[2] != 'w' || b[3] != 't')
+    if (!dst || len < 16u || b[0] != 'v' || b[1] != 'a' || b[2] != 'w' || b[3] != 't')
         return 0;
     uint32_t wsize = dwv_rd32(b + 4);
     uint32_t wcnt = (uint32_t)b[8] | ((uint32_t)b[9] << 8);
@@ -179,7 +216,7 @@ static int dwv_import_surge_wt(uint32_t slot, const uint8_t *b, uint32_t len, co
     if ((uint64_t)12u + (uint64_t)wsize * (uint64_t)wcnt * (uint64_t)sb > (uint64_t)len)
         return 0;
 
-    dwv_utab_init_slot(slot, name ? name : "SURGEWT");
+    dwv_utab_init_obj(dst, name ? name : "SURGEWT");
     uint32_t f, n;
     for (f = 0; f < DWV_F; f++) {
         uint32_t sf = wcnt > 1u ? (f * (wcnt - 1u)) / (DWV_F - 1u) : 0u;
@@ -198,8 +235,15 @@ static int dwv_import_surge_wt(uint32_t slot, const uint8_t *b, uint32_t len, co
                 sv128[n] = clamp((int32_t)(fv * 32767.0f), -32767, 32767);
             }
         }
-        dwv_encode_frame_samples(slot, f, sv128);
+        dwv_encode_frame_samples_obj(dst, f, sv128);
     }
+    return 1;
+}
+
+static int dwv_import_surge_wt(uint32_t slot, const uint8_t *b, uint32_t len, const char *name)
+{
+    if (slot >= DWV_NU || !dwv_decode_vawt_obj(&dwv_utab[slot], b, len, name))
+        return 0;
     dwv_used |= (uint8_t)(1u << slot);
     dwv_uver[slot]++;
     dwv_wt_names();
@@ -224,12 +268,11 @@ static int dwv_set_user_wt(uint32_t slot, const uint8_t *b, uint32_t len)
     return 1;
 }
 
-/* Import mono/stereo PCM WAV (8/16/24/32-bit, single-cycle or multi-frame wavetable) into USR slot via DFT. */
-static int dwv_import_wav(uint32_t slot, const uint8_t *buf, uint32_t len, const char *name)
+static int dwv_decode_wav_obj(dwv_wt_obj_t *dst, const uint8_t *buf, uint32_t len, const char *name)
 {
     uint32_t pos = 12u, fmt_ch = 1u, fmt_bits = 16u, fmt_pcm = 1u, data_off = 0, data_sz = 0;
     uint32_t bpf, nframes, f, n, wlen;
-    if (slot >= DWV_NU || len < 44u || memcmp(buf, "RIFF", 4) || memcmp(buf + 8, "WAVE", 4))
+    if (!dst || len < 44u || memcmp(buf, "RIFF", 4) || memcmp(buf + 8, "WAVE", 4))
         return 0;
     while (pos + 8u <= len) {
         uint32_t csz = dwv_rd32(buf + pos + 4);
@@ -255,7 +298,7 @@ static int dwv_import_wav(uint32_t slot, const uint8_t *buf, uint32_t len, const
     wlen = nframes >= DWV_F * 256u ? nframes / DWV_F : (nframes > 2048u ? 2048u : nframes);
     if (wlen < 64u)
         wlen = 64u;
-    dwv_utab_init_slot(slot, name);
+    dwv_utab_init_obj(dst, name);
     for (f = 0; f < DWV_F; f++) {
         uint32_t start = nframes > wlen ? (uint32_t)(((uint64_t)(nframes - wlen) * f) / (DWV_F - 1u)) : 0u;
         int32_t sv128[128];
@@ -271,10 +314,57 @@ static int dwv_import_wav(uint32_t slot, const uint8_t *buf, uint32_t len, const
                 sv = ((int32_t)sp[0] - 128) << 8;
             sv128[n] = sv;
         }
-        dwv_encode_frame_samples(slot, f, sv128);
+        dwv_encode_frame_samples_obj(dst, f, sv128);
     }
+    return 1;
+}
+
+static int dwv_import_wav(uint32_t slot, const uint8_t *buf, uint32_t len, const char *name)
+{
+    if (slot >= DWV_NU || !dwv_decode_wav_obj(&dwv_utab[slot], buf, len, name))
+        return 0;
     dwv_used |= (uint8_t)(1u << slot);
     dwv_uver[slot]++;
+    dwv_wt_names();
+    return 1;
+}
+
+static int dwv_ext_has_file(const char *fname)
+{
+    uint32_t fh = dwv_name_hash(fname), i;
+    if (!fh) return 0;
+    for (i = 0; i < dwv_xcount; i++)
+        if (dwv_xhash[i] == fh)
+            return 1;
+    return 0;
+}
+
+/* Bulk import into extended bank (DWV_NTF + DWV_NU .. DWV_NT-1) with filename & content dedup.
+ * Returns: 1 added, 0 skipped duplicate, -1 full or invalid. */
+static int dwv_ext_import_dedup(const uint8_t *buf, uint32_t len, const char *fname)
+{
+    uint32_t fh = dwv_name_hash(fname), ch, i;
+    dwv_wt_obj_t *dst;
+    if (!buf || len < 16u || dwv_ext_has_file(fname))
+        return (!buf || len < 16u) ? -1 : 0;
+    ch = dwv_fnv32(buf, len < 256u ? len : 256u) ^ (len * 2654435761u);
+    if (!ch) ch = 1u;
+    for (i = 0; i < dwv_xcount; i++)
+        if (dwv_xchash[i] == ch)
+            return 0;
+    if (dwv_xcount >= DWV_NX)
+        return -1;
+    dst = &dwv_xtab[dwv_xcount];
+    if (!dwv_decode_vawt_obj(dst, buf, len, fname) && !dwv_decode_wav_obj(dst, buf, len, fname)) {
+        if (len == sizeof(dwv_wt_obj_t) && buf[0] == DWV_WT_VER && buf[1] == DWV_F && buf[2] == DWV_H && !buf[3])
+            memcpy(dst, buf, sizeof *dst);
+        else
+            return -1;
+    }
+    dwv_xhash[dwv_xcount] = fh;
+    dwv_xchash[dwv_xcount] = ch;
+    dwv_xver[dwv_xcount]++;
+    dwv_xcount++;
     dwv_wt_names();
     return 1;
 }
@@ -531,11 +621,24 @@ static void dwv_user_frame(uint32_t u, uint32_t f, int32_t *a)
     uint32_t k;
     for (k = 0; k <= DWV_H; k++)
         a[k] = 0;
-    if (u < DWV_NU && (dwv_used >> u & 1u))
+    if (u < DWV_NU && (dwv_used >> u & 1u)) {
         for (k = 1; k <= DWV_H; k++)
             a[k] = dwv_wt_q16(dwv_utab[u].amp[f * DWV_H + k - 1u]);
-    else
+    } else if (u >= DWV_NU && (u - DWV_NU) < dwv_xcount) {
+        uint32_t x = u - DWV_NU;
+        for (k = 1; k <= DWV_H; k++)
+            a[k] = dwv_wt_q16(dwv_xtab[x].amp[f * DWV_H + k - 1u]);
+    } else {
         a[1] = 65536;
+    }
+}
+
+static uint8_t dwv_uver_of(uint32_t tb)
+{
+    if (tb < DWV_NTF) return 0u;
+    if (tb < DWV_NTF + DWV_NU) return dwv_uver[tb - DWV_NTF];
+    uint32_t x = tb - (DWV_NTF + DWV_NU);
+    return x < dwv_xcount ? dwv_xver[x] : 0u;
 }
 
 static void dwv_frame(uint32_t tb, uint32_t f, int8_t *out)
@@ -598,7 +701,7 @@ static void dwave_build_all(dwv_mem_t *w, uint32_t tb)
         dwv_frame(tb, f, w->tab + f * DWV_FS);
     w->h.want = (uint8_t)(tb + 1u);
     w->h.have = (uint8_t)(tb + 1u);
-    w->h.uver = tb >= DWV_NTF ? dwv_uver[tb - DWV_NTF] : 0u;
+    w->h.uver = dwv_uver_of(tb);
 }
 
 static void dwave_block(track_t *t)
@@ -609,7 +712,7 @@ static void dwave_block(track_t *t)
         return;
     tb = (uint32_t)clamp(t->p[P_E0], 0, (int32_t)DWV_NT - 1);
     if (w->h.have != (uint8_t)(tb + 1u) ||
-        (tb >= DWV_NTF && w->h.uver != dwv_uver[tb - DWV_NTF]))
+        (tb >= DWV_NTF && w->h.uver != dwv_uver_of(tb)))
         dwave_build_all(w, tb);
 }
 
@@ -618,7 +721,7 @@ static void dwave_note_on(track_t *t, voice_t *v)
     uint32_t ti = (uint32_t)(t - trk) % NTRK, vi = (uint32_t)(v - t->v) % NVOICE;
     dwv_mem_t *w = (dwv_mem_t *)ENG_MEM(ti);
     uint32_t k, tb = (uint32_t)clamp(t->p[P_E0], 0, (int32_t)DWV_NT - 1);
-    if (w && (w->h.have != (uint8_t)(tb + 1u) || (tb >= DWV_NTF && w->h.uver != dwv_uver[tb - DWV_NTF])))
+    if (w && (w->h.have != (uint8_t)(tb + 1u) || (tb >= DWV_NTF && w->h.uver != dwv_uver_of(tb))))
         dwave_build_all(w, tb);
     for (k = 0; k < 8u; k++)
         v->s[k] = 0;

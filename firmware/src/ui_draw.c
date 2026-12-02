@@ -1261,20 +1261,24 @@ static void draw_columns(void)
     }
 #if FELUCCA_UNLEASHED
     if (cur_page()->graph == GR_FILES) {
-        static const char *const KT[6] = {"PROJ", "PAT", "SONG", "P600", "WTAB", "SAMP"};
-        uint32_t cnt = fs1_ui_count(), cur = fs1_ui_cur(), kind = fs1_ui_kind() % 6u;
+        static const char *const KT[FS1_KIND_N] = {"PROJ", "PAT", "SONG", "P600", "WTAB", "SAMP", "PRST"};
+        uint32_t cnt = fs1_ui_count(), cur = fs1_ui_cur(), kind = fs1_ui_kind() % FS1_KIND_N;
+        uint32_t bopen = (uint32_t)fs1_ui_bank_open();
         char u[8];
-        if (cur < cnt) {
-            fmt_int(val, (int32_t)cur + 1);
+        if (bopen && cur == 0u) {
+            str_cpy(val, "BACK", sizeof val);
+            u[0] = 0;
+        } else if (cur < cnt) {
+            fmt_int(val, (int32_t)(bopen ? cur : cur + 1u));
             str_cpy(u, "/", 8);
-            fmt_int(u + 1, (int32_t)cnt);
+            fmt_int(u + 1, (int32_t)(bopen ? cnt - 1u : cnt));
         } else {
             str_cpy(val, "NEW", sizeof val);
             u[0] = 0;
         }
-        draw_column(0, "FILE", val, u, VAL(0u), -1, ICON_X_FOLDER);
-        draw_column(1, "TYPE", KT[kind], "", VAL(1u), (int32_t)kind * 200, ICON_AUTO);
-        draw_act_column(2, "LOAD", fs1_ui_avail() && cur < cnt ? T_THEME : T_DIM, ICON_AUTO);
+        draw_column(0, bopen ? "BANK" : "FILE", val, u, VAL(0u), -1, ICON_X_FOLDER);
+        draw_column(1, "TYPE", KT[kind], "", VAL(1u), (int32_t)kind * 166, ICON_AUTO);
+        draw_act_column(2, (bopen && cur == 0u) ? "BACK" : "LOAD", fs1_ui_avail() && cur < cnt ? T_THEME : T_DIM, ICON_AUTO);
         draw_act_column(3, "SAVE", fs1_ui_avail() ? T_THEME : T_DIM, ICON_AUTO);
         return;
     }

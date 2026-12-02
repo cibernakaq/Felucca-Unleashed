@@ -1538,6 +1538,44 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(dwv_utab[slot].amp[(DWV_F - 1u) * DWV_H + 2u] & 127u);
         return 1;
     }
+    if (op == 73u) { /* Lote 15 /data/presets (.u1p ULP1 & ULB1 banks): [73, subop, ...] */
+        uint32_t sub = n >= 2u ? a[1] : 0u;
+        int rc = 1;
+        if (sub == 1u) { /* save TSEL preset as /data/presets/<name>.u1p */
+            char nm[FS1_NAME_LEN];
+            uint32_t j = 0;
+            for (j = 0; j + 2u < n && j < FS1_NAME_LEN - 1u; j++)
+                nm[j] = (char)a[j + 2u];
+            nm[j] = 0;
+            rc = fs1_save_named(FS1_KIND_PRST, j ? nm : 0) > 0 ? 1 : 0;
+        } else if (sub == 2u && n >= 3u) { /* read /data/presets/<name> (ULP1 or ULB1 bank) */
+            char nm[FS1_NAME_LEN];
+            uint32_t j = 0;
+            for (j = 0; j + 2u < n && j < FS1_NAME_LEN - 1u; j++)
+                nm[j] = (char)a[j + 2u];
+            nm[j] = 0;
+            rc = fs1_start_read(FS1_KIND_PRST, nm, fs1_on_read_done) > 0 ? 1 : 0;
+        } else if (sub == 3u && n >= 3u) { /* load idx from open ULB1 bank (supports 0..199 via 1 or 2 args) */
+            uint32_t idx = (uint32_t)a[2] + (n >= 4u ? ((uint32_t)a[3] << 7) : 0u);
+            rc = fs1_bank_load_idx(idx);
+        } else if (sub == 4u) { /* close open bank */
+            fs1_bank_close();
+            rc = 1;
+        } else if (sub == 5u) { /* in-memory ULP1 pack + wipe ANALOG + ULP1 apply roundtrip */
+            ul_ulp1_rec_t rec;
+            ul_ulp1_pack(TSEL, "SELFTEST", &rec);
+            set_engine_of(TSEL, 0u);
+            rc = ul_ulp1_apply(TSEL, &rec);
+        }
+        ed_b(73u);
+        ed_b(rc ? 1u : 0u);
+        ed_b(fs1.count[FS1_KIND_PRST] & 127u);
+        ed_b(fs1.bank_open ? 1u : 0u);
+        ed_b(fs1.bank_count & 127u);
+        ed_b(fs1.bank_cur & 127u);
+        ed_b((uint32_t)(TSEL->eng_req % NENGINES) & 127u);
+        return 1;
+    }
 
     ed_b(op);
     ed_b(1u);

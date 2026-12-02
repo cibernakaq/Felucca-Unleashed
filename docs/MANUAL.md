@@ -1,6 +1,6 @@
-# Felucca Unleashed — User Manual (`v0.32`)
+# Felucca Unleashed — User Manual (`v0.33`)
 
-> **Target Platform:** Felucca Unleashed (`v0.32`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak 49** using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones** (with `fs1` storage and optional host `ain1` audio-in support).
+> **Target Platform:** Felucca Unleashed (`v0.33`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak 49** using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones** (with `fs1` storage and optional host `ain1` audio-in support).
 
 > **Tutoriales paso a paso (Español):**
 > 1. [Tutorial 01 — Primeros Pasos, Controles Generales y Navegación](tutorials/01_primeros_pasos_controles.md)
@@ -46,8 +46,8 @@
 
 ## 1. Getting Started on Remote FM-1
 
-1. Download the latest `felucca_unleashed-0.32.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **Remote FM-1 (`v0.3.0+`)** and import `felucca_unleashed-0.32.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`).
+1. Download the latest `felucca_unleashed-0.33.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **Remote FM-1 (`v0.3.0+`)** and import `felucca_unleashed-0.33.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`).
 3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)**, **one-handed `SELECT` page navigation**, **`GLO + SELECT` global `BPM` adjustment**, and **family-color footer indicators**:
    - **`SELECT` & `GLO + SELECT` (`v0.25`):** Turning **`SELECT`** steps smoothly across pages inside the active button group without changing tempo; hold **`GLO` + turn `SELECT`** anywhere to adjust global **`BPM`** (`40..240`).
    - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `PARTS 2` → `HOME`**.
@@ -717,7 +717,7 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 ## 23. Lote 07: User Sample Loading (`/data/samples/*.wav`) & `USR1..USR4` (`v0.24`)
 
 ### 23.1 `/data/samples/*.wav` Browser (`SAVE > FILES > SAMP`)
-- `SAVE > FILES` exposes all **6 persistent folders** (`PROJ`, `PAT`, `SONG`, `P600`, `WTAB`, **`SAMP`**) backed by `512 KiB`-chunked asynchronous `fs1` I/O (up to `2 MiB` read/write transfers).
+- `SAVE > FILES` exposes all **7 persistent folders** (`PROJ`, `PAT`, `SONG`, `P600`, `WTAB`, **`SAMP`**, **`PRST`**) backed by `512 KiB`-chunked asynchronous `fs1` I/O (up to `2 MiB` read/write transfers).
 - **Supported Formats:** `8/16/24/32-bit` PCM, `32-bit` IEEE Float, and `WAVE_FORMAT_EXTENSIBLE` (mono or stereo downmixed cleanly), preserving source sample-rate pitch compensation (`rate_q16`) and RIFF **`smpl`** MIDI unity root note + loop bounds.
 
 ### 23.2 `USR1..USR4` Multi-Slot Storage, `LIVEIN` Capture & Crossfade Loop in `#50 GRNSM`
@@ -778,7 +778,7 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 
 ---
 
-## 28. Batches S1–S4: Surge XT Integration Suite (`v0.29–v0.32`)
+## 28. Batches S1–S5: Surge XT Integration Suite (`v0.29–v0.33`)
 
 - **Batch S1 (`v0.29` — Nonlinear `sst-filters`, `6` ADAA Waveshapers & Mod Sources):**
   - Expanded **`EDIT > TWIN FLT`** to **`16` modes** adding **`CWARP`** (Cutoff Warp nonlinear ZDF), **`RWARP`** (Resonance Warp saturated feedback ZDF), and **`TRIPL`** (Tri-Pole 3-pole asymmetric multimode ZDF).
@@ -786,12 +786,16 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
   - Added Super-Matrix sources **`ENVF`** (`SM_SRC_ENVF` live audio envelope follower) and **`ALT`** (`SM_SRC_ALT` alternating `-1/+1` polarity per voice).
 - **Batch S2 (`v0.30` — Surge `.wt` `"vawt"` Importer & Engine `#53 SURGE`):**
   - Extended **`#49 DWAVE`** (`USR1..USR3`) to natively import Surge XT **`"vawt"`** multi-frame `.wt` wavetables (both `int16` `flags&4` and `float32`).
-  - Added 16-voice **`#53 SURGE`** (`eng_surge.c`): 6 synthesis modes (**`CLAS`**, **`MODRN`**, **`WINDW`**, **`ALIAS`**, **`FM3`**, **`WTBL`**) + Simper ZDF SVF filter + **28 factory presets** + **53/53 Universal `INIT`** (**53 selectable engines**).
+  - Added 16-voice **`#53 SURGE`** (`eng_surge.c`): 6 synthesis modes (**`CLAS`**, **`MODRN`**, **`WINDW`**, **`ALIAS`**, **`FM3`**, **`WTBL`**) + Simper ZDF SVF filter + **53/53 Universal `INIT`** (**53 selectable engines**).
 - **Batch S3 (`v0.31` — Surge-Inspired Insert FX `#42..#44`):**
   - Expanded `INSERT 1..3` to **`44` active algorithms** (`IT_N = 45`): **`42 TAPE+`** (magnetic hysteresis drive, asymmetric bias & flutter), **`43 ROTRY`** (dual-rotor stereo Leslie horn/drum crossover), and **`44 EXCIT`** (split-band air harmonic exciter).
 - **Batch S4 (`v0.32` — `.fxp` Transpiler & `10` `"SX ..."` Showcase Presets):**
-  - Added **`surge_fxp2ul.py`** in `FM-1 CFW 2 RFM1/tools/` to extract `<patch>` XML from Surge XT `.fxp` files and transpile oscillators, filters, waveshapers, and FX into Felucca Unleashed `.syx`/C specs.
-  - Added **10 curated `"SX ..."` showcase presets** across `#53 SURGE` (`SX REESE`, `SX TAPRTR`, `SX CWARP`, `SX RWARP`, `SX TRIPL`), `#49 DWAVE` (`SX ROTWT`), `#35 PRISM` (`SX EXCIT`), `#46 FMX` (`SX FMWSH`), `#44 RODEO` (`SX CWARP`), and `#45 MARE` (`SX TAPRTR`) — bringing the core preset library to **`1,247`** engine presets (**`1,417`** total browsable presets).
+  - Added **`surge_fxp2ul.py`** in `FM-1 CFW 2 RFM1/tools/` to extract `<patch>` XML from Surge XT `.fxp` files and transpile oscillators, filters, waveshapers, and FX into Felucca Unleashed `.syx`/`ULP1`/`ULB1`/C specs.
+  - Added **10 curated `"SX ..."` showcase presets** across `#53 SURGE`, `#49 DWAVE`, `#35 PRISM`, `#46 FMX`, `#44 RODEO`, and `#45 MARE`.
+- **Batch S5 (`v0.33` — Full `611`-Preset `/data/presets/` Library & `120`-Preset `#53 SURGE` Pack):**
+  - Added **`FS1_KIND_PRST` (`SAVE > FILES > PRST`)**: loads & saves 80-byte **`ULP1`** `.u1p` presets (`/data/presets/*.u1p`) and browses **`ULB1`** multi-preset banks (up to `200` presets per file in RAM via `< BACK` + scrollable rows + `LOAD`), plus SysEx `ED_CRV` op `73`.
+  - Batch-transpiled **611 compatible Surge XT Factory `.fxp` patches** into **`15` `SX_*.u1p` category banks** (`BASSES`, `BRASS`, `CHORDS`, `FX`, `KEYS`, `LEADS`, `MPE`, `PADS`, `PERCUSSI`, `PLUCKS`, `POLYSYNT`, `SEQUENCE`, `SPLITS`, `VOCODER`, `WINDS`) alongside **`177` `.wt` wavetables** in **`data_pack/`**.
+  - Integrated **`92` audio-audited Surge XT Factory patches** (`ul_surge_pack.h`) directly into `#53 SURGE` (**`120` presets total**), bringing the firmware's built-in library to **`1,339` core engine presets (`1,509` total browsable presets)**!
 
 ---
 

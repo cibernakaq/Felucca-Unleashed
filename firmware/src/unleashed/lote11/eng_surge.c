@@ -247,6 +247,8 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     vs->s3 = (s3 >= -12.0f && s3 <= 12.0f) ? s3 : 0.0f;
 }
 
+#include "ul_surge_pack.h"
+
 static const preset_t SURGE_PRESETS[] = {
     { "INIT",      { SG_CLAS,  0,   0,   0, 120,   0,   0,   0 }, { 0,  64, 127,  40 }, 0, 0, FX(0,  0,  0,  0), PAT(0) },
     { "SX REESE",  { SG_CLAS, 44,  68,  96,  62,  34,  48,   0 }, { 4,  88, 120,  52 }, 18, 1, FX(0, 18, 30,  0), PAT(2) },
@@ -276,6 +278,7 @@ static const preset_t SURGE_PRESETS[] = {
     { "SX CWARP",  { SG_MODRN,74,  48,  64, 112,  36,  44,   0 }, { 4,  78, 108,  46 }, 28, 1, FX(0,  0, 18,  0), PAT(4) },
     { "SX RWARP",  { SG_WINDW,68,  32,  56, 116,  30,  46,   0 }, {10,  92, 118,  70 }, 18, 0, FX(0, 26, 44,  0), PAT(5) },
     { "SX TRIPL",  { SG_WTBL, 64,  52,  84, 114,  28,  42,   0 }, {12,  88, 114,  68 }, 22, 0, FX(0, 28, 48,  0), PAT(5) },
+    UL_SURGE_PACK_ENTRIES
 };
 
 static const engine_t ENG_SURGE = {

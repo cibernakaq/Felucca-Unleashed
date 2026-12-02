@@ -1259,7 +1259,7 @@ static void edit_param(uint32_t slot, int32_t steps)
     }
     if (pg->graph == GR_FILES) {
         if (slot == 0u) fs1_ui_move(steps);
-        else if (slot == 1u) fs1_ui_set_kind((fs1_ui_kind() + (steps > 0 ? 1u : 5u)) % 6u);
+        else if (slot == 1u) fs1_ui_set_kind((fs1_ui_kind() + (steps > 0 ? 1u : (FS1_KIND_N - 1u))) % FS1_KIND_N);
         return;
     }
     if (pg->graph == GR_MORPH) {
@@ -1711,6 +1711,7 @@ static int page_tap(uint32_t b)
 #if FELUCCA_UNLEASHED
     if (b == B_EDIT && !ui.home && cur_page()->graph == GR_FILES) {
         if (!fs1_ui_avail()) ui_message("NO /data FOLDER");
+        else if (fs1_ui_bank_open()) ui_message("CLOSE BANK FIRST");
         else if (fs1_ui_cur() >= fs1_ui_count()) ui_message("PICK A FILE");
         else if (transport_busy()) ui_message("STOP TO EDIT");
         else confirm_open(CF_ERASE_FILE, fs1_ui_cur());

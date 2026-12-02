@@ -1939,14 +1939,15 @@ static void graph_slots(void)
 #if FELUCCA_UNLEASHED
 static void graph_files(void)
 {
-    static const char *const TABS[6] = {"PROJ", "PAT", "SONG", "P600", "WTAB", "SAMP"};
-    uint32_t kind = fs1_ui_kind() % 6u, cnt = fs1_ui_count(), cur = fs1_ui_cur(), total = cnt + 1u, i;
+    static const char *const TABS[FS1_KIND_N] = {"PROJ", "PAT", "SONG", "P600", "WTAB", "SAMP", "PRST"};
+    uint32_t kind = fs1_ui_kind() % FS1_KIND_N, cnt = fs1_ui_count(), cur = fs1_ui_cur();
+    uint32_t bopen = (uint32_t)fs1_ui_bank_open(), total = bopen ? cnt : cnt + 1u, i;
     int32_t first;
-    for (i = 0; i < 6u; i++) {
-        int32_t x = 4 + (int32_t)i * 39;
+    for (i = 0; i < FS1_KIND_N; i++) {
+        int32_t x = 4 + (int32_t)i * 33;
         uint16_t bg = i == kind ? T_THEME : T_RAISE, fg = i == kind ? T_INK : T_MID;
-        cv_rrect(x, 4, 37, 16, 3, bg, T_SURF);
-        cv_text_in(x, 4 + CAP_IN(S, 16), 37, &AF_S, TABS[i], fg, bg);
+        cv_rrect(x, 4, 31, 16, 3, bg, T_SURF);
+        cv_text_in(x, 4 + CAP_IN(S, 16), 31, &AF_S, TABS[i], fg, bg);
     }
     if (!fs1_ui_avail()) {
         cv_text_in(6, 56, 228, &AF_M, "NO /data FOLDER", T_DIM, T_SURF);
@@ -1957,7 +1958,8 @@ static void graph_files(void)
         uint32_t idx = (uint32_t)(first + (int32_t)i);
         int32_t y = 26 + (int32_t)i * 23;
         char num[6];
-        if (idx < cnt) fmt_int(num, (int32_t)idx + 1);
+        if (bopen && idx == 0u) str_cpy(num, "<", sizeof num);
+        else if (idx < cnt) fmt_int(num, (int32_t)(bopen ? idx : idx + 1u));
         else str_cpy(num, "+", sizeof num);
         list_row(y, idx == cur, num, idx < cnt ? T_MID : T_ACCENT, fs1_ui_name(idx),
                  idx < cnt ? T_TEXT : T_ACCENT, 232);

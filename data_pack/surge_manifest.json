@@ -1,0 +1,150 @@
+{
+  "total_scanned": 641,
+  "compatible_count": 611,
+  "skipped_count": 30,
+  "wavetables_copied": 177,
+  "banks": [
+    [
+      "SX_BASSES.u1p",
+      59
+    ],
+    [
+      "SX_BRASS.u1p",
+      11
+    ],
+    [
+      "SX_CHORDS.u1p",
+      8
+    ],
+    [
+      "SX_FX.u1p",
+      27
+    ],
+    [
+      "SX_KEYS.u1p",
+      16
+    ],
+    [
+      "SX_LEADS.u1p",
+      131
+    ],
+    [
+      "SX_MPE.u1p",
+      9
+    ],
+    [
+      "SX_PADS.u1p",
+      65
+    ],
+    [
+      "SX_PERCUSSI.u1p",
+      9
+    ],
+    [
+      "SX_PLUCKS.u1p",
+      111
+    ],
+    [
+      "SX_POLYSYNT.u1p",
+      104
+    ],
+    [
+      "SX_SEQUENCE.u1p",
+      45
+    ],
+    [
+      "SX_SPLITS.u1p",
+      5
+    ],
+    [
+      "SX_VOCODER.u1p",
+      3
+    ],
+    [
+      "SX_WINDS.u1p",
+      8
+    ]
+  ],
+  "skipped_sample": [
+    [
+      "Templates\\Audio In Left Osc 1 + Right Osc 2.fxp",
+      "folder:Templates"
+    ],
+    [
+      "Templates\\Audio In Left Scene A + Right Scene B.fxp",
+      "folder:Templates"
+    ],
+    [
+      "Templates\\Audio In Mono Osc 1.fxp",
+      "folder:Templates"
+    ],
+    [
+      "Templates\\Audio In Stereo Osc 1.fxp",
+      "folder:Templates"
+    ],
+    [
+      "Templates\\Init Arpeggiator.fxp",
+      "folder:Templates"
+    ],
+    [
+      "Templates\\Init Duophonic.fxp",
+      "folder:Templates"
+    ],
+    [
+      "Templates\\Init Env Per Osc.fxp",
+      "folder:Templates"
+    ],
+    [
+      "Templates\\Init Experimental.fxp",
+      "folder:Templates"
+    ],
+    [
+      "Templates\\Init FM2.fxp",
+      "folder:Templates"
+    ],
+    [
+      "Templates\\Init Karplus-Strong.fxp",
+      "folder:Templates"
+    ],
+    [
+      "Templates\\Init Modern.fxp",
+      "folder:Templates"
+    ],
+    [
+      "Templates\\Init Paraphonic.fxp",
+      "folder:Templates"
+    ],
+    [
+      "Templates\\Init Saw.fxp",
+      "folder:Templates"
+    ],
+    [
+      "Templates\\Init Sine.fxp",
+      "folder:Templates"
+    ],
+    [
+      "Templates\\Init Square.fxp",
+      "folder:Templates"
+    ],
+    [
+      "Templates\\Init Wavetable.fxp",
+      "folder:Templates"
+    ],
+    [
+      "Tutorials\\Formula Modulator\\01 A Simple Formula.fxp",
+      "folder:Tutorials"
+    ],
+    [
+      "Tutorials\\Formula Modulator\\02 Interacting With LFO Parameters.fxp",
+      "folder:Tutorials"
+    ],
+    [
+      "Tutorials\\Formula Modulator\\03 The Init Function And State.fxp",
+      "folder:Tutorials"
+    ],
+    [
+      "Tutorials\\Formula Modulator\\04 Vector Valued Formulae.fxp",
+      "folder:Tutorials"
+    ]
+  ]
+}

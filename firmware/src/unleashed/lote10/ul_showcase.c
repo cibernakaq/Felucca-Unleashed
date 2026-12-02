@@ -55,7 +55,8 @@ static void ul_showcase_apply(track_t *t, uint32_t ti, uint32_t eng, uint32_t pi
     const char *pnm = en->presets[pi].name;
     int is_ul = (pnm[0] == 'U' && pnm[1] == 'L' && pnm[2] == ' ');
     int is_sx = (pnm[0] == 'S' && pnm[1] == 'X' && pnm[2] == ' ');
-    if (!is_ul && !is_sx) return;
+    int is_sx_pack = (eng == ENGI_SURGE && pi >= 28u && pi < 28u + NELEM(UL_SX_PACK_CFG));
+    if (!is_ul && !is_sx && !is_sx_pack) return;
     uint32_t slot = 0u;
     if (is_ul && pi > 0u && en->presets[pi - 1u].name &&
         en->presets[pi - 1u].name[0] == 'U' && en->presets[pi - 1u].name[1] == 'L' && en->presets[pi - 1u].name[2] == ' ')
@@ -68,6 +69,32 @@ static void ul_showcase_apply(track_t *t, uint32_t ti, uint32_t eng, uint32_t pi
     ul_ins2_cfg_t *i3 = &ul_ins3[ti];
     ul_smod_slot_t *sm = ul_smat[ti];
     int hit = 1;
+
+    if (is_sx_pack) {
+        const ul_sx_pack_cfg_t *c = &UL_SX_PACK_CFG[pi - 28u];
+        d->f2_type  = c->f2_type < F2_N ? c->f2_type : 0u;
+        duell_f2_cut_set(d, c->f2_cut);
+        d->f2_res   = c->f2_res;
+        d->f2_drv   = c->f2_drv;
+        d->f2_env   = (int8_t)clamp(c->f2_env, 0, 127);
+        ar->fold_type = c->fold_type < AR_SHP_N ? c->fold_type : 0u;
+        ar->fold_amt  = c->fold_amt;
+        d->sub_lvl  = c->sub_lvl;
+        d->sub_oct  = c->sub_oct & 3u;
+        d->drift    = c->drift;
+        d->trim_off = c->trim_off;
+        du->eng     = c->du_eng < DU_ENG_N ? c->du_eng : 0u;
+        du->topo    = c->du_topo;
+        du->mix     = c->du_mix;
+        du->shape   = c->du_shape;
+        du->xmod    = c->du_xmod;
+        t->p[P_ITYPE] = c->ins1[0]; t->p[P_IA] = c->ins1[1]; t->p[P_IB] = c->ins1[2];
+        t->p[P_IC] = c->ins1[3]; t->p[P_IMIX] = c->ins1[4];
+        i2->type = c->ins2[0]; i2->a = c->ins2[1]; i2->b = c->ins2[2]; i2->c = c->ins2[3]; i2->mix = c->ins2[4];
+        i3->type = c->ins3[0]; i3->a = c->ins3[1]; i3->b = c->ins3[2]; i3->c = c->ins3[3]; i3->mix = c->ins3[4];
+        ui.force = 1;
+        return;
+    }
 
     if (is_sx) {
         switch (eng) {

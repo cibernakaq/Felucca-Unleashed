@@ -39,10 +39,11 @@ enum {
     FS1_KIND_P600 = 3,
     FS1_KIND_WTAB = 4,
     FS1_KIND_SMP  = 5,
-    FS1_KIND_N    = 6
+    FS1_KIND_PRST = 6
 };
 
 #define FS1_MAX_FILES 64u
+#define FS1_MAX_BANK  200u
 #define FS1_NAME_LEN  24u
 #define FS1_BUF_CAP   (2048u * 1024u)
 #define FS1_CHUNK_CAP (512u * 1024u)
@@ -53,7 +54,8 @@ static const char *const FS1_DIRS[FS1_KIND_N] = {
     "/data/songs",
     "/data/p600",
     "/data/wavetables",
-    "/data/samples"
+    "/data/samples",
+    "/data/presets"
 };
 static const char *const FS1_EXTS[FS1_KIND_N] = {
     ".f11",
@@ -61,7 +63,8 @@ static const char *const FS1_EXTS[FS1_KIND_N] = {
     ".fsg",
     ".syx",
     ".wt",
-    ".wav"
+    ".wav",
+    ".u1p"
 };
 static const char *const FS1_KIND_SHORT[FS1_KIND_N] = {
     "PROJ",
@@ -69,7 +72,8 @@ static const char *const FS1_KIND_SHORT[FS1_KIND_N] = {
     "SONG",
     "P600",
     "WTAB",
-    "SAMP"
+    "SAMP",
+    "PRST"
 };
 
 #if defined(__wasm32__) && defined(FM1CORE_RFM1)
@@ -114,6 +118,40 @@ enum {
 
 typedef void (*fs1_done_fn)(int rc, uint32_t bytes);
 
+typedef struct __attribute__((packed)) {
+    char     magic[4];
+    uint8_t  engine;
+    uint8_t  flags;
+    uint8_t  fenv;
+    int8_t   trim_off;
+    int16_t  e[8];
+    uint8_t  env[4];
+    uint8_t  fx_send[4];
+    uint8_t  f2_type;
+    uint8_t  f2_cut;
+    uint8_t  f2_res;
+    uint8_t  f2_drv;
+    uint8_t  f2_env;
+    uint8_t  fold_type;
+    uint8_t  fold_amt;
+    uint8_t  sub_lvl;
+    uint8_t  sub_oct;
+    uint8_t  drift;
+    uint8_t  du_eng;
+    uint8_t  du_topo;
+    uint8_t  du_mix;
+    uint8_t  du_shape;
+    uint8_t  du_xmod;
+    uint8_t  rsv0;
+    uint8_t  ins1[5];
+    uint8_t  ins2[5];
+    uint8_t  ins3[5];
+    uint8_t  rsv[5];
+    char     name[12];
+} ul_ulp1_rec_t;
+
+typedef int fs1_ulp1_sz_chk[(sizeof(ul_ulp1_rec_t) == 80u) ? 1 : -1];
+
 static struct {
     uint8_t ready;          /* 1 after folder probed and /data subdirs checked */
     uint8_t available;      /* 1 if host has RemoteFM1 folder active */
@@ -124,6 +162,11 @@ static struct {
     char names[FS1_KIND_N][FS1_MAX_FILES][FS1_NAME_LEN];
     int32_t last_changed;
     uint32_t ui_ver;
+    uint8_t bank_open;
+    uint8_t bank_count;
+    uint8_t bank_cur;
+    char bank_file[FS1_NAME_LEN];
+    ul_ulp1_rec_t bank_recs[FS1_MAX_BANK];
 
     int32_t req_id;
     uint8_t job;
@@ -219,10 +262,7 @@ static void fs1_queue_boot_op(uint8_t op, uint32_t kind, const char *name)
 
 static int fs1_start_mkdir(uint32_t step)
 {
-    static const char *const DIRS[6] = {
-        "/data/projects", "/data/patterns", "/data/songs", "/data/p600", "/data/wavetables", "/data/samples"
-    };
-    if (step >= 6u) {
+    if (step >= FS1_KIND_N) {
         uint8_t pop = fs1.pend_op, pk = fs1.pend_kind;
         fs1.job = FS1_JOB_NONE;
         fs1.ready = 1;
@@ -238,7 +278,7 @@ static int fs1_start_mkdir(uint32_t step)
     }
     fs1.job = FS1_JOB_MKDIR;
     fs1.mkdir_step = (uint8_t)step;
-    fs1.req_id = rfm1_fs_request(FS1_OP_MKDIR, DIRS[step], (int32_t)fs1_str_len(DIRS[step]), 0, 0, 0);
+    fs1.req_id = rfm1_fs_request(FS1_OP_MKDIR, FS1_DIRS[step], (int32_t)fs1_str_len(FS1_DIRS[step]), 0, 0, 0);
     if (fs1.req_id <= 0) {
         if (fs1.req_id == FS1_ENOFOLDER)
             fs1.available = 0;
@@ -693,6 +733,153 @@ static void fs1_on_delete_done(int rc, uint32_t bytes)
     ui.force = 1;
 }
 
+static int ul_ulp1_apply(track_t *t, const ul_ulp1_rec_t *r)
+{
+    uint32_t ti = trk_index(t), ei, i;
+    ul_duell_trk_t *d;
+    ul_dual_trk_t *du;
+    if (!r || memcmp(r->magic, "ULP1", 4u) != 0 || r->engine >= NENGINES)
+        return 0;
+    ei = r->engine;
+    set_engine_of(t, ei);
+    load_begin(t, UNDO_SOUND);
+    ul_showcase_clear(ti);
+    for (i = 0; i < 8u; i++)
+        t->p[P_E0 + i] = (int16_t)param_fit(&ENGINES[ei]->edit[i], r->e[i]);
+    t->p[P_VOICE]  = (r->flags & 1u) ? V_MONO : V_POLY;
+    t->p[P_ED_FLT] = (int16_t)clamp(r->fenv, 0, 127);
+    t->p[P_ATK]   = (int16_t)clamp(r->env[0], 0, 127);
+    t->p[P_DEC]   = (int16_t)clamp(r->env[1], 0, 127);
+    t->p[P_SUS]   = (int16_t)clamp(r->env[2], 0, 127);
+    t->p[P_REL]   = (int16_t)clamp(r->env[3], 0, 127);
+    t->p[P_DIST]  = (int16_t)clamp(r->fx_send[0], 0, 127);
+    t->p[P_CHOR]  = (int16_t)clamp(r->fx_send[1], 0, 127);
+    t->p[P_DLY]   = (int16_t)clamp(r->fx_send[2], 0, 127);
+    t->p[P_REV]   = (int16_t)clamp(r->fx_send[3], 0, 127);
+    t->p[P_ITYPE] = (int16_t)(r->ins1[0] < IT_N ? r->ins1[0] : 0u);
+    t->p[P_IA]    = (int16_t)clamp(r->ins1[1], 0, 127);
+    t->p[P_IB]    = (int16_t)clamp(r->ins1[2], 0, 127);
+    t->p[P_IC]    = (int16_t)clamp(r->ins1[3], 0, 127);
+    t->p[P_IMIX]  = (int16_t)clamp(r->ins1[4], 0, 127);
+    ul_ext.ins2[ti].type = r->ins2[0] < IT_N ? r->ins2[0] : 0u;
+    ul_ext.ins2[ti].a    = (uint8_t)clamp(r->ins2[1], 0, 127);
+    ul_ext.ins2[ti].b    = (uint8_t)clamp(r->ins2[2], 0, 127);
+    ul_ext.ins2[ti].c    = (uint8_t)clamp(r->ins2[3], 0, 127);
+    ul_ext.ins2[ti].mix  = (uint8_t)clamp(r->ins2[4], 0, 127);
+    ul_ins3[ti].type     = r->ins3[0] < IT_N ? r->ins3[0] : 0u;
+    ul_ins3[ti].a        = (uint8_t)clamp(r->ins3[1], 0, 127);
+    ul_ins3[ti].b        = (uint8_t)clamp(r->ins3[2], 0, 127);
+    ul_ins3[ti].c        = (uint8_t)clamp(r->ins3[3], 0, 127);
+    ul_ins3[ti].mix      = (uint8_t)clamp(r->ins3[4], 0, 127);
+    d = &ul_ext.duell[ti];
+    d->f2_type  = r->f2_type < F2_N ? r->f2_type : 0u;
+    duell_f2_cut_set(d, r->f2_cut);
+    d->f2_res   = (uint8_t)clamp(r->f2_res, 0, 127);
+    d->f2_drv   = (uint8_t)clamp(r->f2_drv, 0, 127);
+    d->f2_env   = (int8_t)clamp((int32_t)r->f2_env, 0, 127);
+    d->sub_lvl  = (uint8_t)clamp(r->sub_lvl, 0, 127);
+    d->sub_oct  = r->sub_oct & 3u;
+    d->drift    = (uint8_t)clamp(r->drift, 0, 127);
+    d->trim_off = (int8_t)clamp((int32_t)r->trim_off, -64, 63);
+    ul_ar_cfg[ti].fold_type = r->fold_type < AR_SHP_N ? r->fold_type : 0u;
+    ul_ar_cfg[ti].fold_amt  = (uint8_t)clamp(r->fold_amt, 0, 127);
+    du = &ul_dual_cfg[ti];
+    du->eng   = r->du_eng < DU_ENG_N ? r->du_eng : 0u;
+    du->topo  = r->du_topo;
+    du->mix   = (uint8_t)clamp(r->du_mix, 0, 127);
+    du->shape = (uint8_t)clamp(r->du_shape, 0, 127);
+    du->xmod  = (uint8_t)clamp(r->du_xmod, 0, 127);
+    t->user = 0;
+    load_end(t);
+    ui.force = 1;
+    return 1;
+}
+
+static uint32_t ul_ulp1_pack(const track_t *t, const char *name, ul_ulp1_rec_t *r)
+{
+    uint32_t ti = trk_index(t), i;
+    const ul_duell_trk_t *d = &ul_ext.duell[ti];
+    const ul_dual_trk_t *du = &ul_dual_cfg[ti];
+    memset(r, 0, sizeof *r);
+    memcpy(r->magic, "ULP1", 4u);
+    r->engine   = (uint8_t)(t->eng_req % NENGINES);
+    r->flags    = (uint8_t)((t->p[P_VOICE] == V_MONO ? 1u : 0u) | ((track_cat(t) & 15u) << 1));
+    r->fenv     = (uint8_t)clamp(t->p[P_ED_FLT], 0, 127);
+    r->trim_off = d->trim_off;
+    for (i = 0; i < 8u; i++)
+        r->e[i] = t->p[P_E0 + i];
+    r->env[0]     = (uint8_t)clamp(t->p[P_ATK], 0, 127);
+    r->env[1]     = (uint8_t)clamp(t->p[P_DEC], 0, 127);
+    r->env[2]     = (uint8_t)clamp(t->p[P_SUS], 0, 127);
+    r->env[3]     = (uint8_t)clamp(t->p[P_REL], 0, 127);
+    r->fx_send[0] = (uint8_t)clamp(t->p[P_DIST], 0, 127);
+    r->fx_send[1] = (uint8_t)clamp(t->p[P_CHOR], 0, 127);
+    r->fx_send[2] = (uint8_t)clamp(t->p[P_DLY], 0, 127);
+    r->fx_send[3] = (uint8_t)clamp(t->p[P_REV], 0, 127);
+    r->f2_type    = d->f2_type;
+    r->f2_cut     = (uint8_t)duell_f2_cut_get(d);
+    r->f2_res     = d->f2_res;
+    r->f2_drv     = d->f2_drv;
+    r->f2_env     = (uint8_t)clamp(d->f2_env, 0, 127);
+    r->fold_type  = ul_ar_cfg[ti].fold_type;
+    r->fold_amt   = ul_ar_cfg[ti].fold_amt;
+    r->sub_lvl    = d->sub_lvl;
+    r->sub_oct    = d->sub_oct & 3u;
+    r->drift      = d->drift;
+    r->du_eng     = du->eng;
+    r->du_topo    = du->topo;
+    r->du_mix     = du->mix;
+    r->du_shape   = du->shape;
+    r->du_xmod    = du->xmod;
+    r->ins1[0]    = (uint8_t)clamp(t->p[P_ITYPE], 0, 127);
+    r->ins1[1]    = (uint8_t)clamp(t->p[P_IA], 0, 127);
+    r->ins1[2]    = (uint8_t)clamp(t->p[P_IB], 0, 127);
+    r->ins1[3]    = (uint8_t)clamp(t->p[P_IC], 0, 127);
+    r->ins1[4]    = (uint8_t)clamp(t->p[P_IMIX], 0, 127);
+    r->ins2[0]    = ul_ext.ins2[ti].type;
+    r->ins2[1]    = ul_ext.ins2[ti].a;
+    r->ins2[2]    = ul_ext.ins2[ti].b;
+    r->ins2[3]    = ul_ext.ins2[ti].c;
+    r->ins2[4]    = ul_ext.ins2[ti].mix;
+    r->ins3[0]    = ul_ins3[ti].type;
+    r->ins3[1]    = ul_ins3[ti].a;
+    r->ins3[2]    = ul_ins3[ti].b;
+    r->ins3[3]    = ul_ins3[ti].c;
+    r->ins3[4]    = ul_ins3[ti].mix;
+    if (name && name[0]) {
+        for (i = 0; i < 12u && name[i]; i++)
+            r->name[i] = name[i];
+    }
+    return sizeof *r;
+}
+
+static void fs1_bank_close(void)
+{
+    fs1.bank_open = 0;
+    fs1.bank_count = 0;
+    fs1.bank_cur = 0;
+    fs1.bank_file[0] = 0;
+    fs1.ui_ver++;
+    ui.force = 1;
+}
+
+static int fs1_bank_load_idx(uint32_t idx)
+{
+    char msg[24] = "SX: ";
+    uint32_t i;
+    if (!fs1.bank_open || idx >= fs1.bank_count)
+        return 0;
+    if (!ul_ulp1_apply(TSEL, &fs1.bank_recs[idx]))
+        return 0;
+    fs1.bank_cur = (uint8_t)(idx + 1u);
+    fs1.ui_ver++;
+    for (i = 0; i < 12u && fs1.bank_recs[idx].name[i]; i++)
+        msg[4u + i] = fs1.bank_recs[idx].name[i];
+    msg[4u + i] = 0;
+    ui_message(msg);
+    return 1;
+}
+
 static void fs1_on_read_done(int rc, uint32_t bytes)
 {
     int ok = 0;
@@ -745,6 +932,37 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
                 ok = 1;
                 ui_message("SAMPLE LOADED");
             }
+        } else if (fs1.job_kind == FS1_KIND_PRST) {
+            if (bytes >= sizeof(ul_ulp1_rec_t) && memcmp(fs1.buf, "ULP1", 4u) == 0) {
+                ul_ulp1_rec_t rec;
+                memcpy(&rec, fs1.buf, sizeof rec);
+                if (ul_ulp1_apply(TSEL, &rec)) {
+                    fs1.bank_open = 0;
+                    ok = 1;
+                    ui_message("PRESET LOADED");
+                }
+            } else if (bytes >= 8u && memcmp(fs1.buf, "ULB1", 4u) == 0) {
+                uint32_t cnt = fs1_rd16(fs1.buf + 4);
+                uint32_t rsz = fs1_rd16(fs1.buf + 6);
+                if (rsz == sizeof(ul_ulp1_rec_t) && cnt > 0u) {
+                    if (cnt > FS1_MAX_BANK) cnt = FS1_MAX_BANK;
+                    if (8u + cnt * rsz <= bytes) {
+                        const char *base = fs1.job_path, *q = fs1.job_path;
+                        char msg[24];
+                        while (*q) { if (*q == '/') base = q + 1; q++; }
+                        memcpy(fs1.bank_recs, fs1.buf + 8u, cnt * rsz);
+                        fs1.bank_count = (uint8_t)cnt;
+                        fs1.bank_open = 1;
+                        fs1.bank_cur = 1;
+                        str_cpy(fs1.bank_file, base, sizeof fs1.bank_file);
+                        (void)fs1_bank_load_idx(0u);
+                        ok = 1;
+                        str_cpy(msg, "BANK: ", sizeof msg);
+                        str_cpy(msg + 6u, base, sizeof msg - 6u);
+                        ui_message(msg);
+                    }
+                }
+            }
         }
     }
     if (!ok)
@@ -755,7 +973,7 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
 
 static void fs1_auto_name(uint32_t kind, char *out, uint32_t cap)
 {
-    static const char *const PFX[FS1_KIND_N] = {"PROJ_", "PAT_", "SONG_", "P600_", "WTAB_", "SAMP_"};
+    static const char *const PFX[FS1_KIND_N] = {"PROJ_", "PAT_", "SONG_", "P600_", "WTAB_", "SAMP_", "PRST_"};
     uint32_t n = fs1.count[kind % FS1_KIND_N] + 1u, i = 0;
     const char *p = PFX[kind % FS1_KIND_N];
     if (kind == FS1_KIND_PROJ && proj_name[0]) {
@@ -770,12 +988,34 @@ static void fs1_auto_name(uint32_t kind, char *out, uint32_t cap)
 }
 
 static int fs1_ui_avail(void) { return fs1.available != 0; }
+static int fs1_ui_bank_open(void) { return fs1.kind == FS1_KIND_PRST && fs1.bank_open != 0u; }
 static uint32_t fs1_ui_kind(void) { return fs1.kind; }
-static uint32_t fs1_ui_count(void) { return fs1.count[fs1.kind % FS1_KIND_N]; }
-static uint32_t fs1_ui_cur(void) { return fs1.cursor[fs1.kind % FS1_KIND_N]; }
+static uint32_t fs1_ui_count(void)
+{
+    if (fs1_ui_bank_open())
+        return 1u + (uint32_t)fs1.bank_count;
+    return fs1.count[fs1.kind % FS1_KIND_N];
+}
+static uint32_t fs1_ui_cur(void)
+{
+    if (fs1_ui_bank_open())
+        return fs1.bank_cur;
+    return fs1.cursor[fs1.kind % FS1_KIND_N];
+}
 static const char *fs1_ui_name(uint32_t i)
 {
-    uint32_t k = fs1.kind % FS1_KIND_N;
+    static char bnm[16];
+    uint32_t k = fs1.kind % FS1_KIND_N, j;
+    if (fs1_ui_bank_open()) {
+        if (i == 0u) return "< BACK";
+        if (i <= fs1.bank_count) {
+            for (j = 0; j < 12u && fs1.bank_recs[i - 1u].name[j]; j++)
+                bnm[j] = fs1.bank_recs[i - 1u].name[j];
+            bnm[j] = 0;
+            return bnm[0] ? bnm : "PRESET";
+        }
+        return "+ NEW";
+    }
     return i < fs1.count[k] ? fs1.names[k][i] : "+ NEW";
 }
 static void fs1_ui_ensure_scan(void)
@@ -786,12 +1026,18 @@ static void fs1_ui_ensure_scan(void)
 }
 static void fs1_ui_set_kind(uint32_t k)
 {
+    fs1.bank_open = 0;
     fs1.kind = (uint8_t)(k % FS1_KIND_N);
     fs1.ui_ver++;
     fs1_ui_ensure_scan();
 }
 static void fs1_ui_move(int32_t d)
 {
+    if (fs1_ui_bank_open()) {
+        fs1.bank_cur = (uint8_t)clamp((int32_t)fs1.bank_cur + d, 0, (int32_t)fs1.bank_count);
+        fs1.ui_ver++;
+        return;
+    }
     uint32_t k = fs1.kind % FS1_KIND_N;
     int32_t mx = (int32_t)fs1.count[k];
     fs1.cursor[k] = (uint8_t)clamp((int32_t)fs1.cursor[k] + d, 0, mx);
@@ -800,8 +1046,10 @@ static void fs1_ui_move(int32_t d)
 static uint32_t fs1_ui_sig(void)
 {
     uint32_t k = fs1.kind % FS1_KIND_N;
+    uint32_t cur = fs1_ui_bank_open() ? fs1.bank_cur : fs1.cursor[k];
+    uint32_t cnt = fs1_ui_bank_open() ? (uint32_t)fs1.bank_count : (uint32_t)fs1.count[k];
     return (fs1.ui_ver + 1u) * 2654435761u ^ ((uint32_t)fs1.available << 24) ^ ((uint32_t)fs1.ready << 23) ^
-           ((uint32_t)fs1.job << 16) ^ ((uint32_t)k << 12) ^ ((uint32_t)fs1.cursor[k] << 6) ^ fs1.count[k];
+           ((uint32_t)fs1.job << 16) ^ ((uint32_t)k << 12) ^ (cur << 6) ^ cnt ^ ((uint32_t)fs1.bank_open << 20);
 }
 
 static int fs1_save_named(uint32_t kind, const char *name)
@@ -857,6 +1105,13 @@ static int fs1_save_named(uint32_t kind, const char *name)
                 if (ul_usr_meta[k].loaded) { slot = k; break; }
         }
         bytes = ul_usr_export_wav(slot, fs1.buf, FS1_BUF_CAP);
+    } else if (kind == FS1_KIND_PRST) {
+        ul_ulp1_rec_t rec;
+        bytes = ul_ulp1_pack(TSEL, nm, &rec);
+        if (bytes <= FS1_BUF_CAP)
+            memcpy(fs1.buf, &rec, bytes);
+        else
+            bytes = 0u;
     }
     if (!bytes) {
         ui_message(kind == FS1_KIND_P600 ? "P600 NOT LOADED" : "NOTHING TO SAVE");
@@ -867,6 +1122,15 @@ static int fs1_save_named(uint32_t kind, const char *name)
 
 static int fs1_ui_load_cur(void)
 {
+    if (fs1_ui_bank_open()) {
+        if (chain_busy()) { ui_message("STOP TO LOAD"); return 1; }
+        if (fs1.bank_cur == 0u) {
+            fs1_bank_close();
+            ui_message("BANK CLOSED");
+            return 0;
+        }
+        return fs1_bank_load_idx((uint32_t)fs1.bank_cur - 1u) ? 0 : 1;
+    }
     uint32_t k = fs1.kind % FS1_KIND_N, c = fs1.cursor[k];
     if (!fs1.available) { ui_message("NO /data FOLDER"); return FS1_ENOFOLDER; }
     if (fs1_busy()) { ui_message("DISK BUSY"); return FS1_EBUSY; }
@@ -877,6 +1141,7 @@ static int fs1_ui_load_cur(void)
 
 static int fs1_ui_delete_cur(void)
 {
+    if (fs1_ui_bank_open()) { ui_message("CLOSE BANK FIRST"); return 1; }
     uint32_t k = fs1.kind % FS1_KIND_N, c = fs1.cursor[k];
     if (!fs1.available) { ui_message("NO /data FOLDER"); return FS1_ENOFOLDER; }
     if (fs1_busy()) { ui_message("DISK BUSY"); return FS1_EBUSY; }

@@ -1346,6 +1346,10 @@ static int seq_miss(const track_t *t, const step_t *s, uint32_t idx)
 #define SEQ_REP (1u << 16)
 #define SEQ_ROLLED (1u << 17)   /* seq_tick rolled the chance already (before the step's parameter locks): it passed */
 #define SEQ_MISS (1u << 18)     /* .. it failed: nothing plays */
+#if FELUCCA_UNLEASHED
+#include "unleashed/lote03/ul_spice.c"
+#endif
+
 static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint32_t idx, uint32_t period, uint32_t skip)
 {
     uint32_t i, j, gate = period * (uint32_t)t->p[P_SGATE] / 128u;
@@ -1395,7 +1399,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
         t->rat_left = 1u;
     }
     for (i = 0; i < s->n && i < 4u; i++) {
-        uint32_t x = s->note[i];
+        uint32_t x = s->note[i], nv = vel;
         if (qseq) {
             x = (uint32_t)clamp(scale_snap(t, (int32_t)x + qtrn), 0, 127);
             if (!miss && !(skip & SEQ_REP) && ul_opq[ti].cv_prob && ul_opq[ti].cv_range && (rng() % 100u) < ul_opq[ti].cv_prob) {
@@ -1404,6 +1408,8 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
                 if (off)
                     x = (uint32_t)clamp(scale_snap(t, (int32_t)x + off), 0, 127);
             }
+            if (!miss && !(skip & SEQ_REP))
+                ul_spice_apply(ti, idx, i, t, &x, &nv);
             x = sk_fol_apply(t, x);
             for (j = 0; j < m && nn[j] != x; j++) ;
             if (j < m) { tn |= ((ties >> i) & 1u) << j; continue; }
@@ -1414,10 +1420,12 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
                 if (off)
                     x = (uint32_t)clamp(scale_snap(t, (int32_t)x + off), 0, 127);
             }
+            if (!miss && !(skip & SEQ_REP))
+                ul_spice_apply(ti, idx, i, t, &x, &nv);
             x = sk_fol_apply(t, x);
         }
         nn[m] = (uint8_t)x;
-        vv[m] = (uint8_t)vel;
+        vv[m] = (uint8_t)nv;
         sk |= ((skip >> i) & 1u) << m;
         tn |= ((ties >> i) & 1u) << m;
         m++;
@@ -1832,6 +1840,7 @@ static void seq_tick(track_t *t, uint32_t n)
         t->seq_idx = (uint16_t)(ts_cfg.trk[ti].seq_dir ? ts_seq_next_idx(ti, t->seq_idx % len, len)
                                                         : sk_seq_after(ul_ext.sk[ti].dir, t->seq_idx % len, &sk_seq_rev[ti], len));
         seq_enter(t, 0u, len);
+        ul_mlane_seq_step(ti, len, 0);
         seq_play(t, t->seq_idx, period);
         return;
     }
@@ -1849,6 +1858,7 @@ static void seq_tick(track_t *t, uint32_t n)
         t->seq_idx = (uint16_t)(ts_cfg.trk[ti].seq_dir ? ts_seq_next_idx(ti, t->seq_idx % len, len)
                                                         : sk_seq_after(ul_ext.sk[ti].dir, t->seq_idx % len, &sk_seq_rev[ti], len));
         seq_enter(t, top, len);
+        ul_mlane_seq_step(ti, len, (int)top);
         if (t->p[P_SQNT] && sk_nd_fired[ti] == 0xFFFFu)
             seq_play_on(t, period);
         else

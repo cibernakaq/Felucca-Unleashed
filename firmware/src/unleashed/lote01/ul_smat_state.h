@@ -39,6 +39,8 @@ enum {
     SM_SRC_EOC, SM_SRC_ENERGY, SM_SRC_BUSA, SM_SRC_BUSB,
     SM_SRC_MAC1, SM_SRC_MAC2, SM_SRC_MAC3, SM_SRC_MAC4, SM_SRC_MAC5,
     SM_SRC_GATE, SM_SRC_NOTE, SM_SRC_CV,
+    /* Lote 03: Loopable 8-Point MSEG + 4 Mod Lanes */
+    SM_SRC_MSEG, SM_SRC_ML1, SM_SRC_ML2, SM_SRC_ML3, SM_SRC_ML4,
     SM_SRC_N
 };
 
@@ -70,6 +72,8 @@ enum {
     SM_DST_M24_AMT = SM_DST_M1_AMT + (UL_SMAT_SLOTS - 1u),
     /* Lote 02 Audio-Rate Filter FM, ADAA Fold, Ring Mod, Tides2 */
     SM_DST_FM_AMT, SM_DST_FOLD, SM_DST_RING, SM_DST_TIDE_SHP, SM_DST_TIDE_SMT,
+    /* Lote 03 Spice & MSEG Rate */
+    SM_DST_SPICE, SM_DST_MSEG_RTE,
     SM_DST_N
 };
 

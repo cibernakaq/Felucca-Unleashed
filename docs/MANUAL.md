@@ -624,3 +624,23 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 
 ### 18.4 Persistence (`"L2AR"`), Super-Matrix & `ED_CRV` Ops `53..55`
 - Persisted cleanly in `FUN11` after `"SMAT"`, exposable via Super-Matrix (`SM_DST_FM_AMT..SM_DST_TIDE_SMT`), and controlled over SysEx via `ED_CRV` ops `53..55`.
+
+---
+
+## 19. Lote 03: Custom `LFO Shaper`, Loopable `MSEG`, `4 × 512` Mod Lanes & `Spice & Dice` (`v0.20`)
+
+### 19.1 Custom `16`-Node `LFO Shaper` (`LFO > SHAPER`)
+- **Dual Target (`LFO1` & `LFO2`):** Setting `LFO > WAVE = SHAP` or `LFO 2A > WAVE = SHAP` routes that track's LFO through an independent `16`-node user waveform (`-100..+100%` per node, configurable `2..16` steps).
+- **3 Interpolation Modes:** `RAMP` (linear segments), `STEP` (staircase hold), and `SMTH` (cosine ease-in-out S-curve), drawn live on both the LFO pages and `SHAPER`.
+
+### 19.2 Loopable `8`-Point `MSEG` (`ENV > MSEG`)
+- **4 Modes:** `OFF`, `ONE` (one-shot), `LOOP` (sustained sustain loop between `loop_s..loop_e` releasing through tail points on note-off), and `PING` (bidirectional ping-pong loop).
+- **Per-Segment Curves:** `lvl (-100..+100%)`, `dur (1..127)`, and Surge-style concavity `crv (-100..+100%)` per point, routed via **`SM_SRC_MSEG`** and rate-modulated via **`SM_DST_MSEG_RTE`**.
+
+### 19.3 `4 × 512`-Step Continuous Mod Lanes (`SEQ > MOD LNS`)
+- Four independent bipolar (`-100..+100%`) parameter sequencer lanes per track stored in `.pool` (`int8_t[4][512]`) with per-lane length (`SEQ` or `1..512`), step clock divider (`1..16`), and block slew smoothing (`0..100`), available directly in the Super-Matrix as **`SM_SRC_ML1..ML4`**.
+
+### 19.4 Non-Destructive `Spice & Dice` (`SEQ > SPICE`)
+- **`SPICE` (`0..100%` + `SM_DST_SPICE`):** Applies deterministic variation seeded by `dice_seed` across scale-quantized pitch offsets, octaves (`±12`), step velocities, and Mod Lane targets (`seq_step` & `ul_mlane_seq_step`).
+- **`DICE` / `LOCK` / `REV`:** Re-roll `dice_seed`, lock against accidental rerolls, or revert instantaneously (`SPICE = 0`) without overwriting recorded pattern steps.
+- Sparse persistence in `FUN11` (`"L3MS"` after `"L2AR"`) and full SysEx control via `ED_CRV` ops `56..59`.

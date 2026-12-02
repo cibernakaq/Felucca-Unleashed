@@ -76,6 +76,8 @@ static void graph_lfo(const track_t *t, uint16_t c)
         else if (t->p[P_LWAVE] == 5)
             w = st_chao_wave(ph + (uint32_t)x * (0xFFFFFFFFu / (PANEL_W / 2u)),
                              (int16_t)(((x / 24) * 19433) - 10000), (uint16_t)(x * 97 + 13));
+        else if (t->p[P_LWAVE] == 6)
+            w = ul_shaper_eval(song.sel % NTRK, 0u, ph + (uint32_t)x * (0xFFFFFFFFu / (PANEL_W / 2u)));
 #endif
         y = uni ? z - (w + 32768) * a / 32768 : cy - w * a / 32768;
         if (x)
@@ -105,6 +107,7 @@ static void graph_lfo2(uint16_t c)
         case 3u: w = p < 0x80000000u ? 32767 : -32767; break;
         case 4u: w = (int32_t)((x / 20 * 2654435761u) >> 16) - 32768; break;
         case 5u: w = st_chao_wave(p, (int16_t)(((x / 24) * 19433) - 10000), (uint16_t)(x * 97 + 13)); break;
+        case 6u: w = ul_shaper_eval(ti, 1u, p); break;
         default: w = osc_sine(p); break;
         }
         y = uni ? z - (w + 32768) * a / 32768 : cy - w * a / 32768;
@@ -2787,6 +2790,10 @@ static void draw_graph(void)
         case GR_OPQ:
         case GR_AR_FM:
         case GR_TIDES:
+        case GR_SHAPER:
+        case GR_MSEG:
+        case GR_MLANES:
+        case GR_SPICE:
             graph_duell(pg->graph, c);
             break;
 #endif

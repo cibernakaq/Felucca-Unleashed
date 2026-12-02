@@ -10,7 +10,8 @@ static int32_t ul_smat_eff_amt[NTRK][UL_SMAT_SLOTS] __attribute__((section(".poo
 static int sm_src_is_voice(uint32_t s)
 {
     return s == SM_SRC_ENV || s == SM_SRC_VEL || s == SM_SRC_KEY || s == SM_SRC_RAND ||
-           s == SM_SRC_CYC || s == SM_SRC_ENV2 || s == SM_SRC_POLY_AT || s == SM_SRC_SLIDE;
+           s == SM_SRC_CYC || s == SM_SRC_ENV2 || s == SM_SRC_POLY_AT || s == SM_SRC_SLIDE ||
+           s == SM_SRC_MSEG;
 }
 
 static int sm_src_is_bipolar(uint32_t s)
@@ -19,7 +20,8 @@ static int sm_src_is_bipolar(uint32_t s)
            s == SM_SRC_LFO2 || s == SM_SRC_SH2 || s == SM_SRC_SLEW2 || s == SM_SRC_CYC ||
            s == SM_SRC_NOTE || s == SM_SRC_DRIFT || (s >= SM_SRC_TIDE1 && s <= SM_SRC_SWARM8) ||
            s == SM_SRC_ENERGY || s == SM_SRC_BUSA || s == SM_SRC_BUSB ||
-           (s >= SM_SRC_MAC1 && s <= SM_SRC_MAC5);
+           (s >= SM_SRC_MAC1 && s <= SM_SRC_MAC5) ||
+           s == SM_SRC_MSEG || (s >= SM_SRC_ML1 && s <= SM_SRC_ML4);
 }
 
 static int32_t sm_shape_val(int32_t raw, uint8_t curve, uint8_t pol, int is_bip)
@@ -83,11 +85,14 @@ static int32_t sm_read_block_src(const track_t *t, uint32_t ti, uint32_t s)
     case SM_SRC_GATE:    return (ts_run[ti].gate_on || t->seq_n || t->arp_note) ? 32767 : 0;
     case SM_SRC_NOTE:    return ts_run[ti].last_note ? mod_key(ts_run[ti].last_note) : 0;
     case SM_SRC_CV:      return (int32_t)ts_run[ti].cv_q7 * 258;
+    case SM_SRC_MSEG:    return ul_mseg_val_of(ti, t->m_vi);
     default:
         if (s >= SM_SRC_SWARM1 && s <= SM_SRC_SWARM8)
             return ts_organic_out(ti, 3u + (s - SM_SRC_SWARM1));
         if (s >= SM_SRC_MAC1 && s <= SM_SRC_MAC5)
             return clamp((int32_t)ul_mac_v[ti][s - SM_SRC_MAC1] * 327, -32767, 32767);
+        if (s >= SM_SRC_ML1 && s <= SM_SRC_ML4)
+            return ul_mlane_val_of(ti, s - SM_SRC_ML1);
         (void)lfo;
         return 0;
     }
@@ -124,6 +129,7 @@ static ul_duell_trk_t sm_duell_bak[NTRK] __attribute__((section(".pool")));
 static ul_ins2_cfg_t  sm_ins2_bak[NTRK] __attribute__((section(".pool")));
 static uint8_t        sm_l2rate_bak[NTRK] __attribute__((section(".pool")));
 static ul_ar_trk_t    sm_ar_bak[NTRK] __attribute__((section(".pool")));
+static uint8_t        sm_mseg_rate_bak[NTRK];
 static uint8_t        sm_extra_bak[NTRK];
 
 static uint32_t sm_dst_to_pid(uint32_t d)
@@ -157,6 +163,8 @@ static void ul_smat_block_begin(track_t *t, uint32_t ti)
     static int32_t raw_blk[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool")));
     static int32_t vca_q12[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool")));
     ti %= NTRK;
+    ul_mlane_block_tick(ti);
+    ul_spice_mod_off[ti] = 0;
     sm_bak_n[ti] = 0u;
     sm_extra_bak[ti] = 0u;
     ul_smat_ldep1[ti] = 32767;
@@ -256,6 +264,15 @@ static void ul_smat_block_begin(track_t *t, uint32_t ti)
             if (sl->dst == SM_DST_TIDE_SMT) ul_ar_cfg[ti].t2_smooth = (uint8_t)clamp((int32_t)ul_ar_cfg[ti].t2_smooth + ((o * 100) >> 15), 0, 100);
             continue;
         }
+        if (sl->dst == SM_DST_SPICE) {
+            ul_spice_mod_off[ti] = (int8_t)clamp((int32_t)ul_spice_mod_off[ti] + ((o * 100) >> 15), -100, 100);
+            continue;
+        }
+        if (sl->dst == SM_DST_MSEG_RTE) {
+            if (!(sm_extra_bak[ti] & 16u)) { sm_mseg_rate_bak[ti] = ul_mseg_cfg[ti].rate; sm_extra_bak[ti] |= 16u; }
+            ul_mseg_cfg[ti].rate = (uint8_t)clamp((int32_t)ul_mseg_cfg[ti].rate + ((o * 127) >> 15), 1, 127);
+            continue;
+        }
 
         pid = sm_dst_to_pid(sl->dst);
         if (pid < P_COUNT) {
@@ -284,6 +301,7 @@ static void ul_smat_block_end(track_t *t, uint32_t ti)
     if (sm_extra_bak[ti] & 2u) ul_ext.ins2[ti]  = sm_ins2_bak[ti];
     if (sm_extra_bak[ti] & 4u) lfo2_cfg[ti].p[L2_RATE] = sm_l2rate_bak[ti];
     if (sm_extra_bak[ti] & 8u) ul_ar_cfg[ti] = sm_ar_bak[ti];
+    if (sm_extra_bak[ti] & 16u) ul_mseg_cfg[ti].rate = sm_mseg_rate_bak[ti];
     sm_extra_bak[ti] = 0u;
 }
 
@@ -307,6 +325,7 @@ static void ul_smat_voice(const track_t *t, const voice_t *v, int32_t *pit, int3
             case SM_SRC_ENV2:    rv = sk_v_env2[ti][vi] >> 9; break;
             case SM_SRC_POLY_AT: rv = (int32_t)ul_v_poly_at[ti][vi] * 258; break;
             case SM_SRC_SLIDE:   rv = clamp(((int32_t)ul_v_cc74[ti][vi] - 64) * 512, -32767, 32767); break;
+            case SM_SRC_MSEG:    rv = ul_mseg_val_of(ti, vi); break;
             default:             rv = v->mrnd; break;
             }
             sx = sm_shape_val(rv, sl->curve, sl->pol, sm_src_is_bipolar(sl->src));

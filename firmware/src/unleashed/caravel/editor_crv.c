@@ -1091,6 +1091,121 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(cyv & 127u); ed_b((cyv >> 7) & 127u);
         return 1;
     }
+    if (op == 56u) { /* Lote 03 Custom 16-Node LFO Shaper: [56, act(0=get,1=set1,2=bulk16), trk, lfo_idx, mode, steps, node|pairs...] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        uint32_t li = (n >= 4u ? a[3] : 0u) & 1u;
+        ul_shaper_t *sp = &ul_lfo_shp[ti][li];
+        uint32_t nd = (act != 2u && n >= 7u) ? (a[6] % UL_SHP_NODES) : 0u;
+        if (act == 1u && n >= 6u) {
+            sp->mode  = a[4] < SHP_MODE_N ? (uint8_t)a[4] : 0u;
+            sp->steps = (a[5] == 0u || (a[5] >= 2u && a[5] <= UL_SHP_NODES)) ? (uint8_t)a[5] : UL_SHP_NODES;
+            if (n >= 9u) {
+                int32_t mag = a[7] <= 100u ? (int32_t)a[7] : 100;
+                sp->val[nd] = (int8_t)(a[8] ? -mag : mag);
+            }
+            ui.force = 1;
+        } else if (act == 2u && n >= 38u) {
+            uint32_t k;
+            sp->mode  = a[4] < SHP_MODE_N ? (uint8_t)a[4] : 0u;
+            sp->steps = (a[5] == 0u || (a[5] >= 2u && a[5] <= UL_SHP_NODES)) ? (uint8_t)a[5] : UL_SHP_NODES;
+            for (k = 0u; k < UL_SHP_NODES; k++) {
+                int32_t mag = a[6u + k * 2u] <= 100u ? (int32_t)a[6u + k * 2u] : 100;
+                sp->val[k] = (int8_t)(a[7u + k * 2u] ? -mag : mag);
+            }
+            ui.force = 1;
+        }
+        int32_t sv = sp->val[nd];
+        ed_b(56u); ed_b(ti); ed_b(li);
+        ed_b(sp->mode); ed_b(sp->steps); ed_b(nd);
+        ed_b((uint32_t)(sv < 0 ? -sv : sv)); ed_b(sv < 0 ? 1u : 0u);
+        return 1;
+    }
+    if (op == 57u) { /* Lote 03 MSEG: [57, act, trk, mode, pts, ls, le, rate, pt, abs_lvl, neg_lvl, dur, abs_crv, neg_crv] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_mseg_t *cfg = &ul_mseg_cfg[ti];
+        uint32_t pt = n >= 9u ? (a[8] % UL_MSEG_PTS) : 0u;
+        if (act == 1u && n >= 8u) {
+            cfg->mode   = a[3] < MSEG_MODE_N ? (uint8_t)a[3] : 0u;
+            cfg->pts    = (a[4] == 0u || (a[4] >= 2u && a[4] <= UL_MSEG_PTS)) ? (uint8_t)a[4] : UL_MSEG_PTS;
+            cfg->loop_s = (uint8_t)(a[5] % UL_MSEG_PTS);
+            cfg->loop_e = (uint8_t)(a[6] % UL_MSEG_PTS);
+            cfg->rate   = (uint8_t)(a[7] <= 127u ? a[7] : 127u);
+            if (n >= 14u) {
+                int32_t lm = a[9] <= 100u ? (int32_t)a[9] : 100;
+                int32_t cm = a[12] <= 100u ? (int32_t)a[12] : 100;
+                cfg->lvl[pt] = (int8_t)(a[10] ? -lm : lm);
+                cfg->dur[pt] = (uint8_t)clamp((int32_t)a[11], 1, 127);
+                cfg->crv[pt] = (int8_t)(a[13] ? -cm : cm);
+            }
+            ui.force = 1;
+        }
+        int32_t lv = cfg->lvl[pt], cv = cfg->crv[pt];
+        uint32_t v0u = (uint32_t)(ul_mseg_rt[ti][0].val_q15 + 32768);
+        ed_b(57u); ed_b(ti);
+        ed_b(cfg->mode); ed_b(cfg->pts); ed_b(cfg->loop_s); ed_b(cfg->loop_e); ed_b(cfg->rate);
+        ed_b(pt);
+        ed_b((uint32_t)(lv < 0 ? -lv : lv)); ed_b(lv < 0 ? 1u : 0u);
+        ed_b(cfg->dur[pt] & 127u);
+        ed_b((uint32_t)(cv < 0 ? -cv : cv)); ed_b(cv < 0 ? 1u : 0u);
+        ed_b(v0u & 127u); ed_b((v0u >> 7) & 127u); ed_b((v0u >> 14) & 3u);
+        ed_b(ul_mseg_rt[ti][0].seg & 7u);
+        return 1;
+    }
+    if (op == 58u) { /* Lote 03 Mod Lanes: [58, act, trk, lane, len_lo, len_hi, smooth, div, st_lo, st_hi, abs_val, neg_val] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        uint32_t ln = (n >= 4u ? a[3] : 0u) % UL_MLANES;
+        ul_mlane_cfg_t *mc = &ul_mlane_cfg[ti];
+        uint32_t st = n >= 10u ? ((a[8] + (a[9] << 7)) % NSTEP) : 0u;
+        if (act == 1u && n >= 8u) {
+            uint32_t len = a[4] + (a[5] << 7);
+            mc->len[ln]    = (uint16_t)(len <= NSTEP ? len : NSTEP);
+            mc->smooth[ln] = (uint8_t)(a[6] <= 100u ? a[6] : 100u);
+            mc->div[ln]    = (uint8_t)(a[7] <= 16u ? a[7] : 16u);
+            if (n >= 12u) {
+                int32_t vm = a[10] <= 100u ? (int32_t)a[10] : 100;
+                ul_mlane_val[ti][ln][st] = (int8_t)(a[11] ? -vm : vm);
+            }
+            ui.force = 1;
+        }
+        int32_t mv = ul_mlane_val[ti][ln][st];
+        uint32_t cu = (uint32_t)(ul_mlane_rt[ti].cur_q15[ln] + 32768);
+        uint32_t pos = ul_mlane_rt[ti].pos[ln];
+        ed_b(58u); ed_b(ti); ed_b(ln);
+        ed_b(mc->len[ln] & 127u); ed_b((mc->len[ln] >> 7) & 127u);
+        ed_b(mc->smooth[ln] & 127u); ed_b(mc->div[ln] & 31u);
+        ed_b(st & 127u); ed_b((st >> 7) & 127u);
+        ed_b((uint32_t)(mv < 0 ? -mv : mv)); ed_b(mv < 0 ? 1u : 0u);
+        ed_b(pos & 127u); ed_b((pos >> 7) & 127u);
+        ed_b(cu & 127u); ed_b((cu >> 7) & 127u); ed_b((cu >> 14) & 3u);
+        return 1;
+    }
+    if (op == 59u) { /* Lote 03 Spice & Dice: [59, act, trk, spice, locked, seed_lo, seed_mid, seed_hi] (act: 0=get, 1=set, 2=dice, 3=revert) */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_spice_t *sp = &ul_spice_cfg[ti];
+        if (act == 1u && n >= 5u) {
+            sp->spice  = (uint8_t)(a[3] <= 100u ? a[3] : 100u);
+            sp->locked = (uint8_t)(a[4] ? 1u : 0u);
+            if (n >= 8u)
+                sp->dice_seed = (uint16_t)((a[5] & 127u) | ((a[6] & 127u) << 7) | ((a[7] & 3u) << 14));
+            ui.force = 1;
+        } else if (act == 2u) {
+            if (!sp->locked)
+                sp->dice_seed = (uint16_t)(sp->dice_seed * 25173u + 13849u + (ti + 1u) * 97u);
+            ui.force = 1;
+        } else if (act == 3u) {
+            sp->spice = 0u;
+            ui.force = 1;
+        }
+        ed_b(59u); ed_b(ti);
+        ed_b(sp->spice & 127u); ed_b(sp->locked & 1u);
+        ed_b(sp->dice_seed & 127u); ed_b((sp->dice_seed >> 7) & 127u);
+        ed_b((sp->dice_seed >> 14) & 3u);
+        return 1;
+    }
 
     ed_b(op);
     ed_b(1u);

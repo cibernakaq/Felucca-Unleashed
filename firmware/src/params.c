@@ -4,7 +4,7 @@
 #define F_INVPCT (F_STEPS + 1u)
 static const char *const N_LWAVE[] = {"SIN", "TRI", "SAW", "SQR", "S&H"
 #if FELUCCA_UNLEASHED
-                                      , "CHAO"
+                                      , "CHAO", "SHAP"
 #endif
 };
 /* LFO 2 (1.2, #154). SYNC: OFF (RATE), or one cycle per note value of the tempo, longest first (LSYNC_DIV: its N_DIV);
@@ -673,7 +673,8 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_TS_CORDS, GR_TS_ORG, GR_TS_PIECE, GR_TS_LONG, GR_TS_MAKE,
        GR_TS_LAND, GR_TS_SCL,
        GR_SMAT, GR_SMGRID, GR_OPQ,
-       GR_AR_FM, GR_TIDES }; /* (+ Skiff v0.16, Tessera v0.17, Lote01 v0.18, Lote02 v0.19) */
+       GR_AR_FM, GR_TIDES,
+       GR_SHAPER, GR_MSEG, GR_MLANES, GR_SPICE }; /* (+ Skiff v0.16, Tessera v0.17, Lote01 v0.18, Lote02 v0.19, Lote03 v0.20) */
 
 typedef struct {
     const char *title;
@@ -691,6 +692,7 @@ static const page_t PAGES[] = {
     {"CYCLE 2", FAM_ENV, SC_TRACK, GR_CYC2, {0xFF, 0xFF, 0xFF, 0xFF}},      /* DUELL Cycle Env Sync */
     {"ENV 2", FAM_ENV, SC_TRACK, GR_SK_ENV2, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Skiff ENV 2 ADSR -> MOD MS_ENV2 */
     {"TIDES 2", FAM_ENV, SC_TRACK, GR_TIDES, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Lote 02 Tides2 Slope Generator (Audio-Rate kHz) */
+    {"MSEG", FAM_ENV, SC_TRACK, GR_MSEG, {0xFF, 0xFF, 0xFF, 0xFF}},         /* Lote 03 Loopable 8-Point MSEG */
 #endif
     {"LFO", FAM_LFO, SC_TRACK, GR_LFO, {P_LRATE, P_LWAVE, P_LPHASE, P_LFADE}},
     {"LFO 2", FAM_LFO, SC_TRACK, GR_LFO, {P_LSYNC, P_LTRIG, P_LPOL, 0xFF}},   /* 1.2: SYNC TRIG POL */
@@ -704,6 +706,7 @@ static const page_t PAGES[] = {
     {"TIDE SWM", FAM_LFO, SC_TRACK, GR_TS_ORG, {0xFF, 0xFF, 0xFF, 0xFF}},    /* Tessera TIDE 1..3 + SWARM 1..8 + BUS A/B */
     {"MOD 24", FAM_LFO, SC_TRACK, GR_SMAT, {0xFF, 0xFF, 0xFF, 0xFF}},        /* 24-Slot Super-Matrix Slot/Src/Dst/Amt */
     {"MOD ADV", FAM_LFO, SC_TRACK, GR_SMGRID, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Super-Matrix Curve/Polar/VCA + MPE Scope */
+    {"SHAPER", FAM_LFO, SC_TRACK, GR_SHAPER, {0xFF, 0xFF, 0xFF, 0xFF}},      /* Lote 03 16-Node Custom LFO Shaper (LFO1 & LFO2) */
 #endif
     {"FX", FAM_FX, SC_TRACK, GR_FX, {P_DIST, P_CHOR, P_DLY, P_REV}},
     {"SLICER", FAM_FX, SC_TRACK, GR_SLCR, {P_SLCR, P_SLPAT, P_SLRATE, P_SLDEPTH}},
@@ -833,6 +836,8 @@ static const page_t PAGES[] = {
     {"TWEAK", FAM_SEQ, SC_TRACK, GR_TS_TWK1, {0xFF, 0xFF, 0xFF, 0xFF}},      /* Tessera SHIFT / DROP / HUMAN / FOLLOW */
     {"LOGIC", FAM_SEQ, SC_TRACK, GR_TS_TWK2, {0xFF, 0xFF, 0xFF, 0xFF}},      /* Tessera LOGIC / BRANCH / GRAVITY */
     {"CHNCE+TX", FAM_SEQ, SC_TRACK, GR_OPQ, {0xFF, 0xFF, 0xFF, 0xFF}},       /* OPQuencer CV-P/R + TX CH + MPE Range */
+    {"MOD LNS", FAM_SEQ, SC_TRACK, GR_MLANES, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Lote 03 4 x 512-Step Mod Lanes */
+    {"SPICE", FAM_SEQ, SC_TRACK, GR_SPICE, {0xFF, 0xFF, 0xFF, 0xFF}},        /* Lote 03 Non-Destructive Spice & Dice */
 #endif
     /* HOME's pages (1.2): HOME tapped on HOME the MIXER (up to 1.1.5 GLO's; LEVEL PAN REV MUTE), again CLOCK (up to 1.1.5
      * GLO > GLOBAL; its TUNE is MENU > AUDIO's now), again HOME (ui.c home_tap) */

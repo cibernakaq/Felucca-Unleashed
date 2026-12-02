@@ -126,6 +126,7 @@ static void lfo2_tick(uint32_t ti)
     case 3u: v = s->ph < 0x80000000u ? 32767 : -32767; break;
     case 4u: v = lfo2_sh_of(ti); break;
     case 5u: v = st_chao_wave(s->ph, s->chao_y, s->chao_cx); break;
+    case 6u: v = ul_shaper_eval(ti, 1u, s->ph); break;
     default: v = osc_sine(s->ph); break;
     }
     if (c->p[L2_POL])

@@ -51,6 +51,10 @@ static inline void st_lfo_chao_step(int16_t *y, uint16_t *cx)
 }
 #endif
 
+#if FELUCCA_UNLEASHED
+#include "unleashed/lote03/ul_modseq.c"
+#endif
+
 static int32_t lfo_wave(track_t *t, uint32_t ph)
 {
     switch (t->p[P_LWAVE]) {
@@ -66,6 +70,10 @@ static int32_t lfo_wave(track_t *t, uint32_t ph)
     case 5: {
         uint32_t ti = (uint32_t)(t - trk) % NTRK;
         return st_chao_wave(ph, lfo_chao_y[ti], lfo_chao_cx[ti]);
+    }
+    case 6: {
+        uint32_t ti = (uint32_t)(t - trk) % NTRK;
+        return ul_shaper_eval(ti, 0u, ph);
     }
 #endif
     default:
@@ -430,6 +438,7 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
         ul_v_cc74[ti][vi] = ul_mpe_cur_ch < 16u ? ul_mpe_ch_cc74[ul_mpe_cur_ch] : 64u;
         sk_v_stage2[ti][vi] = 1u;
         if (!sounding) sk_v_env2[ti][vi] = 0;
+        ul_mseg_voice_start(ti, vi, (!sounding || v->stage == 3u) ? 1 : 0);
     }
     fumi_voice_start((uint32_t)(t - trk), (uint32_t)(v - t->v), (uint8_t)note);
     if (!sounding)
@@ -942,6 +951,8 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
                 int32_t e2q = env2_tick(ti % NTRK, i, &ul_ext.sk[ti % NTRK]);
                 if (i == t->m_vi) sk_m_env2[ti % NTRK] = e2q;
             }
+            if (ul_mseg_cfg[ti % NTRK].mode != MSEG_OFF)
+                ul_mseg_tick_voice(ti % NTRK, i, v->gate, n);
         }
 #endif
         {

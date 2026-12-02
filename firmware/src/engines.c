@@ -95,6 +95,8 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "unleashed/lote09/eng_wguide.c"         /* 51 PHYS 2: Waveguide + Modal + Body Physical Modeling */
 #include "unleashed/lote09/eng_voxpro.c"         /* 52 VOX PRO: Extended FOF + 5-Formant Vocal Tract */
 #include "unleashed/lote11/eng_surge.c"          /* 53 SURGE: Surge XT Multi-Algo Classic/Modern/Window/Alias/FM3/WT */
+#include "unleashed/lote12/eng_voxsing.c"        /* 54 VOX SING: Bilingual Text-to-Singing Formant & FOF */
+#include "unleashed/lote12/eng_hyper8.c"         /* 55 HYPER8: 8-Op PM/FM/PW-Mod/HTE-Sync/PD1-3/Algo-Morph */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -162,6 +164,8 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_PHYS2,                  /* 51 (ENGI_PHYS2) */
     &ENG_VOXPRO,                 /* 52 (ENGI_VOXPRO) */
     &ENG_SURGE,                  /* 53 (ENGI_SURGE) */
+    &ENG_VOXSING,                /* 54 (ENGI_VOXSING) */
+    &ENG_HYPER8,                 /* 55 (ENGI_HYPER8) */
 #endif
 };
 
@@ -232,6 +236,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     /* Family 2: FM, Phase Distortion & Organ (6) */
     12,                          /* FM6 */
     ENGI_FMX,                    /* FMX */
+    ENGI_HYPER8,                 /* HYPER8 */
 #if FELUCCA_FM4
     1,                           /* DIGITAL */
 #endif
@@ -269,6 +274,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_GRNSM,                  /* GRNSM */
     5,                           /* VOICE */
     ENGI_VOXPRO,                 /* VOX PRO */
+    ENGI_VOXSING,                /* VOX SING */
     ENGI_DRONE,                  /* DRONE */
     11,                          /* NOISE */
     /* Family 6: Drums & Percussion (3) */

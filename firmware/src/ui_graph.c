@@ -1538,14 +1538,25 @@ static uint32_t graph_signature(void)
     if (pg->graph == GR_BFIND || pg->graph == GR_BROWSE)
         h ^= ((uint32_t)br_sort_az << 28) ^ ((uint32_t)br_find[0] << 21) ^ ((uint32_t)br_find[1] << 14) ^
              ((uint32_t)br_find[2] << 7) ^ (uint32_t)br_find[3] ^ ((uint32_t)list_mode() * 977u);
-    if (pg->graph == GR_ARP || pg->graph == GR_ARP_PRO)
+    if (pg->graph == GR_ARP || pg->graph == GR_ARP_PRO || pg->graph == GR_ARP_SEQ)
         h ^= ((uint32_t)ul_arp_rt[song.sel % NTRK].hist_w << 24) ^ ((uint32_t)ul_arp_cfg[song.sel % NTRK].ratch_prob << 16) ^
              ((uint32_t)ul_arp_cfg[song.sel % NTRK].oct_prob << 8) ^ (uint32_t)ul_arp_cfg[song.sel % NTRK].mutate ^
-             ((uint32_t)ul_arp_cfg[song.sel % NTRK].euclid_k << 20);
+             ((uint32_t)ul_arp_cfg[song.sel % NTRK].euclid_k << 20) ^
+             ((uint32_t)ul_arp_cfg[song.sel % NTRK].pat_src << 12) ^
+             ((uint32_t)ul_arp_cfg[song.sel % NTRK].entropy << 4);
     if (pg->graph == GR_TS_MIX)
         h ^= ts_run[song.sel % NTRK].live_seq ^ ((uint32_t)ts_cfg.trk[song.sel % NTRK].lyr_mode << 16) ^
              ((uint32_t)ts_cfg.trk[song.sel % NTRK].live_src << 20) ^ ((uint32_t)ts_cfg.trk[song.sel % NTRK].prt_mode << 24) ^
              ((uint32_t)ts_run[song.sel % NTRK].last_commit << 8);
+    if (pg->scope == SC_ENGINE && trk[song.sel % NTRK].eng_req % NENGINES == ENGI_VOXSING)
+        h ^= ((uint32_t)ul_sing_rt[song.sel % NTRK].last_unit << 16) ^
+             ((uint32_t)ul_sing_cfg[song.sel % NTRK].unit_cnt << 8) ^
+             (uint32_t)ul_sing_cfg[song.sel % NTRK].txt_len ^
+             ((uint32_t)ul_sing_cfg[song.sel % NTRK].lang << 24);
+    if (pg->scope == SC_ENGINE && trk[song.sel % NTRK].eng_req % NENGINES == ENGI_HYPER8)
+        h ^= ((uint32_t)trk[song.sel % NTRK].p[P_E1] << 16) ^
+             ((uint32_t)trk[song.sel % NTRK].p[P_E4] << 8) ^
+             ((uint32_t)ul_h8_cfg[song.sel % NTRK].active_custom << 24);
 #endif
     return h;
 }
@@ -1568,7 +1579,7 @@ static const char *eng_abbr(const char *name)
                                        {"ADDTV", "ADDT"}, {"DRUM-X", "DRMX"}, {"PRISM", "PRSM"},
                                        {"RINGS", "RNGS"}, {"MACRO", "MACR"}, {"BEADS", "BEDS"},
                                        {"HADES", "HADS"}, {"ENSEMB", "ENSM"},
-                                       {"RODEO", "RODO"}, {"HYBRID", "HYBR"}, {"P600", "P600"}, {"DWAVE", "DWAV"}, {"GRNSM", "GRNS"}, {"PHYS 2", "PHY2"}, {"VOX PRO", "VOXP"}, {"SURGE", "SURG"}
+                                       {"RODEO", "RODO"}, {"HYBRID", "HYBR"}, {"P600", "P600"}, {"DWAVE", "DWAV"}, {"GRNSM", "GRNS"}, {"PHYS 2", "PHY2"}, {"VOX PRO", "VOXP"}, {"SURGE", "SURG"}, {"VOX SING", "SING"}, {"HYPER8", "HYP8"}
 #endif
     };
     uint32_t i;
@@ -1939,15 +1950,15 @@ static void graph_slots(void)
 #if FELUCCA_UNLEASHED
 static void graph_files(void)
 {
-    static const char *const TABS[FS1_KIND_N] = {"PROJ", "PAT", "SONG", "P600", "WTAB", "SAMP", "PRST"};
+    static const char *const TABS[FS1_KIND_N] = {"PRJ", "PAT", "SNG", "P60", "WTB", "SMP", "PRS", "TXT"};
     uint32_t kind = fs1_ui_kind() % FS1_KIND_N, cnt = fs1_ui_count(), cur = fs1_ui_cur();
     uint32_t bopen = (uint32_t)fs1_ui_bank_open(), total = bopen ? cnt : cnt + 1u, i;
     int32_t first;
     for (i = 0; i < FS1_KIND_N; i++) {
-        int32_t x = 4 + (int32_t)i * 33;
+        int32_t x = 4 + (int32_t)i * 29;
         uint16_t bg = i == kind ? T_THEME : T_RAISE, fg = i == kind ? T_INK : T_MID;
-        cv_rrect(x, 4, 31, 16, 3, bg, T_SURF);
-        cv_text_in(x, 4 + CAP_IN(S, 16), 31, &AF_S, TABS[i], fg, bg);
+        cv_rrect(x, 4, 27, 16, 3, bg, T_SURF);
+        cv_text_in(x, 4 + CAP_IN(S, 16), 27, &AF_S, TABS[i], fg, bg);
     }
     if (!fs1_ui_avail()) {
         cv_text_in(6, 56, 228, &AF_M, "NO /data FOLDER", T_DIM, T_SURF);
@@ -1965,6 +1976,100 @@ static void graph_files(void)
         list_row(y, idx == cur, num, (!bopen && fs1_ui_is_virtual(idx)) ? T_THEME : (idx < cnt ? T_MID : T_ACCENT),
                  fs1_ui_name(idx), (!bopen && fs1_ui_is_virtual(idx)) ? T_THEME : (idx < cnt ? T_TEXT : T_ACCENT), 232);
     }
+}
+static void graph_voxsing(const track_t *t, uint16_t col)
+{
+    uint32_t ti = (uint32_t)(t - trk) % NTRK;
+    ul_sing_ensure_default(ti);
+    const ul_sing_cfg_t *cfg = &ul_sing_cfg[ti];
+    const ul_sing_rt_t *rt = &ul_sing_rt[ti];
+    uint32_t cnt = cfg->unit_cnt ? cfg->unit_cnt : 1u;
+    uint32_t act = rt->last_unit % cnt;
+    int32_t gh = (int32_t)graph_h();
+    char hdr[32], ln1[26], ln2[26], syl[24];
+    uint32_t tlen = (uint32_t)str_len(cfg->text), c1 = tlen > 24u ? 24u : tlen;
+
+    str_cpy(hdr, "VOX SING [", 11);
+    str_cpy(hdr + 10, cfg->lang == SING_LANG_ES ? "ES] " : "EN] ", 5);
+    fmt_int(hdr + str_len(hdr), (int32_t)(act + 1u));
+    str_cpy(hdr + str_len(hdr), "/", 2);
+    fmt_int(hdr + str_len(hdr), (int32_t)cnt);
+    cv_text(8, 2, &AF_S, hdr, col);
+
+    str_cpy(syl, "NOW: ", 6);
+    str_cpy(syl + 5, cfg->units[act].lbl, 6);
+    cv_text_r(232, 2, &AF_S, syl, T_ACCENT, T_SURF);
+
+    memcpy(ln1, cfg->text, c1);
+    ln1[c1] = 0;
+    cv_free_text(8, 20, &AF_S, ln1, T_TEXT, T_SURF, 224);
+    if (tlen > 24u) {
+        uint32_t c2 = tlen - 24u > 24u ? 24u : tlen - 24u;
+        memcpy(ln2, cfg->text + 24u, c2);
+        ln2[c2] = 0;
+        cv_free_text(8, 36, &AF_S, ln2, T_MID, T_SURF, 224);
+    }
+
+    uint32_t show = cnt > 12u ? 12u : cnt, start = act >= 12u ? act - 11u : 0u, i;
+    int32_t y_bar = gh - 28;
+    for (i = 0; i < show; i++) {
+        uint32_t idx = start + i;
+        int32_t x = 8 + (int32_t)i * 19;
+        int cur = (idx == act);
+        cv_rrect(x, y_bar, 17, 14, 2, cur ? T_ACCENT : T_RAISE, T_SURF);
+        cv_free_text(x + 2, y_bar + 2, &AF_S, cfg->units[idx].lbl, cur ? T_INK : T_TEXT, cur ? T_ACCENT : T_RAISE, 14);
+    }
+    cv_text(8, gh - 12, &AF_S, "FILES>TXT: EDIT / LOAD .TXT", T_DIM);
+}
+static void graph_hyper8(const track_t *t, uint16_t col)
+{
+    uint32_t ti = (uint32_t)(t - trk) % NTRK;
+    const ul_h8_trk_t *c = &ul_h8_cfg[ti];
+    int32_t gh = (int32_t)graph_h(), morph = clamp(t->p[P_E1], 0, 127);
+    int32_t m_q8 = (morph * (int32_t)((H8_MORPH_SLOTS - 1u) << 8)) / 127;
+    uint32_t sl0 = (uint32_t)clamp(m_q8 >> 8, 0, (int32_t)H8_MORPH_SLOTS - 2);
+    int32_t frac = m_q8 & 255;
+    uint32_t a0 = c->morph_algs[sl0] % H8_NALG, a1 = c->morph_algs[sl0 + 1u] % H8_NALG;
+    uint32_t d, s;
+    char hdr[32], mrp[16];
+    str_cpy(hdr, c->active_custom ? "HYPER8 [8x8 GRID]" : "HYPER8 MORPH ", 18);
+    if (!c->active_custom) {
+        int32_t m100 = 100 + (morph * 700) / 127;
+        fmt_int(mrp, m100 / 100);
+        mrp[1] = '.';
+        mrp[2] = (char)('0' + (m100 / 10) % 10);
+        mrp[3] = (char)('0' + m100 % 10);
+        mrp[4] = 0;
+        str_cpy(hdr + str_len(hdr), mrp, 6);
+    }
+    cv_text(8, 2, &AF_S, hdr, col);
+
+    /* 8x8 Modulation Matrix heatmap (left) */
+    for (d = 0; d < H8_NOP; d++) {
+        for (s = 0; s < H8_NOP; s++) {
+            int32_t w = c->active_custom ? c->mat[d][s]
+                      : ((((H8_ALGS[a0][d] >> s) & 1u) ? (256 - frac) : 0) +
+                         (((H8_ALGS[a1][d] >> s) & 1u) ? frac : 0)) >> 2;
+            uint16_t cell = w > 40 ? T_ACCENT : (w > 8 ? col : T_RAISE);
+            cv_rrect(10 + (int32_t)s * 11, 18 + (int32_t)d * 10, 9, 8, 1, cell, T_SURF);
+        }
+    }
+
+    /* Op status & modes (right) */
+    static const char *const MD[H8M_N] = {"PM", "FM", "PW", "SY", "P1", "P2", "P3"};
+    for (d = 0; d < H8_NOP; d++) {
+        int32_t ry = 18 + (int32_t)d * 10;
+        uint32_t md = c->op[d].mode % H8M_N;
+        int is_car = c->active_custom ? (c->direct_out[d] > 4) : ((((H8_ALGS[a0][8] | H8_ALGS[a1][8]) >> d) & 1u) || c->direct_out[d] > 4);
+        char ln[16];
+        ln[0] = (char)('1' + d);
+        ln[1] = ':';
+        str_cpy(ln + 2, MD[md], 4);
+        cv_text(106, ry, &AF_S, ln, is_car ? T_ACCENT : T_MID);
+        int32_t bw = clamp((int32_t)c->op[d].level * 76 / 127, 2, 76);
+        cv_rrect(146, ry + 1, bw, 6, 1, is_car ? col : T_DIM, T_SURF);
+    }
+    (void)gh;
 }
 #endif
 /* MIXER page: four SURF columns, one under each card: the track number on its cushion (in the accent:
@@ -2874,6 +2979,8 @@ static void draw_graph(void)
         case GR_TWIN1:
         case GR_TWIN2:
         case GR_VOICE4:
+        case GR_VOICE5:
+        case GR_LFO_STEP:
         case GR_CYC1:
         case GR_CYC2:
         case GR_DLY3:
@@ -2922,6 +3029,7 @@ static void draw_graph(void)
         case GR_VOCOD:
         case GR_TS_MIX:
         case GR_ARP_PRO:
+        case GR_ARP_SEQ:
             graph_duell(pg->graph, c);
             break;
         case GR_ARP:
@@ -2950,6 +3058,10 @@ static void draw_graph(void)
             if (pg->scope == SC_ENGINE && ENGINES[t->eng_req % NENGINES] == &ENG_WHEEL) graph_wheel(t, c);
             else if (pg->scope == SC_ENGINE && ENGINES[t->eng_req % NENGINES] == &ENG_SAMPLE && sample_wave.ready) graph_sample(c);
             else if (pg->scope == SC_ENGINE && t->eng_req % NENGINES == ENGI_FM6) graph_fm6(t, c, 6u);   /* EDIT 1 and 2 */
+#if FELUCCA_UNLEASHED
+            else if (pg->scope == SC_ENGINE && t->eng_req % NENGINES == ENGI_VOXSING) { cv_oy = 0; graph_voxsing(t, c); }
+            else if (pg->scope == SC_ENGINE && t->eng_req % NENGINES == ENGI_HYPER8)  { cv_oy = 0; graph_hyper8(t, c); }
+#endif
 #if FELUCCA_FM4
             else if ((pg->scope == SC_ENGINE || pg->id[0] == P_FM1_LEVEL) && t->eng_req % NENGINES == ENGI_DIGITAL)
                 graph_fm(t, c);                      /* (OP LEVEL too: the levels on the chart) */

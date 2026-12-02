@@ -439,8 +439,16 @@ static __attribute__((noinline)) void mod_midi(track_t *t, uint32_t st, uint32_t
             t->mw = (uint8_t)d2;
         else if (d1 == 11u)
             t->ex_off = (uint8_t)(127u - d2);
-        else if (d1 == 121u)
+#if FELUCCA_UNLEASHED
+        else if (d1 == 66u)
+            ul_l4_sost_cc((uint32_t)(t - trk), d2);
+#endif
+        else if (d1 == 121u) {
             t->mw = t->at = t->ex_off = 0;
+#if FELUCCA_UNLEASHED
+            ul_l4_sost_cc((uint32_t)(t - trk), 0u);
+#endif
+        }
     }
 }
 

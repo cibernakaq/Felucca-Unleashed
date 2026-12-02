@@ -1451,11 +1451,32 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(tr->undo_valid ? 1u : 0u);
         return 1;
     }
-    if (op == 70u) { /* Lote B Modern Arp Pro: [70, act(0=get,1=set,2=capture,3=undo), trk, ratch, oct, mutate, euclid_k] */
+    if (op == 70u) { /* Lote B + L1 Arp Pro/Seq: [70, act(0=get,1=set,2=cap,3=undo,4=set_seq,5=get_seq), trk, ...] */
         uint32_t act = n >= 2u ? a[1] : 0u;
         uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
         ul_arp_cfg_t *ac = &ul_arp_cfg[ti];
         const ul_arp_rt_t *rt = &ul_arp_rt[ti];
+        if (act == 4u || act == 5u) {
+            if (act == 4u) {
+                if (n >= 4u) ac->pat_src   = (uint8_t)clamp(a[3], 0, 45);
+                if (n >= 5u) ac->root_mode = (uint8_t)(a[4] % ARPR_N);
+                if (n >= 6u) ac->step_off  = (int8_t)clamp((int32_t)a[5] - 16, -16, 16);
+                if (n >= 7u) ac->entropy   = (uint8_t)clamp(a[6], 0, 100);
+                if (n >= 8u) ac->seq_flags = (uint8_t)(a[7] & 3u);
+                ui.force = 1;
+            }
+            ed_b(70u);
+            ed_b(4u);
+            ed_b(ti & 127u);
+            ed_b(ac->pat_src & 127u);
+            ed_b(ac->root_mode % ARPR_N);
+            ed_b((uint32_t)clamp((int32_t)ac->step_off + 16, 0, 32) & 127u);
+            ed_b(ac->entropy & 127u);
+            ed_b(ac->seq_flags & 3u);
+            ed_b((uint32_t)clamp((int32_t)rt->seq_last_trans + 64, 0, 127) & 127u);
+            ed_b(rt->seq_root_note & 127u);
+            return 1;
+        }
         if (act == 1u) {
             if (n >= 4u) ac->ratch_prob = (uint8_t)clamp(a[3], 0, 100);
             if (n >= 5u) ac->oct_prob = (uint8_t)clamp(a[4], 0, 100);
@@ -1624,6 +1645,134 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(fs1.bank_count > 127u ? 127u : fs1.bank_count);
         ed_b(fs1.bank_cur > 127u ? 127u : fs1.bank_cur);
         ed_b((uint32_t)(TSEL->eng_req % NENGINES) & 127u);
+        return 1;
+    }
+    if (op == 74u) { /* Lote L2 VOX SING: [74, act(0=get,1=set_txt), trk, lang, adv_mode, speed, len, ASCII...] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_sing_ensure_default(ti);
+        ul_sing_cfg_t *sg = &ul_sing_cfg[ti];
+        const ul_sing_rt_t *rt = &ul_sing_rt[ti];
+        if (act == 1u) {
+            if (n >= 4u) { sg->lang = a[3] % SING_LANG_N; trk[ti].p[P_E2] = (int16_t)sg->lang; }
+            if (n >= 5u) { sg->adv_mode = a[4] % SING_ADV_N; trk[ti].p[P_E1] = (int16_t)sg->adv_mode; }
+            if (n >= 6u) { sg->speed = (uint8_t)clamp(a[5], 0, 127); trk[ti].p[P_E3] = (int16_t)sg->speed; }
+            if (n >= 7u) {
+                uint32_t tlen = a[6];
+                if (tlen > UL_SING_TXT_MAX) tlen = UL_SING_TXT_MAX;
+                if (7u + tlen <= n) {
+                    char sb[UL_SING_TXT_MAX + 1u];
+                    uint32_t k;
+                    for (k = 0u; k < tlen; k++) sb[k] = (char)(a[7u + k] & 127u);
+                    sb[tlen] = 0;
+                    ul_sing_set_text(ti, sb, (int32_t)sg->lang);
+                }
+            } else {
+                ul_sing_reparse(ti);
+            }
+            ui.force = 1;
+        }
+        ed_b(74u);
+        ed_b(ti & 127u);
+        ed_b(sg->lang % SING_LANG_N);
+        ed_b(sg->adv_mode % SING_ADV_N);
+        ed_b(sg->speed & 127u);
+        ed_b(sg->txt_len & 127u);
+        ed_b(sg->unit_cnt & 127u);
+        ed_b(rt->cursor & 127u);
+        ed_b(rt->last_unit & 127u);
+        return 1;
+    }
+    if (op == 75u) { /* Lote L3 HYPER8: [75, act(0=get,1=set_cell,2=set_op,3=set_morph_slot,4=set_custom), trk, ...] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_h8_trk_t *hc = &ul_h8_cfg[ti];
+        if (act == 1u && n >= 6u) {
+            uint32_t d = a[3] % H8_NOP, s = a[4] % H8_NOP;
+            hc->mat[d][s] = (uint8_t)clamp(a[5], 0, 127);
+            if (n >= 7u) hc->direct_out[d] = (uint8_t)clamp(a[6], 0, 127);
+            hc->active_custom = 1u;
+            h8_preset_seen[ti] = 0;
+            h8_eff[ti].ok = 0u;
+            ui.force = 1;
+        } else if (act == 2u && n >= 8u) {
+            uint32_t k = a[3] % H8_NOP;
+            hc->op[k].wave   = (uint8_t)(a[4] % H8W_N);
+            hc->op[k].mode   = (uint8_t)(a[5] % H8M_N);
+            hc->op[k].coarse = (uint8_t)clamp(a[6], 0, 31);
+            hc->op[k].level  = (uint8_t)clamp(a[7], 0, 127);
+            h8_eff[ti].ok = 0u;
+            ui.force = 1;
+        } else if (act == 3u && n >= 5u) {
+            uint32_t sl = a[3] % H8_MORPH_SLOTS;
+            hc->morph_algs[sl] = (uint8_t)(a[4] % H8_NALG);
+            hc->active_custom = 0u;
+            h8_eff[ti].ok = 0u;
+            ui.force = 1;
+        } else if (act == 4u && n >= 4u) {
+            hc->active_custom = a[3] ? 1u : 0u;
+            h8_eff[ti].ok = 0u;
+            ui.force = 1;
+        }
+        ed_b(75u);
+        ed_b(ti & 127u);
+        ed_b(hc->active_custom & 1u);
+        ed_b(hc->op[0].wave % H8W_N);
+        ed_b(hc->op[0].mode % H8M_N);
+        ed_b(hc->op[1].mode % H8M_N);
+        ed_b(hc->morph_algs[0] % H8_NALG);
+        ed_b(hc->morph_algs[7] % H8_NALG);
+        ed_b(hc->direct_out[0] & 127u);
+        return 1;
+    }
+    if (op == 76u) { /* Lotes L4 & L5 Voice Pro + Step LFO: [76, act, trk, ...] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_lv_cfg_t *lv = &ul_lv_cfg[ti];
+        const ul_lv_rt_t *rt = &ul_lv_rt[ti];
+        if (act == 1u) {
+            if (n >= 4u) lv->pan_map = (uint8_t)(a[3] % PMAP_N);
+            if (n >= 5u) lv->vmod_mode = (uint8_t)(a[4] % VMOD_N);
+            if (n >= 6u) lv->vmod_amt = (uint8_t)clamp(a[5], 0, 100);
+            if (n >= 7u) lv->snap_mode = a[6] ? 1u : 0u;
+            ui.force = 1;
+        } else if (act == 2u) {
+            if (n >= 4u) { lv->step_lfo_mode = (uint8_t)(a[3] % 3u); ul_l5_ensure_pattern(ti); }
+            if (n >= 5u) lv->step_lfo_len = (uint8_t)(a[4] == 0u ? 16u : clamp(a[4], 2, (int32_t)UL_LFO_STEP_N));
+            if (n >= 6u) lv->step_lfo_adv = a[5] ? 1u : 0u;
+            if (n >= 7u) lv->step_lfo_slew = (uint8_t)clamp(a[6], 0, 100);
+            if (n >= 8u) lv->lfo_stagger = (uint8_t)clamp(a[7], 0, 100);
+            if (n >= 9u) lv->env_quant = (uint8_t)clamp(a[8], 0, 64);
+            if (n >= 10u) lv->env_loop = a[9] ? 1u : 0u;
+            ui.force = 1;
+        } else if (act == 3u && n >= 5u) {
+            uint32_t st = a[3] % UL_LFO_STEP_N;
+            lv->step_lfo_val[st] = (int8_t)clamp((int32_t)a[4] - 64, -64, 63);
+            ui.force = 1;
+        } else if (act == 4u && n >= 5u) {
+            uint32_t vi = a[3] % NVOICE;
+            lv->vmod_val[vi] = (int8_t)clamp((int32_t)a[4] - 64, -64, 63);
+            ui.force = 1;
+        }
+        int32_t slq = ul_l5_step_lfo_q15(ti, trk[ti].lfo_ph);
+        ed_b(76u);
+        ed_b(ti & 127u);
+        ed_b(lv->pan_map % PMAP_N);
+        ed_b(lv->vmod_mode % VMOD_N);
+        ed_b(lv->vmod_amt & 127u);
+        ed_b(lv->snap_mode & 1u);
+        ed_b(lv->step_lfo_mode % 3u);
+        ed_b(lv->step_lfo_len & 127u);
+        ed_b(lv->step_lfo_adv & 1u);
+        ed_b(lv->lfo_stagger & 127u);
+        ed_b(lv->env_quant & 127u);
+        ed_b(lv->env_loop & 1u);
+        ed_b(rt->sost_on & 1u);
+        ed_b(rt->sost_mask & 127u);
+        ed_b((uint32_t)clamp((int32_t)rt->v_pan[0] + 64, 0, 127));
+        ed_b((uint32_t)clamp((int32_t)rt->v_pan[1] + 64, 0, 127));
+        ed_b(rt->step_pos & 127u);
+        ed_b((uint32_t)clamp(slq / 512 + 64, 0, 127));
         return 1;
     }
 

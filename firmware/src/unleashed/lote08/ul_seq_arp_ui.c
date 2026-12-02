@@ -9,7 +9,7 @@ static const char *const TS_PRT_NAMES[TS_PRT_N] = {"OVR", "ADD", "APPND"};
 
 static int ul_lote08_ui_page(uint32_t g)
 {
-    return g == GR_TS_MIX || g == GR_ARP_PRO;
+    return g == GR_TS_MIX || g == GR_ARP_PRO || g == GR_ARP_SEQ;
 }
 
 static void graph_arp_visual(const track_t *t, uint16_t c)
@@ -114,6 +114,51 @@ static int ul_lote08_ui_card(uint32_t g, uint32_t c, const char **lb, char *val,
         *ratio = rt->undo_valid ? 1000 : 500;
         return rt->undo_valid != 0u || ac->euclid_k > 0u;
     }
+
+    if (g == GR_ARP_SEQ) {
+        const ul_arp_cfg_t *ac = &ul_arp_cfg[ti];
+        uint32_t ucnt = up_pat_count();
+        uint32_t total_src = 1u + NPATTERNS + ucnt;
+        if (c == 0u) {
+            *lb = "SRC";
+            if (ac->pat_src == 0u) str_cpy(val, "TRK", 7);
+            else if (ac->pat_src <= NPATTERNS) {
+                val[0] = 'P';
+                if (ac->pat_src < 10u) { val[1] = '0'; val[2] = (char)('0' + ac->pat_src); val[3] = 0; }
+                else { fmt_int(val + 1, ac->pat_src); }
+            } else {
+                uint32_t u = ac->pat_src - NPATTERNS;
+                val[0] = 'U';
+                if (u < 10u) { val[1] = '0'; val[2] = (char)('0' + u); val[3] = 0; }
+                else { fmt_int(val + 1, (int32_t)u); }
+            }
+            *ratio = total_src > 1u ? (int32_t)(ac->pat_src % total_src) * 1000 / (int32_t)(total_src - 1u) : 0;
+            return ac->pat_src > 0u;
+        }
+        if (c == 1u) {
+            static const char *const R_NM[12] = {
+                "LOW", "1ST", "C4", "LOW+S", "1ST+S", "C4+S",
+                "LOW/C", "1ST/C", "C4/C", "LW+SC", "1S+SC", "C4+SC"
+            };
+            uint32_t ridx = (ac->root_mode % 3u) + ((ac->seq_flags & ARPSF_SCALE) ? 3u : 0u) +
+                            ((ac->seq_flags & ARPSF_CONT) ? 6u : 0u);
+            *lb = "ROOT";
+            str_cpy(val, R_NM[ridx % 12u], 7);
+            *ratio = (int32_t)ridx * 1000 / 11;
+            return ridx != 0u;
+        }
+        if (c == 2u) {
+            *lb = "OFST";
+            fmt_int(val, ac->step_off);
+            *ratio = ((int32_t)ac->step_off + 16) * 1000 / 32;
+            return ac->step_off != 0;
+        }
+        *lb = "ENTR";
+        fmt_int(val, ac->entropy);
+        *unit = "%";
+        *ratio = (int32_t)ac->entropy * 10;
+        return ac->entropy > 0u;
+    }
     return 0;
 }
 
@@ -157,6 +202,27 @@ static void ul_lote08_ui_knob(uint32_t g, uint32_t c, int32_t s)
                 ac->euclid_k = (uint8_t)clamp((int32_t)ac->euclid_k + s, 0, 16);
             }
         }
+    } else if (g == GR_ARP_SEQ) {
+        ul_arp_cfg_t *ac = &ul_arp_cfg[ti];
+        uint32_t total_src = 1u + NPATTERNS + up_pat_count();
+        if (c == 0u) {
+            int32_t cur = (int32_t)ac->pat_src + s;
+            if (cur < 0) cur = (int32_t)total_src - 1;
+            if (cur >= (int32_t)total_src) cur = 0;
+            ac->pat_src = (uint8_t)cur;
+        } else if (c == 1u) {
+            int32_t ridx = (int32_t)((ac->root_mode % 3u) + ((ac->seq_flags & ARPSF_SCALE) ? 3u : 0u) +
+                                     ((ac->seq_flags & ARPSF_CONT) ? 6u : 0u));
+            ridx = (ridx + 12 + (s > 0 ? 1 : -1)) % 12;
+            ac->root_mode = (uint8_t)(ridx % 3);
+            ac->seq_flags = (uint8_t)((ac->seq_flags & ~(ARPSF_SCALE | ARPSF_CONT)) |
+                                      ((ridx >= 3 && (ridx % 6) >= 3) ? ARPSF_SCALE : 0u) |
+                                      (ridx >= 6 ? ARPSF_CONT : 0u));
+        } else if (c == 2u) {
+            ac->step_off = (int8_t)clamp((int32_t)ac->step_off + s, -16, 16);
+        } else {
+            ac->entropy = (uint8_t)clamp((int32_t)ac->entropy + s * 5, 0, 100);
+        }
     }
     ui.force = 1;
 }
@@ -170,6 +236,55 @@ static void ul_lote08_ui_graph(uint32_t g, uint32_t c)
 
     if (g == GR_ARP_PRO) {
         graph_arp_visual(t, T_TRK(ti));
+        return;
+    }
+
+    if (g == GR_ARP_SEQ) {
+        const ul_arp_cfg_t *ac = &ul_arp_cfg[ti];
+        const ul_arp_rt_t *rt = &ul_arp_rt[ti];
+        int32_t bot = h - 14;
+        char hdr[32], sname[14];
+        ul_seqarp_step_t tmp;
+        sname[0] = 0;
+        ul_arp_pat_read_step(t, ac, 0u, &tmp, sname);
+        str_cpy(hdr, "SEQARP ", 8);
+        str_cpy(hdr + str_len(hdr), sname[0] ? sname : "TRK", 12);
+        cv_text(8, 2, &AF_S, hdr, T_TRK(ti));
+
+        char trs[20];
+        trs[0] = 0;
+        if (t->p[P_AMODE] == AM_SEQARP && rt->seq_root_note) {
+            if (rt->seq_last_trans >= 0) { str_cpy(trs, "+", 2); fmt_int(trs + 1, rt->seq_last_trans); }
+            else fmt_int(trs, rt->seq_last_trans);
+            str_cpy(trs + str_len(trs), "st", 3);
+        } else {
+            str_cpy(trs, ac->seq_flags & ARPSF_CONT ? "CONT" : "SYNC", 6);
+        }
+        cv_text_r(232, 2, &AF_S, trs, T_ACCENT, T_SURF);
+
+        uint32_t plen = ul_arp_pat_len(t, ac);
+        if (!plen) plen = 16u;
+        uint32_t show_n = plen > 16u ? 16u : plen;
+        uint32_t cur_s = rt->seq_step ? (rt->seq_step - 1u) % show_n : 0u;
+        for (i = 0; i < show_n; i++) {
+            int32_t bx = 10 + (int32_t)i * 14;
+            int32_t off = (int32_t)ac->step_off % (int32_t)plen;
+            if (off < 0) off += (int32_t)plen;
+            uint32_t si = (i + (uint32_t)off) % plen;
+            ul_seqarp_step_t ps;
+            ul_arp_pat_read_step(t, ac, si, &ps, 0);
+            int is_cur = (t->p[P_AMODE] == AM_SEQARP && t->nheld && i == cur_s);
+            if (ps.time == ST_TIE) {
+                cv_rrect(bx, bot - 16, 10, 6, 1, is_cur ? T_TEXT : T_MID, T_SURF);
+            } else if (ps.time != ST_NOTE || ps.n == 0u) {
+                cv_rect(bx, bot - 2, 10, 2, is_cur ? T_TEXT : T_DIM);
+            } else {
+                int32_t nt = clamp((int32_t)ps.notes[0] + (t->p[P_AMODE] == AM_SEQARP ? rt->seq_last_trans : 0), 24, 108);
+                int32_t py = clamp(bot - 6 - ((nt - 36) * (bot - 22) / 48), 16, bot - 6);
+                uint16_t col = is_cur ? T_ACCENT : (ps.n > 1u ? T_THEME : T_TRK(ti));
+                cv_rrect(bx, py, 10, 7, 2, col, T_SURF);
+            }
+        }
         return;
     }
 

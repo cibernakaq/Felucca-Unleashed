@@ -11,7 +11,7 @@ static int sm_src_is_voice(uint32_t s)
 {
     return s == SM_SRC_ENV || s == SM_SRC_VEL || s == SM_SRC_KEY || s == SM_SRC_RAND ||
            s == SM_SRC_CYC || s == SM_SRC_ENV2 || s == SM_SRC_POLY_AT || s == SM_SRC_SLIDE ||
-           s == SM_SRC_MSEG || s == SM_SRC_ALT;
+           s == SM_SRC_MSEG || s == SM_SRC_ALT || s == SM_SRC_VMOD;
 }
 
 static int sm_src_is_bipolar(uint32_t s)
@@ -22,7 +22,8 @@ static int sm_src_is_bipolar(uint32_t s)
            s == SM_SRC_ENERGY || s == SM_SRC_BUSA || s == SM_SRC_BUSB ||
            (s >= SM_SRC_MAC1 && s <= SM_SRC_MAC5) ||
            s == SM_SRC_MSEG || (s >= SM_SRC_ML1 && s <= SM_SRC_ML4) ||
-           s == SM_SRC_PADX || s == SM_SRC_PADY || s == SM_SRC_ALT;
+           s == SM_SRC_PADX || s == SM_SRC_PADY || s == SM_SRC_ALT ||
+           s == SM_SRC_VMOD || s == SM_SRC_SLFO;
 }
 
 static int32_t sm_shape_val(int32_t raw, uint8_t curve, uint8_t pol, int is_bip)
@@ -89,6 +90,8 @@ static int32_t sm_read_block_src(const track_t *t, uint32_t ti, uint32_t s)
     case SM_SRC_MSEG:    return ul_mseg_val_of(ti, t->m_vi);
     case SM_SRC_ENVF:    return clamp((int32_t)ul_envfol_q15[ti], 0, 32767);
     case SM_SRC_ALT:     return (int32_t)ul_alt_voice[ti][t->m_vi % NVOICE] * 32767;
+    case SM_SRC_VMOD:    return ul_l4_vmod_q15(ti, t->m_vi % NVOICE);
+    case SM_SRC_SLFO:    return ul_l5_step_lfo_q15(ti, t->lfo_ph);
     default:
         if (s >= SM_SRC_SWARM1 && s <= SM_SRC_SWARM8)
             return ts_organic_out(ti, 3u + (s - SM_SRC_SWARM1));
@@ -399,6 +402,7 @@ static void ul_smat_voice(const track_t *t, const voice_t *v, int32_t *pit, int3
             case SM_SRC_SLIDE:   rv = clamp(((int32_t)ul_v_cc74[ti][vi] - 64) * 512, -32767, 32767); break;
             case SM_SRC_MSEG:    rv = ul_mseg_val_of(ti, vi); break;
             case SM_SRC_ALT:     rv = (int32_t)ul_alt_voice[ti][vi] * 32767; break;
+            case SM_SRC_VMOD:    rv = ul_l4_vmod_q15(ti, vi); break;
             default:             rv = v->mrnd; break;
             }
             sx = sm_shape_val(rv, sl->curve, sl->pol, sm_src_is_bipolar(sl->src));

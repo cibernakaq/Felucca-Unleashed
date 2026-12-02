@@ -53,6 +53,7 @@ static inline void st_lfo_chao_step(int16_t *y, uint16_t *cx)
 
 #if FELUCCA_UNLEASHED
 #include "unleashed/lote03/ul_modseq.c"
+#include "unleashed/lote12/ul_l45_dsp.c"
 #endif
 
 static int32_t lfo_wave(track_t *t, uint32_t ph)
@@ -408,6 +409,9 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
 {
     const engine_t *e = ENGINES[t->engine];
     int sounding = v->active && v->stage != 0;
+#if FELUCCA_UNLEASHED
+    int fresh_note = (!sounding || v->stage == 3u);
+#endif
     uint32_t ph0 = v->ph[0], ph1 = v->ph[1], ph2 = v->ph[2];
     int32_t s0 = v->s[0], s1 = v->s[1], s4 = v->s[4], s5 = v->s[5], s6 = v->s[6], s7 = v->s[7];
     uint32_t keep = e->keep;
@@ -423,8 +427,20 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
     t->m_vi = (uint8_t)(v - t->v);
     glide_set(t, v, glide);
     if (!sounding) {
+#if FELUCCA_UNLEASHED
+        uint32_t ti_s = (uint32_t)(t - trk) % NTRK;
+        if (ul_lv_cfg[ti_s].snap_mode && t->p[P_ATK] <= 24) {
+            v->env = 1 << 24;
+            v->stage = 2;
+            v->env_out = mulq15(32767, (int32_t)vel * 258);
+        } else {
+            v->env = 0;
+            v->env_out = 0;
+        }
+#else
         v->env = 0;
         v->env_out = 0;
+#endif
         v->side = t->sp_alt;                            /* SPREAD: left, right, left .. (UNISON: mono_play); a */
         t->sp_alt ^= 1u;                                /* sounding voice keeps its side (no jump) */
     }                                                   /* sounding: the attack starts from the current level */
@@ -438,10 +454,14 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
         ul_v_cc74[ti][vi] = ul_mpe_cur_ch < 16u ? ul_mpe_ch_cc74[ul_mpe_cur_ch] : 64u;
         sk_v_stage2[ti][vi] = 1u;
         if (!sounding) sk_v_env2[ti][vi] = 0;
-        ul_mseg_voice_start(ti, vi, (!sounding || v->stage == 3u) ? 1 : 0);
-        ul_dual_voice_start(ti, vi, note, (!sounding || v->stage == 3u) ? 1 : 0);
-        if (!sounding || v->stage == 3u)
+        ul_mseg_voice_start(ti, vi, fresh_note);
+        ul_dual_voice_start(ti, vi, note, fresh_note);
+        ul_lv_rt[ti].v_pan[vi] = ul_l4_pan_for(ti, vi, note);
+        ul_lv_rt[ti].sost_mask &= (uint16_t)~(1u << vi);
+        if (fresh_note) {
             ul_smat_note_on(ti, vi);
+            ul_l5_step_on_note(ti);
+        }
     }
     fumi_voice_start((uint32_t)(t - trk), (uint32_t)(v - t->v), (uint8_t)note);
     if (!sounding)
@@ -623,7 +643,11 @@ static void trk_note_off(track_t *t, uint32_t note)
                 mono_play(t, next, t->v[0].vel, 0, t->p[P_GLIDE] != 0);
             } else {
                 for (i = 0; i < nv; i++)
-                    if (t->v[i].gate) {
+                    if (t->v[i].gate
+#if FELUCCA_UNLEASHED
+                        && !(ul_lv_rt[(uint32_t)(t - trk) % NTRK].sost_on && ((ul_lv_rt[(uint32_t)(t - trk) % NTRK].sost_mask >> i) & 1u))
+#endif
+                       ) {
                         t->v[i].gate = 0;
                         t->v[i].stage = 3;
 #if FELUCCA_UNLEASHED
@@ -638,6 +662,7 @@ static void trk_note_off(track_t *t, uint32_t note)
         if (t->v[i].note == note && t->v[i].gate
 #if FELUCCA_UNLEASHED
             && (ul_mpe_rel_ch == UL_MCH_NONE || ul_v_mch[(uint32_t)(t - trk) % NTRK][i] == ul_mpe_rel_ch)
+            && !(ul_lv_rt[(uint32_t)(t - trk) % NTRK].sost_on && ((ul_lv_rt[(uint32_t)(t - trk) % NTRK].sost_mask >> i) & 1u))
 #endif
            ) {
             t->v[i].gate = 0;
@@ -811,7 +836,19 @@ static int32_t env_tick(track_t *t, voice_t *v, int32_t ef)
         }
         break;
     case 2:
+#if FELUCCA_UNLEASHED
+        {
+            uint32_t ti_e = (uint32_t)(t - trk) % NTRK;
+            int32_t tgt = ul_lv_cfg[ti_e].env_loop ? 0 : sus;
+            v->env += mulq16(tgt - v->env, ef == 4096 ? T_ESYNC(t)[1] : drift_scale_step(T_ESYNC(t)[1], (uint32_t)(8192 - ef)));
+            if (ul_lv_cfg[ti_e].env_loop && v->gate && v->env <= (1 << 16)) {
+                v->stage = 1;
+                v->env = 0;
+            }
+        }
+#else
         v->env += mulq16(sus - v->env, ef == 4096 ? T_ESYNC(t)[1] : drift_scale_step(T_ESYNC(t)[1], (uint32_t)(8192 - ef)));
+#endif
         break;
     case 3:
         v->env -= mulq16(v->env, ef == 4096 ? T_ESYNC(t)[2] : drift_scale_step(T_ESYNC(t)[2], (uint32_t)(8192 - ef)));
@@ -830,7 +867,21 @@ static int32_t env_tick(track_t *t, voice_t *v, int32_t ef)
         v->env = 0;
         break;
     }
+#if FELUCCA_UNLEASHED
+    {
+        int32_t q = v->env >> 9;
+        uint8_t eq = ul_lv_cfg[(uint32_t)(t - trk) % NTRK].env_quant;
+        if (eq > 0u) {
+            int32_t levels = 66 - clamp((int32_t)eq, 1, 64);
+            int32_t step = 32767 / (levels > 0 ? levels : 1);
+            if (step < 1) step = 1;
+            q = (q / step) * step;
+        }
+        return q;
+    }
+#else
     return v->env >> 9;
+#endif
 }
 
 /* SPREAD (#148, fx.c mix_spread): while T_SPREAD(t) (mix_part sets it for the part it renders), track_render renders
@@ -932,6 +983,7 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
         e->block(t);
 #if FELUCCA_UNLEASHED
     int env2_on = sk_env2_active(t);
+    int32_t slfo_q15 = ul_l5_step_block_tick(ti % NTRK, t->lfo_ph);
     if (env2_on) sk_m_env2[ti % NTRK] = 0;
 #endif
     for (i = 0; i < NVOICE; i++) {
@@ -939,9 +991,16 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
         vmod_t m;
         int32_t env, pitch;
         int32_t dfine = 0, dcut = 0, def = 4096;
+        int32_t lfo_v = lfo;
         if (!v->active)
             continue;
 #if FELUCCA_UNLEASHED
+        if (ul_lv_cfg[ti % NTRK].lfo_stagger > 0u) {
+            uint32_t stag = (uint32_t)(((uint64_t)ul_lv_cfg[ti % NTRK].lfo_stagger * 0x10000000ull * i) / 100u);
+            lfo_v = mulq15(lfo_wave(t, t->lfo_ph + stag), t->lfo_fade);
+            if (MOD(t).on && MOD(t).ldep < 32767) lfo_v = mulq15(lfo_v, MOD(t).ldep);
+            if ((ul_smat_has[ti % NTRK] & 4u) && ul_smat_ldep1[ti % NTRK] < 32767) lfo_v = mulq15(lfo_v, ul_smat_ldep1[ti % NTRK]);
+        }
         {
             const ul_duell_trk_t *d = &ul_ext.duell[ti % NTRK];
             const ul_ar_trk_t *ar = &ul_ar_cfg[ti % NTRK];
@@ -987,7 +1046,7 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
                 m.amp1 = (int32_t)((float)m.amp1 * yo_m);
 #endif
             if (p[P_LD_AMP])
-                m.amp1 = mulq15(m.amp1, 32767 - mulq15(p[P_LPOL] ? lfo : (lfo + 32768) >> 1, p[P_LD_AMP] * 258));
+                m.amp1 = mulq15(m.amp1, 32767 - mulq15(p[P_LPOL] ? lfo_v : (lfo_v + 32768) >> 1, p[P_LD_AMP] * 258));
             if (fade)                                   /* linear to 0 over the fade */
                 m.amp1 = m.amp1 * (int32_t)(t->xf - 1u) / (int32_t)XF_BLOCKS;
             m.amp0 = v->env_out;
@@ -1002,9 +1061,10 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
         }
         if (!env && !m.amp0 && v->stage == 2 && !e->sampled)
             continue;                                   /* held at a silent sustain (SUS 0): nothing to render */
-        pitch = v->pitch_cur + tune + bend16 + ((lfo * p[P_LD_PIT] * 3) >> 15) + ((m.envq15 * p[P_ED_PIT] * 3) >> 15)
+        pitch = v->pitch_cur + tune + bend16 + ((lfo_v * p[P_LD_PIT] * 3) >> 15) + ((m.envq15 * p[P_ED_PIT] * 3) >> 15)
 #if FELUCCA_UNLEASHED
                 + qgp_pit_of(ti)
+                + (ul_lv_cfg[ti % NTRK].step_lfo_mode == 2u ? ((clamp(slfo_q15, -24 * 512, 24 * 512) * 16) / 512) : 0)
 #endif
                 ;
 #if FELUCCA_UNLEASHED
@@ -1027,20 +1087,28 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
                 dfine += mfine;
             }
         }
+        {
+            int32_t vm = ul_l4_vmod_q15(ti % NTRK, i);
+            if (vm != 0) {
+                pitch += vm >> 12;
+                dfine += (vm * 12) >> 12;
+                dcut += vm >> 4;
+            }
+        }
 #endif
         m.pitch16 = clamp(pitch, 0, 2047);
         m.inc = pitch_inc(m.pitch16);
         m.fine = v->fine + tune_fine + bend_fine + dfine;
         if (m.fine)                                      /* residual below 1/16 semitone */
             m.inc += (uint32_t)((int32_t)(m.inc >> 12) * m.fine);
-        m.cutoff = ((lfo * p[P_LD_FLT]) >> 7) + ((m.envq15 * p[P_ED_FLT]) >> 7) + dcut;
+        m.cutoff = ((lfo_v * p[P_LD_FLT]) >> 7) + ((m.envq15 * p[P_ED_FLT]) >> 7) + dcut;
 #if FELUCCA_UNLEASHED
         if (song.g[G_ROUTE] == ROUTE_MPE && !ul_mpe_cfg.cc74_filt && ul_v_mch[ti % NTRK][i] < 16u)
             m.cutoff += ((int32_t)ul_v_cc74[ti % NTRK][i] - 64) << 7;
 #endif
         if (v->vel > 110)                               /* accent opens the filter with the env */
             m.cutoff += (m.envq15 * 24) >> 7;
-        m.shape = (64 << 8) + ((lfo * p[P_LD_SHP]) >> 7) + ((m.envq15 * p[P_ED_SHP]) >> 7);
+        m.shape = (64 << 8) + ((lfo_v * p[P_LD_SHP]) >> 7) + ((m.envq15 * p[P_ED_SHP]) >> 7);
 #if FELUCCA_UNLEASHED
         if (MOD(t).on || (ul_smat_has[ti % NTRK] & 2u)) /* modulation matrix + 24-slot Super-Matrix */
 #else
@@ -1053,6 +1121,7 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
             const ul_ar_trk_t *ar = &ul_ar_cfg[ti % NTRK];
             const ul_dual_trk_t *du = &ul_dual_cfg[ti % NTRK];
             int32_t *vdst = T_SPREAD(t) > v->side ? SPREAD_BUF(t) : out;
+            int8_t vpan = ul_lv_cfg[ti % NTRK].pan_map ? ul_lv_rt[ti % NTRK].v_pan[i] : 0;
             int dual_on = du->eng != DU_OFF;
             int ar_fm = (ar->fm_src != AR_FMS_OFF && ar->fm_amt != 0) || (dual_on && du->topo == DTOPO_FLTFM);
             int ar_ring = (ar->fm_src != AR_FMS_OFF && ar->ring_amt > 0);
@@ -1075,8 +1144,22 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
                     ul_ring_mod_block(chain_tmp, mod_sig, n, ar->ring_amt);
                 if (d->f2_type != F2_OFF)
                     duell_f2_block_ar(t, v, chain_tmp, ar_fm ? mod_sig : 0, ar_fm, n, &m, dcut);
-                for (ci = 0; ci < n; ci++)
+                for (ci = 0; ci < n; ci++) {
                     vdst[ci] += chain_tmp[ci];
+                    if (vpan && !T_SPREAD(t))
+                        sk_dpan_side[ti % NPART][ci] += (chain_tmp[ci] * vpan) >> 6;
+                }
+                if (vpan && !T_SPREAD(t)) sk_dpan_on[ti % NPART] = 1u;
+            } else if (vpan && !T_SPREAD(t)) {
+                int32_t ptmp[CTL];
+                uint32_t ci;
+                memset(ptmp, 0, sizeof(int32_t) * n);
+                e->render(t, v, ptmp, n, &m);
+                for (ci = 0; ci < n; ci++) {
+                    vdst[ci] += ptmp[ci];
+                    sk_dpan_side[ti % NPART][ci] += (ptmp[ci] * vpan) >> 6;
+                }
+                sk_dpan_on[ti % NPART] = 1u;
             } else {
                 e->render(t, v, vdst, n, &m);
             }

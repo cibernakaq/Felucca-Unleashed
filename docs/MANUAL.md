@@ -1,6 +1,6 @@
-# Felucca Unleashed — User Manual (`v0.34`)
+# Felucca Unleashed — User Manual (`v0.35`)
 
-> **Target Platform:** Felucca Unleashed (`v0.34`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak 49** using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones** (with `fs1` storage and optional host `ain1` audio-in support).
+> **Target Platform:** Felucca Unleashed (`v0.35`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak 49** using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones** (with `fs1` storage and optional host `ain1` audio-in support).
 
 > **Step-by-Step Tutorials (`docs/tutorials/`):**
 > 1. [Tutorial 01 — Getting Started, General Controls & Navigation](tutorials/01_getting_started_controls.md)
@@ -42,13 +42,14 @@
 26. [Batch C: `#51 PHYS 2` Waveguide & `#52 VOX PRO` FOF Vocal Engines (`v0.27`)](#26-batch-c-51-phys-2-waveguide--52-vox-pro-fof-vocal-engines-v027)
 27. [Batch D: Empirical Loudness Calibration & `34` `"UL ..."` Showcase Presets (`v0.28`)](#27-batch-d-empirical-loudness-calibration--34-ul--showcase-presets-v028)
 28. [Batches S1–S6: Surge XT Integration Suite, Auto-Sync & Visual Overhaul (`v0.29–v0.34`)](#28-batches-s1s6-surge-xt-integration-suite-auto-sync--visual-overhaul-v029v034)
+29. [Lotes L1–L5: `SEQARP`, `#54 VOX SING`, `#55 HYPER8`, `VOICE PRO` & `LFO STEP` (`v0.35`)](#29-lotes-l1l5-seqarp-54-vox-sing-55-hyper8-voice-pro--lfo-step-v035)
 
 ---
 
 ## 1. Getting Started on Remote FM-1
 
-1. Download the latest `felucca_unleashed-0.34.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **Remote FM-1 (`v0.3.0+`)** and import `felucca_unleashed-0.34.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`).
+1. Download the latest `felucca_unleashed-0.35.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **Remote FM-1 (`v0.3.0+`)** and import `felucca_unleashed-0.35.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`).
 3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)**, **one-handed `SELECT` page navigation**, **`GLO + SELECT` global `BPM` adjustment**, and **family-color footer indicators**:
    - **`SELECT` & `GLO + SELECT` (`v0.25`):** Turning **`SELECT`** steps smoothly across pages inside the active button group without changing tempo; hold **`GLO` + turn `SELECT`** anywhere to adjust global **`BPM`** (`40..240`).
    - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `PARTS 2` → `HOME`**.
@@ -813,10 +814,28 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 
 ---
 
+## 29. Lotes L1–L5: `SEQARP`, `#54 VOX SING`, `#55 HYPER8`, `VOICE PRO` & `LFO STEP` (`v0.35`)
+
+- **Lote L1 — `SEQARP` Transposable Sequence Arpeggiator (`GR_ARP_SEQ`):**
+  - Added **`AM_SEQARP` (`24 SEQARP`)** in `ARP > MODE`: loops an entire sequence (`TRK SEQ`, 32 Factory patterns `PATTERNS[]`, or embedded `.u1p` preset pattern) while transposing every step in real time around held keys (`LOWEST`, `FIRST`, or `C4 FIXED` root).
+  - Supports **Key Sync vs Continuous (`SYNC`)**, **Scale Lock (`S.LOCK`)**, live **Step Offset (`-16..+15`)**, and probabilistic **Entropy Shuffle**, with `.u1p` sequence trailers and `L8AR` flash/project persistence (`ED_CRV 70` `act=4/5`).
+- **Lote L2 — Engine `#54 VOX SING` (Text-to-Singing `<= 60` Chars):**
+  - 16-voice polyphonic **Spanish & English G2P** formant + FOF vocal engine (`eng_voxsing.c` + `ul_sing_g2p.c`) with 4 phrase progression modes (`SYLL`, `PHON`, `WORD`, `AUTO`), ~25 ms chord unison sync, 8 factory singing patches, and `L9SG` persistence.
+  - Added **`FS1_KIND_TXT` (`SAVE > FILES > TXT`)** loading `/data/text/*.txt`, an interactive in-device 60-character editor (**`* [EDIT TEXT]`**), `'S','G','T','X'` `.u1p` phrase saving, and SysEx `ED_CRV 74`.
+- **Lote L3 — Engine `#55 HYPER8` (8-Op Hybrid FM/PM/PW/Sync/PD Synthesizer):**
+  - Expanded selectable engines to **55 (`UNLEASHED_NENG = 41`)** adding **`#55 HYPER8`** (`eng_hyper8.c`): 8 operators × 7 modulation modes (`PM`, `FM`, `PW`, `SYNC`, `PD1..3`), **32 algorithms**, continuous **8-slot `Algo Morph` (`MORPH`)**, global **Operator Env Level/Time Bias (`E.LVL` / `E.TIM`)**, and full **8×8 Free Modulation Matrix + Direct Out** (`ED_CRV 75`, `L9H8` persistence, matrix visualizer UI).
+- **Lote L4 — `EDIT > VOICE PRO` & `18`-Mode Twin Filters (`F2_VOWEL` / `F2_LPG`):**
+  - Added **`EDIT > VOICE PRO`** (`GR_VOICE5`): **16 Panner Maps (`PMAP_*`)** routing stereo placement per voice, **VoiceMod (`ANLG`, `SPRD`, `HARM`, `CUST`)** + `SM_SRC_VMOD`, **`SNAP`** instant DCA attack bypass (`P_ATK <= 24`), and standard **Sostenuto Pedal (`MIDI CC 66`)**.
+  - Expanded `EDIT > TWIN FLT` to **18 modes** adding **`VOWEL`** (morphing 3-band A–E–I–O–U formant resonator) and **`V.LPG`** (West Coast vactrol strike/decay Low-Pass Gate).
+- **Lote L5 — `LFO > LFO STEP` (`64-Step LFO`, `Phase Stagger`, `Env Quantize` & `Env Loop`):**
+  - Added **`LFO > LFO STEP`** (`GR_LFO_STEP`): **64-step LFO** (`STEP` clocked/slew vs `SEMI` `-24..+24` semitone quantizer lock + Note-On Step Advance + `SM_SRC_SLFO`), per-voice **LFO Phase Stagger (`0..360°`)**, **Envelope Quantize (`1..64`)**, **AD Envelope Loop (`ELOOP+`)**, `L45V` project persistence, and `ED_CRV 76`.
+
+---
+
 ## Tutorials (`docs/tutorials/`)
 
 1. [01 — Getting Started, General Controls & Navigation](tutorials/01_getting_started_controls.md)
-2. [02 — Master Guide to All 53 Synthesis Engines](tutorials/02_synthesis_engines_guide.md)
+2. [02 — Master Guide to All 55 Synthesis Engines](tutorials/02_synthesis_engines_guide.md)
 3. [03 — Sound Sculpting: ZDF Filters, Envelopes, LFOs & Super-Matrix](tutorials/03_sound_sculpting_filters_mod.md)
 4. [04 — Effects Chain (`FX`): Triple Inserts 1→2→3, Reverbs, Delays & Master](tutorials/04_effects_audio_chain.md)
 5. [05 — Hybrid `Skiff + Tessera` Sequencer, Modern Arpeggiator & Live](tutorials/05_hybrid_sequencer_arp_live.md)

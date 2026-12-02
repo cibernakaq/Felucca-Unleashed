@@ -119,6 +119,233 @@ static uint8_t ul_arp_process_note(track_t *t, uint8_t note, uint32_t vel, uint3
     return (uint8_t)out;
 }
 
+typedef struct {
+    uint8_t notes[4];
+    uint8_t n;
+    uint8_t time;   /* ST_NOTE, ST_TIE, ST_REST */
+    uint8_t vel;
+    uint8_t slide;
+    uint8_t ratchet;
+} ul_seqarp_step_t;
+
+/* Resolve pattern length (1..NSTEP) and extract step k from TRK SEQ, PATTERNS[], or USR preset. */
+static uint32_t ul_arp_pat_len(const track_t *t, const ul_arp_cfg_t *ac)
+{
+    uint32_t src = ac->pat_src;
+    if (src == 0u) {
+        uint32_t sl = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP);
+        uint32_t k, any = 0u;
+        for (k = 0; k < sl; k++) {
+            if (t->step[k].time == ST_NOTE && t->step[k].n > 0u) { any = 1u; break; }
+        }
+        return any ? sl : 16u;
+    }
+    return 16u;
+}
+
+static void ul_arp_pat_read_step(const track_t *t, const ul_arp_cfg_t *ac, uint32_t idx,
+                                 ul_seqarp_step_t *out, char *src_name12)
+{
+    memset(out, 0, sizeof(*out));
+    out->time = ST_REST;
+    out->vel = 100u;
+    out->ratchet = 1u;
+    uint32_t src = ac->pat_src;
+
+    /* 1..NPATTERNS: Factory PATTERNS[] */
+    if (src >= 1u && src <= NPATTERNS) {
+        uint32_t pi = src - 1u;
+        uint32_t k = idx & 15u;
+        uint8_t nte = PATTERNS[pi].note[k];
+        uint8_t fl = PATTERNS[pi].flags[k];
+        if (src_name12) str_cpy(src_name12, PATTERNS[pi].name, 12);
+        if (fl & 4u) {
+            out->time = ST_TIE;
+        } else if (nte > 0u && nte <= 127u) {
+            out->time = ST_NOTE;
+            out->notes[0] = nte;
+            out->n = 1u;
+            out->vel = (fl & 1u) ? 127u : 96u;
+            out->slide = (fl & 2u) ? 1u : 0u;
+            out->ratchet = (uint8_t)(((fl >> 3) & 3u) + 1u);
+        }
+        return;
+    }
+
+    /* >= 14: User Preset Pattern slot if any exist, else fallback to TRK SEQ */
+    if (src > NPATTERNS) {
+        uint32_t ucnt = up_pat_count();
+        if (ucnt > 0u) {
+            uint8_t nte = 0u, fl = 0u;
+            uint32_t rank = (src - NPATTERNS - 1u) % ucnt;
+            if (ul_up_pat_read(rank, idx & 15u, &nte, &fl, src_name12)) {
+                if (fl & 4u) {
+                    out->time = ST_TIE;
+                } else if (nte > 0u && nte <= 127u) {
+                    out->time = ST_NOTE;
+                    out->notes[0] = nte;
+                    out->n = 1u;
+                    out->vel = (fl & 1u) ? 127u : 96u;
+                    out->slide = (fl & 2u) ? 1u : 0u;
+                    out->ratchet = (uint8_t)(((fl >> 3) & 3u) + 1u);
+                }
+                return;
+            }
+        }
+    }
+
+    /* 0 (or fallback): Current Track Sequencer t->step[] */
+    if (src_name12) str_cpy(src_name12, "TRK SEQ", 12);
+    uint32_t sl = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP);
+    const step_t *s = &t->step[idx % sl];
+    if (s->time == ST_TIE) {
+        out->time = ST_TIE;
+        return;
+    }
+    if (s->time == ST_NOTE && s->n > 0u) {
+        uint32_t k, nn = s->n > 4u ? 4u : s->n;
+        out->time = ST_NOTE;
+        out->n = (uint8_t)nn;
+        for (k = 0; k < nn; k++) out->notes[k] = s->note[k];
+        out->vel = (s->flags & SF_ACCENT) ? 127u : (uint8_t)(step_vel(s) ? step_vel(s) : 96u);
+        out->slide = (s->flags & SF_SLIDE) ? 1u : 0u;
+        out->ratchet = (uint8_t)clamp((int32_t)step_ratchet(s), 1, 4);
+    }
+}
+
+static uint8_t ul_arp_pat_root(const track_t *t, const ul_arp_cfg_t *ac, uint32_t pat_len)
+{
+    if (ac->root_mode == ARPR_C4) return 60u;
+    uint32_t i, j;
+    uint8_t lowest = 127u, first = 0u;
+    int found = 0;
+    ul_seqarp_step_t st;
+    for (i = 0; i < pat_len; i++) {
+        ul_arp_pat_read_step(t, ac, i, &st, 0);
+        if (st.time == ST_NOTE && st.n > 0u) {
+            for (j = 0; j < st.n; j++) {
+                uint8_t nt = st.notes[j];
+                if (!found) { first = nt; found = 1; }
+                if (nt < lowest) lowest = nt;
+            }
+            if (ac->root_mode == ARPR_FIRST && found) return first;
+        }
+    }
+    return found ? lowest : 60u;
+}
+
+static int ul_arp_seq_fire(track_t *t, const uint32_t *list, uint32_t len, uint32_t cnt, uint32_t period)
+{
+    uint32_t ti = trk_index(t) % NTRK;
+    const ul_arp_cfg_t *ac = &ul_arp_cfg[ti];
+    ul_arp_rt_t *rt = &ul_arp_rt[ti];
+    if (!cnt || !len) {
+        if (t->arp_note) arp_off(t);
+        return 1;
+    }
+
+    uint32_t plen = ul_arp_pat_len(t, ac);
+    if (!plen) plen = 16u;
+    rt->seq_pat_len = (uint8_t)(plen > 255u ? 255u : plen);
+
+    /* KEY SYNC (default): reset pattern pointer on fresh keypress unless ARPSF_CONT */
+    if (t->arp_idx == 0u && !(ac->seq_flags & ARPSF_CONT)) {
+        int32_t off = (int32_t)ac->step_off % (int32_t)plen;
+        if (off < 0) off += (int32_t)plen;
+        rt->seq_step = (uint16_t)off;
+    }
+
+    /* Optional global Euclidean gate mask */
+    if (ac->euclid_k > 0u && !ul_arp_euclid_hit(t->arp_idx, ac->euclid_k, 16u)) {
+        if (t->arp_note) arp_off(t);
+        rt->seq_step = (uint16_t)((rt->seq_step + 1u) % plen);
+        return 1;
+    }
+
+    uint32_t step_idx = (uint32_t)rt->seq_step % plen;
+    uint32_t loop_cnt = t->arp_idx / plen;
+    rt->seq_step = (uint16_t)((step_idx + 1u) % plen);
+
+    /* Entropy Shuffle: musically jump to another step inside the pattern */
+    if (ac->entropy > 0u && plen > 1u && (rng() % 100u) < ac->entropy) {
+        uint32_t span = plen > 4u ? 4u : plen;
+        int32_t delta = (int32_t)(rng() % (span * 2u + 1u)) - (int32_t)span;
+        int32_t j = ((int32_t)step_idx + delta) % (int32_t)plen;
+        if (j < 0) j += (int32_t)plen;
+        step_idx = (uint32_t)j;
+    }
+
+    ul_seqarp_step_t st;
+    ul_arp_pat_read_step(t, ac, step_idx, &st, 0);
+
+    /* Fallback demo motif if TRK SEQ is completely empty and src == 0 */
+    if (ac->pat_src == 0u && st.time == ST_REST) {
+        uint32_t any = 0u, k;
+        for (k = 0; k < plen; k++) {
+            if (t->step[k].time == ST_NOTE && t->step[k].n > 0u) { any = 1u; break; }
+        }
+        if (!any) {
+            static const uint8_t DEF_PAT[16] = {60, 0, 67, 72, 60, 0, 64, 67, 60, 0, 67, 72, 71, 67, 64, 0};
+            uint8_t dn = DEF_PAT[step_idx & 15u];
+            if (dn) {
+                st.time = ST_NOTE;
+                st.notes[0] = dn;
+                st.n = 1u;
+                st.vel = (step_idx & 3u) == 0u ? 112u : 94u;
+            }
+        }
+    }
+
+    uint8_t pat_root = ul_arp_pat_root(t, ac, plen);
+    rt->seq_root_note = pat_root;
+    /* Held key target pitch: list[0] (sorted lowest note, or first pressed in ORD) */
+    uint32_t aoct = t->p[P_AOCT] > 0 ? (uint32_t)t->p[P_AOCT] : 1u;
+    int32_t oct_up = (int32_t)(loop_cnt % aoct) * 12;
+    int32_t key_target = (int32_t)list[0] + oct_up;
+    int32_t trans = key_target - (int32_t)pat_root;
+    rt->seq_last_trans = (int8_t)clamp(trans, -64, 63);
+
+    /* Smooth TIE extension if note is already active and rest is not hit */
+    if (st.time == ST_TIE && t->arp_note) {
+        t->arp_off = period * (uint32_t)t->p[P_AGATE] / 128u;
+        return 1;
+    }
+
+    if (t->arp_note) arp_off(t);
+    if (st.time != ST_NOTE || st.n == 0u) return 1;
+
+    if ((uint32_t)(rng() & 127u) > (uint32_t)t->p[P_APROB]) return 1;
+
+    t->arp_off = period * (uint32_t)t->p[P_AGATE] / 128u;
+    if (st.slide) t->slide_glide = 1u;
+
+    uint32_t k, played = 0u;
+    for (k = 0; k < st.n && k < 4u; k++) {
+        int32_t np = clamp((int32_t)st.notes[k] + trans, 0, 127);
+        if (ac->seq_flags & ARPSF_SCALE)
+            np = (int32_t)ts_snap_to_scale(t, np);
+        uint8_t out_n;
+        if (k == 0u) {
+            out_n = ul_arp_process_note(t, (uint8_t)np, st.vel, period);
+            if (st.ratchet > 1u && rt->rat_left == 0u && period > 256u) {
+                rt->rat_left = (uint8_t)(st.ratchet - 1u);
+                rt->rat_dur = period / st.ratchet;
+                if (rt->rat_dur < 64u) rt->rat_dur = 64u;
+                rt->rat_rem = rt->rat_dur;
+            }
+            t->arp_note = out_n;
+        } else {
+            out_n = (uint8_t)np;
+            t->arp_ch[k - 1u] = out_n;
+        }
+        if (rec_on(t)) rec_note(t, out_n, st.vel);
+        trk_note_on(t, out_n, st.vel);
+        rt->seq_last_notes[played++] = out_n;
+    }
+    rt->seq_last_n = (uint8_t)played;
+    return 1;
+}
+
 static void ul_arp_ratchet_tick(track_t *t, uint32_t n)
 {
     uint32_t ti = trk_index(t) % NTRK;

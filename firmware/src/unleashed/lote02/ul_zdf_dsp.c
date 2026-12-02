@@ -462,6 +462,58 @@ static void ul_zdf_filter_block(ul_zdf_voice_t *zv, uint32_t ty, const int32_t *
             float y2 = ul_tptpc(&s2, y1, g);
             float y3 = ul_tptpc(&s3, y2, g);
             y = ul_clampf(0.75f * y3 + 0.25f * (y1 - y2), -1.5f, 1.5f);
+        } else if (ty == F2_VOWEL) {
+            /* Morphing 3-Band Vowel Formant Resonator (A -> E -> I -> O -> U via cutoff + FM) */
+            static const float VW_F[5][3] = {
+                { 800.0f, 1150.0f, 2900.0f }, /* A */
+                { 400.0f, 1600.0f, 2700.0f }, /* E */
+                { 350.0f, 1700.0f, 2700.0f }, /* I */
+                { 450.0f,  800.0f, 2830.0f }, /* O */
+                { 325.0f,  700.0f, 2700.0f }  /* U */
+            };
+            static const float VW_G[3] = { 0.80f, 0.55f, 0.32f };
+            int32_t vcq8 = per_sample_fm ? clamp(base_cut_q8 + (int32_t)((float)fm_sig[i] * (1.0f / 32768.0f) * fm_sc), 0, 127 << 8)
+                                         : base_cut_q8;
+            float morph = ul_clampf((float)vcq8 * (4.0f / (float)(127 << 8)), 0.0f, 4.0f);
+            uint32_t v0 = (uint32_t)morph;
+            if (v0 > 3u) v0 = 3u;
+            float fr = morph - (float)v0;
+            float kq = 1.0f / (2.4f + reso * 13.5f);
+            float sum = 0.0f;
+            uint32_t bnd;
+            for (bnd = 0u; bnd < 3u; bnd++) {
+                float fhz = VW_F[v0][bnd] + (VW_F[v0 + 1u][bnd] - VW_F[v0][bnd]) * fr;
+                float fg = fm_tanf(UL_PI * fhz / (float)FS);
+                float a1 = 1.0f / (1.0f + fg * (fg + kq));
+                float a2 = fg * a1;
+                float a3 = fg * a2;
+                float v3 = x - zv->z_s2[bnd];
+                float v1 = a1 * zv->z_s1[bnd] + a2 * v3;
+                float v2 = zv->z_s2[bnd] + a2 * zv->z_s1[bnd] + a3 * v3;
+                zv->z_s1[bnd] = 2.0f * v1 - zv->z_s1[bnd];
+                zv->z_s2[bnd] = 2.0f * v2 - zv->z_s2[bnd];
+                sum += v1 * VW_G[bnd];
+            }
+            y = fm_tanhf(sum * 1.15f);
+        } else if (ty == F2_LPG) {
+            /* West Coast Vactrol Low-Pass Gate: asymmetrical strike + organic tail closing filter & VCA */
+            float ax = x < 0.0f ? -x : x;
+            float strike = ul_clampf(ax * 2.8f, 0.0f, 1.0f);
+            if (strike > fb1) fb1 += (strike - fb1) * 0.30f;
+            else fb1 *= (0.99935f - reso * 0.0022f);
+            float open = ul_clampf(0.08f + fb1 * 1.10f, 0.0f, 1.2f);
+            float lhz = ul_clampf(hz * (0.10f + open * 1.75f), 32.0f, (float)FS * 0.42f);
+            float lg = fm_tanf(UL_PI * lhz / (float)FS);
+            float k = 1.1f - reso * 0.85f;
+            float a1 = 1.0f / (1.0f + lg * (lg + k));
+            float a2 = lg * a1;
+            float a3 = lg * a2;
+            float v3 = x - s2;
+            float v1 = a1 * s1 + a2 * v3;
+            float v2 = s2 + a2 * s1 + a3 * v3;
+            s1 = 2.0f * v1 - s1;
+            s2 = 2.0f * v2 - s2;
+            y = fm_tanhf(v2 * (0.20f + 0.92f * open));
         }
         if (!(y >= -4.0f && y <= 4.0f)) y = 0.0f;
         out[i] = clamp((int32_t)(ul_clampf(y, -2.0f, 2.0f) * 32768.0f), -65535, 65535);

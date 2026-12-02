@@ -276,7 +276,7 @@ enum { AM_OFF, AM_UP, AM_DN, AM_UPDN, AM_RND, AM_ORD, AM_REPEAT, AM_DNUP, AM_UP8
        AM_THUMB, AM_WALK, AM_CHORD
 #if FELUCCA_UNLEASHED
        , AM_TURING, AM_INCL, AM_TRILL, AM_OROSHI
-       , AM_POLY, AM_EUCLID, AM_MARKOV, AM_BROKEN, AM_HOLLOW
+       , AM_POLY, AM_EUCLID, AM_MARKOV, AM_BROKEN, AM_HOLLOW, AM_SEQARP
 #endif
 };
 #if FELUCCA_UNLEASHED
@@ -515,8 +515,18 @@ static __attribute__((noinline)) void arp_fire(track_t *t, uint32_t period)
     t->arp_idx++;
 #if FELUCCA_UNLEASHED
     ul_arp_rt[trk_index(t)].skip_step = 0u;
+    if (t->p[P_AMODE] == AM_SEQARP) {
+        (void)ul_arp_seq_fire(t, list, len, cnt, period);
+        return;
+    }
 #endif
     j = t->p[P_AMODE] == AM_CHORD ? 0u : arp_pick(t, list, len);
+#if FELUCCA_UNLEASHED
+    if (t->p[P_AMODE] != AM_CHORD && ul_arp_cfg[trk_index(t)].entropy > 0u && len > 1u &&
+        (rng() % 100u) < ul_arp_cfg[trk_index(t)].entropy) {
+        j = (j + 1u + (rng() % (len > 3u ? 3u : len - 1u))) % len;
+    }
+#endif
     if (t->arp_note)
         arp_off(t);
 #if FELUCCA_UNLEASHED

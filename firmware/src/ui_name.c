@@ -24,8 +24,9 @@
  *                takes it whole, then the keys edit it as any other).
  *   LEDs         every key that types or edits is lit; the key whose letters are being cycled blinks.
  * Spaces at either end are dropped when it is written; an empty name: USER the automatic one, PROJECT none. */
-enum { NK_NONE, NK_USER_SAVE, NK_USER_RENAME, NK_PROJ_SAVE, NK_PROJ_RENAME, NK_FS1_SAVE };
+enum { NK_NONE, NK_USER_SAVE, NK_USER_RENAME, NK_PROJ_SAVE, NK_PROJ_RENAME, NK_FS1_SAVE, NK_SING_EDIT };
 #define NM_LEN 12u
+#define NM_MAX 60u
 #define NM_TAP_MS 800u                                 /* multi-tap: the next letter within this */
 #define NM_REP_MS 450u                                 /* a held arrow / DELETE repeats after this, */
 #define NM_RATE_MS 90u                                 /* .. every this */
@@ -46,9 +47,11 @@ static struct {
     uint8_t cat;                                       /* USER: the category (CAT_BASS..CAT_OTHER) KNOB 3 sets */
     uint32_t rnd;                                      /* PROJECT: KNOB 3's random names (xorshift; 0 = not seeded) */
     uint32_t sig;                                      /* drawn-state cache */
-    char s[NM_LEN + 1u];
-    char ph[NM_LEN + 1u];                              /* what an empty name saves as / shows ("PROJECT A") */
+    char s[NM_MAX + 1u];
+    char ph[NM_MAX + 1u];                              /* what an empty name saves as / shows ("PROJECT A") */
 } nm __attribute__((section(".pool")));                /* (zero-initialised; main loop only: off the audio code's .bss) */
+
+static uint32_t nm_cap(void) { return nm.kind == NK_SING_EDIT ? NM_MAX : NM_LEN; }
 
 static int name_on(void) { return nm.kind != NK_NONE; }
 static void name_close(void)
@@ -83,7 +86,7 @@ static uint32_t nm_black(uint32_t k)                   /* black key k's function
 
 static void name_open(uint32_t kind, uint32_t slot)
 {
-    char b[16];
+    char b[NM_MAX + 1u];
     nm.kind = (uint8_t)kind;
     nm.slot = (uint8_t)slot;
     nm.num = nm.key = nm.rep = 0;
@@ -110,6 +113,11 @@ static void name_open(uint32_t kind, uint32_t slot)
         } else {
             str_cpy(b, nm.ph, sizeof b);
         }
+    } else if (kind == NK_SING_EDIT) {
+        uint32_t ti = slot % NTRK;
+        ul_sing_ensure_default(ti);
+        str_cpy(nm.ph, "LA LE LI LO LU", sizeof nm.ph);
+        str_cpy(b, ul_sing_cfg[ti].text, sizeof b);
 #endif
     } else {
         str_cpy(nm.ph, "PROJECT A", sizeof nm.ph);
@@ -146,9 +154,9 @@ static void nm_commit(void)                            /* the letter being cycle
 }
 static int nm_insert(char c)                           /* at the cursor (it stays on it); 0 = full */
 {
-    uint32_t i;
-    if (nm.len >= NM_LEN) {
-        ui_message("NAME FULL");
+    uint32_t i, cap = nm_cap();
+    if (nm.len >= cap) {
+        ui_message("TEXT FULL");
         return 0;
     }
     for (i = nm.len; i > nm.cur; i--)
@@ -235,9 +243,17 @@ static void nm_knob(uint32_t k, int32_t s)             /* KNOB 1 the cursor, KNO
 {
     int32_t i, n = (int32_t)sizeof NM_SET - 1;
     nm_commit();
-    if (k == 2u) {                                     /* USER: the category (no wrap); PROJECT: a random name */
+    if (k == 2u) {                                     /* USER: the category; SING: toggle ES/EN; PROJECT: random */
         if (nm.kind <= NK_USER_RENAME)
             nm.cat = (uint8_t)clamp((int32_t)nm.cat + s, CAT_BASS, CAT_OTHER);
+#if FELUCCA_UNLEASHED
+        else if (nm.kind == NK_SING_EDIT) {
+            uint32_t ti = nm.slot % NTRK;
+            ul_sing_cfg[ti].lang = (uint8_t)((ul_sing_cfg[ti].lang + 1u) % SING_LANG_N);
+            trk[ti].p[P_E2] = (int16_t)ul_sing_cfg[ti].lang;
+            ui_message(ul_sing_cfg[ti].lang == SING_LANG_ES ? "LANG: ESPA" : "LANG: ENGL");
+        }
+#endif
         else
             nm_random();
         return;
@@ -257,7 +273,7 @@ static void nm_knob(uint32_t k, int32_t s)             /* KNOB 1 the cursor, KNO
 /* OCT+: the name (spaces at its ends dropped) is written; the screen stays while that is refused (playing) */
 static void name_ok(void)
 {
-    char b[NM_LEN + 1u];
+    char b[NM_MAX + 1u];
     uint32_t a = 0, z;
     nm_commit();
     for (z = nm.len; z && nm.s[z - 1u] == ' '; z--)
@@ -266,6 +282,12 @@ static void name_ok(void)
         a++;
     for (z -= a, b[z] = 0; z--;)
         b[z] = nm.s[a + z];
+    if (nm.kind == NK_SING_EDIT) {
+        ul_sing_set_text(nm.slot, b[0] ? b : nm.ph, -1);
+        ui_message("SING TEXT SET");
+        name_close();
+        return;
+    }
     if (transport_busy()) {
         ui_message("STOP TO SAVE");
         return;
@@ -350,6 +372,10 @@ static uint32_t name_leds(void)
 #define NM_CX(i) (12 + 18 * (int32_t)(i))              /* cell i: 18 x 22 at y 18 of the card */
 static void nm_title(char *b)
 {
+    if (nm.kind == NK_SING_EDIT) {
+        str_cpy(b, "SING TEXT", 12);
+        return;
+    }
     str_cpy(b, nm.kind == NK_USER_SAVE || nm.kind == NK_PROJ_SAVE ? "SAVE " : "NAME ", 8);
     if (nm.kind <= NK_USER_RENAME)
         up_slot_label(b + 5, nm.slot);
@@ -359,30 +385,36 @@ static void nm_title(char *b)
 static void nm_draw_field(void)
 {
     char b[24];
-    uint32_t i, empty = nm.len == 0u;
+    uint32_t i, cap = nm_cap(), empty = nm.len == 0u;
+    uint32_t view = 0u;
+    if (cap > NM_LEN && nm.cur > 9u) {
+        view = nm.cur - 9u;
+        if (view + NM_LEN > cap) view = cap - NM_LEN;
+    }
     cv_begin(240, CARD_H, T_BG);
     cv_rrect(3, 0, 234, CARD_H, 4, T_SURF, T_BG);
     nm_title(b);
     cv_text_on(9, 2, &AF_S, b, T_MID, T_SURF);
     fmt_int(b, nm.len);
-    str_cpy(b + str_len(b), "/12", 4);
-    cv_text_r(231, 2, &AF_S, b, nm.len >= NM_LEN ? T_WARN : T_DIM, T_SURF);
+    str_cpy(b + str_len(b), cap == NM_MAX ? "/60" : "/12", 4);
+    cv_text_r(231, 2, &AF_S, b, nm.len >= cap ? T_WARN : T_DIM, T_SURF);
     if (nm.kind <= NK_USER_RENAME)                     /* USER: the category KNOB 3 sets, left of the count */
         cv_text_r(231 - text_w(&AF_S, b) - 10, 2, &AF_S, CAT_NAME[nm.cat % CAT_N], T_THEME, T_SURF);
     for (i = 0; i < NM_LEN; i++) {
+        uint32_t idx = view + i;
         int32_t x = NM_CX(i);
-        char c[2] = {empty ? nm.ph[i] : i < nm.len ? nm.s[i] : 0, 0};
+        char c[2] = {empty ? (idx < NM_LEN ? nm.ph[idx] : 0) : idx < nm.len ? nm.s[idx] : 0, 0};
         uint16_t bg = T_SURF, fg = empty ? T_DIM : T_TEXT;
-        if (i == nm.cur && nm.key) {                   /* the letter being cycled */
+        if (idx == nm.cur && nm.key) {                   /* the letter being cycled */
             cv_rrect(x, 18, 18, 22, 3, T_THEME, T_SURF);
             bg = T_THEME;
             fg = T_INK;
-        } else if (i == nm.cur) {                      /* the cursor: a box */
+        } else if (idx == nm.cur) {                      /* the cursor: a box */
             cv_rrect(x, 18, 18, 22, 4, T_ACCENT, T_SURF);
             cv_rrect(x + 2, 20, 14, 18, 2, T_SURF, T_ACCENT);
         }
-        if (!c[0] || (c[0] == ' ' && i >= nm.len)) {
-            if (i != nm.cur)
+        if (!c[0] || (c[0] == ' ' && idx >= nm.len)) {
+            if (idx != nm.cur)
                 cv_rrect(x + 4, 37, 10, 2, 1, T_RAISE, T_SURF);   /* an empty cell */
         } else if (c[0] == ' ') {
             cv_rect(x + 8, 28, 2, 2, bg == T_THEME ? T_INK : T_DIM);   /* a space */
@@ -391,7 +423,7 @@ static void nm_draw_field(void)
             cv_text_in(x, 18 + CAP_IN(M, 22), 18, &AF_M, c, fg, bg);   /* its ink across, the capitals' band up and down */
         }
     }
-    if (nm.cur >= NM_LEN)                              /* full, the cursor past the end: a bar */
+    if (nm.cur >= view + NM_LEN)                              /* full, the cursor past the visible end: a bar */
         cv_rrect(NM_CX(NM_LEN) + 1, 18, 3, 22, 1, T_ACCENT, T_SURF);
     cv_blit(0, Y_LABEL);
 }
@@ -449,10 +481,10 @@ static void nm_draw_panel(void)
 static void nm_draw_foot(void)
 {
     khint_t a[3], b[3];
-    int ok = !transport_busy();
-    a[0] = (khint_t){KC_OCTUP, nm.kind == NK_USER_SAVE || nm.kind == NK_PROJ_SAVE ? "SAVE" : "RENAME"};
+    int ok = (nm.kind == NK_SING_EDIT) ? 1 : !transport_busy();
+    a[0] = (khint_t){KC_OCTUP, nm.kind == NK_SING_EDIT ? "APPLY" : (nm.kind == NK_USER_SAVE || nm.kind == NK_PROJ_SAVE ? "SAVE" : "RENAME")};
     a[1] = (khint_t){KC_OCTDN, "CANCEL"};
-    a[2] = (khint_t){KC_K3, nm.kind <= NK_USER_RENAME ? "CATEGORY" : "RANDOM"};   /* (1.2: the category, a random name) */
+    a[2] = (khint_t){KC_K3, nm.kind == NK_SING_EDIT ? "LANG" : (nm.kind <= NK_USER_RENAME ? "CATEGORY" : "RANDOM")};   /* (1.2: category, random, lang) */
     b[0] = (khint_t){KC_K1, "MOVE"};
     b[1] = (khint_t){KC_K2, "CHAR"};
     b[2] = (khint_t){KC_KEYS, "TYPE"};

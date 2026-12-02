@@ -45,6 +45,8 @@ enum {
     SM_SRC_PADX, SM_SRC_PADY, SM_SRC_PADZ,
     /* Lote 11 (Surge XT): Audio Envelope Follower & Per-Note Alternating Polarity */
     SM_SRC_ENVF, SM_SRC_ALT,
+    /* Lote L4 & L5: Per-Voice Offset & 64-Step LFO */
+    SM_SRC_VMOD, SM_SRC_SLFO,
     SM_SRC_N
 };
 

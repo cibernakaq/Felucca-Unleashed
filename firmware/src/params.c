@@ -17,7 +17,7 @@ static const char *const N_AMODE[] = {"OFF", "UP", "DN", "UPDN", "RND", "ORD", "
                                        "DNUP", "UP+8", "CONV", "DIVG", "PINKY", "THUMB", "WALK", "CHORD"
 #if FELUCCA_UNLEASHED
                                        , "TURING", "INCL", "TRILL", "OROSHI"
-                                       , "POLY", "EUCLID", "MARKOV", "BROKEN", "HOLLOW"
+                                       , "POLY", "EUCLID", "MARKOV", "BROKEN", "HOLLOW", "SEQARP"
 #endif
 };
 static const char *const N_DIV[] = {"1/4", "1/8", "1/16", "1/32", "8T", "16T", "1/2", "1/1", "2BAR", "4BAR"};
@@ -687,7 +687,8 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_SHAPER, GR_MSEG, GR_MLANES, GR_SPICE,
        GR_DUAL_A, GR_DUAL_B,
        GR_XYZ, GR_XYZ_MAP, GR_VOCOD,
-       GR_INS3, GR_INS3M, GR_BFIND, GR_FILT, GR_TS_MIX, GR_ARP_PRO }; /* (+ Skiff..Lote B) */
+       GR_INS3, GR_INS3M, GR_BFIND, GR_FILT, GR_TS_MIX, GR_ARP_PRO, GR_ARP_SEQ,
+       GR_VOICE5, GR_LFO_STEP }; /* (+ Skiff..Lote L5) */
 
 typedef struct {
     const char *title;
@@ -723,6 +724,7 @@ static const page_t PAGES[] = {
     {"MOD ADV", FAM_LFO, SC_TRACK, GR_SMGRID, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Super-Matrix Curve/Polar/VCA + MPE Scope */
     {"CORDS", FAM_LFO, SC_TRACK, GR_TS_CORDS, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Tessera Modular CORDS + MOD SCOPE */
     {"TIDE SWM", FAM_LFO, SC_TRACK, GR_TS_ORG, {0xFF, 0xFF, 0xFF, 0xFF}},    /* Tessera TIDE 1..3 + SWARM 1..8 + BUS A/B */
+    {"LFO STEP", FAM_LFO, SC_TRACK, GR_LFO_STEP, {0xFF, 0xFF, 0xFF, 0xFF}},  /* L5 64-Step LFO + Semi + Stagger + EnvLoop */
 #endif
     /* 3. EFFECTS SIGNAL CHAIN (Track Sends -> Insert 1/2/3 -> Vocoder/Slicer -> Chorus -> MI FX -> Delays -> Reverb/After -> Master) */
     {"FX", FAM_FX, SC_TRACK, GR_FX, {P_DIST, P_CHOR, P_DLY, P_REV}},
@@ -813,6 +815,7 @@ static const page_t PAGES[] = {
     {"VOICE 3", FAM_EDIT, SC_TRACK, GR_NONE, {P_SPRD, P_ATSNS, P_ATDST, P_ATAMT}},
 #if FELUCCA_UNLEASHED
     {"VOICE 4", FAM_EDIT, SC_TRACK, GR_VOICE4, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"VOICE PRO", FAM_EDIT, SC_TRACK, GR_VOICE5, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"FUMI ART", FAM_EDIT, SC_TRACK, GR_FUMI_ART, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"FUMI BND", FAM_EDIT, SC_TRACK, GR_FUMI_BND, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif
@@ -848,6 +851,7 @@ static const page_t PAGES[] = {
 #if FELUCCA_UNLEASHED
     {"ARP 3", FAM_ARP, SC_TRACK, GR_FUMI_ARP, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"ARP PRO", FAM_ARP, SC_TRACK, GR_ARP_PRO, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"ARP SEQ", FAM_ARP, SC_TRACK, GR_ARP_SEQ, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif
     /* 9. SEQUENCER: SKIFF STEP BASE -> TESSERA GENERATIVE COMPANION */
     {"STEP", FAM_SEQ, SC_STEP, GR_ROLL, {0, 1, 2, 3}},

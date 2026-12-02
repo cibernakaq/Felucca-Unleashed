@@ -128,6 +128,8 @@ static const char *const PRESET_CAT[] = {
     "OPPPPKLLPLBPPKPPLPPPKPPLPP",     /* 52 VOX PRO (24 + 2 UL, 0=INIT) */
     "OBLPUKBLLBPUKPLPPPUBKBFPPLPP"
     "LLLLLLLLLLLLBBBBBBBBBBBBPPPPPPPPPPPPUUUUUUUUUUUUPPPPPPPPPPPPKKKKKKKKPPPPPPPPPPPPPFFFPPPLLLDD",   /* 53 SURGE (24 + 4 SX + 92 Surge Factory) */
+    "OPPPPOOPPP",                    /* 54 VOX SING (10, 0=INIT) */
+    "OPLPKPBUKKPB",                  /* 55 HYPER8 (12, 0=INIT) */
 #endif
 };
 static uint32_t preset_cat(uint32_t e, uint32_t k)    /* factory preset k of engine e */

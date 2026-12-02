@@ -45,10 +45,14 @@ Joining the existing `19` modes (including `CHORD`, `TURING`, `INCL`, `TRILL`, `
 - **`22 BROKEN`:** Classic/modern broken-chord contour interleaving thirds and fifths (`0-2-1-3-2-4-3-1`).
 - **`23 HOLLOW`:** Pedal/extreme-voice emphasis skipping middle voicings for wide spacious textures.
 
+### `SEQARP` (`24` in `ARP > MODE`) & `ARP SEQ` (*Lote L1* — Transposable Sequence Arpeggiator)
+- **`SEQARP` (`AM_SEQARP`):** Loops an entire pitch + velocity + ratchet pattern (`TRK SEQ`, Factory Pattern `0..31`, or User Preset sequence from `/data/presets/*.u1p`) and **live-transposes every step in real time** relative to the key pressed on the keyboard (`LOWEST`, `FIRST`, or `C4 FIXED` root reference), with optional **`SYNC`** (`KEY` / `CONT`), **`S.LOCK`** scale quantization, **`OFFSET` (`-16..+15`)**, and **`ENTROPY`** probabilistic groove humanization on `ARP PRO`.
+- **`ARP SEQ` (`ARP` Page 5):** Direct 4-knob control over `SRC` (`TRK SEQ` / Factory / User Preset), `ROOT`, `SYNC`/`S.LOCK`, and `STEP OFFSET`.
+
 ### `ARP PRO` (`ARP` Page 4): Controlled Variation & `ARP -> SEQ` Capture
 - **`K1 RATCH%` (`0..100%`):** Dynamic micro-ratchet probability (`x2` / `x3`).
 - **`K2 OCT+%` (`0..100%`):** Expressive octave-jump probability (`±1` octave).
-- **`K3 MUTAT%` (`0..100%`):** Non-destructive *Dice / Mutate* passing notes locked cleanly to your track's **Scale (`SCL`)**.
+- **`K3 MUTAT%` (`0..100%`):** Non-destructive *Dice / Mutate* passing notes locked cleanly to your track's **Scale (`SCL`)** (plus **Entropy** shuffle & probability modes).
 - **`K4 ARP>SEQ`:**
   - Turn **right (`>`)** after improvising a great arpeggio groove: **captures the last 16 live triggered steps directly into the track's `STEP` sequencer** (complete with notes, velocities, and ratchets!).
   - Turn **left (`<`)**: undoes the capture instantly or adjusts Euclidean pulses (`E1..E16`) overlaid across any arp mode.

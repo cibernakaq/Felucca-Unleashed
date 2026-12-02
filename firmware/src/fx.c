@@ -1213,7 +1213,7 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
     {
         uint32_t ti = (uint32_t)(t - trk) % NPART;
         sk_dpan_on[ti] = 0u;
-        if (ENGINES[t->engine]->oneshot) {
+        if (ENGINES[t->engine]->oneshot || ul_lv_cfg[(uint32_t)(t - trk) % NTRK].pan_map > 0u) {
             uint32_t k2;
             for (k2 = 0; k2 < n; k2++) sk_dpan_side[ti][k2] = 0;
         }
@@ -1515,6 +1515,7 @@ static void mix_block(int32_t *out, uint32_t n)
     ts_cord_tick(n);
     ts_longform_tick(n);
     ul_ain_consume_block(n);
+    ul_sing_block_tick(n);
 #endif
     perf = perf_begin(n);                               /* the FX hold layer at work (perform.c) */
 #if FELUCCA_CPU2

@@ -165,6 +165,14 @@ static ul_ins2_cfg_t  proj_l6_ins3[NTRK] __attribute__((section(".pool")));
 static uint8_t        proj_l6_has;
 static ul_usr_proj_t  proj_l7_usr[UL_USR_SMP_SLOTS] __attribute__((section(".pool")));
 static uint8_t        proj_l7_has;
+static ul_arp_cfg_t   proj_l8_arp[NTRK] __attribute__((section(".pool")));
+static uint8_t        proj_l8_has;
+static ul_sing_cfg_t  proj_l9_sing[NTRK] __attribute__((section(".pool")));
+static uint8_t        proj_l9_has;
+static ul_h8_trk_t    proj_l9_h8[NTRK] __attribute__((section(".pool")));
+static uint8_t        proj_l9_h8_has;
+static ul_lv_cfg_t    proj_l45_lv[NTRK] __attribute__((section(".pool")));
+static uint8_t        proj_l45_has;
 #endif
 /* Historical FUN5/6 types are frozen, independent of today's P_COUNT/step_t/NSTEP. */
 typedef struct { uint8_t note[4], n, time, flags, vel, hit, acc; } step10_t;
@@ -1054,6 +1062,60 @@ static int proj_pack(project_store_t *out, const project_t *q)
             memcpy(b + pos, l7, sizeof(proj_l7_usr)); pos += (uint32_t)sizeof(proj_l7_usr);
         }
     }
+    {
+        const ul_arp_cfg_t *l8 = proj_l8_has ? proj_l8_arp : ul_arp_cfg;
+        uint32_t nz8 = 0u;
+        for (i = 0; i < (uint32_t)sizeof(proj_l8_arp); i++)
+            if (((const uint8_t *)l8)[i]) { nz8 = 1u; break; }
+        if (nz8 && pos + 8u + (uint32_t)sizeof(proj_l8_arp) + 8u <= cap) {
+            static const uint8_t L8_MAG[4] = {'L', '8', 'A', 'R'};
+            uint16_t sz8 = (uint16_t)sizeof(proj_l8_arp), n8 = NTRK;
+            memcpy(b + pos, L8_MAG, 4u); pos += 4u;
+            memcpy(b + pos, &sz8, 2u); pos += 2u;
+            memcpy(b + pos, &n8, 2u); pos += 2u;
+            memcpy(b + pos, l8, sizeof(proj_l8_arp)); pos += (uint32_t)sizeof(proj_l8_arp);
+        }
+    }
+    {
+        const ul_sing_cfg_t *l9 = proj_l9_has ? proj_l9_sing : ul_sing_cfg;
+        uint32_t nz9 = 0u;
+        for (i = 0; i < NTRK; i++) if (l9[i].text[0]) { nz9 = 1u; break; }
+        if (nz9 && pos + 8u + (uint32_t)sizeof(proj_l9_sing) + 8u <= cap) {
+            static const uint8_t L9_MAG[4] = {'L', '9', 'S', 'G'};
+            uint16_t sz9 = (uint16_t)sizeof(proj_l9_sing), n9 = NTRK;
+            memcpy(b + pos, L9_MAG, 4u); pos += 4u;
+            memcpy(b + pos, &sz9, 2u); pos += 2u;
+            memcpy(b + pos, &n9, 2u); pos += 2u;
+            memcpy(b + pos, l9, sizeof(proj_l9_sing)); pos += (uint32_t)sizeof(proj_l9_sing);
+        }
+    }
+    {
+        const ul_h8_trk_t *lh = proj_l9_h8_has ? proj_l9_h8 : ul_h8_cfg;
+        uint32_t nzh = 0u;
+        for (i = 0; i < NTRK; i++) if (lh[i].active_custom || lh[i].op[0].level) { nzh = 1u; break; }
+        if (nzh && pos + 8u + (uint32_t)sizeof(proj_l9_h8) + 8u <= cap) {
+            static const uint8_t L9H_MAG[4] = {'L', '9', 'H', '8'};
+            uint16_t szh = (uint16_t)sizeof(proj_l9_h8), nh = NTRK;
+            memcpy(b + pos, L9H_MAG, 4u); pos += 4u;
+            memcpy(b + pos, &szh, 2u); pos += 2u;
+            memcpy(b + pos, &nh, 2u); pos += 2u;
+            memcpy(b + pos, lh, sizeof(proj_l9_h8)); pos += (uint32_t)sizeof(proj_l9_h8);
+        }
+    }
+    {
+        const ul_lv_cfg_t *lv = proj_l45_has ? proj_l45_lv : ul_lv_cfg;
+        uint32_t nz45 = 0u;
+        for (i = 0u; i < (uint32_t)sizeof(proj_l45_lv); i++)
+            if (((const uint8_t *)lv)[i]) { nz45 = 1u; break; }
+        if (nz45 && pos + 8u + (uint32_t)sizeof(proj_l45_lv) + 8u <= cap) {
+            static const uint8_t L45_MAG[4] = {'L', '4', '5', 'V'};
+            uint16_t sz45 = (uint16_t)sizeof(proj_l45_lv), n45 = NTRK;
+            memcpy(b + pos, L45_MAG, 4u); pos += 4u;
+            memcpy(b + pos, &sz45, 2u); pos += 2u;
+            memcpy(b + pos, &n45, 2u); pos += 2u;
+            memcpy(b + pos, lv, sizeof(proj_l45_lv)); pos += (uint32_t)sizeof(proj_l45_lv);
+        }
+    }
 #endif
 #endif
     pos = (pos + 3u) & ~3u;
@@ -1151,6 +1213,14 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
         memset(proj_l6_ins3, 0, sizeof proj_l6_ins3);
         proj_l7_has = 0u;
         memset(proj_l7_usr, 0, sizeof proj_l7_usr);
+        proj_l8_has = 0u;
+        memset(proj_l8_arp, 0, sizeof proj_l8_arp);
+        proj_l9_has = 0u;
+        memset(proj_l9_sing, 0, sizeof proj_l9_sing);
+        proj_l9_h8_has = 0u;
+        memset(proj_l9_h8, 0, sizeof proj_l9_h8);
+        proj_l45_has = 0u;
+        memset(proj_l45_lv, 0, sizeof proj_l45_lv);
 #endif
         if (rem) {
             uint32_t cp = rem < (uint32_t)sizeof q->ext ? rem : (uint32_t)sizeof q->ext;
@@ -1344,6 +1414,58 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
                         proj_l7_has = 1u;
                     }
                     (void)n7;
+                }
+                if (sp + 8u <= end && b[sp] == 'L' && b[sp + 1] == '8' && b[sp + 2] == 'A' && b[sp + 3] == 'R') {
+                    uint16_t sz8 = 0u, n8 = 0u;
+                    memcpy(&sz8, b + sp + 4u, 2u);
+                    memcpy(&n8, b + sp + 6u, 2u);
+                    sp += 8u;
+                    if (sp + sz8 <= end) {
+                        uint32_t cp8 = sz8 < (uint32_t)sizeof(proj_l8_arp) ? sz8 : (uint32_t)sizeof(proj_l8_arp);
+                        memcpy(proj_l8_arp, b + sp, cp8);
+                        sp += sz8;
+                        proj_l8_has = 1u;
+                    }
+                    (void)n8;
+                }
+                if (sp + 8u <= end && b[sp] == 'L' && b[sp + 1] == '9' && b[sp + 2] == 'S' && b[sp + 3] == 'G') {
+                    uint16_t sz9 = 0u, n9 = 0u;
+                    memcpy(&sz9, b + sp + 4u, 2u);
+                    memcpy(&n9, b + sp + 6u, 2u);
+                    sp += 8u;
+                    if (sp + sz9 <= end) {
+                        uint32_t cp9 = sz9 < (uint32_t)sizeof(proj_l9_sing) ? sz9 : (uint32_t)sizeof(proj_l9_sing);
+                        memcpy(proj_l9_sing, b + sp, cp9);
+                        sp += sz9;
+                        proj_l9_has = 1u;
+                    }
+                    (void)n9;
+                }
+                if (sp + 8u <= end && b[sp] == 'L' && b[sp + 1] == '9' && b[sp + 2] == 'H' && b[sp + 3] == '8') {
+                    uint16_t szh = 0u, nh = 0u;
+                    memcpy(&szh, b + sp + 4u, 2u);
+                    memcpy(&nh, b + sp + 6u, 2u);
+                    sp += 8u;
+                    if (sp + szh <= end) {
+                        uint32_t cph = szh < (uint32_t)sizeof(proj_l9_h8) ? szh : (uint32_t)sizeof(proj_l9_h8);
+                        memcpy(proj_l9_h8, b + sp, cph);
+                        sp += szh;
+                        proj_l9_h8_has = 1u;
+                    }
+                    (void)nh;
+                }
+                if (sp + 8u <= end && b[sp] == 'L' && b[sp + 1] == '4' && b[sp + 2] == '5' && b[sp + 3] == 'V') {
+                    uint16_t sz45 = 0u, n45 = 0u;
+                    memcpy(&sz45, b + sp + 4u, 2u);
+                    memcpy(&n45, b + sp + 6u, 2u);
+                    sp += 8u;
+                    if (sp + sz45 <= end) {
+                        uint32_t cp45 = sz45 < (uint32_t)sizeof(proj_l45_lv) ? sz45 : (uint32_t)sizeof(proj_l45_lv);
+                        memcpy(proj_l45_lv, b + sp, cp45);
+                        sp += sz45;
+                        proj_l45_has = 1u;
+                    }
+                    (void)n45;
                 }
 #endif
             }
@@ -1981,6 +2103,33 @@ static int project_restore_runtime(const project_t *input)
     } else {
         memset(ul_usr_pend, 0, sizeof ul_usr_pend);
     }
+    if (proj_l8_has) {
+        memcpy(ul_arp_cfg, proj_l8_arp, sizeof ul_arp_cfg);
+        proj_l8_has = 0u;
+    } else {
+        memset(ul_arp_cfg, 0, sizeof ul_arp_cfg);
+    }
+    memset(ul_arp_rt, 0, sizeof ul_arp_rt);
+    if (proj_l9_has) {
+        memcpy(ul_sing_cfg, proj_l9_sing, sizeof ul_sing_cfg);
+        proj_l9_has = 0u;
+    } else {
+        memset(ul_sing_cfg, 0, sizeof ul_sing_cfg);
+    }
+    memset(ul_sing_rt, 0, sizeof ul_sing_rt);
+    if (proj_l9_h8_has) {
+        memcpy(ul_h8_cfg, proj_l9_h8, sizeof ul_h8_cfg);
+        proj_l9_h8_has = 0u;
+    } else {
+        memset(ul_h8_cfg, 0, sizeof ul_h8_cfg);
+    }
+    if (proj_l45_has) {
+        memcpy(ul_lv_cfg, proj_l45_lv, sizeof ul_lv_cfg);
+        proj_l45_has = 0u;
+    } else {
+        memset(ul_lv_cfg, 0, sizeof ul_lv_cfg);
+    }
+    memset(ul_lv_rt, 0, sizeof ul_lv_rt);
     ul_ext_ins2_normalize();
     for (k = 0; k < NTRK; k++) ul_smat_refresh_flags(k);
 #endif

@@ -538,6 +538,22 @@ static void up_pat_load(track_t *t, uint32_t k)
 }
 
 #if FELUCCA_UNLEASHED
+/* Read step 0..15 and optional 12-char name from the rank-th tonal user preset pattern. */
+static int ul_up_pat_read(uint32_t rank, uint32_t step, uint8_t *note, uint8_t *flags, char *name12)
+{
+    uint32_t cnt = up_pat_count();
+    if (!cnt) return 0;
+    uint32_t slot = up_pat_nth(rank % cnt);
+    const up_rec_t *r = up_rec(slot);
+    if (!r || up_grid(r)) return 0;
+    if (name12) str_cpy(name12, r->name, 12);
+    if (step < 16u && note && flags) {
+        *note = r->note[step];
+        *flags = r->flags[step];
+    }
+    return 1;
+}
+
 static int up_eng_morph(uint32_t k, uint32_t eng, int16_t *p)
 {
     int16_t v[P_COUNT];

@@ -1,6 +1,6 @@
-# Tutorial 02 — Master Guide to All 53 Synthesis Engines
+# Tutorial 02 — Master Guide to All 55 Synthesis Engines
 
-**Felucca Unleashed (`v0.34`)** includes **53 selectable engines** (13 stock engines + `ADPCM` + 39 Unleashed engines culminating in **`#53 SURGE`**) sharing a **32-voice dynamic pool**, plus a **True Dual-Engine (`ENG B`)** system that layers or cross-modulates a second synthesis engine per voice on top of *any* of the 53 engines.
+**Felucca Unleashed** includes **55 selectable engines** (13 stock engines + `ADPCM` + 41 Unleashed engines culminating in **`#53 SURGE`**, **`#54 VOX SING`**, and **`#55 HYPER8`**) sharing a **32-voice dynamic pool**, plus a **True Dual-Engine (`ENG B`)** system that layers or cross-modulates a second synthesis engine per voice on top of *any* of the 55 engines.
 
 ---
 
@@ -21,6 +21,7 @@ In `SAVE > PRESETS` or when holding `EDIT`, engines are organized cleanly by son
 ### Family 2 — Multi-Algo Hybrid, FM & Phase
 - **`SURGE` (`#53` — *Surge XT Suite S2–S5*):** 16-voice hybrid synthesizer with **6 core synthesis modes** inspired by Surge XT (`CLAS` saw/pulse morph + unison spread, `MODRN` PolyBLEP hard sync + sub, `WINDW` formant window wavetables, `ALIAS` quantized metallic waves, `FM3` 3-op linear/feedback FM, `WTBL` 4-frame spectral morph) + ZDF Simper SVF and **120 built-in presets** (including 92 audio-audited Surge XT Factory patches). Load hundreds more `SX_*.u1p` presets effortlessly via **`SAVE > FILES > PRST`**!
 - **`FMX` (`#46`, Stallion):** **6-operator** multi-wave `PM`/`FM`/`RING` synthesizer with **10 waveforms** and **40 algorithms**.
+- **`HYPER8` (`#55` — *Lote L3*):** 16-voice **8-operator** phase/frequency/pulse-width/hard-sync/CZ-PD synthesizer featuring **32 factory algorithms**, continuous **8-slot `Algo Morph` (`MORPH`)**, global **Operator Env Level/Time Bias (`E.LVL` / `E.TIM`)**, and a customizable **8×8 Free Matrix + Direct Out** (`ED_CRV 75` + matrix canvas UI).
 - **`HYBRID` (`#47`, Stallion):** **3 oscillators × 10 modes**, dual filter (incl. ladder), 16-slot matrix, and 4 macros.
 - **`FM6`:** DX7-compatible 6-op FM with **FuMi-1 Japanese** + **ZEN-1** packs + 32-slot `.syx` VMEM user bank.
 - **`CZ`, `TONE`, `PHASE`, `TRIO`, `WHEEL`:** Phase distortion, 3-op FM, and drawbar organ engines.
@@ -46,6 +47,7 @@ In `SAVE > PRESETS` or when holding `EDIT`, engines are organized cleanly by son
 
 ### Family 5 — Vocal, Granular, Samplers & Noise
 - **`VOX PRO` (`#52 FOF`):** 12-voice vocal synthesizer combining pitch-synchronous **FOF wavelets** + **5-formant filter bank**, transient consonants (`CONS`), nasal coupling (`NASAL`), Tuvan throat subharmonics (`GROWL`), stereo `CHOIR`, and automatic diphthong `GLIDE` across **7 vocal tracts** (`SOPRAN`, `ALTO`, `TENOR`, `BASS`, `CHILD`, `ROBOT`, `CYBRG`).
+- **`VOX SING` (`#54` — *Lote L2*):** Polyphonic **Text-to-Singing** formant + FOF synthesizer that sings short Spanish or English phrases (**up to 60 characters**), complete with bilingual G2P hyphen/phoneme parsing, 4 progression modes (`SYLL`, `PHON`, `WORD`, `AUTO` tempo-synced), ~25 ms chord unison lock, in-device 60-character editor (**`SAVE > FILES > TXT > * [EDIT TEXT]`**), `/data/text/*.txt` file loading, and `.u1p` `'SGTX'` phrase trailers.
 - **`VOICE` (`#5`):** Original 3-formant synth preserved + Stallion bank.
 - **`GRNSM` (`#50 GrainSampler`):** 32-voice, **8-mode** sampler/granular/WSOLA time-stretch engine (`SAMPLE`, `SCAN`, `CLOUD`, `HIT`, `FREEZE`, `SPLAT`, `STRTCH`, `LIVEIN` over host `ain1`) with `7` ROM sets + **`USR1..USR4`** loaded from `/data/samples/*.wav`.
 - **`SAMPLE`, `ADPCM`, `SLICE`, `GRAIN`, `STRETCH`, `DRONE`, `NOISE`:** Multi-zone samplers, PaulStretch FFT, and coupled drone networks.

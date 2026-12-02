@@ -39,7 +39,8 @@ enum {
     FS1_KIND_P600 = 3,
     FS1_KIND_WTAB = 4,
     FS1_KIND_SMP  = 5,
-    FS1_KIND_PRST = 6
+    FS1_KIND_PRST = 6,
+    FS1_KIND_TXT  = 7
 };
 
 #define FS1_MAX_FILES 256u
@@ -56,7 +57,8 @@ static const char *const FS1_DIRS[FS1_KIND_N] = {
     "/data/p600",
     "/data/wavetables",
     "/data/samples",
-    "/data/presets"
+    "/data/presets",
+    "/data/text"
 };
 static const char *const FS1_EXTS[FS1_KIND_N] = {
     ".f11",
@@ -65,7 +67,8 @@ static const char *const FS1_EXTS[FS1_KIND_N] = {
     ".syx",
     ".wt",
     ".wav",
-    ".u1p"
+    ".u1p",
+    ".txt"
 };
 static const char *const FS1_KIND_SHORT[FS1_KIND_N] = {
     "PROJ",
@@ -74,7 +77,8 @@ static const char *const FS1_KIND_SHORT[FS1_KIND_N] = {
     "P600",
     "WTAB",
     "SAMP",
-    "PRST"
+    "PRST",
+    "TEXT"
 };
 
 #if defined(__wasm32__) && defined(FM1CORE_RFM1)
@@ -817,6 +821,13 @@ static int ul_ulp1_apply(track_t *t, const ul_ulp1_rec_t *r)
     du->mix   = (uint8_t)clamp(r->du_mix, 0, 127);
     du->shape = (uint8_t)clamp(r->du_shape, 0, 127);
     du->xmod  = (uint8_t)clamp(r->du_xmod, 0, 127);
+    if (r->rsv[0] & 0x80u) {
+        ul_arp_cfg[ti].pat_src   = (uint8_t)(r->rsv[0] & 0x7Fu);
+        ul_arp_cfg[ti].root_mode = (uint8_t)(r->rsv[1] % ARPR_N);
+        ul_arp_cfg[ti].step_off  = (int8_t)clamp((int32_t)(int8_t)r->rsv[2], -16, 16);
+        ul_arp_cfg[ti].entropy   = (uint8_t)clamp(r->rsv[3], 0, 100);
+        ul_arp_cfg[ti].seq_flags = (uint8_t)(r->rsv[4] & 3u);
+    }
     t->user = 0;
     load_end(t);
     ui.force = 1;
@@ -874,6 +885,13 @@ static uint32_t ul_ulp1_pack(const track_t *t, const char *name, ul_ulp1_rec_t *
     r->ins3[2]    = ul_ins3[ti].b;
     r->ins3[3]    = ul_ins3[ti].c;
     r->ins3[4]    = ul_ins3[ti].mix;
+    if (ul_arp_cfg[ti].pat_src || ul_arp_cfg[ti].entropy || ul_arp_cfg[ti].step_off || ul_arp_cfg[ti].seq_flags) {
+        r->rsv[0] = (uint8_t)(0x80u | (ul_arp_cfg[ti].pat_src & 0x7Fu));
+        r->rsv[1] = (uint8_t)(ul_arp_cfg[ti].root_mode % ARPR_N);
+        r->rsv[2] = (uint8_t)ul_arp_cfg[ti].step_off;
+        r->rsv[3] = ul_arp_cfg[ti].entropy;
+        r->rsv[4] = ul_arp_cfg[ti].seq_flags;
+    }
     if (name && name[0]) {
         for (i = 0; i < 12u && name[i]; i++)
             r->name[i] = name[i];
@@ -1167,11 +1185,33 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
                 ok = 1;
                 ui_message("SAMPLE LOADED");
             }
+        } else if (fs1.job_kind == FS1_KIND_TXT) {
+            uint32_t ti = trk_index(TSEL) % NTRK;
+            uint32_t cp = bytes > 120u ? 120u : bytes;
+            char raw[124];
+            memcpy(raw, fs1.buf, cp);
+            raw[cp] = 0;
+            ul_sing_set_text(ti, raw, -1);
+            if (TSEL->eng_req % NENGINES != ENGI_VOXSING)
+                set_engine(ENGI_VOXSING);
+            ok = 1;
+            ui_message("SING TEXT LOADED");
         } else if (fs1.job_kind == FS1_KIND_PRST) {
             if (bytes >= sizeof(ul_ulp1_rec_t) && memcmp(fs1.buf, "ULP1", 4u) == 0) {
                 ul_ulp1_rec_t rec;
                 memcpy(&rec, fs1.buf, sizeof rec);
                 if (ul_ulp1_apply(TSEL, &rec)) {
+                    if (bytes >= sizeof(ul_ulp1_rec_t) + 68u && memcmp(fs1.buf + sizeof(ul_ulp1_rec_t), "SGTX", 4u) == 0) {
+                        const uint8_t *tx = fs1.buf + sizeof(ul_ulp1_rec_t);
+                        uint32_t ti = trk_index(TSEL) % NTRK;
+                        uint8_t nlen = tx[7] > UL_SING_TXT_MAX ? UL_SING_TXT_MAX : tx[7];
+                        char sb[UL_SING_TXT_MAX + 1u];
+                        memcpy(sb, tx + 8u, nlen);
+                        sb[nlen] = 0;
+                        ul_sing_cfg[ti].adv_mode = tx[5] % SING_ADV_N;
+                        ul_sing_cfg[ti].speed = tx[6] > 127u ? 127u : tx[6];
+                        ul_sing_set_text(ti, sb, tx[4] % SING_LANG_N);
+                    }
                     fs1.bank_open = 0;
                     ok = 1;
                     ui_message("PRESET LOADED");
@@ -1208,7 +1248,7 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
 
 static void fs1_auto_name(uint32_t kind, char *out, uint32_t cap)
 {
-    static const char *const PFX[FS1_KIND_N] = {"PROJ_", "PAT_", "SONG_", "P600_", "WTAB_", "SAMP_", "PRST_"};
+    static const char *const PFX[FS1_KIND_N] = {"PROJ_", "PAT_", "SONG_", "P600_", "WTAB_", "SAMP_", "PRST_", "TEXT_"};
     uint32_t n = fs1.count[kind % FS1_KIND_N] + 1u, i = 0;
     const char *p = PFX[kind % FS1_KIND_N];
     if (kind == FS1_KIND_PROJ && proj_name[0]) {
@@ -1228,7 +1268,7 @@ static uint32_t fs1_vrows(uint32_t k)
 {
     if (fs1_ui_bank_open()) return 0u;
     if (k == FS1_KIND_PRST) return 2u;
-    if (k == FS1_KIND_WTAB) return 1u;
+    if (k == FS1_KIND_WTAB || k == FS1_KIND_TXT) return 1u;
     return 0u;
 }
 static int fs1_ui_is_virtual(uint32_t i)
@@ -1272,6 +1312,8 @@ static const char *fs1_ui_name(uint32_t i)
         if (i == 1u) return fs1.sync_active ? "[SYNCING...]" : "[SYNC ALL]";
     } else if (k == FS1_KIND_WTAB) {
         if (i == 0u) { snprintf(bnm, sizeof bnm, "[SYNC:%u WT]", dwv_xcount); return bnm; }
+    } else if (k == FS1_KIND_TXT) {
+        if (i == 0u) return "[EDIT TEXT]";
     }
     i -= vr;
     return i < fs1.count[k] ? fs1.names[k][i] : "+ NEW";
@@ -1367,8 +1409,31 @@ static int fs1_save_named(uint32_t kind, const char *name)
     } else if (kind == FS1_KIND_PRST) {
         ul_ulp1_rec_t rec;
         bytes = ul_ulp1_pack(TSEL, nm, &rec);
-        if (bytes <= FS1_BUF_CAP)
+        if (bytes + 68u <= FS1_BUF_CAP) {
             memcpy(fs1.buf, &rec, bytes);
+            if (TSEL->eng_req % NENGINES == ENGI_VOXSING) {
+                uint32_t ti = trk_index(TSEL) % NTRK;
+                uint8_t *tx = fs1.buf + bytes;
+                uint32_t tlen = (uint32_t)str_len(ul_sing_cfg[ti].text);
+                if (tlen > UL_SING_TXT_MAX) tlen = UL_SING_TXT_MAX;
+                tx[0] = 'S'; tx[1] = 'G'; tx[2] = 'T'; tx[3] = 'X';
+                tx[4] = ul_sing_cfg[ti].lang;
+                tx[5] = ul_sing_cfg[ti].adv_mode;
+                tx[6] = ul_sing_cfg[ti].speed;
+                tx[7] = (uint8_t)tlen;
+                memset(tx + 8u, 0, UL_SING_TXT_MAX);
+                memcpy(tx + 8u, ul_sing_cfg[ti].text, tlen);
+                bytes += 68u;
+            }
+        } else {
+            bytes = 0u;
+        }
+    } else if (kind == FS1_KIND_TXT) {
+        uint32_t ti = trk_index(TSEL) % NTRK;
+        ul_sing_ensure_default(ti);
+        bytes = (uint32_t)str_len(ul_sing_cfg[ti].text);
+        if (bytes > 0u && bytes <= FS1_BUF_CAP)
+            memcpy(fs1.buf, ul_sing_cfg[ti].text, bytes);
         else
             bytes = 0u;
     }
@@ -1408,6 +1473,10 @@ static int fs1_ui_load_cur(void)
     if ((k == FS1_KIND_PRST && c == 1u) || (k == FS1_KIND_WTAB && c == 0u)) {
         fs1_sync_start(1);
         ui_message("SYNCING /data...");
+        return 0;
+    }
+    if (k == FS1_KIND_TXT && c == 0u) {
+        name_open(NK_SING_EDIT, song.sel);
         return 0;
     }
     if (fs1_busy()) { ui_message("DISK BUSY"); return FS1_EBUSY; }

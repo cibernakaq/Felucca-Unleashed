@@ -931,9 +931,12 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
 #if FELUCCA_UNLEASHED
         {
             const ul_duell_trk_t *d = &ul_ext.duell[ti % NTRK];
+            const ul_ar_trk_t *ar = &ul_ar_cfg[ti % NTRK];
             if (d->drift > 0)
                 duell_drift_voice(ti % NTRK, v, i, clamp(d->drift, 0, 127), &dfine, &dcut, &def);
-            if (cy_st[ti % NTRK][i])
+            if (ar->t2_mode != T2M_CLASSIC)
+                ul_tides2_block(t, v, ti % NTRK, i, n);
+            else if (cy_st[ti % NTRK][i])
                 duell_cycle_tick(t, v);
             if (env2_on) {
                 int32_t e2q = env2_tick(ti % NTRK, i, &ul_ext.sk[ti % NTRK]);
@@ -1032,16 +1035,25 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
 #if FELUCCA_UNLEASHED
         {
             const ul_duell_trk_t *d = &ul_ext.duell[ti % NTRK];
+            const ul_ar_trk_t *ar = &ul_ar_cfg[ti % NTRK];
             int32_t *vdst = T_SPREAD(t) > v->side ? SPREAD_BUF(t) : out;
-            if ((d->sub_lvl > 0 && !e->oneshot) || d->f2_type != F2_OFF) {
-                int32_t chain_tmp[CTL];
+            int ar_fm = (ar->fm_src != AR_FMS_OFF && ar->fm_amt != 0);
+            int ar_ring = (ar->fm_src != AR_FMS_OFF && ar->ring_amt > 0);
+            if ((d->sub_lvl > 0 && !e->oneshot) || d->f2_type != F2_OFF || ar->fold_amt > 0 || ar_ring || (d->f2_type != F2_OFF && ar_fm)) {
+                int32_t chain_tmp[CTL], mod_sig[CTL];
                 uint32_t ci;
                 memset(chain_tmp, 0, sizeof(int32_t) * n);
                 e->render(t, v, chain_tmp, n, &m);
+                if (ar_fm || ar_ring)
+                    ul_render_mod_src(t, v, ti % NTRK, i, &m, e->ownenv, chain_tmp, mod_sig, n);
                 if (d->sub_lvl > 0 && !e->oneshot)
                     duell_sub_mix(t, v, chain_tmp, n, &m, e->ownenv);
+                if (ar->fold_amt > 0)
+                    ul_adaa_fold_block(&ul_zdf_v[ti % NTRK][i], chain_tmp, n, ar->fold_amt);
+                if (ar_ring)
+                    ul_ring_mod_block(chain_tmp, mod_sig, n, ar->ring_amt);
                 if (d->f2_type != F2_OFF)
-                    duell_f2_block(t, v, chain_tmp, n, &m, dcut);
+                    duell_f2_block_ar(t, v, chain_tmp, ar_fm ? mod_sig : 0, ar_fm, n, &m, dcut);
                 for (ci = 0; ci < n; ci++)
                     vdst[ci] += chain_tmp[ci];
             } else {

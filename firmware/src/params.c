@@ -672,7 +672,8 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_TS_GEN, GR_TS_GEN2, GR_TS_SEVO, GR_TS_TWK1, GR_TS_TWK2,
        GR_TS_CORDS, GR_TS_ORG, GR_TS_PIECE, GR_TS_LONG, GR_TS_MAKE,
        GR_TS_LAND, GR_TS_SCL,
-       GR_SMAT, GR_SMGRID, GR_OPQ }; /* (+ Skiff v0.16, Tessera v0.17, Lote01 v0.18) */
+       GR_SMAT, GR_SMGRID, GR_OPQ,
+       GR_AR_FM, GR_TIDES }; /* (+ Skiff v0.16, Tessera v0.17, Lote01 v0.18, Lote02 v0.19) */
 
 typedef struct {
     const char *title;
@@ -689,6 +690,7 @@ static const page_t PAGES[] = {
     {"CYCLE", FAM_ENV, SC_TRACK, GR_CYC1, {0xFF, 0xFF, 0xFF, 0xFF}},        /* DUELL Per-Voice Cycle Env */
     {"CYCLE 2", FAM_ENV, SC_TRACK, GR_CYC2, {0xFF, 0xFF, 0xFF, 0xFF}},      /* DUELL Cycle Env Sync */
     {"ENV 2", FAM_ENV, SC_TRACK, GR_SK_ENV2, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Skiff ENV 2 ADSR -> MOD MS_ENV2 */
+    {"TIDES 2", FAM_ENV, SC_TRACK, GR_TIDES, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Lote 02 Tides2 Slope Generator (Audio-Rate kHz) */
 #endif
     {"LFO", FAM_LFO, SC_TRACK, GR_LFO, {P_LRATE, P_LWAVE, P_LPHASE, P_LFADE}},
     {"LFO 2", FAM_LFO, SC_TRACK, GR_LFO, {P_LSYNC, P_LTRIG, P_LPOL, 0xFF}},   /* 1.2: SYNC TRIG POL */
@@ -783,6 +785,7 @@ static const page_t PAGES[] = {
     {"VOICE 4", FAM_EDIT, SC_TRACK, GR_VOICE4, {0xFF, 0xFF, 0xFF, 0xFF}},   /* DUELL Drift, Trim, KTrk */
     {"FUMI ART", FAM_EDIT, SC_TRACK, GR_FUMI_ART, {0xFF, 0xFF, 0xFF, 0xFF}}, /* FuMi-1 Yoin, Hikiiro, Atooshi, Oshide */
     {"FUMI BND", FAM_EDIT, SC_TRACK, GR_FUMI_BND, {0xFF, 0xFF, 0xFF, 0xFF}}, /* FuMi-1 S-Curve Sprung Bend */
+    {"AUDIO FM", FAM_EDIT, SC_TRACK, GR_AR_FM, {0xFF, 0xFF, 0xFF, 0xFF}},    /* Lote 02 Audio-Rate Filter FM + ADAA Fold + Ring */
 #endif
     /* 1.2 (Discussion #153): a family's pages go round in this order, a tap of its button each (ui.c open_family) */
     {"SONG", FAM_GLO, SC_GLOBAL, GR_SONG, {0xFF, 0xFF, 0xFF, 0xFF}},        /* GLO's only page (1.2; up to 1.1.5 SEQ's) */

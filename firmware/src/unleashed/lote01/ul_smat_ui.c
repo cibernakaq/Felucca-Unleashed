@@ -56,6 +56,11 @@ static void sm_dst_label(uint32_t d, char *out)
         }
         return;
     }
+    if (d >= SM_DST_FM_AMT && d <= SM_DST_TIDE_SMT) {
+        static const char *const ARNM[5] = {"FMAMT", "FOLD", "RING", "T2SHP", "T2SMT"};
+        str_cpy(out, ARNM[d - SM_DST_FM_AMT], 7);
+        return;
+    }
     str_cpy(out, "--", 7);
 }
 

@@ -601,3 +601,26 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 ### 17.4 Persistence (`"SMAT"`) & `ED_CRV` Ops `50..52`
 - **Project v11 `"SMAT"` Tail Block:** Sparsely serializes `ul_smat[4][24]`, `ul_opq[4]`, and `ul_mpe_cfg` inside `FUN11` cleanly after `"TESS"`.
 - **`ED_CRV` Ops:** `50` (read/write/clear 24 Super-Matrix slots + read live `ul_smat_out`), `51` (configure MPE zone/semi & inspect live per-voice channel/Poly-AT/CC74/bend_q8), and `52` (read/write OPQuencer `tx_ch`, `cv_prob`, `cv_range` + live `trk_midi_ch`).
+
+---
+
+## 18. Lote 02: Audio-Rate Filter FM, `Tides2` kHz Slope, ZDF/Z-Plane & `FolderADAA` (`v0.19`)
+
+### 18.1 Per-Sample `Audio-Rate Filter FM`, `FolderADAA` & Poly Ring Mod (`EDIT > AUDIO FM`)
+- **`FM SRC` (`OFF`, `OSC`, `SUB`, `TIDES`, `NOISE`) & `FM AMT` (`-100..+100%`):** Modulates Twin Filter cutoff sample-by-sample (`44.1 kHz`, up to `±48` st) per voice with zero-divergence clamping.
+- **`FOLD` (`0..100%`):** Anti-aliased piecewise-linear first-order antiderivative wavefolder ported from [`sst-waveshapers`](https://github.com/surge-synthesizer/sst-waveshapers) (`FolderADAA`, GPL-3.0-or-later).
+- **`RING` (`0..100%`):** Per-voice polyphonic audio-rate ring modulator driven by `FM SRC`.
+
+### 18.2 Nonlinear ZDF & Z-Plane Twin Filters (`EDIT > TWIN FLT`: `13` Total Modes)
+- Alongside DUELL's original 6 filters (`LP`, `BP`, `HP`, `NOTCH`, `LADDR`, `COMB`), adds:
+  - **`OBX12` / `OBX24` (`sst-filters` `OBXDFilter`):** Diode-pair 2-pole multimode & `atan`-damped 4-pole Newton-Raphson ladder.
+  - **`K35` (`sst-filters` `K35Filter`):** Korg MS-20 Sallen-Key ZDF with `tanh` inside the resonance loop.
+  - **`DIODE` (`sst-filters` `DiodeLadderFilter`):** 4-stage nonlinear Diode Ladder.
+  - **`ZPLAN` (`Airwindows ZLowpass2`, MIT):** 4-stage cascaded op-amp saturating Z-Plane filter.
+  - **`COMBB`:** Bipolar negative-feedback Comb waveguide.
+
+### 18.3 `Tides2 PolySlopeGenerator` (`ENV > TIDES 2`)
+- Ported from Mutable Instruments [`tides2`](https://github.com/pichenettes/eurorack) (`MIT`): selectable **`AD`**, **`AR`**, **`LOOP`**, or **`AUDI` (`~20 Hz .. 10 kHz`, `1V/oct` `KTRK` + PolyBLEP)** with `SHAPE` (`Log/Lin/Exp`), `SLOPE` tilt, and `SMTH` (`<50%` 2-pole LPF / `>50%` wavefold), simultaneously updating `SM_SRC_CYC`.
+
+### 18.4 Persistence (`"L2AR"`), Super-Matrix & `ED_CRV` Ops `53..55`
+- Persisted cleanly in `FUN11` after `"SMAT"`, exposable via Super-Matrix (`SM_DST_FM_AMT..SM_DST_TIDE_SMT`), and controlled over SysEx via `ED_CRV` ops `53..55`.

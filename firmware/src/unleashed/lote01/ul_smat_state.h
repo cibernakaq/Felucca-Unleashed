@@ -68,6 +68,8 @@ enum {
     /* Self-Modulation M1..M24 AMT (additive or VCA scaling) */
     SM_DST_M1_AMT,
     SM_DST_M24_AMT = SM_DST_M1_AMT + (UL_SMAT_SLOTS - 1u),
+    /* Lote 02 Audio-Rate Filter FM, ADAA Fold, Ring Mod, Tides2 */
+    SM_DST_FM_AMT, SM_DST_FOLD, SM_DST_RING, SM_DST_TIDE_SHP, SM_DST_TIDE_SMT,
     SM_DST_N
 };
 

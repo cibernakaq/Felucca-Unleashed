@@ -1038,6 +1038,59 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(trk_midi_ch(ti) & 127u);
         return 1;
     }
+    if (op == 53u) { /* Lote 02 Audio-Rate Filter FM + ADAA Fold + Ring + TwinZDF: [53, act, trk, fm_src, fm_abs, fm_neg, fold, ring, f2_type, f2_cut, f2_res] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_ar_trk_t *ar = &ul_ar_cfg[ti];
+        ul_duell_trk_t *d = &ul_ext.duell[ti];
+        if (act == 1u && n >= 11u) {
+            int32_t ab = a[4] > 100u ? 100 : (int32_t)a[4];
+            ar->fm_src   = a[3] < AR_FMS_N ? a[3] : 0u;
+            ar->fm_amt   = (int8_t)(a[5] ? -ab : ab);
+            ar->fold_amt = a[6] <= 100u ? a[6] : 100u;
+            ar->ring_amt = a[7] <= 100u ? a[7] : 100u;
+            d->f2_type   = a[8] < F2_N ? a[8] : 0u;
+            duell_f2_cut_set(d, (int32_t)(a[9] & 127u));
+            d->f2_res    = a[10] & 127u;
+            ui.force = 1;
+        }
+        int32_t fv = ar->fm_amt;
+        ed_b(53u); ed_b(ti); ed_b(ar->fm_src);
+        ed_b((uint32_t)(fv < 0 ? -fv : fv)); ed_b(fv < 0 ? 1u : 0u);
+        ed_b(ar->fold_amt); ed_b(ar->ring_amt);
+        ed_b(d->f2_type); ed_b((uint32_t)duell_f2_cut_get(d)); ed_b(d->f2_res);
+        return 1;
+    }
+    if (op == 54u) { /* Lote 02 Tides2 Slope Generator: [54, act, trk, mode, shape, slope, smooth, ktrk, tune_p60] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_ar_trk_t *ar = &ul_ar_cfg[ti];
+        if (act == 1u && n >= 9u) {
+            ar->t2_mode   = a[3] < T2M_N ? a[3] : 0u;
+            ar->t2_shape  = a[4] <= 100u ? a[4] : 100u;
+            ar->t2_slope  = a[5] <= 100u ? a[5] : 100u;
+            ar->t2_smooth = a[6] <= 100u ? a[6] : 100u;
+            ar->t2_ktrk   = a[7] <= 100u ? a[7] : 100u;
+            ar->t2_tune   = (int8_t)clamp((int32_t)a[8] - 60, -60, 60);
+            ui.force = 1;
+        }
+        uint32_t cy0 = cy_y[ti][0];
+        ed_b(54u); ed_b(ti);
+        ed_b(ar->t2_mode); ed_b(ar->t2_shape); ed_b(ar->t2_slope);
+        ed_b(ar->t2_smooth); ed_b(ar->t2_ktrk);
+        ed_b((uint32_t)(ar->t2_tune + 60) & 127u);
+        ed_b(cy0 & 127u); ed_b((cy0 >> 7) & 127u);
+        return 1;
+    }
+    if (op == 55u) { /* Lote 02 Audio-Rate Voice Telemetry: [55, trk, vi] */
+        uint32_t ti = (n >= 2u ? a[1] : song.sel) % NTRK;
+        uint32_t vi = (n >= 3u ? a[2] : 0u) % NVOICE;
+        uint32_t cyv = cy_y[ti][vi];
+        ed_b(55u); ed_b(ti); ed_b(vi);
+        ed_b(ul_ext.duell[ti].f2_type & 127u);
+        ed_b(cyv & 127u); ed_b((cyv >> 7) & 127u);
+        return 1;
+    }
 
     ed_b(op);
     ed_b(1u);

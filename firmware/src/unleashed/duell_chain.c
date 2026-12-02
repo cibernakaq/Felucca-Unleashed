@@ -13,9 +13,16 @@
 
 #define DUELL_COMB_LEN 1024u
 
-enum { F2_OFF = 0, F2_LP = 1, F2_BP = 2, F2_HP = 3, F2_NOTCH = 4, F2_LADDER = 5, F2_COMB = 6, F2_N = 7 };
+enum {
+    F2_OFF = 0, F2_LP = 1, F2_BP = 2, F2_HP = 3, F2_NOTCH = 4, F2_LADDER = 5, F2_COMB = 6,
+    F2_OBXD12 = 7, F2_OBXD24 = 8, F2_K35 = 9, F2_DIODE = 10, F2_ZPLANE = 11, F2_COMB_BIP = 12,
+    F2_N = 13
+};
 
-static const char *const N_F2_TYPE[] = {"OFF", "LP", "BP", "HP", "NOTCH", "LADDR", "COMB"};
+static const char *const N_F2_TYPE[] = {
+    "OFF", "LP", "BP", "HP", "NOTCH", "LADDR", "COMB",
+    "OBX12", "OBX24", "K35", "DIODE", "ZPLAN", "COMBB"
+};
 static const char *const N_F2_ROUTE[] = {"SERI", "PARA"};
 static const char *const N_SUB_WAVE[] = {"SINE", "TRI", "SQR", "PLS"};
 static const char *const N_SUB_OCT[] = {"-2 OCT", "-1 OCT", "0 OCT"};
@@ -376,7 +383,7 @@ static void duell_f2_ladder(duell_f2_state_t *s, const int32_t *in, int32_t *out
 }
 
 static void duell_f2_comb(duell_f2_state_t *s, int16_t *line, const int32_t *in, int32_t *out, uint32_t n,
-                          int32_t pitch16, int32_t cut_q8, int32_t res)
+                          int32_t pitch16, int32_t cut_q8, int32_t res, int bip)
 {
     int32_t tuned_q8 = pitch16 * 16 + (((cut_q8 >> 8) - 64) * 3) * 128;
     uint32_t inc = pitch_inc((uint32_t)clamp(tuned_q8 >> 4, 0, 2047));
@@ -394,7 +401,7 @@ static void duell_f2_comb(duell_f2_state_t *s, int16_t *line, const int32_t *in,
         int32_t x = clamp(in[i], -65535, 65535);
         int32_t y;
         c_lp += ((dly - c_lp) * 3) >> 2;
-        y = clamp(x + ((c_lp * fb) >> 12), -65535, 65535);
+        y = clamp(x + ((((bip ? -c_lp : c_lp) * fb) >> 12)), -65535, 65535);
         line[w & (DUELL_COMB_LEN - 1u)] = (int16_t)clamp(duell_comb_tanh(y), -32767, 32767);
         out[i] = y;
         w++;
@@ -403,11 +410,15 @@ static void duell_f2_comb(duell_f2_state_t *s, int16_t *line, const int32_t *in,
     s->c_w = (uint16_t)(w & (DUELL_COMB_LEN - 1u));
 }
 
-static void duell_f2_block(track_t *t, voice_t *v, int32_t *buf, uint32_t n, const vmod_t *m, int32_t dcut)
+#include "lote02/ul_zdf_dsp.c"
+
+static void duell_f2_block_ar(track_t *t, voice_t *v, int32_t *buf, const int32_t *fm_sig, int has_fm,
+                              uint32_t n, const vmod_t *m, int32_t dcut)
 {
     uint32_t ti = (uint32_t)(t - trk) % NTRK;
     uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
     const ul_duell_trk_t *d = &ul_ext.duell[ti];
+    const ul_ar_trk_t *ar = &ul_ar_cfg[ti];
     duell_f2_state_t *st = &duell_f2s[ti][vi];
     uint32_t ty = clamp(d->f2_type, 0, F2_N - 1);
     int32_t wet_b[CTL], dry_b[CTL];
@@ -420,7 +431,11 @@ static void duell_f2_block(track_t *t, voice_t *v, int32_t *buf, uint32_t n, con
     }
     if (st->active_ty != (uint8_t)ty) {
         memset(st, 0, sizeof *st);
-        if (ty == F2_COMB)
+        memset(ul_zdf_v[ti][vi].z_s1, 0, sizeof ul_zdf_v[ti][vi].z_s1);
+        memset(ul_zdf_v[ti][vi].z_s2, 0, sizeof ul_zdf_v[ti][vi].z_s2);
+        ul_zdf_v[ti][vi].s1 = ul_zdf_v[ti][vi].s2 = ul_zdf_v[ti][vi].s3 = ul_zdf_v[ti][vi].s4 = 0.0f;
+        ul_zdf_v[ti][vi].fb1 = ul_zdf_v[ti][vi].fb2 = ul_zdf_v[ti][vi].fb3 = 0.0f;
+        if (ty == F2_COMB || ty == F2_COMB_BIP)
             memset(duell_comb_buf[ti][vi], 0, sizeof duell_comb_buf[ti][vi]);
         st->active_ty = (uint8_t)ty;
     }
@@ -447,13 +462,27 @@ static void duell_f2_block(track_t *t, voice_t *v, int32_t *buf, uint32_t n, con
     case F2_BP:
     case F2_HP:
     case F2_NOTCH:
-        duell_f2_svf(st, dry_b, wet_b, n, cut_q8, res, ty - 1u);
+        if (has_fm && fm_sig)
+            ul_svf_fm_block(st, dry_b, wet_b, n, cut_q8, res, ty - 1u, fm_sig, ar->fm_amt);
+        else
+            duell_f2_svf(st, dry_b, wet_b, n, cut_q8, res, ty - 1u);
         break;
     case F2_LADDER:
-        duell_f2_ladder(st, dry_b, wet_b, n, cut_q8, res);
+        if (has_fm && fm_sig)
+            ul_ladder_fm_block(st, dry_b, wet_b, n, cut_q8, res, fm_sig, ar->fm_amt);
+        else
+            duell_f2_ladder(st, dry_b, wet_b, n, cut_q8, res);
         break;
     case F2_COMB:
-        duell_f2_comb(st, duell_comb_buf[ti][vi], dry_b, wet_b, n, m->pitch16, cut_q8, res);
+    case F2_COMB_BIP:
+        duell_f2_comb(st, duell_comb_buf[ti][vi], dry_b, wet_b, n, m->pitch16, cut_q8, res, ty == F2_COMB_BIP);
+        break;
+    case F2_OBXD12:
+    case F2_OBXD24:
+    case F2_K35:
+    case F2_DIODE:
+    case F2_ZPLANE:
+        ul_zdf_filter_block(&ul_zdf_v[ti][vi], ty, dry_b, wet_b, n, cut_q8, res, has_fm ? fm_sig : 0, has_fm ? ar->fm_amt : 0);
         break;
     default:
         for (i = 0; i < n; i++)
@@ -474,6 +503,11 @@ static void duell_f2_block(track_t *t, voice_t *v, int32_t *buf, uint32_t n, con
     }
 }
 
+static void duell_f2_block(track_t *t, voice_t *v, int32_t *buf, uint32_t n, const vmod_t *m, int32_t dcut)
+{
+    duell_f2_block_ar(t, v, buf, 0, 0, n, m, dcut);
+}
+
 static void duell_chain_voice_start(track_t *t, voice_t *v)
 {
     uint32_t ti = (uint32_t)(t - trk) % NTRK;
@@ -481,7 +515,9 @@ static void duell_chain_voice_start(track_t *t, voice_t *v)
     duell_sub_ph[ti][vi] = 0;
     duell_sub_g[ti][vi] = 0;
     memset(&duell_f2s[ti][vi], 0, sizeof duell_f2s[ti][vi]);
-    if (ul_ext.duell[ti].f2_type == F2_COMB)
+    memset(&ul_zdf_v[ti][vi], 0, sizeof ul_zdf_v[ti][vi]);
+    ul_zdf_v[ti][vi].last_gate = (uint8_t)(v->gate != 0);
+    if (ul_ext.duell[ti].f2_type == F2_COMB || ul_ext.duell[ti].f2_type == F2_COMB_BIP)
         memset(duell_comb_buf[ti][vi], 0, sizeof duell_comb_buf[ti][vi]);
     duell_cycle_start(t, v);
 }

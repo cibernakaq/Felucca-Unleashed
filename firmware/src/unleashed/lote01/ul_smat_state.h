@@ -41,6 +41,8 @@ enum {
     SM_SRC_GATE, SM_SRC_NOTE, SM_SRC_CV,
     /* Lote 03: Loopable 8-Point MSEG + 4 Mod Lanes */
     SM_SRC_MSEG, SM_SRC_ML1, SM_SRC_ML2, SM_SRC_ML3, SM_SRC_ML4,
+    /* Lote 05: XYZ Touch Pad Axes */
+    SM_SRC_PADX, SM_SRC_PADY, SM_SRC_PADZ,
     SM_SRC_N
 };
 
@@ -76,6 +78,8 @@ enum {
     SM_DST_SPICE, SM_DST_MSEG_RTE,
     /* Lote 04 True Dual-Engine B */
     SM_DST_EB_MIX, SM_DST_EB_SHP, SM_DST_EB_XMOD, SM_DST_EB_COAR,
+    /* Lote 05 20-Band Vocoder */
+    SM_DST_VOC_MIX, SM_DST_VOC_FRM, SM_DST_VOC_REL,
     SM_DST_N
 };
 

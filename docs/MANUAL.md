@@ -661,3 +661,15 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 
 ### 20.3 Tuning, Super-Matrix, Persistence (`"L4DU"`) & `ED_CRV 60..61`
 - Dedicated `EDIT > DUAL MOD` page (`COARSE -24..+24`, `FINE -50..+50`, `XMOD 0..100`, `ENV B -100..+100`), Super-Matrix targets (`SM_DST_EB_MIX..SM_DST_EB_COAR`), `"L4DU"` chunk in `FUN11`, and SysEx ops `60..61`.
+
+---
+
+## 21. Lote 05: `XYZ Touch Matrix` & `20-Band Polyphonic Vocoder` (`v0.22`)
+
+### 21.1 `XYZ Touch Matrix` (`SAVE > XYZ PAD` / `XYZ MAP`)
+- **3-Axis Live Surface:** `PAD X` (`-64..+63`), `PAD Y` (`-64..+63`), unipolar `PAD Z` (`0..127`), `HOLD` (`FREE`/`HOLD` texture lock), and optional slew (`0..100`), directly addressable via MIDI CCs **`CC 85` (`X`)**, **`CC 86` (`Y`)**, **`CC 87` (`Z`)**, and **`CC 88` (`HOLD`)**.
+- **Flexible Routing:** Each track exposes both **`SM_SRC_PADX/Y/Z`** inside the 24-slot Super-Matrix AND `3` immediate direct quick assignments (`AXIS X/Y/Z` -> any `SM_DST_*` with `-100..+100%` amount on `XYZ MAP`).
+
+### 21.2 `20-Band Polyphonic Vocoder` (`FX > VOCODER`)
+- **True Dual-Input `MI Warps` 20-Band Vocoder:** Any synth track (`PROPHET`, `MARE`, `RODEO`, `DWAVE`, `ANALOG`, etc.) serves as polyphonic **Carrier** while another track (`TRK 1..4` — drums/percussion/voice) or live host audio input (**`EXT`**, via `wants: ["ain1"]` / `rfm1_audio_in`) drives the **Modulator** filter bank.
+- Controls: `MOD SRC`, `MIX` (`0..100%`), `FRMNT` (`-50..+50` formant shift), `REL` (`0..100` band decay), optional `MUTE MOD` modulator-track solo isolation, Super-Matrix targets (`SM_DST_VOC_MIX`, `SM_DST_VOC_FRM`, `SM_DST_VOC_REL`), `"L5XV"` persistence in `FUN11`, and `ED_CRV` ops `62..63`.

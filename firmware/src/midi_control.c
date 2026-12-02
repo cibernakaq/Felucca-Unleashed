@@ -575,6 +575,17 @@ static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
                 ul_mac_v[k][cc - 56u] = (int8_t)mv;
         return;
     }
+    if (cc >= 85u && cc <= 88u) {
+        uint32_t mask2 = midi_targets(ch), k;
+        for (k = 0; k < NTRK; k++) {
+            if (!((mask2 >> k) & 1u)) continue;
+            if (cc == 85u)      ul_xyz_cfg[k].x_off = (int8_t)clamp((int32_t)value - 64, -64, 63);
+            else if (cc == 86u) ul_xyz_cfg[k].y_off = (int8_t)clamp((int32_t)value - 64, -64, 63);
+            else if (cc == 87u) ul_xyz_cfg[k].z     = (uint8_t)(value & 127u);
+            else                ul_xyz_cfg[k].hold  = (uint8_t)(value >= 64u ? 1u : 0u);
+        }
+        return;
+    }
 #endif
     switch (cc) {
     case 1:

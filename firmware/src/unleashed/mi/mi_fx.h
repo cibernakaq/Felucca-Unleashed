@@ -37,6 +37,10 @@ void mi_wrp_reset(uint32_t ti);
 void mi_wrp_process(uint32_t ti, int32_t easter_egg, const int32_t *in_mono,
                     int32_t *out_mid, int32_t *out_side, uint32_t n,
                     float p_a, float p_b, float p_c, float note_midi);
+void mi_wrp_vocoder_reset(uint32_t ti);
+void mi_wrp_vocoder(uint32_t ti, const int32_t *carrier, const int32_t *modulator,
+                    int32_t *out_l, int32_t *out_r, uint32_t n,
+                    float release01, float formant01, float mod_gain, float car_gain);
 
 /* ---- Beads Hidden Wavetable Granular Synth (#39 BEADS) ---- */
 #define MI_BSV_STRIDE 8192u

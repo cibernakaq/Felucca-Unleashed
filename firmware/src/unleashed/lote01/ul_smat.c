@@ -21,7 +21,8 @@ static int sm_src_is_bipolar(uint32_t s)
            s == SM_SRC_NOTE || s == SM_SRC_DRIFT || (s >= SM_SRC_TIDE1 && s <= SM_SRC_SWARM8) ||
            s == SM_SRC_ENERGY || s == SM_SRC_BUSA || s == SM_SRC_BUSB ||
            (s >= SM_SRC_MAC1 && s <= SM_SRC_MAC5) ||
-           s == SM_SRC_MSEG || (s >= SM_SRC_ML1 && s <= SM_SRC_ML4);
+           s == SM_SRC_MSEG || (s >= SM_SRC_ML1 && s <= SM_SRC_ML4) ||
+           s == SM_SRC_PADX || s == SM_SRC_PADY;
 }
 
 static int32_t sm_shape_val(int32_t raw, uint8_t curve, uint8_t pol, int is_bip)
@@ -93,6 +94,8 @@ static int32_t sm_read_block_src(const track_t *t, uint32_t ti, uint32_t s)
             return clamp((int32_t)ul_mac_v[ti][s - SM_SRC_MAC1] * 327, -32767, 32767);
         if (s >= SM_SRC_ML1 && s <= SM_SRC_ML4)
             return ul_mlane_val_of(ti, s - SM_SRC_ML1);
+        if (s >= SM_SRC_PADX && s <= SM_SRC_PADZ)
+            return ul_xyz_cur[ti][s - SM_SRC_PADX];
         (void)lfo;
         return 0;
     }
@@ -109,6 +112,16 @@ static void ul_smat_refresh_flags(uint32_t ti)
         f |= 1u;
         if (sl->dst >= SM_DST_PITCH && sl->dst <= SM_DST_AMP) f |= 2u;
         else if (sl->dst == SM_DST_VEL) f |= 8u;
+        else f |= 4u;
+    }
+    const ul_xyz_trk_t *xc = &ul_xyz_cfg[ti];
+    for (i = 0u; i < 3u; i++) {
+        uint8_t zd = i == 0u ? xc->x_dst : (i == 1u ? xc->y_dst : xc->z_dst);
+        int8_t  za = i == 0u ? xc->x_amt : (i == 1u ? xc->y_amt : xc->z_amt);
+        if (!zd || !za) continue;
+        f |= 1u;
+        if (zd >= SM_DST_PITCH && zd <= SM_DST_AMP) f |= 2u;
+        else if (zd == SM_DST_VEL) f |= 8u;
         else f |= 4u;
     }
     ul_smat_has[ti] = f;
@@ -131,6 +144,7 @@ static uint8_t        sm_l2rate_bak[NTRK] __attribute__((section(".pool")));
 static ul_ar_trk_t    sm_ar_bak[NTRK] __attribute__((section(".pool")));
 static uint8_t        sm_mseg_rate_bak[NTRK];
 static ul_dual_trk_t  sm_dual_bak[NTRK] __attribute__((section(".pool")));
+static ul_voc_trk_t   sm_voc_bak[NTRK] __attribute__((section(".pool")));
 static uint8_t        sm_extra_bak[NTRK];
 
 static uint32_t sm_dst_to_pid(uint32_t d)
@@ -158,13 +172,109 @@ static uint32_t sm_dst_to_pid(uint32_t d)
     }
 }
 
+static void sm_apply_block_dest(track_t *t, uint32_t ti, uint8_t dst, uint8_t pol, int32_t sx, int32_t o, int32_t a)
+{
+    uint32_t j, pid;
+    if (dst == SM_DST_LFO1_DEP) {
+        ul_smat_ldep1[ti] = mulq15(ul_smat_ldep1[ti], sm_gain_q15(pol, sx, a));
+        return;
+    }
+    if (dst == SM_DST_LFO2_DEP) {
+        ul_smat_ldep2[ti] = mulq15(ul_smat_ldep2[ti], sm_gain_q15(pol, sx, a));
+        return;
+    }
+    if (dst == SM_DST_CUT2) {
+        ul_f2_mod_cut[ti] = (int16_t)clamp((int32_t)ul_f2_mod_cut[ti] + (o >> 1), -127 << 8, 127 << 8);
+        return;
+    }
+    if (dst == SM_DST_RES2) {
+        ul_f2_mod_res[ti] = (int16_t)clamp((int32_t)ul_f2_mod_res[ti] + ((o * 127) >> 15), -127, 127);
+        return;
+    }
+    if (dst == SM_DST_MRPH) {
+        ul_mac_block_mrph[ti] = (int8_t)clamp((int32_t)ul_mac_block_mrph[ti] + ((o * 100) >> 15), -100, 100);
+        return;
+    }
+    if (dst == SM_DST_BLEND2 || (dst >= SM_DST_SUB_LVL && dst <= SM_DST_CYC_FALL)) {
+        if (!(sm_extra_bak[ti] & 1u)) { sm_duell_bak[ti] = ul_ext.duell[ti]; sm_extra_bak[ti] |= 1u; }
+        if (dst == SM_DST_BLEND2)   ul_ext.duell[ti].f2_blend     = (int8_t)clamp((int32_t)ul_ext.duell[ti].f2_blend + ((o * 127) >> 15), -64, 63);
+        if (dst == SM_DST_SUB_LVL)  ul_ext.duell[ti].sub_lvl      = (uint8_t)clamp((int32_t)ul_ext.duell[ti].sub_lvl + ((o * 127) >> 15), 0, 127);
+        if (dst == SM_DST_SUB_HARM) ul_ext.duell[ti].sub_harm     = (uint8_t)clamp((int32_t)ul_ext.duell[ti].sub_harm + ((o * 127) >> 15), 0, 127);
+        if (dst == SM_DST_DRIFT)    ul_ext.duell[ti].drift        = (uint8_t)clamp((int32_t)ul_ext.duell[ti].drift + ((o * 100) >> 15), 0, 100);
+        if (dst == SM_DST_CYC_RISE) ul_ext.duell[ti].cyc_rise_off = (int8_t)clamp((int32_t)ul_ext.duell[ti].cyc_rise_off + ((o * 64) >> 15), -64, 63);
+        if (dst == SM_DST_CYC_FALL) ul_ext.duell[ti].cyc_fall_off = (int8_t)clamp((int32_t)ul_ext.duell[ti].cyc_fall_off + ((o * 64) >> 15), -64, 63);
+        return;
+    }
+    if (dst >= SM_DST_INS2_A && dst <= SM_DST_INS2_MIX) {
+        if (!(sm_extra_bak[ti] & 2u)) { sm_ins2_bak[ti] = ul_ext.ins2[ti]; sm_extra_bak[ti] |= 2u; }
+        if (dst == SM_DST_INS2_A)   ul_ext.ins2[ti].a   = (uint8_t)clamp((int32_t)ul_ext.ins2[ti].a + ((o * 127) >> 15), 0, 127);
+        if (dst == SM_DST_INS2_B)   ul_ext.ins2[ti].b   = (uint8_t)clamp((int32_t)ul_ext.ins2[ti].b + ((o * 127) >> 15), 0, 127);
+        if (dst == SM_DST_INS2_C)   ul_ext.ins2[ti].c   = (uint8_t)clamp((int32_t)ul_ext.ins2[ti].c + ((o * 127) >> 15), 0, 127);
+        if (dst == SM_DST_INS2_MIX) ul_ext.ins2[ti].mix = (uint8_t)clamp((int32_t)ul_ext.ins2[ti].mix + ((o * 127) >> 15), 0, 127);
+        return;
+    }
+    if (dst == SM_DST_LFO2_RTE) {
+        if (!(sm_extra_bak[ti] & 4u)) { sm_l2rate_bak[ti] = lfo2_cfg[ti].p[L2_RATE]; sm_extra_bak[ti] |= 4u; }
+        lfo2_cfg[ti].p[L2_RATE] = (uint8_t)clamp((int32_t)lfo2_cfg[ti].p[L2_RATE] + ((o * 127) >> 15), 0, 127);
+        return;
+    }
+    if (dst >= SM_DST_FM_AMT && dst <= SM_DST_TIDE_SMT) {
+        if (!(sm_extra_bak[ti] & 8u)) { sm_ar_bak[ti] = ul_ar_cfg[ti]; sm_extra_bak[ti] |= 8u; }
+        if (dst == SM_DST_FM_AMT)   ul_ar_cfg[ti].fm_amt    = (int8_t)clamp((int32_t)ul_ar_cfg[ti].fm_amt + ((o * 100) >> 15), -100, 100);
+        if (dst == SM_DST_FOLD)     ul_ar_cfg[ti].fold_amt  = (uint8_t)clamp((int32_t)ul_ar_cfg[ti].fold_amt + ((o * 100) >> 15), 0, 100);
+        if (dst == SM_DST_RING)     ul_ar_cfg[ti].ring_amt  = (uint8_t)clamp((int32_t)ul_ar_cfg[ti].ring_amt + ((o * 100) >> 15), 0, 100);
+        if (dst == SM_DST_TIDE_SHP) ul_ar_cfg[ti].t2_shape  = (uint8_t)clamp((int32_t)ul_ar_cfg[ti].t2_shape + ((o * 100) >> 15), 0, 100);
+        if (dst == SM_DST_TIDE_SMT) ul_ar_cfg[ti].t2_smooth = (uint8_t)clamp((int32_t)ul_ar_cfg[ti].t2_smooth + ((o * 100) >> 15), 0, 100);
+        return;
+    }
+    if (dst == SM_DST_SPICE) {
+        ul_spice_mod_off[ti] = (int8_t)clamp((int32_t)ul_spice_mod_off[ti] + ((o * 100) >> 15), -100, 100);
+        return;
+    }
+    if (dst == SM_DST_MSEG_RTE) {
+        if (!(sm_extra_bak[ti] & 16u)) { sm_mseg_rate_bak[ti] = ul_mseg_cfg[ti].rate; sm_extra_bak[ti] |= 16u; }
+        ul_mseg_cfg[ti].rate = (uint8_t)clamp((int32_t)ul_mseg_cfg[ti].rate + ((o * 127) >> 15), 1, 127);
+        return;
+    }
+    if (dst >= SM_DST_EB_MIX && dst <= SM_DST_EB_COAR) {
+        if (!(sm_extra_bak[ti] & 32u)) { sm_dual_bak[ti] = ul_dual_cfg[ti]; sm_extra_bak[ti] |= 32u; }
+        if (dst == SM_DST_EB_MIX)  ul_dual_cfg[ti].mix    = (uint8_t)clamp((int32_t)ul_dual_cfg[ti].mix + ((o * 100) >> 15), 0, 100);
+        if (dst == SM_DST_EB_SHP)  ul_dual_cfg[ti].shape  = (uint8_t)clamp((int32_t)ul_dual_cfg[ti].shape + ((o * 100) >> 15), 0, 100);
+        if (dst == SM_DST_EB_XMOD) ul_dual_cfg[ti].xmod   = (uint8_t)clamp((int32_t)ul_dual_cfg[ti].xmod + ((o * 100) >> 15), 0, 100);
+        if (dst == SM_DST_EB_COAR) ul_dual_cfg[ti].coarse = (int8_t)clamp((int32_t)ul_dual_cfg[ti].coarse + ((o * 24) >> 15), -24, 24);
+        return;
+    }
+    if (dst >= SM_DST_VOC_MIX && dst <= SM_DST_VOC_REL) {
+        if (!(sm_extra_bak[ti] & 64u)) { sm_voc_bak[ti] = ul_voc_cfg[ti]; sm_extra_bak[ti] |= 64u; }
+        if (dst == SM_DST_VOC_MIX) ul_voc_cfg[ti].mix     = (uint8_t)clamp((int32_t)ul_voc_cfg[ti].mix + ((o * 100) >> 15), 0, 100);
+        if (dst == SM_DST_VOC_FRM) ul_voc_cfg[ti].formant = (int8_t)clamp((int32_t)ul_voc_cfg[ti].formant + ((o * 50) >> 15), -50, 50);
+        if (dst == SM_DST_VOC_REL) ul_voc_cfg[ti].release = (uint8_t)clamp((int32_t)ul_voc_cfg[ti].release + ((o * 100) >> 15), 0, 100);
+        return;
+    }
+
+    pid = sm_dst_to_pid(dst);
+    if (pid < P_COUNT) {
+        const param_desc_t *pd = pid >= P_E0 ? &ENGINES[t->engine]->edit[pid - P_E0] : &TP[pid];
+        if (pd->max <= pd->min) return;
+        for (j = 0; j < sm_bak_n[ti] && sm_bak_id[ti][j] != pid; j++) ;
+        if (j == sm_bak_n[ti] && j < 24u) {
+            sm_bak_id[ti][j] = (uint8_t)pid;
+            sm_bak_p[ti][j] = t->p[pid];
+            sm_bak_n[ti]++;
+        }
+        int32_t rng = pd->max - pd->min;
+        t->p[pid] = (int16_t)clamp((int32_t)t->p[pid] + ((o * rng) >> 15), pd->min, pd->max);
+    }
+}
+
 static void ul_smat_block_begin(track_t *t, uint32_t ti)
 {
-    uint32_t i, j;
+    uint32_t i;
     static int32_t raw_blk[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool")));
     static int32_t vca_q12[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool")));
     ti %= NTRK;
     ul_mlane_block_tick(ti);
+    ul_xyz_block_tick(ti);
     ul_spice_mod_off[ti] = 0;
     sm_bak_n[ti] = 0u;
     sm_extra_bak[ti] = 0u;
@@ -203,99 +313,26 @@ static void ul_smat_block_begin(track_t *t, uint32_t ti)
         ul_smat_out[ti][i] = (int16_t)clamp((raw_blk[ti][i] * ul_smat_eff_amt[ti][i]) / 100, -32767, 32767);
     }
 
-    /* Apply block destinations */
+    /* Apply block destinations (24 Super-Matrix slots + 3 XYZ direct routes) */
     for (i = 0; i < UL_SMAT_SLOTS; i++) {
         const ul_smod_slot_t *sl = &ul_smat[ti][i];
         int32_t a = ul_smat_eff_amt[ti][i], sx = raw_blk[ti][i], o = ul_smat_out[ti][i];
-        uint32_t pid;
         if (!sl->src || !sl->dst || (!a && !sl->scale_vca)) continue;
         if (sl->dst >= SM_DST_PITCH && sl->dst <= SM_DST_AMP) continue;
         if (sl->dst >= SM_DST_M1_AMT && sl->dst <= SM_DST_M24_AMT) continue;
         if (sl->dst == SM_DST_VEL) continue;
-
-        if (sl->dst == SM_DST_LFO1_DEP) {
-            ul_smat_ldep1[ti] = mulq15(ul_smat_ldep1[ti], sm_gain_q15(sl->pol, sx, a));
-            continue;
-        }
-        if (sl->dst == SM_DST_LFO2_DEP) {
-            ul_smat_ldep2[ti] = mulq15(ul_smat_ldep2[ti], sm_gain_q15(sl->pol, sx, a));
-            continue;
-        }
-        if (sl->dst == SM_DST_CUT2) {
-            ul_f2_mod_cut[ti] = (int16_t)clamp((int32_t)ul_f2_mod_cut[ti] + (o >> 1), -127 << 8, 127 << 8);
-            continue;
-        }
-        if (sl->dst == SM_DST_RES2) {
-            ul_f2_mod_res[ti] = (int16_t)clamp((int32_t)ul_f2_mod_res[ti] + ((o * 127) >> 15), -127, 127);
-            continue;
-        }
-        if (sl->dst == SM_DST_MRPH) {
-            ul_mac_block_mrph[ti] = (int8_t)clamp((int32_t)ul_mac_block_mrph[ti] + ((o * 100) >> 15), -100, 100);
-            continue;
-        }
-        if (sl->dst == SM_DST_BLEND2 || (sl->dst >= SM_DST_SUB_LVL && sl->dst <= SM_DST_CYC_FALL)) {
-            if (!(sm_extra_bak[ti] & 1u)) { sm_duell_bak[ti] = ul_ext.duell[ti]; sm_extra_bak[ti] |= 1u; }
-            if (sl->dst == SM_DST_BLEND2)   ul_ext.duell[ti].f2_blend     = (int8_t)clamp((int32_t)ul_ext.duell[ti].f2_blend + ((o * 127) >> 15), -64, 63);
-            if (sl->dst == SM_DST_SUB_LVL)  ul_ext.duell[ti].sub_lvl      = (uint8_t)clamp((int32_t)ul_ext.duell[ti].sub_lvl + ((o * 127) >> 15), 0, 127);
-            if (sl->dst == SM_DST_SUB_HARM) ul_ext.duell[ti].sub_harm     = (uint8_t)clamp((int32_t)ul_ext.duell[ti].sub_harm + ((o * 127) >> 15), 0, 127);
-            if (sl->dst == SM_DST_DRIFT)    ul_ext.duell[ti].drift        = (uint8_t)clamp((int32_t)ul_ext.duell[ti].drift + ((o * 100) >> 15), 0, 100);
-            if (sl->dst == SM_DST_CYC_RISE) ul_ext.duell[ti].cyc_rise_off = (int8_t)clamp((int32_t)ul_ext.duell[ti].cyc_rise_off + ((o * 64) >> 15), -64, 63);
-            if (sl->dst == SM_DST_CYC_FALL) ul_ext.duell[ti].cyc_fall_off = (int8_t)clamp((int32_t)ul_ext.duell[ti].cyc_fall_off + ((o * 64) >> 15), -64, 63);
-            continue;
-        }
-        if (sl->dst >= SM_DST_INS2_A && sl->dst <= SM_DST_INS2_MIX) {
-            if (!(sm_extra_bak[ti] & 2u)) { sm_ins2_bak[ti] = ul_ext.ins2[ti]; sm_extra_bak[ti] |= 2u; }
-            if (sl->dst == SM_DST_INS2_A)   ul_ext.ins2[ti].a   = (uint8_t)clamp((int32_t)ul_ext.ins2[ti].a + ((o * 127) >> 15), 0, 127);
-            if (sl->dst == SM_DST_INS2_B)   ul_ext.ins2[ti].b   = (uint8_t)clamp((int32_t)ul_ext.ins2[ti].b + ((o * 127) >> 15), 0, 127);
-            if (sl->dst == SM_DST_INS2_C)   ul_ext.ins2[ti].c   = (uint8_t)clamp((int32_t)ul_ext.ins2[ti].c + ((o * 127) >> 15), 0, 127);
-            if (sl->dst == SM_DST_INS2_MIX) ul_ext.ins2[ti].mix = (uint8_t)clamp((int32_t)ul_ext.ins2[ti].mix + ((o * 127) >> 15), 0, 127);
-            continue;
-        }
-        if (sl->dst == SM_DST_LFO2_RTE) {
-            if (!(sm_extra_bak[ti] & 4u)) { sm_l2rate_bak[ti] = lfo2_cfg[ti].p[L2_RATE]; sm_extra_bak[ti] |= 4u; }
-            lfo2_cfg[ti].p[L2_RATE] = (uint8_t)clamp((int32_t)lfo2_cfg[ti].p[L2_RATE] + ((o * 127) >> 15), 0, 127);
-            continue;
-        }
-        if (sl->dst >= SM_DST_FM_AMT && sl->dst <= SM_DST_TIDE_SMT) {
-            if (!(sm_extra_bak[ti] & 8u)) { sm_ar_bak[ti] = ul_ar_cfg[ti]; sm_extra_bak[ti] |= 8u; }
-            if (sl->dst == SM_DST_FM_AMT)   ul_ar_cfg[ti].fm_amt    = (int8_t)clamp((int32_t)ul_ar_cfg[ti].fm_amt + ((o * 100) >> 15), -100, 100);
-            if (sl->dst == SM_DST_FOLD)     ul_ar_cfg[ti].fold_amt  = (uint8_t)clamp((int32_t)ul_ar_cfg[ti].fold_amt + ((o * 100) >> 15), 0, 100);
-            if (sl->dst == SM_DST_RING)     ul_ar_cfg[ti].ring_amt  = (uint8_t)clamp((int32_t)ul_ar_cfg[ti].ring_amt + ((o * 100) >> 15), 0, 100);
-            if (sl->dst == SM_DST_TIDE_SHP) ul_ar_cfg[ti].t2_shape  = (uint8_t)clamp((int32_t)ul_ar_cfg[ti].t2_shape + ((o * 100) >> 15), 0, 100);
-            if (sl->dst == SM_DST_TIDE_SMT) ul_ar_cfg[ti].t2_smooth = (uint8_t)clamp((int32_t)ul_ar_cfg[ti].t2_smooth + ((o * 100) >> 15), 0, 100);
-            continue;
-        }
-        if (sl->dst == SM_DST_SPICE) {
-            ul_spice_mod_off[ti] = (int8_t)clamp((int32_t)ul_spice_mod_off[ti] + ((o * 100) >> 15), -100, 100);
-            continue;
-        }
-        if (sl->dst == SM_DST_MSEG_RTE) {
-            if (!(sm_extra_bak[ti] & 16u)) { sm_mseg_rate_bak[ti] = ul_mseg_cfg[ti].rate; sm_extra_bak[ti] |= 16u; }
-            ul_mseg_cfg[ti].rate = (uint8_t)clamp((int32_t)ul_mseg_cfg[ti].rate + ((o * 127) >> 15), 1, 127);
-            continue;
-        }
-        if (sl->dst >= SM_DST_EB_MIX && sl->dst <= SM_DST_EB_COAR) {
-            if (!(sm_extra_bak[ti] & 32u)) { sm_dual_bak[ti] = ul_dual_cfg[ti]; sm_extra_bak[ti] |= 32u; }
-            if (sl->dst == SM_DST_EB_MIX)  ul_dual_cfg[ti].mix    = (uint8_t)clamp((int32_t)ul_dual_cfg[ti].mix + ((o * 100) >> 15), 0, 100);
-            if (sl->dst == SM_DST_EB_SHP)  ul_dual_cfg[ti].shape  = (uint8_t)clamp((int32_t)ul_dual_cfg[ti].shape + ((o * 100) >> 15), 0, 100);
-            if (sl->dst == SM_DST_EB_XMOD) ul_dual_cfg[ti].xmod   = (uint8_t)clamp((int32_t)ul_dual_cfg[ti].xmod + ((o * 100) >> 15), 0, 100);
-            if (sl->dst == SM_DST_EB_COAR) ul_dual_cfg[ti].coarse = (int8_t)clamp((int32_t)ul_dual_cfg[ti].coarse + ((o * 24) >> 15), -24, 24);
-            continue;
-        }
-
-        pid = sm_dst_to_pid(sl->dst);
-        if (pid < P_COUNT) {
-            const param_desc_t *pd = pid >= P_E0 ? &ENGINES[t->engine]->edit[pid - P_E0] : &TP[pid];
-            if (pd->max <= pd->min) continue;
-            for (j = 0; j < sm_bak_n[ti] && sm_bak_id[ti][j] != pid; j++) ;
-            if (j == sm_bak_n[ti] && j < 24u) {
-                sm_bak_id[ti][j] = (uint8_t)pid;
-                sm_bak_p[ti][j] = t->p[pid];
-                sm_bak_n[ti]++;
-            }
-            int32_t rng = pd->max - pd->min;
-            t->p[pid] = (int16_t)clamp((int32_t)t->p[pid] + ((o * rng) >> 15), pd->min, pd->max);
-        }
+        sm_apply_block_dest(t, ti, sl->dst, sl->pol, sx, o, a);
+    }
+    const ul_xyz_trk_t *xc = &ul_xyz_cfg[ti];
+    for (i = 0u; i < 3u; i++) {
+        uint8_t zd = i == 0u ? xc->x_dst : (i == 1u ? xc->y_dst : xc->z_dst);
+        int8_t  za = i == 0u ? xc->x_amt : (i == 1u ? xc->y_amt : xc->z_amt);
+        int32_t xs = ul_xyz_cur[ti][i];
+        if (!zd || !za) continue;
+        if (zd >= SM_DST_PITCH && zd <= SM_DST_AMP) continue;
+        if (zd >= SM_DST_M1_AMT && zd <= SM_DST_M24_AMT) continue;
+        if (zd == SM_DST_VEL) continue;
+        sm_apply_block_dest(t, ti, zd, i < 2u ? SM_POL_BI : SM_POL_UNI, xs, (xs * za) / 100, za);
     }
 }
 
@@ -312,7 +349,17 @@ static void ul_smat_block_end(track_t *t, uint32_t ti)
     if (sm_extra_bak[ti] & 8u) ul_ar_cfg[ti] = sm_ar_bak[ti];
     if (sm_extra_bak[ti] & 16u) ul_mseg_cfg[ti].rate = sm_mseg_rate_bak[ti];
     if (sm_extra_bak[ti] & 32u) ul_dual_cfg[ti] = sm_dual_bak[ti];
+    if (sm_extra_bak[ti] & 64u) ul_voc_cfg[ti] = sm_voc_bak[ti];
     sm_extra_bak[ti] = 0u;
+}
+
+static void sm_apply_voice_dest(uint8_t dst, uint8_t pol, int32_t sx, int32_t o, int32_t a,
+                                int32_t *pit, int32_t *cut, int32_t *shp, int32_t *gain)
+{
+    if (dst == SM_DST_PITCH)    *pit += (o * 192) >> 15;
+    else if (dst == SM_DST_CUT) *cut += o >> 1;
+    else if (dst == SM_DST_SHP) *shp += o >> 1;
+    else if (dst == SM_DST_AMP) *gain = mulq15(*gain, sm_gain_q15(pol, sx, a));
 }
 
 static void ul_smat_voice(const track_t *t, const voice_t *v, int32_t *pit, int32_t *cut, int32_t *shp, int32_t *gain, int32_t envq15)
@@ -345,11 +392,15 @@ static void ul_smat_voice(const track_t *t, const voice_t *v, int32_t *pit, int3
             sx = sm_shape_val(sx, sl->curve, sl->pol, sm_src_is_bipolar(sl->src));
             o = ul_smat_out[ti][i];
         }
-
-        if (sl->dst == SM_DST_PITCH)    *pit += (o * 192) >> 15;
-        else if (sl->dst == SM_DST_CUT) *cut += o >> 1;
-        else if (sl->dst == SM_DST_SHP) *shp += o >> 1;
-        else if (sl->dst == SM_DST_AMP) *gain = mulq15(*gain, sm_gain_q15(sl->pol, sx, a));
+        sm_apply_voice_dest(sl->dst, sl->pol, sx, o, a, pit, cut, shp, gain);
+    }
+    const ul_xyz_trk_t *xc = &ul_xyz_cfg[ti];
+    for (i = 0u; i < 3u; i++) {
+        uint8_t zd = i == 0u ? xc->x_dst : (i == 1u ? xc->y_dst : xc->z_dst);
+        int8_t  za = i == 0u ? xc->x_amt : (i == 1u ? xc->y_amt : xc->z_amt);
+        if (!zd || !za || zd < SM_DST_PITCH || zd > SM_DST_AMP) continue;
+        int32_t sx = ul_xyz_cur[ti][i];
+        sm_apply_voice_dest(zd, i < 2u ? SM_POL_BI : SM_POL_UNI, sx, (sx * za) / 100, za, pit, cut, shp, gain);
     }
 }
 

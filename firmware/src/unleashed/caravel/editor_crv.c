@@ -1242,6 +1242,61 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(tv & 127u); ed_b((tv >> 7) & 127u); ed_b((tv >> 14) & 3u);
         return 1;
     }
+    if (op == 62u) { /* Lote 05 XYZ Touch Matrix: [62, act, trk, x_p64, y_p64, z, hold, x_dst, |xa|, nxa, y_dst, |ya|, nya, z_dst, |za|, nza, slew] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_xyz_trk_t *xc = &ul_xyz_cfg[ti];
+        if (act == 1u && n >= 7u) {
+            xc->x_off = (int8_t)clamp((int32_t)a[3] - 64, -64, 63);
+            xc->y_off = (int8_t)clamp((int32_t)a[4] - 64, -64, 63);
+            xc->z     = (uint8_t)(a[5] <= 127u ? a[5] : 127u);
+            xc->hold  = (uint8_t)(a[6] ? 1u : 0u);
+            ul_xyz_latched[ti] = 0u;
+            if (n >= 16u) {
+                xc->x_dst = (uint8_t)(a[7] < SM_DST_N ? a[7] : 0u);
+                xc->x_amt = (int8_t)((a[9] ? -1 : 1) * (int32_t)(a[8] <= 100u ? a[8] : 100u));
+                xc->y_dst = (uint8_t)(a[10] < SM_DST_N ? a[10] : 0u);
+                xc->y_amt = (int8_t)((a[12] ? -1 : 1) * (int32_t)(a[11] <= 100u ? a[11] : 100u));
+                xc->z_dst = (uint8_t)(a[13] < SM_DST_N ? a[13] : 0u);
+                xc->z_amt = (int8_t)((a[15] ? -1 : 1) * (int32_t)(a[14] <= 100u ? a[14] : 100u));
+                xc->slew  = n >= 17u ? (uint8_t)(a[16] <= 100u ? a[16] : 100u) : 0u;
+                ul_smat_refresh_flags(ti);
+            }
+            ui.force = 1;
+        }
+        ed_b(62u); ed_b(ti);
+        ed_b((uint32_t)(xc->x_off + 64) & 127u);
+        ed_b((uint32_t)(xc->y_off + 64) & 127u);
+        ed_b(xc->z & 127u); ed_b(xc->hold & 1u);
+        ed_b(xc->x_dst & 127u); ed_b((uint32_t)(xc->x_amt < 0 ? -xc->x_amt : xc->x_amt)); ed_b(xc->x_amt < 0 ? 1u : 0u);
+        ed_b(xc->y_dst & 127u); ed_b((uint32_t)(xc->y_amt < 0 ? -xc->y_amt : xc->y_amt)); ed_b(xc->y_amt < 0 ? 1u : 0u);
+        ed_b(xc->z_dst & 127u); ed_b((uint32_t)(xc->z_amt < 0 ? -xc->z_amt : xc->z_amt)); ed_b(xc->z_amt < 0 ? 1u : 0u);
+        ed_b(xc->slew & 127u);
+        return 1;
+    }
+    if (op == 63u) { /* Lote 05 20-Band Vocoder: [63, act, trk, src, mix, frm_p50, rel, mg_p50, flags] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_voc_trk_t *vc = &ul_voc_cfg[ti];
+        if (act == 1u && n >= 8u) {
+            vc->src      = a[3] < VOC_SRC_N ? (uint8_t)a[3] : 0u;
+            vc->mix      = (uint8_t)(a[4] <= 100u ? a[4] : 100u);
+            vc->formant  = (int8_t)clamp((int32_t)a[5] - 50, -50, 50);
+            vc->release  = (uint8_t)(a[6] <= 100u ? a[6] : 100u);
+            vc->mod_gain = (int8_t)clamp((int32_t)a[7] - 50, -50, 50);
+            vc->flags    = n >= 9u ? (uint8_t)(a[8] & 127u) : 0u;
+            ui.force = 1;
+        }
+        uint32_t tv = (uint32_t)(ul_voc_telem[ti] + 32768);
+        ed_b(63u); ed_b(ti);
+        ed_b(vc->src); ed_b(vc->mix & 127u);
+        ed_b((uint32_t)(vc->formant + 50) & 127u);
+        ed_b(vc->release & 127u);
+        ed_b((uint32_t)(vc->mod_gain + 50) & 127u);
+        ed_b(vc->flags & 127u);
+        ed_b(tv & 127u); ed_b((tv >> 7) & 127u); ed_b((tv >> 14) & 3u);
+        return 1;
+    }
 
     ed_b(op);
     ed_b(1u);

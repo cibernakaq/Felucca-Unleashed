@@ -294,6 +294,54 @@ extern "C" void mi_wrp_process(uint32_t ti, int32_t easter_egg, const int32_t *i
   }
 }
 
+/* Dedicated 20-Band Vocoder instances with true dual-input carrier & modulator */
+static warps::Modulator wrp_voc[4];
+static uint8_t wrp_voc_ready[4] = {0, 0, 0, 0};
+
+extern "C" void mi_wrp_vocoder_reset(uint32_t ti) {
+  if (ti >= 4u) return;
+  wrp_voc[ti].Init(44100.0f);
+  wrp_voc_ready[ti] = 1;
+}
+
+extern "C" void mi_wrp_vocoder(uint32_t ti, const int32_t *carrier, const int32_t *modulator,
+                               int32_t *out_l, int32_t *out_r, uint32_t n,
+                               float release01, float formant01, float mod_gain, float car_gain) {
+  if (ti >= 4u) return;
+  if (!wrp_voc_ready[ti]) {
+    mi_wrp_vocoder_reset(ti);
+  }
+  warps::Modulator &mod = wrp_voc[ti];
+  warps::Parameters *p = mod.mutable_parameters();
+  mod.set_easter_egg(false);
+  p->carrier_shape = 0; /* External Carrier = in_f.l, External Modulator = in_f.r */
+  p->modulation_algorithm = 0.76f + 0.23f * mi_clampf(release01, 0.0f, 1.0f);
+  p->modulation_parameter = mi_clampf(formant01, 0.0f, 1.0f);
+  p->channel_drive[0] = mi_clampf(car_gain, 0.0f, 1.0f);
+  p->channel_drive[1] = mi_clampf(mod_gain, 0.0f, 1.0f);
+  p->note = 60.0f;
+
+  uint32_t off = 0;
+  while (off < n) {
+    uint32_t chunk = n - off;
+    if (chunk > 32u) chunk = 32u;
+    warps::ShortFrame in_f[32];
+    warps::ShortFrame out_f[32];
+    for (uint32_t i = 0; i < chunk; ++i) {
+      in_f[i].l = static_cast<short>(mi_clamp32(carrier[off + i], -32767, 32767));
+      in_f[i].r = static_cast<short>(mi_clamp32(modulator[off + i], -32767, 32767));
+    }
+    mod.Process(in_f, out_f, chunk);
+    for (uint32_t i = 0; i < chunk; ++i) {
+      int32_t l = static_cast<int32_t>(out_f[i].l);
+      int32_t r = static_cast<int32_t>(out_f[i].r);
+      out_l[off + i] = l;
+      out_r[off + i] = (l - r) >> 2;
+    }
+    off += chunk;
+  }
+}
+
 /* ============================================================================
  * 4. Mutable Instruments BEADS Hidden Wavetable Granular Synth (#39 BEADS)
  * ============================================================================ */

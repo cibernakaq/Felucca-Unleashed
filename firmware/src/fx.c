@@ -1084,6 +1084,14 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
 #endif
     for (i = 0; i < n; i++)
         d[i] = (d[i] << 1) - b[i];                      /* left - right */
+#if FELUCCA_UNLEASHED
+    {
+        uint32_t ti_v = (uint32_t)(t - trk) % NTRK;
+        ul_voc_track_hook(ti_v, b, d, n);
+        if (ul_voc_mod_muted(ti_v))
+            lvl = 0;
+    }
+#endif
     track_dist(t, b, n);
     if (t->p[P_ITYPE] | ins2_type_of(t) | t->ins_run)
         track_insert(t, b, n);                          /* (the mono sum, as DIST) */
@@ -1143,6 +1151,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
 #if FELUCCA_UNLEASHED
 #include "unleashed/tessera/ts_cords.c"
 #include "unleashed/lote01/ul_smat.c"
+#include "unleashed/lote05/ul_perf5.c"
 #endif
 static void mix_part_(track_t *t, uint32_t n SM_DECL);
 static void mix_part(track_t *t, uint32_t n SM_DECL)
@@ -1220,6 +1229,7 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
         if (t->ins_run && !(t->p[P_ITYPE] && ins2_type_of(t)))
             ins_rest(t);                                /* TYPE OFF while silent: no fade-out left for the next note */
 #if FELUCCA_UNLEASHED
+        ul_voc_clear_buf((uint32_t)(t - trk) % NTRK, n);
         if (crv_tf[(uint32_t)(t - trk) % NTRK].mode && !crv_filt[(uint32_t)(t - trk) % NTRK])
             crv_tf_rest((uint32_t)(t - trk) % NTRK);
         sk_throw_end(t);
@@ -1234,6 +1244,9 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
     if (T_SPREAD(t))
         mix_spread(t, b, n SM_ARG(sm));
     else {
+#if FELUCCA_UNLEASHED
+        ul_voc_track_hook((uint32_t)(t - trk) % NTRK, b, 0, n);
+#endif
         track_dist(t, b, n);
 #if FELUCCA_UNLEASHED
         {
@@ -1268,7 +1281,7 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
             int8_t tr = ul_ext.duell[ti].trim_off;
             if (tr)
                 lvl = (lvl * duell_trim_q12(tr)) >> 12;
-            if (ts_rt.play_shut[ti])
+            if (ts_rt.play_shut[ti] || ul_voc_mod_muted(ti))
                 lvl = 0;
             else if (ts_rt.ent_fade_q12[ti] < 4096)
                 lvl = (lvl * ts_rt.ent_fade_q12[ti]) >> 12;
@@ -1471,6 +1484,7 @@ static void mix_block(int32_t *out, uint32_t n)
     sk_throw_tick(n);
     ts_cord_tick(n);
     ts_longform_tick(n);
+    ul_ain_consume_block(n);
 #endif
     perf = perf_begin(n);                               /* the FX hold layer at work (perform.c) */
 #if FELUCCA_CPU2

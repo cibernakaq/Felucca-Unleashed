@@ -158,6 +158,9 @@ static ul_spice_t     proj_l3_spice[NTRK] __attribute__((section(".pool")));
 static uint8_t        proj_l3_has;
 static ul_dual_trk_t  proj_l4_buf[NTRK] __attribute__((section(".pool")));
 static uint8_t        proj_l4_has;
+static ul_xyz_trk_t   proj_l5_xyz[NTRK] __attribute__((section(".pool")));
+static ul_voc_trk_t   proj_l5_voc[NTRK] __attribute__((section(".pool")));
+static uint8_t        proj_l5_has;
 #endif
 /* Historical FUN5/6 types are frozen, independent of today's P_COUNT/step_t/NSTEP. */
 typedef struct { uint8_t note[4], n, time, flags, vel, hit, acc; } step10_t;
@@ -983,6 +986,23 @@ static int proj_pack(project_store_t *out, const project_t *q)
             memcpy(b + pos, l4, sizeof(ul_dual_cfg)); pos += (uint32_t)sizeof(ul_dual_cfg);
         }
     }
+    {
+        const ul_xyz_trk_t *l5x = proj_l5_has ? proj_l5_xyz : ul_xyz_cfg;
+        const ul_voc_trk_t *l5v = proj_l5_has ? proj_l5_voc : ul_voc_cfg;
+        uint32_t nz5 = 0u;
+        for (i = 0; i < (uint32_t)sizeof(ul_xyz_cfg); i++) if (((const uint8_t *)l5x)[i]) { nz5 = 1u; break; }
+        for (i = 0; i < (uint32_t)sizeof(ul_voc_cfg); i++) if (((const uint8_t *)l5v)[i]) { nz5 = 1u; break; }
+        uint32_t need5 = 8u + (uint32_t)sizeof(ul_xyz_cfg) + (uint32_t)sizeof(ul_voc_cfg);
+        if (nz5 && pos + need5 + 8u <= cap) {
+            static const uint8_t L5_MAG[4] = {'L', '5', 'X', 'V'};
+            uint16_t szx = (uint16_t)sizeof(ul_xyz_cfg), szv = (uint16_t)sizeof(ul_voc_cfg);
+            memcpy(b + pos, L5_MAG, 4u); pos += 4u;
+            memcpy(b + pos, &szx, 2u); pos += 2u;
+            memcpy(b + pos, &szv, 2u); pos += 2u;
+            memcpy(b + pos, l5x, sizeof(ul_xyz_cfg)); pos += (uint32_t)sizeof(ul_xyz_cfg);
+            memcpy(b + pos, l5v, sizeof(ul_voc_cfg)); pos += (uint32_t)sizeof(ul_voc_cfg);
+        }
+    }
 #endif
 #endif
     pos = (pos + 3u) & ~3u;
@@ -1073,6 +1093,9 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
         memset(proj_l3_spice, 0, sizeof proj_l3_spice);
         proj_l4_has = 0u;
         memset(proj_l4_buf, 0, sizeof proj_l4_buf);
+        proj_l5_has = 0u;
+        memset(proj_l5_xyz, 0, sizeof proj_l5_xyz);
+        memset(proj_l5_voc, 0, sizeof proj_l5_voc);
 #endif
         if (rem) {
             uint32_t cp = rem < (uint32_t)sizeof q->ext ? rem : (uint32_t)sizeof q->ext;
@@ -1227,6 +1250,19 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
                         proj_l4_has = 1u;
                     }
                     (void)n16;
+                }
+                if (sp + 8u <= end && b[sp] == 'L' && b[sp + 1] == '5' && b[sp + 2] == 'X' && b[sp + 3] == 'V') {
+                    uint16_t szx = 0u, szv = 0u;
+                    sp += 4u;
+                    memcpy(&szx, b + sp, 2u); sp += 2u;
+                    memcpy(&szv, b + sp, 2u); sp += 2u;
+                    if (sp + szx + szv <= end) {
+                        uint32_t cpx = szx < (uint32_t)sizeof(proj_l5_xyz) ? szx : (uint32_t)sizeof(proj_l5_xyz);
+                        uint32_t cpv = szv < (uint32_t)sizeof(proj_l5_voc) ? szv : (uint32_t)sizeof(proj_l5_voc);
+                        memcpy(proj_l5_xyz, b + sp, cpx); sp += szx;
+                        memcpy(proj_l5_voc, b + sp, cpv); sp += szv;
+                        proj_l5_has = 1u;
+                    }
                 }
 #endif
             }
@@ -1514,6 +1550,7 @@ static void project_capture(project_t *p)
     proj_ar_has = 0u;
     proj_l3_has = 0u;
     proj_l4_has = 0u;
+    proj_l5_has = 0u;
 #endif
     memset(p, 0, sizeof *p);
     p->magic = PROJ_MAGIC;
@@ -1838,6 +1875,18 @@ static int project_restore_runtime(const project_t *input)
     }
     memset(ul_dual_v, 0, sizeof ul_dual_v);
     memset(ul_dual_telem, 0, sizeof ul_dual_telem);
+    if (proj_l5_has) {
+        memcpy(ul_xyz_cfg, proj_l5_xyz, sizeof ul_xyz_cfg);
+        memcpy(ul_voc_cfg, proj_l5_voc, sizeof ul_voc_cfg);
+        proj_l5_has = 0u;
+    } else {
+        memset(ul_xyz_cfg, 0, sizeof ul_xyz_cfg);
+        memset(ul_voc_cfg, 0, sizeof ul_voc_cfg);
+    }
+    memset(ul_xyz_cur, 0, sizeof ul_xyz_cur);
+    memset(ul_voc_trk_buf, 0, sizeof ul_voc_trk_buf);
+    memset(ul_voc_telem, 0, sizeof ul_voc_telem);
+    for (k = 0; k < NTRK; k++) ul_smat_refresh_flags(k);
 #endif
 #endif
     midi_route = MIDI_ROUTE_AGAIN;                      /* (events_block: what the channels no longer hear let go) */
@@ -1927,6 +1976,7 @@ static int project_new(void)
     proj_ar_has = 0u;
     proj_l3_has = 0u;
     proj_l4_has = 0u;
+    proj_l5_has = 0u;
 #endif
     if (project_restore_runtime(q))
         return 1;

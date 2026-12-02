@@ -19,7 +19,8 @@ static const char *const SM_SRC_NAMES[SM_SRC_N] = {
     "EOC", "ENRG", "BUSA", "BUSB",
     "MAC1", "MAC2", "MAC3", "MAC4", "MAC5",
     "GATE", "NOTE", "CV",
-    "MSEG", "ML1", "ML2", "ML3", "ML4"
+    "MSEG", "ML1", "ML2", "ML3", "ML4",
+    "PADX", "PADY", "PADZ"
 };
 
 static void sm_dst_label(uint32_t d, char *out)
@@ -57,10 +58,10 @@ static void sm_dst_label(uint32_t d, char *out)
         }
         return;
     }
-    if (d >= SM_DST_FM_AMT && d <= SM_DST_EB_COAR) {
-        static const char *const ARNM[11] = {
+    if (d >= SM_DST_FM_AMT && d <= SM_DST_VOC_REL) {
+        static const char *const ARNM[14] = {
             "FMAMT", "FOLD", "RING", "T2SHP", "T2SMT", "SPICE", "MSGRT",
-            "EBMIX", "EBSHP", "EBXMD", "EBCOA"
+            "EBMIX", "EBSHP", "EBXMD", "EBCOA", "VCMIX", "VCFRM", "VCREL"
         };
         str_cpy(out, ARNM[d - SM_DST_FM_AMT], 7);
         return;

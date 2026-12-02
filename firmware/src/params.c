@@ -675,7 +675,8 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_SMAT, GR_SMGRID, GR_OPQ,
        GR_AR_FM, GR_TIDES,
        GR_SHAPER, GR_MSEG, GR_MLANES, GR_SPICE,
-       GR_DUAL_A, GR_DUAL_B }; /* (+ Skiff v0.16, Tessera v0.17, Lote01 v0.18, Lote02 v0.19, Lote03 v0.20, Lote04 v0.21) */
+       GR_DUAL_A, GR_DUAL_B,
+       GR_XYZ, GR_XYZ_MAP, GR_VOCOD }; /* (+ Skiff v0.16..Lote05 v0.22) */
 
 typedef struct {
     const char *title;
@@ -727,6 +728,7 @@ static const page_t PAGES[] = {
     {"INSRT 2M", FAM_FX, SC_TRACK, GR_INS2M, {0xFF, 0xFF, 0xFF, 0xFF}},  /* INSERT 2 dry/wet MIX */
     {"DLY 3", FAM_FX, SC_GLOBAL, GR_DLY3, {0xFF, 0xFF, 0xFF, 0xFF}},     /* EV RAND / OCT+ */
     {"MASTER 2", FAM_FX, SC_GLOBAL, GR_MAS2, {0xFF, 0xFF, 0xFF, 0xFF}},  /* DUCK SRC / CH / NOTE */
+    {"VOCODER", FAM_FX, SC_TRACK, GR_VOCOD, {0xFF, 0xFF, 0xFF, 0xFF}},   /* Lote 05 MI 20-Band Vocoder */
 #endif
     {"SCL", FAM_SCL, SC_TRACK, GR_SCALE, {P_ROOT, P_SCALE, P_QUANT, P_TRANS}},
 #if FELUCCA_UNLEASHED
@@ -815,6 +817,8 @@ static const page_t PAGES[] = {
     {"MORPH", FAM_SAVE, SC_TRACK, GR_MORPH, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"MACROS", FAM_SAVE, SC_TRACK, GR_MAC1, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"MACROS 2", FAM_SAVE, SC_TRACK, GR_MAC2, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"XYZ PAD", FAM_SAVE, SC_TRACK, GR_XYZ, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"XYZ MAP", FAM_SAVE, SC_TRACK, GR_XYZ_MAP, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif
     {"ARP", FAM_ARP, SC_TRACK, GR_ARP, {P_AMODE, P_ARATE, P_AOCT, P_AGATE}},
     {"ARP 2", FAM_ARP, SC_TRACK, GR_NONE, {P_ASWING, P_APROB, P_AHOLD, P_AORDER}},

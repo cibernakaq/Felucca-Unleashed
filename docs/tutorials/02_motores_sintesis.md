@@ -1,6 +1,6 @@
-# Tutorial 02 — Guía Maestra de los 52 Motores de Síntesis
+# Tutorial 02 — Guía Maestra de los 53 Motores de Síntesis
 
-**Felucca Unleashed (`v0.28`)** incluye **52 motores seleccionables** (los 13 originales + `ADPCM` + 38 motores Unleashed) que comparten **32 voces dinámicas**, más un sistema **Dual-Engine (`ENG B`)** que permite combinar un segundo motor por voz encima de cualquiera de los 52 principales.
+**Felucca Unleashed (`v0.33`)** incluye **53 motores seleccionables** (los 13 originales + `ADPCM` + 39 motores Unleashed, culminando en **`#53 SURGE`**) que comparten **32 voces dinámicas**, más un sistema **Dual-Engine (`ENG B`)** que permite combinar un segundo motor por voz encima de cualquiera de los 53 principales.
 
 ---
 
@@ -18,14 +18,15 @@ Al navegar en `PRESETS` o manteniendo pulsado `EDIT`, los motores aparecen agrup
 - **`HADES` (`#42`, Caravel):** Bajo analógico estilo Dreadbox Hades con 2 sub-divisores, filtro de 3 polos (`18 dB/oct`), `BODY` en 120 Hz y overdrive interno.
 - **`JUNO`, `PROPHET`, `CS80`, `SUPER`, `STRINGS`, `ENSEMB`, `ACID`:** Polifónicos y bajos ácidos (`Open303` / `KR-106`) calibrados para acordes densos o líneas de bajo con slide.
 
-### Familia 2 — FM, Fase e Híbridos
+### Familia 2 — Híbridos Multi-Algoritmo, FM y Fase
+- **`SURGE` (`#53` — *Nuevo en v0.30–v0.33*):** Sintetizador híbrido de **16 voces** con **6 arquitecturas** inspiradas en Surge XT (`CLAS` saw/pulse morph + unísono, `MODRN` PolyBLEP hard sync + sub, `WINDW` formantes con ventana, `ALIAS` digital metálico/quantizado, `FM3` de 3 operadores y `WTBL` morph espectral de 4 frames) + filtro Simper ZDF SVF y **120 presets integrados** (incluyendo 92 presets Surge XT Factory auditados). Además, desde **`SAVE > FILES > PRST`** puedes abrir los **15 bancos `SX_*.u1p` (611 presets Surge XT)** de `data_pack/`.
 - **`FMX` (`#46`, Stallion):** Sintetizador FM/PM/Ring de **6 operadores** con **10 formas de onda** y **40 algoritmos** (supera la FM tradicional de 1 sola seno).
 - **`HYBRID` (`#47`, Stallion):** **3 osciladores × 10 modos**, filtro dual (incluyendo escalera) y matriz interna de 16 rutas + 4 macros.
 - **`FM6`:** FM de 6 operadores compatible DX7, con bancos **FuMi-1 japoneses** + **ZEN-1** + banco de usuario **DX7 VMEM de 32 slots** `.syx`.
 - **`CZ`, `TONE`, `PHASE`, `TRIO`, `WHEEL`:** Distorsión de fase Casio, FM de 3 operadores y órgano drawbar.
 
 ### Familia 3 — Wavetables, Aditivos y Retro-Digitales
-- **`DWAVE` (`#49`, DUELL):** **26 tablas armónicas band-limited** (`19 × 64` armónicos) + **`3` slots de usuario (`USR1..3`)** cargables desde `/data/wavetables/` (`.wt` o `.wav`), con `BEND`, `Hard SYNC` PolyBLEP y cuantizador por escalones `STEPS`.
+- **`DWAVE` (`#49`, DUELL):** **26 tablas armónicas band-limited** (`19 × 64` armónicos) + **`3` slots de usuario (`USR1..3`)** cargables desde `/data/wavetables/` (`.wt` formato nativo **`"vawt"` Surge XT `int16`/`float32`** o `.wav` — tienes **`177` `.wt`** listas en `data_pack/`), con `BEND`, `Hard SYNC` PolyBLEP y cuantizador por escalones `STEPS`.
 - **`ADDTV` (`#33`, Quantum):** Sintetizador **aditivo de 8 parciales** a 32 voces con estiramiento inarmónico (`STRC`) y decaimiento independiente por parcial.
 - **`WAVE`, `WSEQ`, `VECTOR`, `VPS`, `TERRAIN`, `SID`, `LOFI`:** Wavetable PPG, secuenciación de ondas, síntesis vectorial de 4 esquinas, Terrain y chip SID 6581/8580.
 
@@ -65,4 +66,4 @@ En **`EDIT > DUAL ENG`**, activa `ENG B` (`VA`, `WTBL`, `FM2`, `PLCK`, `PRSM`, `
 4. **`WRPS`:** Plegado / multiplicación en anillo diodo estilo `MI Warps`.
 5. **`VLKY`:** Fundido dinámico por **Velocidad** o **Altura de nota** (`XMOD`).
 
-> **Consejo:** Usa **`SAVE > PRST FIND`** y busca **`U L`** para probar de golpe los **34 presets Showcase (`"UL ..."`)** que ya traen combinaciones listas de `ENG B`, `Twin Filter`, `Tides2`, `MSEG` y `INSERT 1..3`.
+> **Consejo:** Usa **`SAVE > PRST FIND`** y busca **`U L`** o **`S X`** para probar de golpe los **34 presets `"UL ..."` + 10 `"SX ..."` Showcase** (más los **120 presets de `#53 SURGE`**) que ya traen combinaciones listas de `ENG B`, `Twin Filter`, `FolderADAA`, `Tides2`, `MSEG` y `INSERT 1..3`.

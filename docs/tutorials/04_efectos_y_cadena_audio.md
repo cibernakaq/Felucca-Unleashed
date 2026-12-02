@@ -10,12 +10,12 @@ FX (Envíos) ─▶ SLICER ─▶ INSERT 1 ─▶ INSRT 1M ─▶ INSERT 2 ─�
 
 ## 1. Cadena Serie de Triple Insert (`INSERT 1 → INSERT 2 → INSERT 3`)
 
-Cada pista dispone de **3 procesadores de inserción en serie**, cada uno con mezcla húmeda/seca independiente (`INSRT 1M`, `INSRT 2M` con **filtro DJ bipolar**, e `INSRT 3M`) y **41 algoritmos disponibles**:
+Cada pista dispone de **3 procesadores de inserción en serie**, cada uno con mezcla húmeda/seca independiente (`INSRT 1M`, `INSRT 2M` con **filtro DJ bipolar**, e `INSRT 3M`) y **44 algoritmos disponibles**:
 
-- **Saturación / Distorsión / Shapers:** `SOFT`, `HARD`, `FOLD`, `FUZZ`, `SFLD`, `RECT`, `HARM`, **`TDRV`** (Wavefolder overdrive Tessera), **`DSTR`** (Destroyer Bitcrush + Fold), **`VINYL`** (polvo, crackle y warp analógico).
+- **Saturación / Distorsión / Shapers:** `SOFT`, `HARD`, `FOLD`, `FUZZ`, `SFLD`, `RECT`, `HARM`, **`TDRV`** (Wavefolder overdrive Tessera), **`DSTR`** (Destroyer Bitcrush + Fold), **`VINYL`** (polvo, crackle y warp analógico), **`TAPE+` (`#42`)** (histéresis magnética asimétrica + flutter estilo Surge), y **`EXCIT` (`#44`)** (excitador armónico de aire multibanda).
 - **Dinámica / EQ / Estéreo:** `COMP`, `LOCMP` (Low-end comp), `EQ3`, **`OTT`** (Compresor multibanda 3 bandas ascendente/descendente tipo Xfer), **`MAXM`** (Maximizador Lookahead), **`TWID`** (ensanchador all-pass estéreo), `WIDE`, `APAN` (Auto-Pan).
 - **Modulación y Espectral (`Mutable Instruments` y Clásicos):**
-  - `JUNO` (Chorus BBD modos `I`, `II`, `I+II`), **`PHAS8`** (Phaser estéreo de 8 etapas), `PHAS6`, `FLANG`, `CHOR`, `FLUX`.
+  - `JUNO` (Chorus BBD modos `I`, `II`, `I+II`), **`PHAS8`** (Phaser estéreo de 8 etapas), **`ROTRY` (`#43`)** (cabina Leslie giratoria estéreo dual horn/drum), `PHAS6`, `FLANG`, `CHOR`, `FLUX`.
   - **`WARPS` (`#28`):** Cross-modulation 6× OS y Vocoder integrado.
   - **`FREQS` (`#29`):** Shifter de frecuencia Bode (desafinaciones metálicas/espaciales).
   - `FRMT` (Formantes), `COMB` / `SCRM` (Filtros resonantes y MS-20 Scream), `PITCH` / `PIT2` (Pitch shifter dual).

@@ -57,6 +57,6 @@ Además de los `19` modos existentes (incluidos `CHORD`, `TURING`, `INCL`, `TRIL
 
 ## 3. Flujo Rápido de Concierto (Checklist en Vivo)
 
-1. Carga tus sonidos (prueba los 34 presets Showcase buscando **`UL`** en `SAVE > PRST FIND` o tu propio banco en `SAVE > USER`).
+1. Carga tus sonidos (prueba los presets **`UL`** y **`SX`** en `SAVE > PRST FIND`, explora los **120 presets de `#53 SURGE`**, carga bancos Surge XT `SX_*.u1p` en **`SAVE > FILES > PRST`**, o abre tu propio banco en `SAVE > USER`).
 2. Configura capas o splits en **`HOME > PARTS`** (o silencia pistas sin gasto con **`PARTS 2`**).
 3. Prepara una base rítmica en **`SEQ > STEP`** (p. ej. pista 4 `DRUM`/`DRUM-X`/`HEX`), pon un acompañamiento vivo **`HARM` / `ACMP`** en pista 2/3, y toca tu melodía principal en pista 1 mientras lanzas cortes con **`FX` hold** o freezes en **`MI FX`** (`FREZ`).

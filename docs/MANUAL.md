@@ -40,7 +40,7 @@
 25. [Batch B: Two-Layer `Skiff + Tessera` Sequencer (`SEQ MIX`) & Modern `ARP PRO` (`v0.26`)](#25-batch-b-two-layer-skiff--tessera-sequencer-seq-mix--modern-arp-pro-v026)
 26. [Batch C: `#51 PHYS 2` Waveguide & `#52 VOX PRO` FOF Vocal Engines (`v0.27`)](#26-batch-c-51-phys-2-waveguide--52-vox-pro-fof-vocal-engines-v027)
 27. [Batch D: Empirical Loudness Calibration & `34` `"UL ..."` Showcase Presets (`v0.28`)](#27-batch-d-empirical-loudness-calibration--34-ul--showcase-presets-v028)
-28. [Batches S1–S4: Surge XT Integration Suite (`v0.29–v0.32`)](#28-batches-s1s4-surge-xt-integration-suite-v029v032)
+28. [Batches S1–S5: Surge XT Integration Suite (`v0.29–v0.33`)](#28-batches-s1s5-surge-xt-integration-suite-v029v033)
 
 ---
 
@@ -57,7 +57,7 @@
    - **`SCL` cycle:** tap `SCL` for **`SCL`** → **`CHORD`** (`CHRD`, `VOIC`, **`LATCH`** `OFF`/`NEW`/`STACK`, **`MEM`** `LEARN`/`KEEP`) → **`EXT`** (`CHORD EXT`) → **`TUNING`** (`TEMPER`/`DEPTH`/`A4`/`FINE`) → **`MICRO`** (`USER` ±50 ct) → **`STRUM`** → **`FOLLOW`** → **`MICRO 61`**.
    - **`ENV` cycle (Signal-Flow Order):** tap `ENV` through **`ENV` → `ENV DEST` → `CYCLE` → `CYCLE 2` → `ENV 2` → `TIDES 2` → `MSEG`**.
    - **`LFO` cycle (Signal-Flow Order):** tap `LFO` through **`LFO` → `LFO 2` → `LFO DEST` → `LFO 2A` → `LFO 2B` → `SHAPER` → `CORDS` → `TIDE SWM` → `MOD` → `MOD 24` → `MOD ADV`**.
-   - **`SAVE` cycle:** tap `SAVE` repeatedly to step through **`USER` → `PRESETS` → `PRST FIND` (`4-char find` + `OCT+ A-Z sort`) → `PHRASES` → `PROJECT` → `TOOLS` → `FILES` (`/data/`, incl. `WTAB` & `SAMP`) → `MORPH` → `MACROS` → `MACROS 2` → `XYZ PAD` → `XYZ MAP`**, browsing all **52 selectable engines**, **1,384 browsable presets (`1,214` engine patches + expanded banks)**, **34 `"UL ..."` Showcase patches**, and **52/52 universal `INIT`** patches (`LIST = INIT`).
+   - **`SAVE` cycle:** tap `SAVE` repeatedly to step through **`USER` → `PRESETS` → `PRST FIND` (`4-char find` + `OCT+ A-Z sort`) → `PHRASES` → `PROJECT` → `TOOLS` → `FILES` (`/data/`, incl. `WTAB`, `SAMP` & `PRST`) → `MORPH` → `MACROS` → `MACROS 2` → `XYZ PAD` → `XYZ MAP`**, browsing all **53 selectable engines**, **1,509 built-in browsable presets (`1,339` core engine patches incl. `120` in `#53 SURGE`)** + **611 Surge XT Factory patches (`SX_*.u1p`)**, **34 `"UL ..."` + 10 `"SX ..."` Showcase patches**, and **53/53 universal `INIT`** patches (`LIST = INIT`).
    - **`EDIT` cycle (Signal-Flow Order):** tap `EDIT` to access **`EDIT 1`**, **`EDIT 2`**, engine-specific pages (e.g., **`FILTER` live Bode curve**, `LANES`, `SLICES`, `OPERATOR`, `P5` pages, `P600` pages), **`DUAL ENG` → `DUAL MOD` → `SUB OSC` → `AUDIO FM` → `TWIN FLT` → `TWIN 2/2` → `VOICE` → `VOICE 2` → `VOICE 3` → `VOICE 4` → `FUMI ART` → `FUMI BND`**.
 
 > **Performance Tip:** Because Felucca Unleashed runs inside `wasm3` with up to 32 simultaneous voices, 4-timbral layering, and stereo algorithmic reverbs, flagship Android devices (such as Snapdragon 8 Elite / 8-series tablets and phones) are strongly recommended.
@@ -171,7 +171,7 @@ All channel performance messages automatically broadcast to every track owned by
 
 ## 5. Unleashed Synthesis Engines (+ ADPCM)
 
-Browse engines via **`SAVE` → `PRESETS`** (or turn Knob 1 / `PRESETS` on the browser page). In addition to all **13 stock Felucca 1.8.4 engines**, Felucca Unleashed enables **`ADPCM`** by default and adds **36 new synthesis engines** (50 selectable total, including `#44–#47` from Stallion 1.1 in [Section 10](#10-stallion-integration-preset-browser-overhaul--universal-init-v09v011), `#48 P600` in [Section 12.2](#122-48-p600-prophet-600-engine--sequentialgligli-syx-importexport), `#49 DWAVE` in [Section 13.1](#131-engine-49-dwave--band-limited-additive-wavetable-synth-32v-16-presets-tag-dwav), and `#50 GRNSM` in [Section 22.1](#221-engine-50-grnsm-grainsampler-edit--edit-12)):
+Browse engines via **`SAVE` → `PRESETS`** (or turn Knob 1 / `PRESETS` on the browser page). In addition to all **13 stock Felucca 1.8.4 engines**, Felucca Unleashed enables **`ADPCM`** by default and adds **39 new synthesis engines** (**53 selectable total**, including `#44–#47` from Stallion 1.1 in [Section 10](#10-stallion-integration-preset-browser-overhaul--universal-init-v09v011), `#48 P600` in [Section 12.2](#122-48-p600-prophet-600-engine--sequentialgligli-syx-importexport), `#49 DWAVE` in [Section 13.1](#131-engine-49-dwave--band-limited-additive-wavetable-synth-32v-16-presets-tag-dwav), `#50 GRNSM` in [Section 22.1](#221-engine-50-grnsm-grainsampler-edit--edit-12), `#51 PHYS 2` & `#52 VOX PRO` in [Section 26](#26-batch-c-51-phys-2-waveguide--52-vox-pro-fof-vocal-engines-v027), and `#53 SURGE` in [Section 28](#28-batches-s1s5-surge-xt-integration-suite-v029v033)):
 
 | Engine | Poly | `EDIT 1` (Knobs 1–4) | `EDIT 2` (Knobs 1–4) | Character / Architecture |
 | --- | --- | --- | --- | --- |
@@ -211,7 +211,10 @@ Browse engines via **`SAVE` → `PRESETS`** (or turn Knob 1 / `PRESETS` on the b
 | **`HYBRID`** | 16 | See Section 10 | See Section 10 | **Stallion 3-Osc + Dual-Filter Synth** w/ 16-slot matrix & 4 macros `M1..M4` (32 presets). |
 | **`P600`** | 8 | `A WAV`, `A FRQ`, `B WAV`, `B FRQ` | `CUT`, `RES`, `MIX`, `FENV` | **Guru-600 Sequential Prophet-600** dual-VCO CEM3340 + Curtis CEM3372 4-pole LP + Poly-Mod + Unison + **255 factory slots**, 8 dedicated pages, and Sequential/GliGli `.syx` import/export (see [Section 12.2](#122-48-p600-prophet-600-engine--sequentialgligli-syx-importexport)). |
 | **`DWAVE`** | 32 | `TBL`, `POS`, `BEND`, `SYNC` | `STEPS`, `DTN`, `CUT`, `RES` | **DUELL Harmonic Wavetable Synth**: 26 mathematical multi-frame tables (19 × 64 harmonics across 5 band-limited levels) + 3 user `.wt`/`.wav` slots (`/data/wavetables/`), phase warp, PolyBLEP hard sync, staircase scan & 2-pole SVF (16 presets, see [Section 13.1](#131-engine-49-dwave--band-limited-additive-wavetable-synth-32v-16-presets-tag-dwav)). |
-| **`GRNSM`** | 32 | `MODE`, `SRC`, `START`, `SIZE` | `DENS`, `CUT`, `RES`, `FBK` | **Lote 06 GrainSampler**: 8-mode polyphonic Sample / `SCAN` / `CLOUD` / `HIT` / `FREEZE` / `SPLAT` / `STRTCH` (WSOLA) / `LIVEIN` (host `ain1` granular sampler) across 7 ROM banks + `LIVEIN`, per-voice ZDF resonant SVF & 16 presets (see [Section 22.1](#221-engine-50-grnsm-grainsampler-edit--edit-12)). |
+| **`GRNSM`** | 32 | `MODE`, `SRC`, `START`, `SIZE` | `DENS`, `CUT`, `RES`, `FBK` | **Lote 06 GrainSampler**: 8-mode polyphonic Sample / `SCAN` / `CLOUD` / `HIT` / `FREEZE` / `SPLAT` / `STRTCH` (WSOLA) / `LIVEIN` (host `ain1` granular sampler) across 7 ROM banks + `USR1..4` (`/data/samples/*.wav`), per-voice ZDF resonant SVF & 18 presets (see [Section 22.1](#221-engine-50-grnsm-grainsampler-edit--edit-12)). |
+| **`PHYS 2`** | 8 | `MODL`, `EXCT`, `DAMP`, `POS` | `SYMP`, `BODY`, `BRIG`, `VEL` | **Batch C Waveguide (`#51`)**: continuous stick-slip `STRBOW`, non-linear `AIRJET`, dispersive stiff `PLUCK+`, coupled modal `BARBEL` + acoustic `BODY` & `SYMP` resonators (26 presets, see [Section 26](#26-batch-c-51-phys-2-waveguide--52-vox-pro-fof-vocal-engines-v027)). |
+| **`VOX PRO`** | 12 | `TRCT`, `VOWL`, `GLDE`, `CONS` | `NASL`, `GRWL`, `CHOR`, `BRTH` | **Batch C Vocal FOF (`#52`)**: pitch-synchronous FOF wavelets + 5-formant vocal tract bank (`SOPRAN..CYBRG`), automatic diphthong `GLIDE`, nasal/consonant/throat synthesis & stereo choir (26 presets, see [Section 26](#26-batch-c-51-phys-2-waveguide--52-vox-pro-fof-vocal-engines-v027)). |
+| **`SURGE`** | 16 | `MODE`, `SHAPE`, `SUB`, `UNIS` | `CUT`, `RES`, `DRIVE`, `FLT` | **Surge XT Hybrid Engine (`#53`)**: 6 synthesis modes (`CLAS`, `MODRN`, `WINDW`, `ALIAS`, `FM3`, `WTBL`) + Simper ZDF SVF filter + **120 built-in presets** incl. 92 audio-audited Surge XT Factory patches (see [Section 28](#28-batches-s1s5-surge-xt-integration-suite-v029v033)). |
 
 ### 5.1 Deep Dive: `P5 REV4` Engine, Deep-Edit Pages & Raw SysEx
 
@@ -436,11 +439,14 @@ Version **`v0.13`** turns Felucca Unleashed into a true **Fantasy Custom Firmwar
 - **1,024 Motion Automation Events (`MOTION_MAX = 1024`):** Record dense parameter sweeps over full 512-step phrases without running out of automation slots.
 - **127-Row × 99-Repeat Song Chains (`CHAIN_ROWS = 127`, `CHAIN_REP_MAX = 99`):** Build full multi-minute arrangements directly inside `GLO > SONG`.
 - **8 Flash Project Slots (`PROJ_SLOTS = 8`, `FUN11`):** Save up to **8 complete projects** internally (`SAVE > PROJECT`), with transparent automatic migration of legacy Felucca 1.8.4 and `v0.7–v0.12` projects.
-- **Persistent `/data/` Browser (`SAVE > FILES`):** Load and save files directly inside Remote FM-1's `fs1` sandboxed storage:
-  - **Projects:** `/data/projects/*.f11`
-  - **Patterns:** `/data/patterns/*.fpt`
-  - **Songs:** `/data/songs/*.fsg`
-  - **Prophet-600 SysEx Patches & Banks:** `/data/p600/*.syx`
+- **Persistent `/data/` Browser (`SAVE > FILES`):** Load and save files across all 7 folders directly inside Remote FM-1's `fs1` sandboxed storage:
+  - **Projects (`PROJ`):** `/data/projects/*.f11`
+  - **Patterns (`PAT`):** `/data/patterns/*.fpt`
+  - **Songs (`SONG`):** `/data/songs/*.fsg`
+  - **Prophet-600 SysEx (`P600`):** `/data/p600/*.syx`
+  - **Wavetables (`WTAB`):** `/data/wavetables/*.wt` (`"vawt"` Surge XT int16/f32) & `.wav`
+  - **Samples (`SAMP`):** `/data/samples/*.wav` (`8/16/24/32` PCM / `f32`)
+  - **Track Presets & Surge Banks (`PRST`):** `/data/presets/*.u1p` (`ULP1` 80-byte single presets & `ULB1` multi-preset banks up to 200 presets/file)
 
 ### 12.2 `#48 P600` Prophet-600 Engine & Sequential / GliGli `.syx` Import/Export
 - **Architecture:** Dual CEM3340-style oscillators (`A WAV`/`A FRQ` + `B WAV`/`B FRQ` — Saw, Triangle, variable Pulse + PW), Mixer (`MIX`), 4-pole resonant Curtis CEM3372 low-pass filter (`CUT`, `RES`, `FENV`), Filter & Amp ADSR envelopes, Poly-Mod routing, LFO, Glide, Arpeggiator, and **8-voice per-track polyphony** (`8`-voice `UNISON`) sharing the 32-voice pool (`MIDI_CC_ENG = 0x56` / `86`).
@@ -644,6 +650,7 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
   - **`DIODE` (`sst-filters` `DiodeLadderFilter`):** 4-stage nonlinear Diode Ladder.
   - **`ZPLAN` (`Airwindows ZLowpass2`, MIT):** 4-stage cascaded op-amp saturating Z-Plane filter.
   - **`COMBB`:** Bipolar negative-feedback Comb waveguide.
+  - **`CWARP` / `RWARP` / `TRIPL` (Batch S1):** Nonlinear Cutoff Warp, Resonance Warp, and Tri-Pole ZDF filters (`16` total Twin Filter modes).
 
 ### 18.3 `Tides2 PolySlopeGenerator` (`ENV > TIDES 2`)
 - Ported from Mutable Instruments [`tides2`](https://github.com/pichenettes/eurorack) (`MIT`): selectable **`AD`**, **`AR`**, **`LOOP`**, or **`AUDI` (`~20 Hz .. 10 kHz`, `1V/oct` `KTRK` + PolyBLEP)** with `SHAPE` (`Log/Lin/Exp`), `SLOPE` tilt, and `SMTH` (`<50%` 2-pole LPF / `>50%` wavefold), simultaneously updating `SM_SRC_CYC`.
@@ -709,7 +716,7 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 - **Sources (`E1 SRC`):** `PIANO`, `FLUTE`, `SAX`, `BASS`, `VIBES`, `HORNS`, `STRGS`, and `LIVEIN`, paired with per-voice ZDF resonant SVF filter (`E5 CUT`, `E6 RES`), grain `START`/`SIZE`/`DENS`/`FBK`, and `16` factory presets.
 
 ### 22.2 Triple Multi-FX Rack (`FX > INSERT 3` / `INSRT 3M`) & `OTT / DSTR / PHAS8 / MAXM`
-- **3rd Serial Insert Slot per Track (`INSERT 1 -> INSERT 2 -> INSERT 3`):** Reuses all `41` insert algorithms with independent `TYPE`, `A`, `B`, `C`, `MIX`, Super-Matrix destinations (`SM_DST_INS3_A..MIX`), `"L6GX"` flash persistence, and SysEx `ED_CRV` ops `64..65`.
+- **3rd Serial Insert Slot per Track (`INSERT 1 -> INSERT 2 -> INSERT 3`):** Reuses all `44` insert algorithms (incl. `#42 TAPE+`, `#43 ROTRY`, `#44 EXCIT` added in Batch S3) with independent `TYPE`, `A`, `B`, `C`, `MIX`, Super-Matrix destinations (`SM_DST_INS3_A..MIX`), `"L6GX"` flash persistence, and SysEx `ED_CRV` ops `64..65`.
 - **New Studio FX (`38..41`):** `OTT` (3-band upward/downward comp), `DSTR` (Destroy folder+crush), `PHAS8` (8-stage analog stereo phaser), and `MAXM` (brickwall maximizer).
 
 ---
@@ -739,7 +746,7 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 - **Visual Polish:** Dedicated **`EDIT > FILTER`** page renders a real-time **LP / BP / HP Bode magnitude curve**, `ENV` renders a **shaded ADSR envelope**, and every page displays a **group family color bar** in the footer.
 
 ### 24.3 `SAVE > PRST FIND` (`GR_BFIND`): 4-Letter Search & `A-Z` Sort
-- **`SAVE > PRST FIND`:** Use **`K1..K4`** (`CH 1..CH 4`) to specify up to 4 characters (`A–Z`, `0–9`, or wildcard space) filtering across all **`1,384` browsable presets** (for example, `B E L L` or `U L`).
+- **`SAVE > PRST FIND`:** Use **`K1..K4`** (`CH 1..CH 4`) to specify up to 4 characters (`A–Z`, `0–9`, or wildcard space) filtering across all **`1,509` browsable presets** (for example, `B E L L`, `U L`, or `S X`).
 - **Alphabetical Sort (`OCT+`):** Press **`OCT+`** inside `PRESETS` or `PRST FIND` to toggle **`SORT: A-Z`** / **`DEFAULT`**.
 - **Clear Filter (`OCT-`):** Press **`OCT-`** in `PRST FIND` to clear the 4-character query; SysEx `ED_CRV` op **`68`** mirrors/controls search and sort state.
 
@@ -796,6 +803,7 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
   - Added **`FS1_KIND_PRST` (`SAVE > FILES > PRST`)**: loads & saves 80-byte **`ULP1`** `.u1p` presets (`/data/presets/*.u1p`) and browses **`ULB1`** multi-preset banks (up to `200` presets per file in RAM via `< BACK` + scrollable rows + `LOAD`), plus SysEx `ED_CRV` op `73`.
   - Batch-transpiled **611 compatible Surge XT Factory `.fxp` patches** into **`15` `SX_*.u1p` category banks** (`BASSES`, `BRASS`, `CHORDS`, `FX`, `KEYS`, `LEADS`, `MPE`, `PADS`, `PERCUSSI`, `PLUCKS`, `POLYSYNT`, `SEQUENCE`, `SPLITS`, `VOCODER`, `WINDS`) alongside **`177` `.wt` wavetables** in **`data_pack/`**.
   - Integrated **`92` audio-audited Surge XT Factory patches** (`ul_surge_pack.h`) directly into `#53 SURGE` (**`120` presets total**), bringing the firmware's built-in library to **`1,339` core engine presets (`1,509` total browsable presets)**!
+- **`ED_CRV` Surge Ops (`71..73`):** `op 71` (read/set `FolderADAA` `fold_type`, read Twin `f2_type` & live `ENVF` telemetry), `op 72` (import/inspect `"vawt"` `.wt` wavetables on `DWAVE` `USR1..3`), and `op 73` (`/data/presets/*.u1p` `ULP1` save/load, `ULB1` bank index selection/close, and WASM self-test).
 
 ---
 

@@ -1414,8 +1414,10 @@ static uint32_t graph_signature(void)
               (uint32_t)mifx.pos ^ ((uint32_t)mifx.freeze << 24)) * 40503u;
     if (pg->graph == GR_MORPH)
         h ^= ((uint32_t)ui.mph_b << 16) ^ ((uint32_t)ui.mph_pos << 8) ^ (uint32_t)(ui.mph_amt ? ui.mph_amt : 40u);
-    if (pg->graph == GR_INS2 || pg->graph == GR_INS2M) {
-        const ul_ins2_cfg_t *c2 = &ul_ext.ins2[song.sel % NTRK];
+    if (pg->graph == GR_INS2 || pg->graph == GR_INS2M ||
+        pg->graph == GR_INS3 || pg->graph == GR_INS3M) {
+        const ul_ins2_cfg_t *c2 = (pg->graph == GR_INS3 || pg->graph == GR_INS3M)
+            ? &ul_ins3[song.sel % NTRK] : &ul_ext.ins2[song.sel % NTRK];
         h ^= (((uint32_t)c2->type << 24) ^ ((uint32_t)c2->a << 16) ^
               ((uint32_t)c2->b << 8) ^ (uint32_t)c2->c ^ ((uint32_t)c2->mix * 31u)) * 40503u;
     }
@@ -1511,7 +1513,7 @@ static const char *eng_abbr(const char *name)
                                        {"ADDTV", "ADDT"}, {"DRUM-X", "DRMX"}, {"PRISM", "PRSM"},
                                        {"RINGS", "RNGS"}, {"MACRO", "MACR"}, {"BEADS", "BEDS"},
                                        {"HADES", "HADS"}, {"ENSEMB", "ENSM"},
-                                       {"RODEO", "RODO"}, {"HYBRID", "HYBR"}, {"P600", "P600"}, {"DWAVE", "DWAV"}
+                                       {"RODEO", "RODO"}, {"HYBRID", "HYBR"}, {"P600", "P600"}, {"DWAVE", "DWAV"}, {"GRNSM", "GRNS"}
 #endif
     };
     uint32_t i;
@@ -2686,8 +2688,11 @@ static void draw_graph(void)
             break;
 #if FELUCCA_UNLEASHED
         case GR_INS2:
-        case GR_INS2M: {
-            const ul_ins2_cfg_t *c2 = &ul_ext.ins2[song.sel % NTRK];
+        case GR_INS2M:
+        case GR_INS3:
+        case GR_INS3M: {
+            const ul_ins2_cfg_t *c2 = (pg->graph == GR_INS3 || pg->graph == GR_INS3M)
+                ? &ul_ins3[song.sel % NTRK] : &ul_ext.ins2[song.sel % NTRK];
             graph_insert_vals(c2->type, c2->a, c2->b, c2->c, c2->mix, c);
             break;
         }

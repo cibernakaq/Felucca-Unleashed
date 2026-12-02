@@ -145,6 +145,7 @@ static ul_ar_trk_t    sm_ar_bak[NTRK] __attribute__((section(".pool")));
 static uint8_t        sm_mseg_rate_bak[NTRK];
 static ul_dual_trk_t  sm_dual_bak[NTRK] __attribute__((section(".pool")));
 static ul_voc_trk_t   sm_voc_bak[NTRK] __attribute__((section(".pool")));
+static ul_ins2_cfg_t  sm_ins3_bak[NTRK] __attribute__((section(".pool")));
 static uint8_t        sm_extra_bak[NTRK];
 
 static uint32_t sm_dst_to_pid(uint32_t d)
@@ -170,6 +171,15 @@ static uint32_t sm_dst_to_pid(uint32_t d)
         if (d >= SM_DST_E1 && d <= SM_DST_E8) return P_E0 + (d - SM_DST_E1);
         return 0xFFu;
     }
+}
+
+static void sm_apply_ins_fields(ul_ins2_cfg_t *c, uint32_t sub, int32_t o)
+{
+    int32_t d = (o * 127) >> 15;
+    if (sub == 0u)      c->a   = (uint8_t)clamp((int32_t)c->a + d, 0, 127);
+    else if (sub == 1u) c->b   = (uint8_t)clamp((int32_t)c->b + d, 0, 127);
+    else if (sub == 2u) c->c   = (uint8_t)clamp((int32_t)c->c + d, 0, 127);
+    else                c->mix = (uint8_t)clamp((int32_t)c->mix + d, 0, 127);
 }
 
 static void sm_apply_block_dest(track_t *t, uint32_t ti, uint8_t dst, uint8_t pol, int32_t sx, int32_t o, int32_t a)
@@ -207,10 +217,12 @@ static void sm_apply_block_dest(track_t *t, uint32_t ti, uint8_t dst, uint8_t po
     }
     if (dst >= SM_DST_INS2_A && dst <= SM_DST_INS2_MIX) {
         if (!(sm_extra_bak[ti] & 2u)) { sm_ins2_bak[ti] = ul_ext.ins2[ti]; sm_extra_bak[ti] |= 2u; }
-        if (dst == SM_DST_INS2_A)   ul_ext.ins2[ti].a   = (uint8_t)clamp((int32_t)ul_ext.ins2[ti].a + ((o * 127) >> 15), 0, 127);
-        if (dst == SM_DST_INS2_B)   ul_ext.ins2[ti].b   = (uint8_t)clamp((int32_t)ul_ext.ins2[ti].b + ((o * 127) >> 15), 0, 127);
-        if (dst == SM_DST_INS2_C)   ul_ext.ins2[ti].c   = (uint8_t)clamp((int32_t)ul_ext.ins2[ti].c + ((o * 127) >> 15), 0, 127);
-        if (dst == SM_DST_INS2_MIX) ul_ext.ins2[ti].mix = (uint8_t)clamp((int32_t)ul_ext.ins2[ti].mix + ((o * 127) >> 15), 0, 127);
+        sm_apply_ins_fields(&ul_ext.ins2[ti], (uint32_t)(dst - SM_DST_INS2_A), o);
+        return;
+    }
+    if (dst >= SM_DST_INS3_A && dst <= SM_DST_INS3_MIX) {
+        if (!(sm_extra_bak[ti] & 128u)) { sm_ins3_bak[ti] = ul_ins3[ti]; sm_extra_bak[ti] |= 128u; }
+        sm_apply_ins_fields(&ul_ins3[ti], (uint32_t)(dst - SM_DST_INS3_A), o);
         return;
     }
     if (dst == SM_DST_LFO2_RTE) {
@@ -350,6 +362,7 @@ static void ul_smat_block_end(track_t *t, uint32_t ti)
     if (sm_extra_bak[ti] & 16u) ul_mseg_cfg[ti].rate = sm_mseg_rate_bak[ti];
     if (sm_extra_bak[ti] & 32u) ul_dual_cfg[ti] = sm_dual_bak[ti];
     if (sm_extra_bak[ti] & 64u) ul_voc_cfg[ti] = sm_voc_bak[ti];
+    if (sm_extra_bak[ti] & 128u) ul_ins3[ti] = sm_ins3_bak[ti];
     sm_extra_bak[ti] = 0u;
 }
 

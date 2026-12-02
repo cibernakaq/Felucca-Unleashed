@@ -80,6 +80,8 @@ enum {
     SM_DST_EB_MIX, SM_DST_EB_SHP, SM_DST_EB_XMOD, SM_DST_EB_COAR,
     /* Lote 05 20-Band Vocoder */
     SM_DST_VOC_MIX, SM_DST_VOC_FRM, SM_DST_VOC_REL,
+    /* Lote 06 Multi-FX Insert 3 */
+    SM_DST_INS3_A, SM_DST_INS3_B, SM_DST_INS3_C, SM_DST_INS3_MIX,
     SM_DST_N
 };
 

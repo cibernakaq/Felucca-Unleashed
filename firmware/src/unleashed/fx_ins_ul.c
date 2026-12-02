@@ -94,13 +94,15 @@ typedef struct {
 #define IUL_LINE_LEN 2048u
 #define IUL_PS_WIN   (1024 << 16)
 
-static ins_ul_t ins_ul[2u * NTRK];
-static juno_cho_s ins_ul_jbuf[2u * NTRK][JUNO_CHO_LEN];
-static int16_t ins_ul_comb[2u * NTRK][512];
-static int16_t ins_ul_line[2u * NTRK][IUL_LINE_LEN];
-static uint16_t ins_ul_cw[2u * NTRK];
+static ins_ul_t ins_ul[3u * NTRK];
+static juno_cho_s ins_ul_jbuf[3u * NTRK][JUNO_CHO_LEN];
+static int16_t ins_ul_comb[3u * NTRK][512];
+static int16_t ins_ul_line[3u * NTRK][IUL_LINE_LEN];
+static uint16_t ins_ul_cw[3u * NTRK];
 static int32_t ins_ul_side[NPART][CTL];
 static uint8_t ins_ul_sd[NPART];
+
+#include "lote06/ul_perf6_ins.c"
 
 static inline int32_t iul_mulq15z(int32_t a, int32_t b)
 {
@@ -168,7 +170,7 @@ static void ins_ul_reset(uint32_t slot, uint32_t ti)
     uint32_t si;
     if (ti >= NTRK)
         return;
-    si = (slot & 1u) * NTRK + ti;
+    si = (slot % 3u) * NTRK + ti;
     memset(&ins_ul[si], 0, sizeof(ins_ul_t));
     memset(ins_ul_jbuf[si], 0, sizeof(ins_ul_jbuf[si]));
     memset(ins_ul_comb[si], 0, sizeof(ins_ul_comb[si]));
@@ -178,6 +180,7 @@ static void ins_ul_reset(uint32_t slot, uint32_t ti)
     ins_ul[si].comp.g13 = 8192;
     ins_ul[si].lc_cp = ins_ul[si].lc_cg = 32768;
     mi_wrp_reset(si);
+    ul_perf6_ins_reset(slot, ti);
     if (!slot && ti < NPART)
         ins_ul_sd[ti] = 0;
 }
@@ -185,7 +188,7 @@ static void ins_ul_reset(uint32_t slot, uint32_t ti)
 static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const track_t *t, uint32_t ti, int32_t *b, uint32_t n,
                                                  int32_t tw, uint32_t ty, int32_t va, int32_t vb, int32_t vc)
 {
-    uint32_t si = (slot & 1u) * NTRK + (ti % NTRK);
+    uint32_t si = (slot % 3u) * NTRK + (ti % NTRK);
     ins_ul_t *u = &ins_ul[si];
     int32_t a = clamp(va, 0, 127), pb = clamp(vb, 0, 127), pc = clamp(vc, 0, 127);
     uint32_t i;
@@ -836,6 +839,9 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
         }
         break;
     }
+    case 38: case 39: case 40: case 41:
+        ul_perf6_ins_run(si, u, b, n, tw, ty, a, pb, pc, &s->w, ti);
+        break;
     default:
         break;
     }

@@ -58,10 +58,11 @@ static void sm_dst_label(uint32_t d, char *out)
         }
         return;
     }
-    if (d >= SM_DST_FM_AMT && d <= SM_DST_VOC_REL) {
-        static const char *const ARNM[14] = {
+    if (d >= SM_DST_FM_AMT && d <= SM_DST_INS3_MIX) {
+        static const char *const ARNM[18] = {
             "FMAMT", "FOLD", "RING", "T2SHP", "T2SMT", "SPICE", "MSGRT",
-            "EBMIX", "EBSHP", "EBXMD", "EBCOA", "VCMIX", "VCFRM", "VCREL"
+            "EBMIX", "EBSHP", "EBXMD", "EBCOA", "VCMIX", "VCFRM", "VCREL",
+            "IN3 A", "IN3 B", "IN3 C", "IN3 M"
         };
         str_cpy(out, ARNM[d - SM_DST_FM_AMT], 7);
         return;

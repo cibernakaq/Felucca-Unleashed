@@ -161,6 +161,8 @@ static uint8_t        proj_l4_has;
 static ul_xyz_trk_t   proj_l5_xyz[NTRK] __attribute__((section(".pool")));
 static ul_voc_trk_t   proj_l5_voc[NTRK] __attribute__((section(".pool")));
 static uint8_t        proj_l5_has;
+static ul_ins2_cfg_t  proj_l6_ins3[NTRK] __attribute__((section(".pool")));
+static uint8_t        proj_l6_has;
 #endif
 /* Historical FUN5/6 types are frozen, independent of today's P_COUNT/step_t/NSTEP. */
 typedef struct { uint8_t note[4], n, time, flags, vel, hit, acc; } step10_t;
@@ -1003,6 +1005,19 @@ static int proj_pack(project_store_t *out, const project_t *q)
             memcpy(b + pos, l5v, sizeof(ul_voc_cfg)); pos += (uint32_t)sizeof(ul_voc_cfg);
         }
     }
+    {
+        const ul_ins2_cfg_t *l6 = proj_l6_has ? proj_l6_ins3 : ul_ins3;
+        uint32_t nz6 = 0u;
+        for (i = 0; i < NTRK; i++) if (l6[i].type) { nz6 = 1u; break; }
+        if (nz6 && pos + 8u + (uint32_t)sizeof(ul_ins3) + 8u <= cap) {
+            static const uint8_t L6_MAG[4] = {'L', '6', 'G', 'X'};
+            uint16_t sz6 = (uint16_t)sizeof(ul_ins3), n16 = NTRK;
+            memcpy(b + pos, L6_MAG, 4u); pos += 4u;
+            memcpy(b + pos, &sz6, 2u); pos += 2u;
+            memcpy(b + pos, &n16, 2u); pos += 2u;
+            memcpy(b + pos, l6, sizeof(ul_ins3)); pos += (uint32_t)sizeof(ul_ins3);
+        }
+    }
 #endif
 #endif
     pos = (pos + 3u) & ~3u;
@@ -1096,6 +1111,8 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
         proj_l5_has = 0u;
         memset(proj_l5_xyz, 0, sizeof proj_l5_xyz);
         memset(proj_l5_voc, 0, sizeof proj_l5_voc);
+        proj_l6_has = 0u;
+        memset(proj_l6_ins3, 0, sizeof proj_l6_ins3);
 #endif
         if (rem) {
             uint32_t cp = rem < (uint32_t)sizeof q->ext ? rem : (uint32_t)sizeof q->ext;
@@ -1263,6 +1280,19 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
                         memcpy(proj_l5_voc, b + sp, cpv); sp += szv;
                         proj_l5_has = 1u;
                     }
+                }
+                if (sp + 8u <= end && b[sp] == 'L' && b[sp + 1] == '6' && b[sp + 2] == 'G' && b[sp + 3] == 'X') {
+                    uint16_t sz6 = 0u, n16 = 0u;
+                    sp += 4u;
+                    memcpy(&sz6, b + sp, 2u); sp += 2u;
+                    memcpy(&n16, b + sp, 2u); sp += 2u;
+                    if (sp + sz6 <= end) {
+                        uint32_t cp6 = sz6 < (uint32_t)sizeof(proj_l6_ins3) ? sz6 : (uint32_t)sizeof(proj_l6_ins3);
+                        memcpy(proj_l6_ins3, b + sp, cp6);
+                        sp += sz6;
+                        proj_l6_has = 1u;
+                    }
+                    (void)n16;
                 }
 #endif
             }
@@ -1551,6 +1581,7 @@ static void project_capture(project_t *p)
     proj_l3_has = 0u;
     proj_l4_has = 0u;
     proj_l5_has = 0u;
+    proj_l6_has = 0u;
 #endif
     memset(p, 0, sizeof *p);
     p->magic = PROJ_MAGIC;
@@ -1886,6 +1917,13 @@ static int project_restore_runtime(const project_t *input)
     memset(ul_xyz_cur, 0, sizeof ul_xyz_cur);
     memset(ul_voc_trk_buf, 0, sizeof ul_voc_trk_buf);
     memset(ul_voc_telem, 0, sizeof ul_voc_telem);
+    if (proj_l6_has) {
+        memcpy(ul_ins3, proj_l6_ins3, sizeof ul_ins3);
+        proj_l6_has = 0u;
+    } else {
+        memset(ul_ins3, 0, sizeof ul_ins3);
+    }
+    ul_ext_ins2_normalize();
     for (k = 0; k < NTRK; k++) ul_smat_refresh_flags(k);
 #endif
 #endif
@@ -1977,6 +2015,7 @@ static int project_new(void)
     proj_l3_has = 0u;
     proj_l4_has = 0u;
     proj_l5_has = 0u;
+    proj_l6_has = 0u;
 #endif
     if (project_restore_runtime(q))
         return 1;

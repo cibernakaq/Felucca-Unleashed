@@ -1297,6 +1297,32 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(tv & 127u); ed_b((tv >> 7) & 127u); ed_b((tv >> 14) & 3u);
         return 1;
     }
+    if (op == 64u) { /* Lote 06 INSERT 3: [64, act(0=get,1=set), trk, type, a, b, c, mix] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_ins2_cfg_t *c3 = &ul_ins3[ti];
+        if (act == 1u && n >= 8u) {
+            c3->type = (uint8_t)(a[3] < IT_N ? a[3] : 0u);
+            c3->a    = (uint8_t)(a[4] & 127u);
+            c3->b    = (uint8_t)(a[5] & 127u);
+            c3->c    = (uint8_t)(a[6] & 127u);
+            c3->mix  = (uint8_t)(a[7] & 127u);
+            ui.force = 1;
+        }
+        ed_b(64u); ed_b(ti);
+        ed_b(c3->type & 127u); ed_b(c3->a & 127u); ed_b(c3->b & 127u);
+        ed_b(c3->c & 127u); ed_b(c3->mix & 127u);
+        return 1;
+    }
+    if (op == 65u) { /* Lote 06 #50 GRNSM Telemetry: [65, trk] */
+        uint32_t ti = (n >= 2u ? a[1] : song.sel) % NTRK;
+        uint32_t pk = (uint32_t)ul_grn_peak[ti];
+        ed_b(65u); ed_b(ti);
+        ed_b(ul_grn_active_v[ti] & 127u);
+        ed_b(ul_grn_cur_bank[ti] & 127u);
+        ed_b(pk & 127u); ed_b((pk >> 7) & 127u); ed_b((pk >> 14) & 3u);
+        return 1;
+    }
 
     ed_b(op);
     ed_b(1u);

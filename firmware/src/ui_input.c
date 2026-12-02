@@ -1213,8 +1213,10 @@ static void edit_param(uint32_t slot, int32_t steps)
         mifxu_knob(slot, steps);
         return;
     }
-    if (pg->graph == GR_INS2 || pg->graph == GR_INS2M) {   /* FX > INSERT 2 / 2M */
-        ins2u_knob(pg->graph == GR_INS2M, slot, steps);
+    if (pg->graph == GR_INS2 || pg->graph == GR_INS2M ||
+        pg->graph == GR_INS3 || pg->graph == GR_INS3M) {   /* FX > INSERT 2/3 & 2M/3M */
+        insxu_knob(pg->graph == GR_INS3 || pg->graph == GR_INS3M,
+                   pg->graph == GR_INS2M || pg->graph == GR_INS3M, slot, steps);
         return;
     }
     if (pg->graph == GR_AFTER) {                         /* FX > AFTER: AFTERBURNER (ui_crv.c) */
@@ -2223,6 +2225,7 @@ static void ui_input(void)
             || pg->graph == GR_PARTS || pg->graph == GR_PARTS2
             || (pg->graph == GR_INS && pg->id[0] == P_IMIX && k == 3u)
             || pg->graph == GR_INS2 || (pg->graph == GR_INS2M && k == 0u)
+            || pg->graph == GR_INS3 || (pg->graph == GR_INS3M && k == 0u)
             || pg->graph == GR_MORPH
             || duell_ui_page(pg->graph)
             || duell_inline_slot(pg, k)

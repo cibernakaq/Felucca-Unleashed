@@ -1297,13 +1297,16 @@ static void draw_columns(void)
         }
         return;
     }
-    if (cur_page()->graph == GR_INS2 || cur_page()->graph == GR_INS2M) {   /* FX > INSERT 2 / 2M */
-        int p2 = cur_page()->graph == GR_INS2M;
+    if (cur_page()->graph == GR_INS2 || cur_page()->graph == GR_INS2M ||
+        cur_page()->graph == GR_INS3 || cur_page()->graph == GR_INS3M) {   /* FX > INSERT 2/3 & 2M/3M */
+        uint32_t g = cur_page()->graph;
+        int slot3 = (g == GR_INS3 || g == GR_INS3M);
+        int p2 = (g == GR_INS2M || g == GR_INS3M);
         for (c = 0; c < 4u; c++) {
             const char *lb, *u;
             int32_t r;
             char val[8];
-            int on = ins2u_card(p2, c, &lb, val, &u, &r);
+            int on = insxu_card(slot3, p2, c, &lb, val, &u, &r);
             draw_column(c, lb, val, u, on ? VAL(c) : T_DIM, r, ICON_NONE);
         }
         return;

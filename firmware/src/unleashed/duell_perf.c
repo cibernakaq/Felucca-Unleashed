@@ -16,8 +16,8 @@ static uint8_t duell_mph_pos;
 static uint8_t duell_mph_amt = 40u;
 
 /* Cached per-engine Cutoff slot (P_E0..P_E7, or 0xFF if none). Zero-cost lazy init. */
-static uint8_t duell_cut_slot_cache[50];
-static uint8_t duell_tim_slot_cache[50][2];
+static uint8_t duell_cut_slot_cache[NENGINES];
+static uint8_t duell_tim_slot_cache[NENGINES][2];
 
 static int duell_str_has(const char *s, const char *sub)
 {
@@ -40,7 +40,7 @@ static void duell_init_eng_slots(uint32_t e)
 {
     const engine_t *g;
     uint32_t i, t0 = 0xFFu, t1 = 0xFFu, c0 = 0xFFu;
-    if (e >= 50u || duell_cut_slot_cache[e])
+    if (e >= NENGINES || duell_cut_slot_cache[e])
         return;
     g = ENGINES[e % NENGINES];
     for (i = 0; i < 8u && g && g->edit[i].label; i++) {
@@ -70,7 +70,7 @@ static void duell_init_eng_slots(uint32_t e)
 
 static uint32_t duell_eng_cut_id(uint32_t e)
 {
-    if (e >= 50u) return 0xFFu;
+    if (e >= NENGINES) return 0xFFu;
     if (!duell_cut_slot_cache[e]) duell_init_eng_slots(e);
     return duell_cut_slot_cache[e] == 0xFEu ? 0xFFu : P_E0 + (duell_cut_slot_cache[e] - 1u);
 }

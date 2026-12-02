@@ -92,11 +92,11 @@ static const uint8_t RES_PRO[128] = {
 };
 
 /* P_E0..P_E7 slot index holding filter RES per engine (0xFF = none), applied in mix_part() without touching engines/. */
-static const uint8_t ENG_RES_SLOT[50] = {
+static const uint8_t ENG_RES_SLOT[NENGINES] = {
     5, 255, 255, 255, 255, 6, 6, 255, 255, 255, 255, 3, 255, 255, 255, 5,
     7, 4, 3, 255, 6, 6, 255, 3, 3, 255, 4, 255, 1, 4, 255, 255,
     255, 5, 255, 255, 255, 255, 5, 255, 4, 5, 5, 255, 6, 5, 255, 1,
-    255, 7
+    255, 7, 6
 };
 
 /* 6. Envelopes (ATK / DEC / REL): 3-segment musical curve (1..15 ms, 15..1500 ms, 1.5..10 s). */

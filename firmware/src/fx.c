@@ -754,7 +754,8 @@ enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANG
        IT_JUNO, IT_EQ3, IT_WIDE, IT_COMP,
        IT_HRTH, IT_FLUX, IT_COMB, IT_SCRM, IT_NTCH, IT_APAN,
        IT_WARPS, IT_FREQS,
-       IT_PITCH, IT_PIT2, IT_PHAS6, IT_DELAY, IT_LOCMP, IT_VINYL, IT_TWIDTH, IT_TDRIVE, IT_N };
+       IT_PITCH, IT_PIT2, IT_PHAS6, IT_DELAY, IT_LOCMP, IT_VINYL, IT_TWIDTH, IT_TDRIVE,
+       IT_OTT, IT_DSTR, IT_PHAS8, IT_MAXM, IT_N };
 #else
 enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANGER, IT_CHORUS, IT_N };
 #endif
@@ -770,7 +771,7 @@ typedef struct {
     int32_t px[PH_ST], py[PH_ST], fb;   /* PHASR: each stage's last input and output, the fed back */
     int16_t line[IL_LEN];               /* FLANG / CHOR, at a quarter (headroom) */
 } ins_t;
-static ins_t ins[2][NTRK] __attribute__((section(".pool")));
+static ins_t ins[3][NTRK] __attribute__((section(".pool")));
 
 static inline int32_t ins_mixq(int32_t m) { return m >= 127 ? 32768 : m <= 0 ? 0 : m * 258; }   /* MIX -> Q15 */
 /* the one-pole low-pass (topology-preserving) coefficient of cutoff index c, Q16: G = g / (1 + g), g = tan(pi fc / FS) */
@@ -924,25 +925,37 @@ static __attribute__((noinline)) void ins_swept(ins_t *s, const int16_t *q, int3
 
 static volatile uint8_t fx_all_off;
 #if FELUCCA_UNLEASHED
+static inline void ul_ins_cfg_normalize(ul_ins2_cfg_t *c)
+{
+    if (!c->a && !c->b && !c->c && !c->mix) {
+        c->a = 64u; c->b = 96u; c->c = 96u; c->mix = 127u;
+    }
+    if (c->type >= IT_N) c->type = 0u;
+    if (c->a > 127u) c->a = 127u;
+    if (c->b > 127u) c->b = 127u;
+    if (c->c > 127u) c->c = 127u;
+    if (c->mix > 127u) c->mix = 127u;
+}
 static inline void ul_ext_ins2_normalize(void)
 {
     uint32_t k;
     for (k = 0; k < NTRK; k++) {
-        ul_ins2_cfg_t *c = &ul_ext.ins2[k];
-        if (!c->a && !c->b && !c->c && !c->mix) {
-            c->a = 64u; c->b = 96u; c->c = 96u; c->mix = 127u;
-        }
-        if (c->type >= IT_N) c->type = 0u;
-        if (c->a > 127u) c->a = 127u;
-        if (c->b > 127u) c->b = 127u;
-        if (c->c > 127u) c->c = 127u;
-        if (c->mix > 127u) c->mix = 127u;
+        ul_ins_cfg_normalize(&ul_ext.ins2[k]);
+        ul_ins_cfg_normalize(&ul_ins3[k]);
     }
 }
 static inline int16_t ins2_type_of(const track_t *t)
 {
     uint32_t ti = (uint32_t)(t - trk) % NTRK;
     int16_t ty = (int16_t)ul_ext.ins2[ti].type;
+    if (fx_all_off && ty != IT_EQ3)
+        return 0;
+    return ty;
+}
+static inline int16_t ins3_type_of(const track_t *t)
+{
+    uint32_t ti = (uint32_t)(t - trk) % NTRK;
+    int16_t ty = (int16_t)ul_ins3[ti].type;
     if (fx_all_off && ty != IT_EQ3)
         return 0;
     return ty;
@@ -955,8 +968,8 @@ static inline int16_t ins2_type_of(const track_t *t) { (void)t; return 0; }
 static __attribute__((noinline)) void ins_rest(track_t *t)
 {
     uint32_t ti = (uint32_t)(t - trk) % NTRK, k;
-    for (k = 0; k < 2u; k++) {
-        int16_t ty = k ? ins2_type_of(t) : t->p[P_ITYPE];
+    for (k = 0; k < 3u; k++) {
+        int16_t ty = k == 0u ? t->p[P_ITYPE] : (k == 1u ? ins2_type_of(t) : ins3_type_of(t));
         if (!ty) {
             memset(&ins[k][ti], 0, sizeof(ins_t));
 #if FELUCCA_UNLEASHED
@@ -970,7 +983,7 @@ static __attribute__((noinline)) void ins_rest(track_t *t)
 static __attribute__((noinline)) void track_insert_slot(uint32_t slot, track_t *t, uint32_t ti, const int16_t *q,
                                                         int32_t *b, uint32_t n)
 {
-    ins_t *s = &ins[slot & 1u][ti];
+    ins_t *s = &ins[slot % 3u][ti];
     int32_t ty = clamp(q[0], 0, IT_N - 1), tw;
     if (s->type != ty && !s->w)                         /* faded out: the new type from rest */
         s->type = (uint8_t)ty;
@@ -1015,11 +1028,14 @@ static __attribute__((noinline)) void track_insert(track_t *t, int32_t *b, uint3
         track_insert_slot(0u, t, ti, &t->p[P_ITYPE], b, n);
 #if FELUCCA_UNLEASHED
     {
-        const ul_ins2_cfg_t *c2 = &ul_ext.ins2[ti];
-        int16_t ty2 = (int16_t)((fx_all_off && c2->type != IT_EQ3) ? 0u : c2->type);
-        if (ty2 || (t->ins_run & 2u)) {
-            int16_t q2[5] = {ty2, (int16_t)c2->a, (int16_t)c2->b, (int16_t)c2->c, (int16_t)c2->mix};
-            track_insert_slot(1u, t, ti, q2, b, n);
+        uint32_t s_i;
+        for (s_i = 0u; s_i < 2u; s_i++) {
+            const ul_ins2_cfg_t *cx = s_i ? &ul_ins3[ti] : &ul_ext.ins2[ti];
+            int16_t tyx = (int16_t)((fx_all_off && cx->type != IT_EQ3) ? 0u : cx->type);
+            if (tyx || (t->ins_run & (uint8_t)(2u << s_i))) {
+                int16_t qx[5] = {tyx, (int16_t)cx->a, (int16_t)cx->b, (int16_t)cx->c, (int16_t)cx->mix};
+                track_insert_slot(1u + s_i, t, ti, qx, b, n);
+            }
         }
     }
 #endif
@@ -1093,7 +1109,7 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
     }
 #endif
     track_dist(t, b, n);
-    if (t->p[P_ITYPE] | ins2_type_of(t) | t->ins_run)
+    if (t->p[P_ITYPE] | ins2_type_of(t) | ins3_type_of(t) | t->ins_run)
         track_insert(t, b, n);                          /* (the mono sum, as DIST) */
     slicer_track_sd(t, b, d, n);
 #if FELUCCA_UNLEASHED
@@ -1141,7 +1157,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
                                              250, 280, 300, 190, 260, 130,   /* PRISM ELEM RINGS MACRO BEADS HEX */
                                              175, 165, 210,                  /* SEM HADES ENSEMB */
                                              210, 290, 240, 280,             /* RODEO MARE FMX HYBRID */
-                                             240, 210,                       /* P600, DWAVE */
+                                             240, 210, 250,                  /* P600, DWAVE, GRNSM */
 #endif
 };
 #endif
@@ -1222,11 +1238,11 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
     part_cost[(uint32_t)(t - trk) % NTRK] = (uint16_t)(nr * ENG_VCOST[t->engine % NENGINES] + (nr || t->tail ? 60u : 0u));
 #endif
     if (nr)
-        t->tail = (t->p[P_ITYPE] | ins2_type_of(t)) ? 64 : 16;   /* blocks of DIST / INSERT state to run out after the last */
+        t->tail = (t->p[P_ITYPE] | ins2_type_of(t) | ins3_type_of(t)) ? 64 : 16;   /* blocks of DIST / INSERT state to run out after the last */
                                                                  /* voice (the INSERT's: 46 ms, a flanger's feedback) */
-    else if ((!t->tail || !(t->p[P_DIST] | t->p[P_ITYPE] | ins2_type_of(t)) || !--t->tail) && !slicer_busy(t)) {
+    else if ((!t->tail || !(t->p[P_DIST] | t->p[P_ITYPE] | ins2_type_of(t) | ins3_type_of(t)) || !--t->tail) && !slicer_busy(t)) {
         slicer_track(t, 0, n);                          /* (the SLICER's step clock runs on) */
-        if (t->ins_run && !(t->p[P_ITYPE] && ins2_type_of(t)))
+        if (t->ins_run && !(t->p[P_ITYPE] && ins2_type_of(t) && ins3_type_of(t)))
             ins_rest(t);                                /* TYPE OFF while silent: no fade-out left for the next note */
 #if FELUCCA_UNLEASHED
         ul_voc_clear_buf((uint32_t)(t - trk) % NTRK, n);
@@ -1254,8 +1270,8 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
             ins_ul_sd[pk_i] = 0;
         }
 #endif
-        if (t->p[P_ITYPE] | ins2_type_of(t) | t->ins_run)
-            track_insert(t, b, n);                      /* the INSERTs (1 -> 2): off, nothing */
+        if (t->p[P_ITYPE] | ins2_type_of(t) | ins3_type_of(t) | t->ins_run)
+            track_insert(t, b, n);                      /* the INSERTs (1 -> 2 -> 3): off, nothing */
         slicer_track(t, b, n);                          /* slicer.c: before the level, pan and sends */
 #if FELUCCA_UNLEASHED
         if (crv_filt[(uint32_t)(t - trk) % NTRK] || crv_tf[(uint32_t)(t - trk) % NTRK].mode)

@@ -297,11 +297,11 @@ static void capu_knob(uint32_t c, int32_t s)
     ui.force = 1;
 }
 
-/* ----------------------------------------------- FX > INSERT 2 / 2M --- */
-static int ins2u_card(int p2, uint32_t c, const char **lb, char *val, const char **unit, int32_t *ratio)
+/* ----------------------------------------- FX > INSERT 2/2M & INSERT 3/3M --- */
+static int insxu_card(int slot3, int p2, uint32_t c, const char **lb, char *val, const char **unit, int32_t *ratio)
 {
     uint32_t ti = song.sel % NTRK;
-    const ul_ins2_cfg_t *cfg = &ul_ext.ins2[ti];
+    const ul_ins2_cfg_t *cfg = slot3 ? &ul_ins3[ti] : &ul_ext.ins2[ti];
     int32_t ty = clamp((int32_t)cfg->type, 0, IT_N - 1);
     *unit = "";
     *ratio = -1;
@@ -317,7 +317,7 @@ static int ins2u_card(int p2, uint32_t c, const char **lb, char *val, const char
         return 0;
     }
     if (c == 0u) {
-        *lb = "INSRT";
+        *lb = slot3 ? "INSRT 3" : "INSRT";
         param_format(&TP[P_ITYPE], ty, val, unit);
         *ratio = ty * 1000 / (IT_N - 1);
         return 1;
@@ -332,10 +332,10 @@ static int ins2u_card(int p2, uint32_t c, const char **lb, char *val, const char
     }
 }
 
-static void ins2u_knob(int p2, uint32_t c, int32_t s)
+static void insxu_knob(int slot3, int p2, uint32_t c, int32_t s)
 {
     uint32_t ti = song.sel % NTRK;
-    ul_ins2_cfg_t *cfg = &ul_ext.ins2[ti];
+    ul_ins2_cfg_t *cfg = slot3 ? &ul_ins3[ti] : &ul_ext.ins2[ti];
     int32_t ty = clamp((int32_t)cfg->type, 0, IT_N - 1);
     if (!s)
         return;

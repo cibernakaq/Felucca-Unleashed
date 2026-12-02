@@ -110,6 +110,7 @@ static const char *const N_ITYPE[] = {
     "HRTH", "FLUX", "COMB", "SCRM", "NTCH", "APAN",
     "WARPS", "FREQS",
     "PITCH", "PIT2", "PHAS6", "DELAY", "LOCMP", "VINYL", "TWID", "TDRV",
+    "OTT", "DSTR", "PHAS8", "MAXM",
 };
 static const char *const N_JMODE[] = {"I", "II", "I+II", 0};
 static const char *const N_APWAVE[] = {"SIN", "TRI", "SQR", "RND", 0};
@@ -292,6 +293,10 @@ static const param_desc_t INS_DESC[][3] = {
     {PU("DUST", F_PCT, 32, 0, 0), PU("NOIS", F_PCT, 36, 0, 0), PU("WARP", F_PCT, 24, 0, 0)},          /* 22 VINYL */
     {PU("RATE", F_LFOHZ, 36, 0, 0), PU("DPTH", F_PCT, 96, 0, 0), PU("LEVEL", F_DB, 112, 0, 0)},        /* 23 TWID */
     {PU("DRIV", F_PCT, 64, 0, 0), PU("FOLD", F_PCT, 48, 0, 0), PU("LEVEL", F_DB, 112, 0, 0)},          /* 24 TDRV */
+    {PU("DEPTH", F_PCT, 64, 0, 0), PU("AMT", F_PCT, 96, 0, 0), PU("GAIN", F_PCT, 64, 0, 0)},           /* 25 OTT */
+    {PU("FOLD", F_PCT, 64, 0, 0), PU("TONE", F_CUTOFF, 96, 0, 0), PU("GRIT", F_PCT, 64, 0, 0)},        /* 26 DSTR */
+    {PU("RATE", F_LFOHZ, 48, 0, 0), PU("DPTH", F_PCT, 96, 0, 0), PU("FDBK", F_PCT, 64, 0, 0)},         /* 27 PHAS8 */
+    {PU("PUSH", F_PCT, 64, 0, 0), PU("CEIL", F_PCT, 100, 0, 0), PU("REL", F_PCT, 64, 0, 0)},           /* 28 MAXM */
 #endif
 };
 #undef PU
@@ -325,6 +330,7 @@ static const param_desc_t *ins_desc(int32_t type, uint32_t k)
     if (type == 35) return &INS_DESC[22][k];
     if (type == 36) return &INS_DESC[23][k];
     if (type == 37) return &INS_DESC[24][k];
+    if (type >= 38 && type <= 41) return &INS_DESC[type - 13][k];
 #endif
     return &INS_DESC[type < 5 ? 0 : type == 5 ? 1 : 2][k];   /* (IT_SOFT .. IT_FUZZ, IT_CRUSH, the swept ones) */
 }
@@ -676,7 +682,8 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_AR_FM, GR_TIDES,
        GR_SHAPER, GR_MSEG, GR_MLANES, GR_SPICE,
        GR_DUAL_A, GR_DUAL_B,
-       GR_XYZ, GR_XYZ_MAP, GR_VOCOD }; /* (+ Skiff v0.16..Lote05 v0.22) */
+       GR_XYZ, GR_XYZ_MAP, GR_VOCOD,
+       GR_INS3, GR_INS3M }; /* (+ Skiff v0.16..Lote06 v0.23) */
 
 typedef struct {
     const char *title;
@@ -729,6 +736,8 @@ static const page_t PAGES[] = {
     {"DLY 3", FAM_FX, SC_GLOBAL, GR_DLY3, {0xFF, 0xFF, 0xFF, 0xFF}},     /* EV RAND / OCT+ */
     {"MASTER 2", FAM_FX, SC_GLOBAL, GR_MAS2, {0xFF, 0xFF, 0xFF, 0xFF}},  /* DUCK SRC / CH / NOTE */
     {"VOCODER", FAM_FX, SC_TRACK, GR_VOCOD, {0xFF, 0xFF, 0xFF, 0xFF}},   /* Lote 05 MI 20-Band Vocoder */
+    {"INSERT 3", FAM_FX, SC_TRACK, GR_INS3, {0xFF, 0xFF, 0xFF, 0xFF}},   /* Lote 06 Third serial per-track insert */
+    {"INSRT 3M", FAM_FX, SC_TRACK, GR_INS3M, {0xFF, 0xFF, 0xFF, 0xFF}},  /* Lote 06 INSERT 3 dry/wet MIX */
 #endif
     {"SCL", FAM_SCL, SC_TRACK, GR_SCALE, {P_ROOT, P_SCALE, P_QUANT, P_TRANS}},
 #if FELUCCA_UNLEASHED

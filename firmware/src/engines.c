@@ -91,6 +91,7 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "unleashed/stallion/eng_hybrid_st.c"    /* 47 HYBRID: 3-osc + 2-filter + 16-slot matrix + 4 macros */
 #include "unleashed/p600/eng_p600.c"             /* 48 P600: Prophet-600 voice + 255 presets + SysEx (Guru-600) */
 #include "unleashed/eng_dwave.c"                 /* 49 DWAVE: DUELL band-limited wavetable engine + USR1..3 */
+#include "unleashed/lote06/eng_grnsm.c"          /* 50 GRNSM: Lote 06 8-mode polyphonic Sample / Grain / Stretch / Live-In */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -154,6 +155,7 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_HYBRID,                 /* 47 (ENGI_HYBRID) */
     &ENG_P600,                   /* 48 (ENGI_P600) */
     &ENG_DWAVE,                  /* 49 (ENGI_DWAVE) */
+    &ENG_GRNSM,                  /* 50 (ENGI_GRNSM) */
 #endif
 };
 
@@ -256,6 +258,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     13,                          /* SLICE */
     8,                           /* GRAIN */
     ENGI_STRETCH,                /* STRETCH */
+    ENGI_GRNSM,                  /* GRNSM */
     5,                           /* VOICE */
     ENGI_DRONE,                  /* DRONE */
     11,                          /* NOISE */

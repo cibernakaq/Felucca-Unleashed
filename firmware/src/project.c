@@ -156,6 +156,8 @@ static ul_mlane_cfg_t proj_l3_mlcfg[NTRK] __attribute__((section(".pool")));
 static int8_t         proj_l3_mlval[NTRK][UL_MLANES][NSTEP] __attribute__((section(".pool")));
 static ul_spice_t     proj_l3_spice[NTRK] __attribute__((section(".pool")));
 static uint8_t        proj_l3_has;
+static ul_dual_trk_t  proj_l4_buf[NTRK] __attribute__((section(".pool")));
+static uint8_t        proj_l4_has;
 #endif
 /* Historical FUN5/6 types are frozen, independent of today's P_COUNT/step_t/NSTEP. */
 typedef struct { uint8_t note[4], n, time, flags, vel, hit, acc; } step10_t;
@@ -967,6 +969,20 @@ static int proj_pack(project_store_t *out, const project_t *q)
             }
         }
     }
+    {
+        const ul_dual_trk_t *l4 = proj_l4_has ? proj_l4_buf : ul_dual_cfg;
+        uint32_t nz_l4 = 0u;
+        for (i = 0; i < (uint32_t)sizeof(ul_dual_cfg); i++)
+            if (((const uint8_t *)l4)[i]) { nz_l4 = 1u; break; }
+        if (nz_l4 && pos + 8u + (uint32_t)sizeof(ul_dual_cfg) + 8u <= cap) {
+            static const uint8_t L4_MAG[4] = {'L', '4', 'D', 'U'};
+            uint16_t sz16 = (uint16_t)sizeof(ul_dual_cfg), n16 = NTRK;
+            memcpy(b + pos, L4_MAG, 4u); pos += 4u;
+            memcpy(b + pos, &sz16, 2u); pos += 2u;
+            memcpy(b + pos, &n16, 2u); pos += 2u;
+            memcpy(b + pos, l4, sizeof(ul_dual_cfg)); pos += (uint32_t)sizeof(ul_dual_cfg);
+        }
+    }
 #endif
 #endif
     pos = (pos + 3u) & ~3u;
@@ -1055,6 +1071,8 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
         memset(proj_l3_mlcfg, 0, sizeof proj_l3_mlcfg);
         memset(proj_l3_mlval, 0, sizeof proj_l3_mlval);
         memset(proj_l3_spice, 0, sizeof proj_l3_spice);
+        proj_l4_has = 0u;
+        memset(proj_l4_buf, 0, sizeof proj_l4_buf);
 #endif
         if (rem) {
             uint32_t cp = rem < (uint32_t)sizeof q->ext ? rem : (uint32_t)sizeof q->ext;
@@ -1196,6 +1214,19 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
                         }
                     }
                     proj_l3_has = 1u;
+                }
+                if (sp + 8u <= end && b[sp] == 'L' && b[sp + 1] == '4' && b[sp + 2] == 'D' && b[sp + 3] == 'U') {
+                    uint16_t sz16 = 0u, n16 = 0u;
+                    sp += 4u;
+                    memcpy(&sz16, b + sp, 2u); sp += 2u;
+                    memcpy(&n16, b + sp, 2u); sp += 2u;
+                    if (sp + sz16 <= end) {
+                        uint32_t cp_l4 = sz16 < (uint32_t)sizeof(proj_l4_buf) ? sz16 : (uint32_t)sizeof(proj_l4_buf);
+                        memcpy(proj_l4_buf, b + sp, cp_l4);
+                        sp += sz16;
+                        proj_l4_has = 1u;
+                    }
+                    (void)n16;
                 }
 #endif
             }
@@ -1482,6 +1513,7 @@ static void project_capture(project_t *p)
     proj_smat_has = 0u;
     proj_ar_has = 0u;
     proj_l3_has = 0u;
+    proj_l4_has = 0u;
 #endif
     memset(p, 0, sizeof *p);
     p->magic = PROJ_MAGIC;
@@ -1798,6 +1830,14 @@ static int project_restore_runtime(const project_t *input)
     memset(ul_mseg_rt, 0, sizeof ul_mseg_rt);
     memset(ul_mlane_rt, 0, sizeof ul_mlane_rt);
     memset(ul_spice_mod_off, 0, sizeof ul_spice_mod_off);
+    if (proj_l4_has) {
+        memcpy(ul_dual_cfg, proj_l4_buf, sizeof ul_dual_cfg);
+        proj_l4_has = 0u;
+    } else {
+        memset(ul_dual_cfg, 0, sizeof ul_dual_cfg);
+    }
+    memset(ul_dual_v, 0, sizeof ul_dual_v);
+    memset(ul_dual_telem, 0, sizeof ul_dual_telem);
 #endif
 #endif
     midi_route = MIDI_ROUTE_AGAIN;                      /* (events_block: what the channels no longer hear let go) */
@@ -1886,6 +1926,7 @@ static int project_new(void)
     proj_smat_has = 0u;
     proj_ar_has = 0u;
     proj_l3_has = 0u;
+    proj_l4_has = 0u;
 #endif
     if (project_restore_runtime(q))
         return 1;

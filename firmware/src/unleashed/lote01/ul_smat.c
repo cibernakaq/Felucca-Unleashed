@@ -130,6 +130,7 @@ static ul_ins2_cfg_t  sm_ins2_bak[NTRK] __attribute__((section(".pool")));
 static uint8_t        sm_l2rate_bak[NTRK] __attribute__((section(".pool")));
 static ul_ar_trk_t    sm_ar_bak[NTRK] __attribute__((section(".pool")));
 static uint8_t        sm_mseg_rate_bak[NTRK];
+static ul_dual_trk_t  sm_dual_bak[NTRK] __attribute__((section(".pool")));
 static uint8_t        sm_extra_bak[NTRK];
 
 static uint32_t sm_dst_to_pid(uint32_t d)
@@ -273,6 +274,14 @@ static void ul_smat_block_begin(track_t *t, uint32_t ti)
             ul_mseg_cfg[ti].rate = (uint8_t)clamp((int32_t)ul_mseg_cfg[ti].rate + ((o * 127) >> 15), 1, 127);
             continue;
         }
+        if (sl->dst >= SM_DST_EB_MIX && sl->dst <= SM_DST_EB_COAR) {
+            if (!(sm_extra_bak[ti] & 32u)) { sm_dual_bak[ti] = ul_dual_cfg[ti]; sm_extra_bak[ti] |= 32u; }
+            if (sl->dst == SM_DST_EB_MIX)  ul_dual_cfg[ti].mix    = (uint8_t)clamp((int32_t)ul_dual_cfg[ti].mix + ((o * 100) >> 15), 0, 100);
+            if (sl->dst == SM_DST_EB_SHP)  ul_dual_cfg[ti].shape  = (uint8_t)clamp((int32_t)ul_dual_cfg[ti].shape + ((o * 100) >> 15), 0, 100);
+            if (sl->dst == SM_DST_EB_XMOD) ul_dual_cfg[ti].xmod   = (uint8_t)clamp((int32_t)ul_dual_cfg[ti].xmod + ((o * 100) >> 15), 0, 100);
+            if (sl->dst == SM_DST_EB_COAR) ul_dual_cfg[ti].coarse = (int8_t)clamp((int32_t)ul_dual_cfg[ti].coarse + ((o * 24) >> 15), -24, 24);
+            continue;
+        }
 
         pid = sm_dst_to_pid(sl->dst);
         if (pid < P_COUNT) {
@@ -302,6 +311,7 @@ static void ul_smat_block_end(track_t *t, uint32_t ti)
     if (sm_extra_bak[ti] & 4u) lfo2_cfg[ti].p[L2_RATE] = sm_l2rate_bak[ti];
     if (sm_extra_bak[ti] & 8u) ul_ar_cfg[ti] = sm_ar_bak[ti];
     if (sm_extra_bak[ti] & 16u) ul_mseg_cfg[ti].rate = sm_mseg_rate_bak[ti];
+    if (sm_extra_bak[ti] & 32u) ul_dual_cfg[ti] = sm_dual_bak[ti];
     sm_extra_bak[ti] = 0u;
 }
 

@@ -457,19 +457,23 @@ static void duell_f2_block_ar(track_t *t, voice_t *v, int32_t *buf, const int32_
         duell_apply_drive(st, dry_b, n, clamp(d->f2_drv, 0, 127));
     }
 
+    int32_t eff_fm = (int32_t)ar->fm_amt;
+    if (ul_dual_cfg[ti].eng != DU_OFF && ul_dual_cfg[ti].topo == DTOPO_FLTFM)
+        eff_fm = clamp(eff_fm + (int32_t)ul_dual_cfg[ti].xmod, -100, 100);
+
     switch (ty) {
     case F2_LP:
     case F2_BP:
     case F2_HP:
     case F2_NOTCH:
         if (has_fm && fm_sig)
-            ul_svf_fm_block(st, dry_b, wet_b, n, cut_q8, res, ty - 1u, fm_sig, ar->fm_amt);
+            ul_svf_fm_block(st, dry_b, wet_b, n, cut_q8, res, ty - 1u, fm_sig, (int8_t)eff_fm);
         else
             duell_f2_svf(st, dry_b, wet_b, n, cut_q8, res, ty - 1u);
         break;
     case F2_LADDER:
         if (has_fm && fm_sig)
-            ul_ladder_fm_block(st, dry_b, wet_b, n, cut_q8, res, fm_sig, ar->fm_amt);
+            ul_ladder_fm_block(st, dry_b, wet_b, n, cut_q8, res, fm_sig, (int8_t)eff_fm);
         else
             duell_f2_ladder(st, dry_b, wet_b, n, cut_q8, res);
         break;
@@ -482,7 +486,7 @@ static void duell_f2_block_ar(track_t *t, voice_t *v, int32_t *buf, const int32_
     case F2_K35:
     case F2_DIODE:
     case F2_ZPLANE:
-        ul_zdf_filter_block(&ul_zdf_v[ti][vi], ty, dry_b, wet_b, n, cut_q8, res, has_fm ? fm_sig : 0, has_fm ? ar->fm_amt : 0);
+        ul_zdf_filter_block(&ul_zdf_v[ti][vi], ty, dry_b, wet_b, n, cut_q8, res, has_fm ? fm_sig : 0, has_fm ? (int8_t)eff_fm : 0);
         break;
     default:
         for (i = 0; i < n; i++)

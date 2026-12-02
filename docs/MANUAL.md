@@ -644,3 +644,20 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 - **`SPICE` (`0..100%` + `SM_DST_SPICE`):** Applies deterministic variation seeded by `dice_seed` across scale-quantized pitch offsets, octaves (`±12`), step velocities, and Mod Lane targets (`seq_step` & `ul_mlane_seq_step`).
 - **`DICE` / `LOCK` / `REV`:** Re-roll `dice_seed`, lock against accidental rerolls, or revert instantaneously (`SPICE = 0`) without overwriting recorded pattern steps.
 - Sparse persistence in `FUN11` (`"L3MS"` after `"L2AR"`) and full SysEx control via `ED_CRV` ops `56..59`.
+
+---
+
+## 20. Lote 04: True Dual-Engine Per-Voice Architecture (`v0.21`)
+
+### 20.1 Auxiliary Synthesis Engine B (`EDIT > DUAL ENG`)
+- Any track (`1..4`) running any of the `49` main synthesis engines (`ENG A`) can pair each active voice with a lightweight polyphonic **`ENG B`** generator (`VA`, `WTBL`, `FM2`, `PLCK` Karplus-Strong, `PRSM` formant cluster, `SAWS` 5-voice Supersaw, or `NOIS` tracked SVF noise) sharing the `32`-voice pool.
+
+### 20.2 `5` Sample-Accurate `44.1 kHz` Topologies (`TOPO`)
+- **`LYR` (Layer):** Balanced dual-engine amplitude blend (`mix 0..100%`).
+- **`FLTFM` (Filter FM):** `ENG B` modulates the voice's Twin Filter cutoff (or an integrated 44.1 kHz SVF if Twin Filter is off) sample-by-sample.
+- **`XFM` (Cross-FM / Through-Zero PM):** `ENG B` modulates a `32`-sample fractional delay buffer of `ENG A` at audio rate (`44.1 kHz`) for true Bessel FM/PM sidebands on any engine.
+- **`WRPS` (`MI Warps` XMOD):** Per-voice morph through Wavefolder Sum, Julian Parker Diode Ring Mod, Digital Ring Mod, and Comparator/XOR.
+- **`VLKY` (Vel/Key Split):** Dynamic smooth crossfade across `ENG A <-> ENG B` driven by note Velocity (`XMOD 0..49`) or Keyboard Pitch (`XMOD 50..100`).
+
+### 20.3 Tuning, Super-Matrix, Persistence (`"L4DU"`) & `ED_CRV 60..61`
+- Dedicated `EDIT > DUAL MOD` page (`COARSE -24..+24`, `FINE -50..+50`, `XMOD 0..100`, `ENV B -100..+100`), Super-Matrix targets (`SM_DST_EB_MIX..SM_DST_EB_COAR`), `"L4DU"` chunk in `FUN11`, and SysEx ops `60..61`.

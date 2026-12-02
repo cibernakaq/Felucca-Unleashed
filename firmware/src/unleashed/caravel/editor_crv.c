@@ -1206,6 +1206,42 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b((sp->dice_seed >> 14) & 3u);
         return 1;
     }
+    if (op == 60u) { /* Lote 04 Dual-Engine B: [60, act, trk, eng, topo, coarse_p24, fine_p50, shape, mix, xmod, abs_env, neg_env, flags, trim_p50] */
+        uint32_t act = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_dual_trk_t *du = &ul_dual_cfg[ti];
+        if (act == 1u && n >= 12u) {
+            int32_t em = a[10] <= 100u ? (int32_t)a[10] : 100;
+            du->eng     = a[3] < DU_ENG_N ? (uint8_t)a[3] : 0u;
+            du->topo    = a[4] < DTOPO_N ? (uint8_t)a[4] : 0u;
+            du->coarse  = (int8_t)clamp((int32_t)a[5] - 24, -24, 24);
+            du->fine    = (int8_t)clamp((int32_t)a[6] - 50, -50, 50);
+            du->shape   = (uint8_t)(a[7] <= 100u ? a[7] : 100u);
+            du->mix     = (uint8_t)(a[8] <= 100u ? a[8] : 100u);
+            du->xmod    = (uint8_t)(a[9] <= 100u ? a[9] : 100u);
+            du->env_amt = (int8_t)(a[11] ? -em : em);
+            du->flags   = n >= 13u ? (uint8_t)(a[12] & 127u) : 0u;
+            du->trim    = n >= 14u ? (int8_t)clamp((int32_t)a[13] - 50, -50, 50) : 0;
+            ui.force = 1;
+        }
+        int32_t ea = du->env_amt;
+        ed_b(60u); ed_b(ti);
+        ed_b(du->eng); ed_b(du->topo);
+        ed_b((uint32_t)(du->coarse + 24) & 127u);
+        ed_b((uint32_t)(du->fine + 50) & 127u);
+        ed_b(du->shape & 127u); ed_b(du->mix & 127u); ed_b(du->xmod & 127u);
+        ed_b((uint32_t)(ea < 0 ? -ea : ea)); ed_b(ea < 0 ? 1u : 0u);
+        ed_b(du->flags & 127u);
+        ed_b((uint32_t)(du->trim + 50) & 127u);
+        return 1;
+    }
+    if (op == 61u) { /* Lote 04 Dual-Engine Telemetry: [61, trk] */
+        uint32_t ti = (n >= 2u ? a[1] : song.sel) % NTRK;
+        uint32_t tv = (uint32_t)(ul_dual_telem[ti] + 32768);
+        ed_b(61u); ed_b(ti);
+        ed_b(tv & 127u); ed_b((tv >> 7) & 127u); ed_b((tv >> 14) & 3u);
+        return 1;
+    }
 
     ed_b(op);
     ed_b(1u);

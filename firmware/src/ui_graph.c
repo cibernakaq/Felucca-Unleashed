@@ -2794,6 +2794,8 @@ static void draw_graph(void)
         case GR_MSEG:
         case GR_MLANES:
         case GR_SPICE:
+        case GR_DUAL_A:
+        case GR_DUAL_B:
             graph_duell(pg->graph, c);
             break;
 #endif

@@ -74,6 +74,8 @@ enum {
     SM_DST_FM_AMT, SM_DST_FOLD, SM_DST_RING, SM_DST_TIDE_SHP, SM_DST_TIDE_SMT,
     /* Lote 03 Spice & MSEG Rate */
     SM_DST_SPICE, SM_DST_MSEG_RTE,
+    /* Lote 04 True Dual-Engine B */
+    SM_DST_EB_MIX, SM_DST_EB_SHP, SM_DST_EB_XMOD, SM_DST_EB_COAR,
     SM_DST_N
 };
 

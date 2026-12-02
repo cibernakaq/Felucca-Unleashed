@@ -674,7 +674,8 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_TS_LAND, GR_TS_SCL,
        GR_SMAT, GR_SMGRID, GR_OPQ,
        GR_AR_FM, GR_TIDES,
-       GR_SHAPER, GR_MSEG, GR_MLANES, GR_SPICE }; /* (+ Skiff v0.16, Tessera v0.17, Lote01 v0.18, Lote02 v0.19, Lote03 v0.20) */
+       GR_SHAPER, GR_MSEG, GR_MLANES, GR_SPICE,
+       GR_DUAL_A, GR_DUAL_B }; /* (+ Skiff v0.16, Tessera v0.17, Lote01 v0.18, Lote02 v0.19, Lote03 v0.20, Lote04 v0.21) */
 
 typedef struct {
     const char *title;
@@ -789,6 +790,8 @@ static const page_t PAGES[] = {
     {"FUMI ART", FAM_EDIT, SC_TRACK, GR_FUMI_ART, {0xFF, 0xFF, 0xFF, 0xFF}}, /* FuMi-1 Yoin, Hikiiro, Atooshi, Oshide */
     {"FUMI BND", FAM_EDIT, SC_TRACK, GR_FUMI_BND, {0xFF, 0xFF, 0xFF, 0xFF}}, /* FuMi-1 S-Curve Sprung Bend */
     {"AUDIO FM", FAM_EDIT, SC_TRACK, GR_AR_FM, {0xFF, 0xFF, 0xFF, 0xFF}},    /* Lote 02 Audio-Rate Filter FM + ADAA Fold + Ring */
+    {"DUAL ENG", FAM_EDIT, SC_TRACK, GR_DUAL_A, {0xFF, 0xFF, 0xFF, 0xFF}},   /* Lote 04 True Dual-Engine B + Topology */
+    {"DUAL MOD", FAM_EDIT, SC_TRACK, GR_DUAL_B, {0xFF, 0xFF, 0xFF, 0xFF}},   /* Lote 04 Dual-Engine Tune / XMod / Env */
 #endif
     /* 1.2 (Discussion #153): a family's pages go round in this order, a tap of its button each (ui.c open_family) */
     {"SONG", FAM_GLO, SC_GLOBAL, GR_SONG, {0xFF, 0xFF, 0xFF, 0xFF}},        /* GLO's only page (1.2; up to 1.1.5 SEQ's) */

@@ -439,6 +439,7 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
         sk_v_stage2[ti][vi] = 1u;
         if (!sounding) sk_v_env2[ti][vi] = 0;
         ul_mseg_voice_start(ti, vi, (!sounding || v->stage == 3u) ? 1 : 0);
+        ul_dual_voice_start(ti, vi, note, (!sounding || v->stage == 3u) ? 1 : 0);
     }
     fumi_voice_start((uint32_t)(t - trk), (uint32_t)(v - t->v), (uint8_t)note);
     if (!sounding)
@@ -760,6 +761,7 @@ static __attribute__((noinline)) void esync_coef(track_t *t)   /* (not inlined: 
 
 #if FELUCCA_UNLEASHED
 #include "unleashed/duell_chain.c"
+#include "unleashed/lote04/ul_dual_dsp.c"
 static int sk_env2_active(const track_t *t)
 {
     uint32_t k;
@@ -1047,16 +1049,22 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
         {
             const ul_duell_trk_t *d = &ul_ext.duell[ti % NTRK];
             const ul_ar_trk_t *ar = &ul_ar_cfg[ti % NTRK];
+            const ul_dual_trk_t *du = &ul_dual_cfg[ti % NTRK];
             int32_t *vdst = T_SPREAD(t) > v->side ? SPREAD_BUF(t) : out;
-            int ar_fm = (ar->fm_src != AR_FMS_OFF && ar->fm_amt != 0);
+            int dual_on = du->eng != DU_OFF;
+            int ar_fm = (ar->fm_src != AR_FMS_OFF && ar->fm_amt != 0) || (dual_on && du->topo == DTOPO_FLTFM);
             int ar_ring = (ar->fm_src != AR_FMS_OFF && ar->ring_amt > 0);
-            if ((d->sub_lvl > 0 && !e->oneshot) || d->f2_type != F2_OFF || ar->fold_amt > 0 || ar_ring || (d->f2_type != F2_OFF && ar_fm)) {
+            if (dual_on || (d->sub_lvl > 0 && !e->oneshot) || d->f2_type != F2_OFF || ar->fold_amt > 0 || ar_ring || (d->f2_type != F2_OFF && ar_fm)) {
                 int32_t chain_tmp[CTL], mod_sig[CTL];
                 uint32_t ci;
                 memset(chain_tmp, 0, sizeof(int32_t) * n);
                 e->render(t, v, chain_tmp, n, &m);
-                if (ar_fm || ar_ring)
-                    ul_render_mod_src(t, v, ti % NTRK, i, &m, e->ownenv, chain_tmp, mod_sig, n);
+                if (dual_on)
+                    ul_dual_process_voice(t, v, ti % NTRK, i, &m, e->ownenv, chain_tmp, (du->topo == DTOPO_FLTFM) ? mod_sig : 0, n);
+                if (ar_fm || ar_ring) {
+                    if (!(dual_on && du->topo == DTOPO_FLTFM))
+                        ul_render_mod_src(t, v, ti % NTRK, i, &m, e->ownenv, chain_tmp, mod_sig, n);
+                }
                 if (d->sub_lvl > 0 && !e->oneshot)
                     duell_sub_mix(t, v, chain_tmp, n, &m, e->ownenv);
                 if (ar->fold_amt > 0)

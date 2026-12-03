@@ -202,12 +202,38 @@ static void parts_fmt_mask(uint32_t mask, char *b)
     }
 }
 
+/* Lote UI-3: 4-Track bottom mini-mixer telemetry inside 480x272 right pane (graph_h >= 150) */
+static void graph_parts_wide_mixer(uint16_t c)
+{
+    uint32_t i;
+    int32_t gh = (int32_t)graph_h();
+    if (gh < 150) return;
+    cv_line(8, 120, 232, 120, T_RAISE);
+    cv_text(8, 123, &AF_S, "4-TRACK LIVE MIX", c);
+    for (i = 0; i < NTRK; i++) {
+        int32_t x = 8 + (int32_t)i * 57, y = 136, bh_max = gh - y - 14;
+        const track_t *tr = &trk[i];
+        int off = part_off(i);
+        uint32_t vcnt = 0, vi;
+        for (vi = 0; vi < NVOICE; vi++) if (tr->v[vi].active) vcnt++;
+        int32_t pk = clamp((int32_t)ul_envfol_q15[i] * bh_max / 32768, 2, bh_max);
+        int32_t lv = clamp((int32_t)tr->p[P_LEVEL] * bh_max / 127, 2, bh_max);
+        char tg[6] = {'T', (char)('1' + i), ':', (char)('0' + vcnt), 0, 0};
+        cv_frame(x, y, 53, bh_max + 2, (i == (song.sel % NTRK)) ? T_ACCENT : T_DIM);
+        cv_rrect(x + 8, y + 1 + bh_max - lv, 14, lv, 1, off ? T_DIM : T_RAISE, T_SURF);
+        cv_rrect(x + 28, y + 1 + bh_max - pk, 14, pk, 1, off ? T_DIM : T_TRK(i), T_SURF);
+        cv_text_in(x, gh - 12, 53, &AF_S, tg, off ? T_DIM : T_TEXT, T_SURF);
+    }
+}
+
 /* Draw HOME > PARTS panel (240x122): top track pills + contextual MONO / LAYER / SPLIT diagram. */
 static void graph_parts(uint16_t c)
 {
     uint32_t i, on_mask, lyr, slo, shi, active_m = 0;
     int32_t mode;
     parts_normalize();
+    if ((int32_t)graph_h() >= 150)
+        graph_parts_wide_mixer(c);
     mode = parts_mode();
     on_mask = parts_on_mask();
     lyr = parts_lyr_mask();

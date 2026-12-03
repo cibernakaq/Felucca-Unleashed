@@ -514,7 +514,12 @@ static __attribute__((noinline)) void arp_fire(track_t *t, uint32_t period)
     }
     t->arp_idx++;
 #if FELUCCA_UNLEASHED
-    ul_arp_rt[trk_index(t)].skip_step = 0u;
+    {
+        uint32_t ti = trk_index(t) % NTRK;
+        uint32_t dr = ul_arp_cfg[ti].step_drift;
+        ul_arp_rt[ti].drift_q8 = dr ? (int16_t)((((int32_t)(rng() & 511u) - 256) * (int32_t)dr) / 100) : 0;
+        ul_arp_rt[ti].skip_step = 0u;
+    }
     if (t->p[P_AMODE] == AM_SEQARP) {
         (void)ul_arp_seq_fire(t, list, len, cnt, period);
         return;
@@ -597,6 +602,10 @@ static void arp_step(track_t *t, uint32_t n, uint32_t gate_n)
     dur = (t->p[P_AMODE] == AM_TRILL || t->p[P_AMODE] == AM_OROSHI)
               ? fumi_arp_dur(t, period, sw, 0)
               : period + (uint32_t)((t->arp_idx & 1u) ? sw : -sw);
+    if (ul_arp_rt[trk_index(t) % NTRK].drift_q8) {
+        int32_t dj = ((int32_t)ul_arp_rt[trk_index(t) % NTRK].drift_q8 * (int32_t)period) >> 10;
+        dur = (uint32_t)clamp((int32_t)dur + dj, (int32_t)(period >> 2) + 1, (int32_t)(period << 1));
+    }
 #else
     dur = period + (uint32_t)((t->arp_idx & 1u) ? sw : -sw);
 #endif

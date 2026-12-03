@@ -332,11 +332,13 @@ static int ts_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const 
 
     case GR_TS_SCL:
         if (c == 0u) {
+            uint32_t total = TS_MICRO_COUNT + 2u + ul_scala_count();
             *lb = "MICRO";
             if (tc->micro_scl == 0u) str_cpy(val, "12-TET", 7);
             else if (tc->micro_scl <= TS_MICRO_COUNT) str_cpy(val, TS_MICRO_NAMES[tc->micro_scl - 1u], 7);
-            else str_cpy(val, "USER", 7);
-            *ratio = (int32_t)tc->micro_scl * 1000 / (TS_MICRO_COUNT + 1u);
+            else if (tc->micro_scl == TS_MICRO_COUNT + 1u) str_cpy(val, "USER", 7);
+            else str_cpy(val, ul_scala_name(tc->micro_scl - (TS_MICRO_COUNT + 2u)), 7);
+            *ratio = total > 1u ? (int32_t)tc->micro_scl * 1000 / (int32_t)(total - 1u) : 0;
             return tc->micro_scl != 0u;
         }
         if (c == 1u) {
@@ -512,7 +514,10 @@ static void ts_ui_knob(uint32_t g, uint32_t c, int32_t s)
         break;
 
     case GR_TS_SCL:
-        if (c == 0u) tc->micro_scl = (uint8_t)((tc->micro_scl + TS_MICRO_COUNT + 2u + step) % (TS_MICRO_COUNT + 2u));
+        if (c == 0u) {
+            uint32_t total = TS_MICRO_COUNT + 2u + ul_scala_count();
+            tc->micro_scl = (uint8_t)((tc->micro_scl + total + step) % total);
+        }
         else if (c == 1u) {
             uint8_t nx = (uint8_t)clamp((int32_t)ts_dx7_sel[ti] + step, 0, 32);
             ts_dx7_sel[ti] = nx;
@@ -658,7 +663,7 @@ static void ts_ui_graph(uint32_t g, uint32_t c)
     }
 
     case GR_TS_SCL:
-        cv_text(8, 4, &AF_S, cfg->micro_scl == 0u ? "12-TET STANDARD" : cfg->micro_scl <= TS_MICRO_COUNT ? TS_MICRO_NAMES[cfg->micro_scl - 1u] : "USER 12-TONE", tc);
+        cv_text(8, 4, &AF_S, cfg->micro_scl == 0u ? "12-TET STANDARD" : cfg->micro_scl <= TS_MICRO_COUNT ? TS_MICRO_NAMES[cfg->micro_scl - 1u] : cfg->micro_scl == TS_MICRO_COUNT + 1u ? "USER 12-TONE" : ul_scala_name(cfg->micro_scl - (TS_MICRO_COUNT + 2u)), tc);
         for (i = 0; i < 12u; i++) {
             int32_t bx = 14 + (int32_t)i * 18;
             int32_t c10 = ts_micro_pitch_c10(ti, &trk[ti], (uint8_t)(60u + i), 0);

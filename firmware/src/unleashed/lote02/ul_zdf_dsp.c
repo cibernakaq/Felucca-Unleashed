@@ -514,6 +514,21 @@ static void ul_zdf_filter_block(ul_zdf_voice_t *zv, uint32_t ty, const int32_t *
             s1 = 2.0f * v1 - s1;
             s2 = 2.0f * v2 - s2;
             y = fm_tanhf(v2 * (0.20f + 0.92f * open));
+        } else if (ty == F2_8POLE) {
+            /* 48 dB/oct 8-pole Zero-Delay Feedback cascade ladder (Stage 1 + Stage 2) */
+            float k1 = reso * 3.55f;
+            float u1 = fm_tanhf(x - k1 * fm_tanhf(s4));
+            float y1 = ul_tptpc(&s1, u1, g);
+            float y2 = ul_tptpc(&s2, y1, g);
+            float y3 = ul_tptpc(&s3, y2, g);
+            float y4 = ul_tptpc(&s4, y3, g);
+            float k2 = reso * 1.15f;
+            float u2 = fm_tanhf(y4 - k2 * fm_tanhf(zv->z_s1[3]));
+            float y5 = ul_tptpc(&zv->z_s1[0], u2, g);
+            float y6 = ul_tptpc(&zv->z_s1[1], y5, g);
+            float y7 = ul_tptpc(&zv->z_s1[2], y6, g);
+            float y8 = ul_tptpc(&zv->z_s1[3], y7, g);
+            y = y8 * (1.0f + reso * 0.45f);
         }
         if (!(y >= -4.0f && y <= 4.0f)) y = 0.0f;
         out[i] = clamp((int32_t)(ul_clampf(y, -2.0f, 2.0f) * 32768.0f), -65535, 65535);
@@ -526,6 +541,11 @@ static void ul_zdf_filter_block(ul_zdf_voice_t *zv, uint32_t ty, const int32_t *
     zv->fb1 = (fb1 >= -16.0f && fb1 <= 16.0f) ? fb1 : 0.0f;
     zv->fb2 = (fb2 >= -16.0f && fb2 <= 16.0f) ? fb2 : 0.0f;
     zv->fb3 = (fb3 >= -16.0f && fb3 <= 16.0f) ? fb3 : 0.0f;
+    if (ty == F2_8POLE) {
+        uint32_t zi;
+        for (zi = 0u; zi < 4u; zi++)
+            if (!(zv->z_s1[zi] >= -16.0f && zv->z_s1[zi] <= 16.0f)) zv->z_s1[zi] = 0.0f;
+    }
 }
 
 static void ul_svf_fm_block(duell_f2_state_t *s, const int32_t *in, int32_t *out, uint32_t n,

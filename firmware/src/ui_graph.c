@@ -83,7 +83,11 @@ static void graph_filt(const track_t *t, uint16_t c)
     int32_t ftype = clamp(t->p[P_FTYPE], 0, 2);
     int32_t cut = clamp(t->p[P_E4], 0, 127);
     int32_t res = clamp(t->p[P_E5], 0, 127);
-    int32_t x0 = PANEL_X0 + 4, w = PANEL_W - 8, top = 8 * graph_ht / 100, bot = 88 * graph_ht / 100, hgt = bot - top, i, px = 0, py = 0;
+    int32_t gh = graph_ht, wide = (gh >= 150);
+    int32_t x0 = PANEL_X0 + 4, w = PANEL_W - 8;
+    int32_t top = wide ? 8 : (8 * gh / 100);
+    int32_t bot = wide ? 96 : (88 * gh / 100);
+    int32_t hgt = bot - top, i, px = 0, py = 0;
     int32_t cut_x = x0 + cut * (w - 1) / 127;
     uint16_t fill = ux_mix(T_SURF, c, 24);
     cv_rect(x0, bot + 2, w, 1, T_RAISE);
@@ -101,6 +105,35 @@ static void graph_filt(const track_t *t, uint16_t c)
         if (i) cv_line_t(px, py, x0 + i, y, c, 2);
         px = x0 + i;
         py = y;
+    }
+    if (wide) {
+        const ul_duell_trk_t *d2 = &ul_ext.duell[trk_index(t) % NTRK];
+        uint32_t f2ty = d2->f2_type < F2_N ? d2->f2_type : 0u;
+        int32_t f2c = duell_f2_cut_get(d2), f2r = d2->f2_res;
+        int32_t top2 = 114, bot2 = gh - 12, h2 = bot2 - top2;
+        int32_t f2x = x0 + clamp(f2c, 0, 127) * (w - 1) / 127;
+        char hdr[32];
+        str_cpy(hdr, "TWIN F2: ", 10);
+        str_cpy(hdr + 9, N_F2_TYPE[f2ty], 8);
+        cv_text(x0, 102, &AF_S, hdr, f2ty ? T_ACCENT : T_DIM);
+        cv_rect(x0, bot2 + 2, w, 1, T_RAISE);
+        cv_rect(f2x, top2, 1, h2, ux_mix(T_SURF, T_ACCENT, 40));
+        px = x0; py = bot2;
+        for (i = 0; i < w; i++) {
+            int32_t f = i * 1000 / w, fc = clamp(f2c, 0, 127) * 1000 / 127, diff = f - fc, ad = diff < 0 ? -diff : diff;
+            int32_t db10 = 0, bump, y;
+            if (!f2ty) db10 = 0;
+            else if (f2ty == F2_8POLE) db10 = diff <= 0 ? 0 : -(ad * 36) / 10;
+            else if (f2ty == F2_HP) db10 = diff >= 0 ? 0 : -(ad * 18) / 10;
+            else if (f2ty == F2_BP || f2ty == F2_VOWEL) db10 = -(ad * 15) / 10;
+            else if (f2ty == F2_NOTCH) db10 = -clamp(360 - ad * 2, 0, 360);
+            else if (f2ty == F2_COMB || f2ty == F2_COMB_BIP) db10 = ((i * 5) % 40 < 20) ? -40 : -240;
+            else db10 = diff <= 0 ? 0 : -(ad * 22) / 10;
+            bump = f2ty ? ((f2r * 220 / 127) * 1000 / (1000 + (ad * ad) / 4)) : 0;
+            y = clamp(bot2 - (db10 + bump + 480) * h2 / 720, top2, bot2);
+            if (i) cv_line_t(px, py, x0 + i, y, f2ty ? T_ACCENT : T_DIM, 2);
+            px = x0 + i; py = y;
+        }
     }
 }
 #endif
@@ -370,6 +403,28 @@ static void graph_roll(const track_t *t, uint16_t c)
             ns->time == ST_NOTE && ns->n && y >= PR_Y0 && y < ybot) {
             int32_t ny = clamp(pr_row_y(ns->note[0]), PR_Y0, ybot - PR_RH);
             cv_line(x + 10, y + 2, x + 14, ny + 2, T_TEXT);
+        }
+    }
+    if ((int32_t)graph_h() >= 150) {
+        int32_t vy0 = ybot + 14, vy_bot = (int32_t)graph_h() - 8, vh = vy_bot - vy0;
+        if (vh >= 24) {
+            cv_text(6, ybot + 3, &AF_S, "VEL / RATCHET", T_DIM);
+            cv_rect(PR_X0, vy_bot, (int32_t)ncol * PR_CW, 1, T_RAISE);
+            for (i = 0; i < ncol; i++) {
+                uint32_t si = base + i;
+                const step_t *st = &seq_steps(t)[si];
+                int32_t bx = PR_X0 + (int32_t)i * PR_CW + 2;
+                int32_t vel = (st->time == ST_NOTE) ? step_vel(st) : 0;
+                int32_t bh = vel ? clamp(vel * (vh - 10) / 127, 3, vh - 10) : 2;
+                uint16_t bc = si == ui.cursor ? T_ACCENT : (vel ? c : T_DIM);
+                uint32_t rat = (st->time == ST_NOTE) ? step_ratchet(st) : 0u;
+                cv_rrect(bx, vy_bot - bh, 8, bh, 1, bc, T_SURF);
+                if (rat > 1u) {
+                    uint32_t r2;
+                    for (r2 = 0u; r2 < rat && r2 < 4u; r2++)
+                        cv_rect(bx + (int32_t)r2 * 2, vy0, 1, 3, T_THEME);
+                }
+            }
         }
     }
 #else
@@ -1540,12 +1595,14 @@ static uint32_t graph_signature(void)
     if (pg->graph == GR_BFIND || pg->graph == GR_BROWSE)
         h ^= ((uint32_t)br_sort_az << 28) ^ ((uint32_t)br_find[0] << 21) ^ ((uint32_t)br_find[1] << 14) ^
              ((uint32_t)br_find[2] << 7) ^ (uint32_t)br_find[3] ^ ((uint32_t)list_mode() * 977u);
-    if (pg->graph == GR_ARP || pg->graph == GR_ARP_PRO || pg->graph == GR_ARP_SEQ)
+    if (pg->graph == GR_ARP || pg->graph == GR_ARP_PRO || pg->graph == GR_ARP_SEQ || pg->graph == GR_ARP_TAP)
         h ^= ((uint32_t)ul_arp_rt[song.sel % NTRK].hist_w << 24) ^ ((uint32_t)ul_arp_cfg[song.sel % NTRK].ratch_prob << 16) ^
              ((uint32_t)ul_arp_cfg[song.sel % NTRK].oct_prob << 8) ^ (uint32_t)ul_arp_cfg[song.sel % NTRK].mutate ^
              ((uint32_t)ul_arp_cfg[song.sel % NTRK].euclid_k << 20) ^
              ((uint32_t)ul_arp_cfg[song.sel % NTRK].pat_src << 12) ^
-             ((uint32_t)ul_arp_cfg[song.sel % NTRK].entropy << 4);
+             ((uint32_t)ul_arp_cfg[song.sel % NTRK].entropy << 4) ^
+             ((uint32_t)ul_arp_cfg[song.sel % NTRK].step_drift << 10) ^
+             (uint32_t)ul_arp_rt[song.sel % NTRK].tap_bpm;
     if (pg->graph == GR_TS_MIX)
         h ^= ts_run[song.sel % NTRK].live_seq ^ ((uint32_t)ts_cfg.trk[song.sel % NTRK].lyr_mode << 16) ^
              ((uint32_t)ts_cfg.trk[song.sel % NTRK].live_src << 20) ^ ((uint32_t)ts_cfg.trk[song.sel % NTRK].prt_mode << 24) ^
@@ -1952,15 +2009,15 @@ static void graph_slots(void)
 #if FELUCCA_UNLEASHED
 static void graph_files(void)
 {
-    static const char *const TABS[FS1_KIND_N] = {"PRJ", "PAT", "SNG", "P60", "WTB", "SMP", "PRS", "TXT"};
+    static const char *const TABS[FS1_KIND_N] = {"PRJ", "PAT", "SNG", "P60", "WTB", "SMP", "PRS", "TXT", "TUN"};
     uint32_t kind = fs1_ui_kind() % FS1_KIND_N, cnt = fs1_ui_count(), cur = fs1_ui_cur();
     uint32_t bopen = (uint32_t)fs1_ui_bank_open(), total = bopen ? cnt : cnt + 1u, i;
     int32_t first;
     for (i = 0; i < FS1_KIND_N; i++) {
-        int32_t x = 4 + (int32_t)i * 29;
+        int32_t x = 4 + (int32_t)i * 26;
         uint16_t bg = i == kind ? T_THEME : T_RAISE, fg = i == kind ? T_INK : T_MID;
-        cv_rrect(x, 4, 27, 16, 3, bg, T_SURF);
-        cv_text_in(x, 4 + CAP_IN(S, 16), 27, &AF_S, TABS[i], fg, bg);
+        cv_rrect(x, 4, 24, 16, 3, bg, T_SURF);
+        cv_text_in(x, 4 + CAP_IN(S, 16), 24, &AF_S, TABS[i], fg, bg);
     }
     if (!fs1_ui_avail()) {
         cv_text_in(6, 56, 228, &AF_M, "NO /data FOLDER", T_DIM, T_SURF);
@@ -2071,7 +2128,19 @@ static void graph_hyper8(const track_t *t, uint16_t col)
         int32_t bw = clamp((int32_t)c->op[d].level * 76 / 127, 2, 76);
         cv_rrect(146, ry + 1, bw, 6, 1, is_car ? col : T_DIM, T_SURF);
     }
-    (void)gh;
+    if (gh >= 150) {
+        int32_t y0 = 114, y_bot = gh - 16, mh = y_bot - y0;
+        cv_line(8, 102, 232, 102, T_RAISE);
+        cv_text(8, 105, &AF_S, "OP OUTPUTS + CARRIERS", col);
+        for (d = 0; d < H8_NOP; d++) {
+            int32_t bx = 14 + (int32_t)d * 27;
+            int is_car = c->active_custom ? (c->direct_out[d] > 4) : ((((H8_ALGS[a0][8] | H8_ALGS[a1][8]) >> d) & 1u) || c->direct_out[d] > 4);
+            int32_t bh = clamp((int32_t)c->op[d].level * (mh - 8) / 127, 3, mh - 8);
+            char lb[4] = {'O', (char)('1' + d), 0, 0};
+            cv_rrect(bx, y_bot - bh, 18, bh, 2, is_car ? T_ACCENT : col, T_SURF);
+            cv_text_in(bx - 2, gh - 14, 22, &AF_S, lb, is_car ? T_TEXT : T_MID, T_SURF);
+        }
+    }
 }
 #endif
 /* MIXER page: four SURF columns, one under each card: the track number on its cushion (in the accent:
@@ -2999,6 +3068,7 @@ static void draw_graph(void)
         case GR_MAS2:
         case GR_MAC1:
         case GR_MAC2:
+        case GR_MAC3:
         case GR_FUMI_TUN:
         case GR_FUMI_MIC:
         case GR_FUMI_ART:
@@ -3042,6 +3112,7 @@ static void draw_graph(void)
         case GR_TS_MIX:
         case GR_ARP_PRO:
         case GR_ARP_SEQ:
+        case GR_ARP_TAP:
             graph_duell(pg->graph, c);
             break;
         case GR_ARP:

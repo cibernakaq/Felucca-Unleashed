@@ -561,7 +561,7 @@ typedef struct {
 } ul_proj_ext_t;
 
 static ul_proj_ext_t ul_ext;
-static volatile int8_t ul_mac_v[NTRK][5];     /* DUELL 5 transient macros (-100..+100: TIMBRE, ENV, FILTER, CHAR, MOTION) */
+static volatile int8_t ul_mac_v[NTRK][8];     /* DUELL 8 transient macros (-100..+100: TIMBRE, ENV, FILTER, CHAR, MOTION, SPACE, DRIVE, PITCH) */
 static volatile int8_t ul_mac_block_mrph[NTRK];   /* matrix modulation offset for MORPH fader (per block) */
 static volatile int16_t ul_f2_mod_cut[NTRK], ul_f2_mod_res[NTRK];   /* matrix offsets for Twin Filter (MD_CUT2/RES2) */
 static volatile uint8_t fx_flush_req;         /* STOP ALL: smooth 25ms FX buffer flush request */
@@ -572,7 +572,7 @@ static void duell_duck_midi(uint32_t ch, uint32_t note);
 static inline void ul_duell_reset_macros(uint32_t ti)
 {
     uint32_t k;
-    for (k = 0; k < 5u; k++)
+    for (k = 0; k < 8u; k++)
         ul_mac_v[ti % NTRK][k] = 0;
 }
 static volatile uint8_t ul_curve_pro = 1u;   /* MENU > AUDIO > CURVE: 1 = PRO (default), 0 = STOCK (bit-identical 1.8.4) */
@@ -582,6 +582,7 @@ static int16_t panel_mknob[7];               /* CC16..19 -> KNOB 1..4 delta accu
 #include "unleashed/parts_ul.c"
 #include "unleashed/fumi_suite.c"
 #include "unleashed/skiff_state.h"
+#include "unleashed/lote13/ul_scala.c"
 #include "unleashed/tessera/ts_state.h"
 #include "unleashed/lote01/ul_smat_state.h"
 #include "unleashed/lote02/ul_ar_state.h"

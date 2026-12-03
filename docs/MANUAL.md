@@ -1,6 +1,6 @@
-# Felucca Unleashed — User Manual (`v0.37`)
+# Felucca Unleashed — User Manual (`v0.38`)
 
-> **Target Platform:** Felucca Unleashed (`v0.37`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak / MiniFreak 49**, **ASM Leviasynth**, and similar flagships using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 `v0.3.0+` on powerful Android tablets and smartphones** (with `fs1` storage and optional host `ain1` audio-in support).
+> **Target Platform:** Felucca Unleashed (`v0.38`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak / MiniFreak 49**, **ASM Leviasynth**, and similar flagships using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 (`v0.3.0+` / [`RemoteFM1Android v0.3.1-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.1-fb1)) on powerful Android tablets and smartphones** (with `fs1` storage, `fb1` widescreen display support, and optional host `ain1` audio-in support).
 
 > **Step-by-Step Tutorials (`docs/tutorials/`):**
 > 1. [Tutorial 01 — Getting Started, General Controls & Navigation](tutorials/01_getting_started_controls.md)
@@ -45,6 +45,7 @@
 29. [Lotes L1–L5: `SEQARP`, `#54 VOX SING`, `#55 HYPER8`, `VOICE PRO` & `LFO STEP` (`v0.35`)](#29-lotes-l1l5-seqarp-54-vox-sing-55-hyper8-voice-pro--lfo-step-v035)
 30. [Lote UI-1: Dual UI Density `VIEW: STD / DETAIL` & Runtime Geometry (`v0.36`)](#30-lote-ui-1-dual-ui-density-view-std--detail--runtime-geometry-v036)
 31. [Lote UI-2: Widescreen `fb1` Extension & `480×272` Dual-Zone UI (`v0.37`)](#31-lote-ui-2-widescreen-fb1-extension--480272-dual-zone-ui-v037)
+32. [Lote L6 & UI-3: Scala `.scl`, `8P-48`, `SCMP`, `8` Macros, `ARP TAP/DRIFT` & Deep `480×272` Visualizers (`v0.38`)](#32-lote-l6--ui-3-scala-scl-8p-48-scmp-8-macros-arp-tapdrift--deep-480272-visualizers-v038)
 
 ---
 
@@ -858,6 +859,24 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
   - **Right Viewport (`x = 240..480`, `202 px` tall):** Dedicated visual panel (`y = 28..230`) expanding waveforms, filter Bode plots, envelopes, LFOs, piano roll, browser, and 3D visualizers alongside a bottom info strip.
   - **Full-Width Header/Footer & Centered Dialogs:** Header (`0..24`) and Footer (`234..272`) span the full width cleanly; `MENU`, `ABOUT`, `INFO`, `CONFIRM`, splash, and `COUNT-IN` center cleanly inside the wider viewport.
 - **SysEx Control & Diagnostic Inspection (`ED_CRV 78`):** `[78, 0]` queries framebuffer dimensions, `[78, 1, w_lo, w_hi, h_lo, h_hi]` triggers `ul_fb_resize(w, h)`, and `[78, 2/3, ...]` reads pixel/rect verification telemetry.
+
+---
+
+## 32. Lote L6 & UI-3: Scala `.scl`, `8P-48`, `SCMP`, `8` Macros, `ARP TAP/DRIFT` & Deep `480×272` Visualizers (`v0.38`)
+
+- **Scala `.scl` Microtuning Importer (`FS1_KIND_TUN = 8` -> `/data/tunings/*.scl`):**
+  - Parses standard Huygens-Fokker `.scl` files (`1..32` degrees, `p/q` ratios & decimal cents, arbitrary periods incl. `3/1` Bohlen-Pierce tritave & Wendy Carlos Alpha) into `ul_scala_bank[16]` with strict deduplication during `SYNC ALL` and direct `SAVE > FILES > TUNE` load/export. Selectable right inside **`SCL > MICRO 61`** (`ED_CRV 79`).
+- **8-Pole `48 dB/oct` Cascade Ladder (`8P-48`, `F2_8POLE = 18`):**
+  - Dual-stage cascaded 4-pole ZDF resonant lowpass added to **`EDIT > TWIN FLT`** (`F2_N = 19`).
+- **`SCMP` Sidechain Duck/Pump Insert FX (`IT_SCMP = 45`, `IT_N = 46`):**
+  - Usable across `INSERT 1..3` with `SRC` (`CLK` 1/4 beat pump locked to `BPM`, `TRK 1..4` live track peak, or `SUM`), `DUCK`, and `REL`, plus Super-Matrix target `SM_DST_SCMP`.
+- **8 Universal Hardware Macros (`ul_mac_v[NTRK][8]`, `CC 56..63`):**
+  - Extends Macros 1..5 (`TIMBR`, `ENV`, `FILTR`, `CHAR`, `MOTN`) with **`SPACE`** (`CC61`), **`DRIVE`** (`CC62`), and **`PITCH`** (`CC63`) on **`SAVE > MACROS 3`** (`RESET ALL` on K4) and extended `ED_CRV 27`.
+- **Expanded Super-Matrix & Arpeggiator `TAP / STEP DRIFT %`:**
+  - Appends `SM_SRC_MAC6..MAC8` (`54..56`) and destinations `SM_DST_ARP_ENT`, `SM_DST_ARP_OFF`, `SM_DST_SLFO_RTE`, and `SM_DST_SCMP`.
+  - Adds **`ARP > ARP TAP`** (`GR_ARP_TAP`) with rhythmic **`TAP`** division/BPM capture (`ul_arp_rhythm_tap()`) and **`DRIFT %`** (`step_drift` `E.Deviation` micro-timing humanization) verified via `ED_CRV 80`.
+- **Lote UI-3 — Expanded `480×272` (`UL_VIEW_WIDE`) Visualizers:**
+  - In `480×272` right pane (`240×202`, targeting [`cibernakaq/RemoteFM1Android v0.3.1-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.1-fb1)), renders lower-pane telemetry across **`HOME > PARTS`** (4-track live mixer), **`EDIT > FILTER`** (`F1 + Twin F2` overlaid Bode response), **`LFO > MOD 24`** (active Super-Matrix route & curve card), **`EDIT > VOICE PRO` / `LFO STEP`** (16-voice `VoiceMod` & stagger bars), **`SEQ > STEP`** (velocity/ratchet lane), **`#55 HYPER8`** (8-op output meter bars), and **`MACROS 1..3`** (live 8-bar hardware Macro visualizer) while keeping `240×240` `STD`/`DETAIL` bit-clean.
 
 ---
 

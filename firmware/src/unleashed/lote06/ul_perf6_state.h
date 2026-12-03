@@ -14,7 +14,11 @@ static uint8_t ul_grn_active_v[NTRK];
 static uint8_t ul_grn_cur_bank[NTRK];
 static int16_t ul_grn_peak[NTRK];
 
-/* Lote 06 4 new insert algorithms (38..41, processed in fx_ins_ul / ul_perf6_ins.c) */
+/* Lote L6 (v0.38): SCMP beat-locked sidechain clock phase & per-track gain reduction telemetry */
+static volatile uint32_t ul_scmp_beat_ph;
+static int16_t           ul_scmp_gain_q15[NTRK];
+
+/* Lote 06 / L6 insert algorithms (38..45, processed in fx_ins_ul / ul_perf6_ins.c) */
 static void ul_perf6_ins_run(uint32_t si, void *u_void, int32_t *b, uint32_t n,
                              int32_t tw, uint32_t ty, int32_t a, int32_t pb, int32_t pc,
                              int32_t *w_inout, uint32_t ti);

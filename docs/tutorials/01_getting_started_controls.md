@@ -1,6 +1,6 @@
 # Tutorial 01 — Getting Started, General Controls & Fast Navigation
 
-Welcome to **Felucca Unleashed (`v0.34`)**, a **32-voice**, **4-part multitimbral**, **53-engine** open-source workstation synthesizer designed exclusively for **Remote FM-1 (`v0.3.0+`)** on Android — booting out of the box with the vibrant **`PRISM`** spectrum theme and live **3D audio/waveform visualizers (`AUTO`)** active!
+Welcome to **Felucca Unleashed (`v0.38`)**, a **32-voice**, **4-part multitimbral**, **55-engine** open-source workstation synthesizer designed exclusively for **Remote FM-1 (`v0.3.0+` / [`RemoteFM1Android v0.3.1-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.1-fb1))** on Android — booting out of the box with the vibrant **`PRISM`** spectrum theme, **480×272 `fb1` dual-zone widescreen visuals**, and live **3D audio/waveform visualizers (`AUTO`)** active!
 
 ---
 

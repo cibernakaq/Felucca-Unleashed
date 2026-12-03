@@ -111,11 +111,12 @@ static const char *const N_ITYPE[] = {
     "HRTH", "FLUX", "COMB", "SCRM", "NTCH", "APAN",
     "WARPS", "FREQS",
     "PITCH", "PIT2", "PHAS6", "DELAY", "LOCMP", "VINYL", "TWID", "TDRV",
-    "OTT", "DSTR", "PHAS8", "MAXM", "TAPE+", "ROTRY", "EXCIT",
+    "OTT", "DSTR", "PHAS8", "MAXM", "TAPE+", "ROTRY", "EXCIT", "SCMP",
 };
 static const char *const N_JMODE[] = {"I", "II", "I+II", 0};
 static const char *const N_APWAVE[] = {"SIN", "TRI", "SQR", "RND", 0};
 static const char *const N_WCARR[] = {"SELF", "SIN", "TRI", "SAW", 0};
+static const char *const N_SCMP_SRC[] = {"CLK", "TRK 1", "TRK 2", "TRK 3", "TRK 4", "SUM", 0};
 #else
 static const char *const N_ITYPE[] = {"OFF", "SOFT", "HARD", "FOLD", "FUZZ", "CRUSH", "PHASR", "FLANG", "CHOR"};
 #endif
@@ -301,6 +302,7 @@ static const param_desc_t INS_DESC[][3] = {
     {PU("DRIVE", F_PCT, 64, 0, 0), PU("BIAS", F_PCT, 64, 0, 0), PU("FLUTT", F_PCT, 32, 0, 0)},          /* 29 TAPE+ */
     {PU("RATE", F_PCT, 56, 0, 0), PU("DEPTH", F_PCT, 88, 0, 0), PU("HORN", F_PCT, 64, 0, 0)},           /* 30 ROTRY */
     {PU("FREQ", F_PCT, 72, 0, 0), PU("DRIVE", F_PCT, 64, 0, 0), PU("BLEND", F_PCT, 64, 0, 0)},          /* 31 EXCIT */
+    {PE("SRC", N_SCMP_SRC, 0), PU("DUCK", F_PCT, 80, 0, 0), PU("REL", F_PCT, 45, 0, 0)},                /* 32 SCMP */
 #endif
 };
 #undef PU
@@ -334,7 +336,7 @@ static const param_desc_t *ins_desc(int32_t type, uint32_t k)
     if (type == 35) return &INS_DESC[22][k];
     if (type == 36) return &INS_DESC[23][k];
     if (type == 37) return &INS_DESC[24][k];
-    if (type >= 38 && type <= 44) return &INS_DESC[type - 13][k];
+    if (type >= 38 && type <= 45) return &INS_DESC[type - 13][k];
 #endif
     return &INS_DESC[type < 5 ? 0 : type == 5 ? 1 : 2][k];   /* (IT_SOFT .. IT_FUZZ, IT_CRUSH, the swept ones) */
 }
@@ -688,7 +690,7 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_DUAL_A, GR_DUAL_B,
        GR_XYZ, GR_XYZ_MAP, GR_VOCOD,
        GR_INS3, GR_INS3M, GR_BFIND, GR_FILT, GR_TS_MIX, GR_ARP_PRO, GR_ARP_SEQ,
-       GR_VOICE5, GR_LFO_STEP }; /* (+ Skiff..Lote L5) */
+       GR_VOICE5, GR_LFO_STEP, GR_MAC3, GR_ARP_TAP }; /* (+ Skiff..Lote L6) */
 
 typedef struct {
     const char *title;
@@ -842,6 +844,7 @@ static const page_t PAGES[] = {
     {"MORPH", FAM_SAVE, SC_TRACK, GR_MORPH, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"MACROS", FAM_SAVE, SC_TRACK, GR_MAC1, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"MACROS 2", FAM_SAVE, SC_TRACK, GR_MAC2, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"MACROS 3", FAM_SAVE, SC_TRACK, GR_MAC3, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"XYZ PAD", FAM_SAVE, SC_TRACK, GR_XYZ, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"XYZ MAP", FAM_SAVE, SC_TRACK, GR_XYZ_MAP, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif
@@ -852,6 +855,7 @@ static const page_t PAGES[] = {
     {"ARP 3", FAM_ARP, SC_TRACK, GR_FUMI_ARP, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"ARP PRO", FAM_ARP, SC_TRACK, GR_ARP_PRO, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"ARP SEQ", FAM_ARP, SC_TRACK, GR_ARP_SEQ, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"ARP TAP", FAM_ARP, SC_TRACK, GR_ARP_TAP, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif
     /* 9. SEQUENCER: SKIFF STEP BASE -> TESSERA GENERATIVE COMPANION */
     {"STEP", FAM_SEQ, SC_STEP, GR_ROLL, {0, 1, 2, 3}},

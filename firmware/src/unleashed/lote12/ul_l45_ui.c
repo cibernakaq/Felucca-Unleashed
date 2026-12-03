@@ -119,32 +119,57 @@ static void ul_l45_ui_graph(uint32_t g, uint32_t c)
     cv_oy = 0;
 
     if (g == GR_VOICE5) {
+        int32_t wide = (h >= 150), top_mid = wide ? 56 : mid;
         cv_text(8, 2, &AF_S, rt->sost_on ? "VOICE PRO [SOST]" : "VOICE PRO (L4)", T_TRK(ti));
         cv_text_r(232, 2, &AF_S, lv->snap_mode ? "SNAP DCA" : "VCA ENV", lv->snap_mode ? T_ACCENT : T_DIM, T_SURF);
         /* Draw 16-voice panner dots around center axis */
-        cv_line(8, mid, 232, mid, T_DIM);
+        cv_line(8, top_mid, 232, top_mid, T_DIM);
         for (i = 0u; i < NVOICE; i++) {
             int32_t x = 14 + (int32_t)i * 13;
-            int32_t py = mid - ((int32_t)rt->v_pan[i] * (mid - 16)) / 64;
+            int32_t py = top_mid - ((int32_t)rt->v_pan[i] * (top_mid - 16)) / 64;
             int live = trk[ti].v[i].active != 0u;
-            cv_line(x + 3, mid, x + 3, py, live ? T_THEME : T_DIM);
+            cv_line(x + 3, top_mid, x + 3, py, live ? T_THEME : T_DIM);
             cv_rrect(x, py - 3, 7, 6, 2, live ? T_ACCENT : T_RAISE, T_SURF);
+        }
+        if (wide) {
+            int32_t ymid = 146;
+            cv_line(8, 102, 232, 102, T_RAISE);
+            cv_text(8, 106, &AF_S, "VOICEMOD 1..16 OFFSETS", T_MID);
+            cv_line(8, ymid, 232, ymid, T_DIM);
+            for (i = 0u; i < NVOICE; i++) {
+                int32_t x = 14 + (int32_t)i * 13;
+                int32_t vv = ((int32_t)lv->vmod_val[i] * (int32_t)lv->vmod_amt) / 100;
+                int32_t bh = clamp(vv * 26 / 64, -26, 26);
+                if (bh >= 0) cv_rrect(x, ymid - bh, 8, bh + 2, 1, T_THEME, T_SURF);
+                else         cv_rrect(x, ymid, 8, (-bh) + 2, 1, T_ACCENT, T_SURF);
+            }
         }
         cv_text(8, h - 12, &AF_S, "16 PAN MAPS / VOICEMOD / SOSTENUTO", T_DIM);
     } else if (g == GR_LFO_STEP) {
         uint32_t ln = lv->step_lfo_len ? lv->step_lfo_len : 16u;
         uint32_t show = ln > 32u ? 32u : ln;
+        int32_t wide = (h >= 150), top_mid = wide ? 56 : mid;
         cv_text(8, 2, &AF_S, lv->step_lfo_mode == 2u ? "STEP LFO [SEMI LOCK]" : "STEP LFO (64p)", T_TRK(ti));
-        cv_line(8, mid, 232, mid, T_DIM);
+        cv_line(8, top_mid, 232, top_mid, T_DIM);
         for (i = 0u; i < show; i++) {
             int32_t bw = 216 / (int32_t)show - 1;
             if (bw < 3) bw = 3;
             int32_t bx = 10 + (int32_t)i * (216 / (int32_t)show);
             int32_t val = lv->step_lfo_val[i];
-            int32_t yv = clamp((val * (mid - 16)) / 64, -(mid - 16), mid - 16);
+            int32_t yv = clamp((val * (top_mid - 16)) / 64, -(top_mid - 16), top_mid - 16);
             int cur = (i == (rt->step_pos % show));
-            if (yv >= 0) cv_rrect(bx, mid - yv, bw, yv + 2, 1, cur ? T_ACCENT : T_THEME, T_SURF);
-            else         cv_rrect(bx, mid, bw, (-yv) + 2, 1, cur ? T_ACCENT : T_THEME, T_SURF);
+            if (yv >= 0) cv_rrect(bx, top_mid - yv, bw, yv + 2, 1, cur ? T_ACCENT : T_THEME, T_SURF);
+            else         cv_rrect(bx, top_mid, bw, (-yv) + 2, 1, cur ? T_ACCENT : T_THEME, T_SURF);
+        }
+        if (wide) {
+            cv_line(8, 102, 232, 102, T_RAISE);
+            cv_text(8, 106, &AF_S, "STAGGER V1-8 + ENVQ", T_MID);
+            for (i = 0u; i < 8u; i++) {
+                int32_t x = 14 + (int32_t)i * 27;
+                int32_t ph = ((int32_t)i * (int32_t)lv->lfo_stagger * 52) / 800;
+                cv_frame(x, 122, 20, 56, T_DIM);
+                cv_rrect(x + 2, 174 - clamp(ph, 4, 52), 16, 4, 1, T_ACCENT, T_SURF);
+            }
         }
         cv_text(8, h - 12, &AF_S, lv->env_loop ? "ENV LOOP ON / STAGGER" : "TURN K3 STAGGR / K4 ENVQ", T_DIM);
     }

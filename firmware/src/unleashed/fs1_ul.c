@@ -40,7 +40,8 @@ enum {
     FS1_KIND_WTAB = 4,
     FS1_KIND_SMP  = 5,
     FS1_KIND_PRST = 6,
-    FS1_KIND_TXT  = 7
+    FS1_KIND_TXT  = 7,
+    FS1_KIND_TUN  = 8
 };
 
 #define FS1_MAX_FILES 256u
@@ -58,7 +59,8 @@ static const char *const FS1_DIRS[FS1_KIND_N] = {
     "/data/wavetables",
     "/data/samples",
     "/data/presets",
-    "/data/text"
+    "/data/text",
+    "/data/tunings"
 };
 static const char *const FS1_EXTS[FS1_KIND_N] = {
     ".f11",
@@ -68,7 +70,8 @@ static const char *const FS1_EXTS[FS1_KIND_N] = {
     ".wt",
     ".wav",
     ".u1p",
-    ".txt"
+    ".txt",
+    ".scl"
 };
 static const char *const FS1_KIND_SHORT[FS1_KIND_N] = {
     "PROJ",
@@ -78,7 +81,8 @@ static const char *const FS1_KIND_SHORT[FS1_KIND_N] = {
     "WTAB",
     "SAMP",
     "PRST",
-    "TEXT"
+    "TEXT",
+    "TUNE"
 };
 
 #if defined(__wasm32__) && defined(FM1CORE_RFM1)
@@ -182,11 +186,12 @@ static struct {
     uint32_t lib_hashes[FS1_MAX_LIB];
     ul_ulp1_rec_t lib_recs[FS1_MAX_LIB];
     uint8_t sync_active;
-    uint8_t sync_phase;     /* 0=idle, 1=scan wtab, 2=load wtab, 3=scan prst, 4=load prst */
+    uint8_t sync_phase;     /* 0=idle, 1=scan wtab, 2=load wtab, 3=scan prst, 4=load prst, 5=scan tun, 6=load tun */
     uint8_t sync_manual;
     uint16_t sync_idx;
     uint16_t sync_added_prst;
     uint16_t sync_added_wt;
+    uint16_t sync_added_tun;
 
     int32_t req_id;
     uint8_t job;
@@ -1058,6 +1063,19 @@ static void fs1_on_sync_prst_done(int rc, uint32_t bytes)
     ui.force = 1;
 }
 
+static void fs1_on_sync_tun_done(int rc, uint32_t bytes)
+{
+    if (rc == FS1_OK && bytes > 0u) {
+        const char *base = fs1.job_path, *q = fs1.job_path;
+        while (*q) { if (*q == '/') base = q + 1; q++; }
+        fs1_mark_prst_file_done(base);
+        if (ul_scala_import_dedup(fs1.buf, bytes, base, 0) > 0)
+            fs1.sync_added_tun++;
+    }
+    fs1.ui_ver++;
+    ui.force = 1;
+}
+
 static void fs1_sync_start(int manual)
 {
     if (!fs1.available) return;
@@ -1073,6 +1091,7 @@ static void fs1_sync_start(int manual)
     fs1.sync_idx = 0u;
     fs1.sync_added_prst = 0u;
     fs1.sync_added_wt = 0u;
+    fs1.sync_added_tun = 0u;
 }
 
 static void fs1_sync_tick(void)
@@ -1116,16 +1135,35 @@ static void fs1_sync_tick(void)
                     return;
             }
         }
+        fs1.sync_phase = 5u;
+        fs1.sync_idx = 0u;
+    }
+    if (fs1.sync_phase == 5u) {
+        fs1.sync_phase = 6u;
+        fs1.sync_idx = 0u;
+        if (!fs1.scanned[FS1_KIND_TUN]) {
+            if (fs1_start_list(FS1_KIND_TUN) > 0)
+                return;
+        }
+    }
+    if (fs1.sync_phase == 6u) {
+        while (fs1.sync_idx < fs1.count[FS1_KIND_TUN] && ul_scala_count() < UL_SCALA_SLOTS) {
+            const char *fn = fs1.names[FS1_KIND_TUN][fs1.sync_idx++];
+            if (!fs1_prst_file_done(fn)) {
+                if (fs1_start_read(FS1_KIND_TUN, fn, fs1_on_sync_tun_done) > 0)
+                    return;
+            }
+        }
         fs1.sync_active = 0u;
         fs1.sync_phase = 0u;
         fs1.ui_ver++;
         if (fs1.sync_manual) {
-            char msg[24];
+            char msg[28];
             fs1.sync_manual = 0u;
-            if (!fs1.sync_added_prst && !fs1.sync_added_wt) {
+            if (!fs1.sync_added_prst && !fs1.sync_added_wt && !fs1.sync_added_tun) {
                 ui_message("ALREADY SYNCED");
             } else {
-                snprintf(msg, sizeof msg, "SYNC+%uP +%uW", fs1.sync_added_prst, fs1.sync_added_wt);
+                snprintf(msg, sizeof msg, "SYNC+%uP +%uW +%uT", fs1.sync_added_prst, fs1.sync_added_wt, fs1.sync_added_tun);
                 ui_message(msg);
             }
         }
@@ -1196,6 +1234,16 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
                 set_engine(ENGI_VOXSING);
             ok = 1;
             ui_message("SING TEXT LOADED");
+        } else if (fs1.job_kind == FS1_KIND_TUN) {
+            const char *base = fs1.job_path, *q = fs1.job_path;
+            uint8_t slot = 0u;
+            while (*q) { if (*q == '/') base = q + 1; q++; }
+            if (ul_scala_import_dedup(fs1.buf, bytes, base, &slot) >= 0) {
+                uint32_t ti = trk_index(TSEL) % NTRK;
+                ts_cfg.trk[ti].micro_scl = (uint8_t)(TS_MICRO_COUNT + 2u + slot);
+                ok = 1;
+                ui_message("TUNING LOADED");
+            }
         } else if (fs1.job_kind == FS1_KIND_PRST) {
             if (bytes >= sizeof(ul_ulp1_rec_t) && memcmp(fs1.buf, "ULP1", 4u) == 0) {
                 ul_ulp1_rec_t rec;
@@ -1248,7 +1296,7 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
 
 static void fs1_auto_name(uint32_t kind, char *out, uint32_t cap)
 {
-    static const char *const PFX[FS1_KIND_N] = {"PROJ_", "PAT_", "SONG_", "P600_", "WTAB_", "SAMP_", "PRST_", "TEXT_"};
+    static const char *const PFX[FS1_KIND_N] = {"PROJ_", "PAT_", "SONG_", "P600_", "WTAB_", "SAMP_", "PRST_", "TEXT_", "TUN_"};
     uint32_t n = fs1.count[kind % FS1_KIND_N] + 1u, i = 0;
     const char *p = PFX[kind % FS1_KIND_N];
     if (kind == FS1_KIND_PROJ && proj_name[0]) {
@@ -1436,6 +1484,30 @@ static int fs1_save_named(uint32_t kind, const char *name)
             memcpy(fs1.buf, ul_sing_cfg[ti].text, bytes);
         else
             bytes = 0u;
+    } else if (kind == FS1_KIND_TUN) {
+        uint32_t ti = trk_index(TSEL) % NTRK;
+        uint32_t ms = ts_cfg.trk[ti].micro_scl;
+        char *dst = (char *)fs1.buf;
+        int nout = 0;
+        if (ms >= TS_MICRO_COUNT + 2u && (ms - (TS_MICRO_COUNT + 2u)) < ul_scala_count()) {
+            const ul_scala_scale_t *s = &ul_scala_bank[ms - (TS_MICRO_COUNT + 2u)];
+            uint32_t j;
+            nout = snprintf(dst, FS1_BUF_CAP, "! %s\n%s\n%u\n!\n", nm, s->name, (unsigned)s->count);
+            for (j = 1u; j <= (uint32_t)s->count && nout > 0 && (uint32_t)nout + 24u < FS1_BUF_CAP; j++) {
+                int32_t c100 = s->pitch[j];
+                nout += snprintf(dst + nout, FS1_BUF_CAP - (uint32_t)nout, "%d.%02d\n",
+                                 (int)(c100 / 100), (int)(c100 < 0 ? -(c100 % 100) : (c100 % 100)));
+            }
+        } else {
+            uint32_t j;
+            nout = snprintf(dst, FS1_BUF_CAP, "! %s\nUser 12-Tone Export\n12\n!\n", nm);
+            for (j = 1u; j <= 12u && nout > 0 && (uint32_t)nout + 24u < FS1_BUF_CAP; j++) {
+                int32_t c100 = (int32_t)j * 10000 + (int32_t)ts_cfg.user_scale_c10[j % 12u] * 10;
+                nout += snprintf(dst + nout, FS1_BUF_CAP - (uint32_t)nout, "%d.%02d\n",
+                                 (int)(c100 / 100), (int)(c100 < 0 ? -(c100 % 100) : (c100 % 100)));
+            }
+        }
+        bytes = nout > 0 ? (uint32_t)nout : 0u;
     }
     if (!bytes) {
         ui_message(kind == FS1_KIND_P600 ? "P600 NOT LOADED" : "NOTHING TO SAVE");

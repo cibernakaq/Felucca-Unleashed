@@ -488,15 +488,22 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(ul_ext.dly_ev); ed_b(ul_ext.lyr_xfade); ed_b(ul_ext.parts_duel); ed_b(ul_ext.mph_wild);
         return 1;
     }
-    if (op == 27u) { /* GET/SET DUELL 5 Macros: [27, sub(0=get,1=set,2=reset), trk, lo0..lo4, hi_mask] (7-bit SysEx: u = mv + 100 in 0..200) */
+    if (op == 27u) { /* GET/SET DUELL 8 Macros: [27, sub(0=get,1=set,2=reset), trk, lo0..4, hi0..4 (, lo5..7, hi5..7)] */
         uint32_t sub = n >= 2u ? a[1] : 0u;
         uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
-        uint32_t k, hi = 0;
+        uint32_t k, hi = 0, hi2 = 0;
         if (sub == 1u && n >= 9u) {
             uint32_t hm = a[8];
             for (k = 0; k < 5u; k++) {
                 int32_t u = (int32_t)(a[3u + k] & 0x7Fu) | (int32_t)(((hm >> k) & 1u) << 7);
                 ul_mac_v[ti][k] = (int8_t)clamp(u - 100, -100, 100);
+            }
+            if (n >= 13u) {
+                uint32_t hm2 = a[12];
+                for (k = 0; k < 3u; k++) {
+                    int32_t u = (int32_t)(a[9u + k] & 0x7Fu) | (int32_t)(((hm2 >> k) & 1u) << 7);
+                    ul_mac_v[ti][5u + k] = (int8_t)clamp(u - 100, -100, 100);
+                }
             }
             ui.force = 1;
         } else if (sub == 2u) {
@@ -511,6 +518,12 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             if (u & 0x80u) hi |= 1u << k;
         }
         ed_b(hi);
+        for (k = 0; k < 3u; k++) {
+            uint32_t u = (uint32_t)((int32_t)ul_mac_v[ti][5u + k] + 100);
+            ed_b(u & 0x7Fu);
+            if (u & 0x80u) hi2 |= 1u << k;
+        }
+        ed_b(hi2);
         return 1;
     }
     if (op == 28u) { /* STOP ALL FX Tail Flush trigger [28] -> [28, 1] */
@@ -1866,6 +1879,76 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(0u);
         ed_b(ul_view_wide() ? 1u : 0u);
 #endif
+        return 1;
+    }
+    if (op == 79u) { /* Lote L6 Scala .scl microtuning diagnostics & control */
+        uint32_t sub = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        if (sub == 1u && n >= 4u) {
+            uint32_t total = TS_MICRO_COUNT + 2u + ul_scala_count();
+            ts_cfg.trk[ti].micro_scl = (uint8_t)(a[3] < total ? a[3] : 0u);
+            ui.force = 1;
+        } else if (sub == 2u && n >= 6u) {
+            uint8_t slot = 0u;
+            int rv = ul_scala_import_dedup(a + 2u, n - 2u, "syx.scl", &slot);
+            ed_b(79u);
+            ed_b(2u);
+            ed_b(rv >= 0 ? 1u : 0u);
+            ed_b(slot & 127u);
+            ed_b(ul_scala_count() & 127u);
+            ui.force = 1;
+            return 1;
+        } else if (sub == 3u && n >= 4u) {
+            int32_t c10 = ts_micro_pitch_c10(ti, &trk[ti], a[3], 0);
+            uint32_t u = (uint32_t)(c10 + 16384);
+            ed_b(79u);
+            ed_b(3u);
+            ed_b((u >> 14) & 127u);
+            ed_b((u >> 7) & 127u);
+            ed_b(u & 127u);
+            return 1;
+        }
+        {
+            uint32_t p0 = ul_scala_count() ? (uint32_t)clamp(ul_scala_bank[0].pitch[ul_scala_bank[0].count], 0, 260000) : 0u;
+            ed_b(79u);
+            ed_b(ul_scala_count() & 127u);
+            ed_b(ts_cfg.trk[ti].micro_scl & 127u);
+            ed_b(ul_scala_count() ? (ul_scala_bank[0].count & 127u) : 0u);
+            ed_b((p0 >> 14) & 127u);
+            ed_b((p0 >> 7) & 127u);
+            ed_b(p0 & 127u);
+        }
+        return 1;
+    }
+    if (op == 80u) { /* Lote L6 + UI-3 parity diagnostics: [80, sub, trk, ...] */
+        uint32_t sub = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        if (sub == 1u && n >= 4u) {
+            ul_arp_cfg[ti].step_drift = (uint8_t)clamp((int32_t)a[3], 0, 100);
+            ui.force = 1;
+        } else if (sub == 2u && n >= 5u) {
+            uint32_t gap = ((uint32_t)a[3] << 7) | (uint32_t)a[4];
+            ul_arp_rt[ti].tap_last_ms = fm1_ms - gap;
+            ul_arp_rhythm_tap(&trk[ti]);
+            ed_b(80u);
+            ed_b(2u);
+            ed_b((uint32_t)trk[ti].p[P_ARATE] & 127u);
+            ed_b((ul_arp_rt[ti].tap_bpm >> 7) & 127u);
+            ed_b(ul_arp_rt[ti].tap_bpm & 127u);
+            return 1;
+        }
+        ed_b(80u);
+        ed_b(0u);
+        ed_b(ul_arp_cfg[ti].step_drift & 127u);
+        ed_b((ul_arp_rt[ti].tap_bpm >> 7) & 127u);
+        ed_b(ul_arp_rt[ti].tap_bpm & 127u);
+        ed_b((ul_lay.graph_w >> 7) & 127u);
+        ed_b(ul_lay.graph_w & 127u);
+        ed_b((ul_lay.graph_h >> 7) & 127u);
+        ed_b(ul_lay.graph_h & 127u);
+        ed_b(((uint32_t)clamp(ul_scmp_gain_q15[ti], 0, 32767) >> 8) & 127u);
+        ed_b(FS1_KIND_N & 127u);
+        ed_b(((uint32_t)((int32_t)ul_mac_v[ti][5] + 100) >> 1) & 127u);
         return 1;
     }
 

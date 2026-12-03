@@ -129,6 +129,7 @@ static void duell_macro_begin(track_t *t)
     duell_mac_save_t *sv = &duell_msv[ti];
     int32_t m0 = ul_mac_v[ti][0], m1 = ul_mac_v[ti][1], m2 = ul_mac_v[ti][2];
     int32_t m3 = ul_mac_v[ti][3], m4 = ul_mac_v[ti][4];
+    int32_t m5 = ul_mac_v[ti][5], m6 = ul_mac_v[ti][6], m7 = ul_mac_v[ti][7];
     int32_t mrph = ul_mac_block_mrph[ti];
     uint32_t eng = t->engine % NENGINES;
     uint32_t cut_id, res_id;
@@ -136,7 +137,7 @@ static void duell_macro_begin(track_t *t)
 
     sv->n = 0;
     sv->f2_saved = 0;
-    if (!m0 && !m1 && !m2 && !m3 && !m4 && (!mrph || duell_mph_trk != ti + 1u))
+    if (!m0 && !m1 && !m2 && !m3 && !m4 && !m5 && !m6 && !m7 && (!mrph || duell_mph_trk != ti + 1u))
         return;
 
     /* Snapshot live Twin Filter scalars before applying transient offsets */
@@ -218,6 +219,27 @@ static void duell_macro_begin(track_t *t)
         duell_mac_add(t, sv, P_LD_PIT, m4, 30);
         duell_mac_add(t, sv, P_LD_AMP, m4, 25);
         if (!t->p[P_LSYNC]) duell_mac_add(t, sv, P_LRATE, m4, 25);
+    }
+
+    /* 6. SPACE */
+    if (m5) {
+        duell_mac_add(t, sv, P_CHOR, m5, 60);
+        duell_mac_add(t, sv, P_DLY, m5, 75);
+        duell_mac_add(t, sv, P_REV, m5, 95);
+        duell_mac_add(t, sv, P_SPRD, m5, 45);
+    }
+
+    /* 7. DRIVE */
+    if (m6) {
+        duell_mac_add(t, sv, P_DIST, m6, 85);
+        dt->f2_drv = (uint8_t)clamp((int32_t)dt->f2_drv + (m6 * 75 * 127) / 10000, 0, 127);
+    }
+
+    /* 8. PITCH */
+    if (m7) {
+        duell_mac_add(t, sv, P_ED_PIT, m7, 50);
+        duell_mac_add(t, sv, P_DETUNE, m7, 65);
+        duell_mac_add(t, sv, P_LD_PIT, m7, 35);
     }
 }
 

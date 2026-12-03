@@ -1,8 +1,9 @@
 # Tutorial 06 — Loading & Using the Surge XT Data Pack on Remote FM-1 (Android)
 
-Starting in **`v0.33`** (with automatic bulk deduplication since **`v0.34`**), **Felucca Unleashed** ships with a complete external **`Surge Data Pack`** (`felucca_unleashed-surge_data_pack.zip` attached to Releases, or [`data_pack/`](../../data_pack/README.md) in this repository) containing:
+Starting in **`v0.33`** (with automatic bulk deduplication since **`v0.34`**, plus **Scala `.scl` microtunings in `v0.38+`**), **Felucca Unleashed** ships with a complete external **`Surge Data Pack`** (`felucca_unleashed-surge_data_pack.zip` attached to Releases, or [`data_pack/`](../../data_pack/README.md) in this repository) containing:
 - **611 compatible Surge XT Factory presets** organized into **`15` category `.u1p` (`ULB1`) banks** (`SX_BASSES`, `SX_BRASS`, `SX_CHORDS`, `SX_FX`, `SX_KEYS`, `SX_LEADS`, `SX_MPE`, `SX_PADS`, `SX_PERCUSSI`, `SX_PLUCKS`, `SX_POLYSYNT`, `SX_SEQUENCE`, `SX_SPLITS`, `SX_VOCODER`, `SX_WINDS`).
 - **177 Surge XT `.wt` (`"vawt"`) multi-frame wavetables** compatible with `#49 DWAVE`.
+- **4 starter Scala `.scl` microtunings** (`tunings/*.scl`: `bohlen_pierce.scl`, `carlos_alpha.scl`, `werckmeister_iii.scl`, `just_7limit.scl`) loaded automatically into `SCL > MICRO 61`.
 
 > **Important Distinction:** **`120` curated Surge XT presets** (including the 92 audio-audited factory patches + `"SX ..."` showcases) are **already embedded** inside `felucca_unleashed.rfm1` under **`#53 SURGE`**. Installing the Data Pack expands your Remote FM-1 shared storage with the **full 611-patch library + all 177 `.wt` wavetables**!
 

@@ -25,6 +25,7 @@ typedef struct {
     int8_t  step_off;   /* -16..+16 pattern loop start offset */
     uint8_t entropy;    /* 0..100% Entropy Shuffle musical permutation */
     uint8_t seq_flags;  /* ARPSF_CONT | ARPSF_SCALE */
+    uint8_t step_drift; /* 0..100% E.Deviation micro-timing jitter */
 } ul_arp_cfg_t;
 
 typedef struct {
@@ -47,6 +48,10 @@ typedef struct {
     uint8_t  seq_pat_len;
     uint8_t  seq_last_n;
     uint8_t  seq_last_notes[4];
+    /* Lote L6: Arp Step Drift & Rhythm Tap Tempo */
+    int16_t  drift_q8;
+    uint32_t tap_last_ms;
+    uint16_t tap_bpm;
 } ul_arp_rt_t;
 
 static ul_arp_cfg_t ul_arp_cfg[NTRK] __attribute__((section(".pool")));
@@ -55,6 +60,7 @@ static ul_arp_rt_t  ul_arp_rt[NTRK]  __attribute__((section(".pool")));
 static uint32_t ul_arp_pick(track_t *t, uint32_t m, const uint32_t *list, uint32_t len);
 static uint8_t  ul_arp_process_note(track_t *t, uint8_t note, uint32_t vel, uint32_t period);
 static void     ul_arp_ratchet_tick(track_t *t, uint32_t n);
+static void     ul_arp_rhythm_tap(track_t *t);
 static int      ul_arp_seq_fire(track_t *t, const uint32_t *list, uint32_t len, uint32_t cnt, uint32_t period);
 static uint32_t up_pat_count(void);
 static int      ul_up_pat_read(uint32_t rank, uint32_t step, uint8_t *note, uint8_t *flags, char *name12);

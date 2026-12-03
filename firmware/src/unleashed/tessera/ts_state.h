@@ -357,6 +357,9 @@ static inline int32_t ts_micro_pitch_c10(uint32_t ti, const track_t *t, uint8_t 
         int32_t eq_c100 = (int32_t)note * 10000;
         return (target_c100 - eq_c100) / 10; /* tenths of a cent */
     }
+    if (ms >= TS_MICRO_COUNT + 2u) {
+        return ul_scala_pitch_c10(ms - (TS_MICRO_COUNT + 2u), t->p[P_ROOT], t->p[P_TRANS], note);
+    }
     return 0;
 }
 

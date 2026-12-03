@@ -839,7 +839,7 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
         }
         break;
     }
-    case 38: case 39: case 40: case 41: case 42: case 43: case 44:
+    case 38: case 39: case 40: case 41: case 42: case 43: case 44: case 45:
         ul_perf6_ins_run(si, u, b, n, tw, ty, a, pb, pc, &s->w, ti);
         break;
     default:

@@ -568,7 +568,7 @@ static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
     }
     if ((cc - 16u < 4u || cc - 80u < 4u) && midi_knob_cc(cc, value))
         return;
-    if (cc >= 56u && cc <= 60u) {
+    if (cc >= 56u && cc <= 63u) {
         int32_t mv = clamp(((int32_t)value - 64) * 100 / 63, -100, 100);
         uint32_t mask2 = midi_targets(ch), k;
         for (k = 0; k < NTRK; k++)

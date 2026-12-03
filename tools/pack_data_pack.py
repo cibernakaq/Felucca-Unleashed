@@ -21,6 +21,7 @@ def validate_pack(pack_dir: Path) -> list[Path]:
     manifest = pack_dir / "surge_manifest.json"
     presets = sorted((pack_dir / "presets").glob("*.u1p"))
     wavetables = sorted((pack_dir / "wavetables").glob("*.wt"))
+    tunings = sorted((pack_dir / "tunings").glob("*.scl"))
 
     if not readme.is_file():
         raise FileNotFoundError(f"Missing {readme}")
@@ -30,6 +31,8 @@ def validate_pack(pack_dir: Path) -> list[Path]:
         raise ValueError(f"Expected >=15 preset banks in {pack_dir / 'presets'}, got {len(presets)}")
     if len(wavetables) < 177:
         raise ValueError(f"Expected >=177 .wt files in {pack_dir / 'wavetables'}, got {len(wavetables)}")
+    if len(tunings) < 4:
+        raise ValueError(f"Expected >=4 .scl files in {pack_dir / 'tunings'}, got {len(tunings)}")
 
     json.loads(manifest.read_text(encoding="utf-8"))
     files = sorted(p for p in pack_dir.rglob("*") if p.is_file())

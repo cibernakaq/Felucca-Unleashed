@@ -9,7 +9,7 @@ static const char *const TS_PRT_NAMES[TS_PRT_N] = {"OVR", "ADD", "APPND"};
 
 static int ul_lote08_ui_page(uint32_t g)
 {
-    return g == GR_TS_MIX || g == GR_ARP_PRO || g == GR_ARP_SEQ;
+    return g == GR_TS_MIX || g == GR_ARP_PRO || g == GR_ARP_SEQ || g == GR_ARP_TAP;
 }
 
 static void graph_arp_visual(const track_t *t, uint16_t c)
@@ -62,6 +62,7 @@ static int ul_lote08_ui_card(uint32_t g, uint32_t c, const char **lb, char *val,
 {
     uint32_t ti = song.sel % NTRK;
     *unit = "";
+
     if (g == GR_TS_MIX) {
         const ts_trk_cfg_t *tc = &ts_cfg.trk[ti];
         const ts_trk_run_t *tr = &ts_run[ti];
@@ -159,6 +160,41 @@ static int ul_lote08_ui_card(uint32_t g, uint32_t c, const char **lb, char *val,
         *ratio = (int32_t)ac->entropy * 10;
         return ac->entropy > 0u;
     }
+
+    if (g == GR_ARP_TAP) {
+        const ul_arp_cfg_t *ac = &ul_arp_cfg[ti];
+        const ul_arp_rt_t *rt = &ul_arp_rt[ti];
+        if (c == 0u) {
+            *lb = "DRIFT";
+            fmt_int(val, ac->step_drift);
+            *unit = "%";
+            *ratio = (int32_t)ac->step_drift * 10;
+            return ac->step_drift > 0u;
+        }
+        if (c == 1u) {
+            *lb = "TAP";
+            if (rt->tap_bpm) {
+                fmt_int(val, rt->tap_bpm);
+                *unit = "B";
+                *ratio = clamp(((int32_t)rt->tap_bpm - 40) * 1000 / 200, 0, 1000);
+                return 1;
+            }
+            str_cpy(val, "HIT >", 7);
+            *ratio = 0;
+            return 0;
+        }
+        if (c == 2u) {
+            *lb = "SWING";
+            fmt_int(val, trk[ti].p[P_ASWING]);
+            *unit = "%";
+            *ratio = clamp((int32_t)trk[ti].p[P_ASWING] * 10, 0, 1000);
+            return trk[ti].p[P_ASWING] != 0;
+        }
+        *lb = "RESET";
+        str_cpy(val, "ZERO", 7);
+        *ratio = 0;
+        return 0;
+    }
     return 0;
 }
 
@@ -223,6 +259,22 @@ static void ul_lote08_ui_knob(uint32_t g, uint32_t c, int32_t s)
         } else {
             ac->entropy = (uint8_t)clamp((int32_t)ac->entropy + s * 5, 0, 100);
         }
+    } else if (g == GR_ARP_TAP) {
+        ul_arp_cfg_t *ac = &ul_arp_cfg[ti];
+        ul_arp_rt_t *rt = &ul_arp_rt[ti];
+        if (c == 0u) {
+            ac->step_drift = (uint8_t)clamp((int32_t)ac->step_drift + s * 5, 0, 100);
+        } else if (c == 1u) {
+            ul_arp_rhythm_tap(&trk[ti]);
+        } else if (c == 2u) {
+            trk[ti].p[P_ASWING] = (int16_t)clamp((int32_t)trk[ti].p[P_ASWING] + s * 2, 0, 100);
+        } else {
+            ac->step_drift = 0u;
+            ac->entropy = 0u;
+            ac->step_off = 0;
+            rt->drift_q8 = 0;
+            rt->tap_bpm = 0u;
+        }
     }
     ui.force = 1;
 }
@@ -284,6 +336,32 @@ static void ul_lote08_ui_graph(uint32_t g, uint32_t c)
                 uint16_t col = is_cur ? T_ACCENT : (ps.n > 1u ? T_THEME : T_TRK(ti));
                 cv_rrect(bx, py, 10, 7, 2, col, T_SURF);
             }
+        }
+        return;
+    }
+
+    if (g == GR_ARP_TAP) {
+        const ul_arp_cfg_t *ac = &ul_arp_cfg[ti];
+        const ul_arp_rt_t *rt = &ul_arp_rt[ti];
+        int32_t mid = h / 2;
+        char hdr[32];
+        str_cpy(hdr, "TAP ", 5);
+        if (rt->tap_bpm) {
+            fmt_int(hdr + 4, rt->tap_bpm);
+            str_cpy(hdr + str_len(hdr), "B ", 3);
+        } else {
+            str_cpy(hdr + 4, "--B ", 5);
+        }
+        str_cpy(hdr + str_len(hdr), N_DIV[clamp(t->p[P_ARATE], 0, (int32_t)NELEM(N_DIV) - 1)], 8);
+        cv_text(8, 2, &AF_S, hdr, T_THEME);
+        cv_line(12, mid, 228, mid, T_DIM);
+        for (i = 0; i < 16u; i++) {
+            int32_t gx = 16 + (int32_t)i * 13;
+            uint32_t hsh = (i * 73u + 19u) & 15u;
+            int32_t jit = (((int32_t)hsh - 8) * (int32_t)ac->step_drift) / 140;
+            int32_t px = clamp(gx + jit, 10, 228);
+            cv_line(gx, mid - 12, gx, mid + 12, T_RAISE);
+            cv_rrect(px - 2, mid - 8, 5, 16, 1, ac->step_drift ? T_ACCENT : T_MID, T_SURF);
         }
         return;
     }

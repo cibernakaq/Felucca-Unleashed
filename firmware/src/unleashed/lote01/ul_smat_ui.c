@@ -22,7 +22,8 @@ static const char *const SM_SRC_NAMES[SM_SRC_N] = {
     "MSEG", "ML1", "ML2", "ML3", "ML4",
     "PADX", "PADY", "PADZ",
     "ENVF", "ALT",
-    "VMOD", "SLFO"
+    "VMOD", "SLFO",
+    "MAC6", "MAC7", "MAC8"
 };
 
 static void sm_dst_label(uint32_t d, char *out)
@@ -60,11 +61,12 @@ static void sm_dst_label(uint32_t d, char *out)
         }
         return;
     }
-    if (d >= SM_DST_FM_AMT && d <= SM_DST_INS3_MIX) {
-        static const char *const ARNM[18] = {
+    if (d >= SM_DST_FM_AMT && d <= SM_DST_SCMP) {
+        static const char *const ARNM[22] = {
             "FMAMT", "FOLD", "RING", "T2SHP", "T2SMT", "SPICE", "MSGRT",
             "EBMIX", "EBSHP", "EBXMD", "EBCOA", "VCMIX", "VCFRM", "VCREL",
-            "IN3 A", "IN3 B", "IN3 C", "IN3 M"
+            "IN3 A", "IN3 B", "IN3 C", "IN3 M",
+            "ARPENT", "ARPOFF", "SLFORT", "SCDUCK"
         };
         str_cpy(out, ARNM[d - SM_DST_FM_AMT], 7);
         return;
@@ -247,6 +249,24 @@ static void ul_smat_ui_graph(uint32_t g, uint32_t c)
         cv_rrect(lx, h - 20, lw, 8, 1, T_ACCENT, tc);
         sm_dst_label(sl->dst, lbl);
         cv_text(12, h - 36, &AF_S, lbl, T_TEXT);
+        if (h >= 150) {
+            const char *snm = (sl->src < SM_SRC_N) ? SM_SRC_NAMES[sl->src] : "--";
+            char rt_str[32];
+            int32_t px0 = 16, py0 = 148, pw = 208, ph = 54, s_px = px0, s_py = py0;
+            cv_frame(12, 66, 216, h - 108, T_DIM);
+            str_cpy(rt_str, snm, 8);
+            str_cpy(rt_str + str_len(rt_str), " -> ", 5);
+            str_cpy(rt_str + str_len(rt_str), lbl, 8);
+            cv_text(18, 72, &AF_S, rt_str, T_THEME);
+            for (i = 0u; i <= 32u; i++) {
+                int32_t xin = -32767 + (int32_t)(i * 65534u / 32u);
+                int32_t yout = sm_shape_val(xin, sl->curve, sl->pol, 1);
+                int32_t sx = px0 + (int32_t)(i * (uint32_t)pw / 32u);
+                int32_t sy = clamp(122 - (yout * ph / 2) / 32767, 94, 150);
+                if (i > 0u) cv_line(s_px, s_py, sx, sy, tc);
+                s_px = sx; s_py = sy;
+            }
+        }
         return;
     }
 

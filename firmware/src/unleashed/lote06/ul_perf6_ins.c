@@ -268,6 +268,40 @@ static void ul_perf6_ins_run(uint32_t si, void *u_void, int32_t *b, uint32_t n,
         st->exc_lp2 = (lp2 >= -8.0f && lp2 <= 8.0f) ? lp2 : 0.0f;
         st->exc_hp_x = (hpx >= -8.0f && hpx <= 8.0f) ? hpx : 0.0f;
         st->exc_hp_y = (hpy >= -8.0f && hpy <= 8.0f) ? hpy : 0.0f;
+    } else if (ty == 45u) { /* SCMP: Sidechain Duck/Pump Comp (A=SRC: CLK/T1..4/SUM, B=DUCK, C=REL) */
+        uint32_t src = (uint32_t)clamp(a, 0, 5);
+        float duck = (float)clamp(pb, 0, 127) * (1.0f / 127.0f);
+        float rel_c = 0.0004f + (1.0f - (float)clamp(pc, 0, 127) * (1.0f / 127.0f)) * 0.012f;
+        float trig = 0.0f;
+        if (src == 0u) {
+            float ph = (float)(ul_scmp_beat_ph >> 16) * (1.0f / 65536.0f);
+            float dec = 1.0f - ph * (1.0f + (1.0f - (float)clamp(pc, 0, 127) * (1.0f / 127.0f)) * 2.5f);
+            if (dec < 0.0f) dec = 0.0f;
+            trig = dec * dec;
+        } else if (src <= NTRK) {
+            trig = (float)clamp(ul_envfol_q15[src - 1u], 0, 32767) * (1.0f / 32768.0f);
+        } else {
+            int32_t mx = 0;
+            uint32_t k;
+            for (k = 0u; k < NTRK; k++) {
+                if (k != (ti % NTRK) && ul_envfol_q15[k] > mx) mx = ul_envfol_q15[k];
+            }
+            trig = (float)clamp(mx, 0, 32767) * (1.0f / 32768.0f);
+        }
+        float cur_g = 1.0f;
+        float e0 = st->env[0];
+        for (i = 0u; i < n; i++) {
+            int32_t x = b[i];
+            float c = trig > e0 ? 0.08f : rel_c;
+            e0 += (trig - e0) * c;
+            float gr = 1.0f / (1.0f + e0 * duck * 7.5f);
+            cur_g = gr;
+            w += clamp(tw - w, -SL_SLOPE, SL_SLOPE);
+            b[i] = ul_ins_mix(x, clamp((int32_t)((float)x * gr), -32767, 32767), w);
+        }
+        st->env[0] = (e0 >= 0.0f && e0 <= 4.0f) ? e0 : 0.0f;
+        if (ti < NTRK)
+            ul_scmp_gain_q15[ti] = (int16_t)clamp((int32_t)(cur_g * 32767.0f), 0, 32767);
     }
     *w_inout = w;
 }

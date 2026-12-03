@@ -47,6 +47,8 @@ enum {
     SM_SRC_ENVF, SM_SRC_ALT,
     /* Lote L4 & L5: Per-Voice Offset & 64-Step LFO */
     SM_SRC_VMOD, SM_SRC_SLFO,
+    /* Lote L6: Macros 6..8 (SPACE, DRIVE, PITCH) */
+    SM_SRC_MAC6, SM_SRC_MAC7, SM_SRC_MAC8,
     SM_SRC_N
 };
 
@@ -86,6 +88,8 @@ enum {
     SM_DST_VOC_MIX, SM_DST_VOC_FRM, SM_DST_VOC_REL,
     /* Lote 06 Multi-FX Insert 3 */
     SM_DST_INS3_A, SM_DST_INS3_B, SM_DST_INS3_C, SM_DST_INS3_MIX,
+    /* Lote L6: Arpeggiator Entropy/Offset, Step LFO Rate, SCMP Sidechain Depth */
+    SM_DST_ARP_ENT, SM_DST_ARP_OFF, SM_DST_SLFO_RTE, SM_DST_SCMP,
     SM_DST_N
 };
 

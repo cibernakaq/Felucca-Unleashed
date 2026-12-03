@@ -35,7 +35,7 @@ static int project_rename(uint32_t slot, const char *name);
 static int project_erase(uint32_t slot);
 static void project_cur_name(char *b);
 #if FELUCCA_UNLEASHED
-#define FS1_KIND_N 8u
+#define FS1_KIND_N 9u
 static int fs1_ui_avail(void);
 static int fs1_ui_bank_open(void);
 static int fs1_ui_is_virtual(uint32_t i);

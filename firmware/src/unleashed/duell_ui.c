@@ -33,7 +33,7 @@ static void duell_fmt_signed(char *val, int32_t v)
 
 static int duell_ui_page(uint32_t g)
 {
-    return (g >= GR_SUB && g <= GR_MAC2) || fumi_ui_page(g) || skiff_ui_page(g) || ts_ui_page(g) || ul_smat_ui_page(g) || ul_zdf_ui_page(g) || ul_modseq_ui_page(g) || ul_dual_ui_page(g) || ul_perf5_ui_page(g) || ul_lote08_ui_page(g) || ul_l45_ui_page(g);
+    return (g >= GR_SUB && g <= GR_MAC2) || g == GR_MAC3 || fumi_ui_page(g) || skiff_ui_page(g) || ts_ui_page(g) || ul_smat_ui_page(g) || ul_zdf_ui_page(g) || ul_modseq_ui_page(g) || ul_dual_ui_page(g) || ul_perf5_ui_page(g) || ul_lote08_ui_page(g) || ul_l45_ui_page(g);
 }
 
 static int duell_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const char **unit, int32_t *ratio)
@@ -251,6 +251,21 @@ static int duell_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, con
             return 1;
         }
     }
+    case GR_MAC3: {
+        static const char *const L[4] = {"SPACE", "DRIVE", "PITCH", "RESET"};
+        *lb = L[c];
+        if (c < 3u) {
+            int32_t mv = ul_mac_v[ti][5u + c];
+            duell_fmt_signed(val, mv);
+            *unit = "%";
+            *ratio = ((mv + 100) * 1000) / 200;
+            return mv != 0;
+        } else {
+            str_cpy(val, "ZERO", 7);
+            *ratio = 0;
+            return 0;
+        }
+    }
     default:
         return 0;
     }
@@ -353,6 +368,10 @@ static void duell_ui_knob(uint32_t g, uint32_t c, int32_t s)
         else if (c == 1u) ul_ext.lyr_xfade = (uint8_t)clamp((int32_t)ul_ext.lyr_xfade + s * 2, 0, 100);
         else if (c == 2u) ul_ext.parts_duel = (uint8_t)(s > 0 ? 1u : 0u);
         else ul_ext.mph_wild = (uint8_t)(s > 0 ? 1u : 0u);
+        break;
+    case GR_MAC3:
+        if (c < 3u) ul_mac_v[ti][5u + c] = (int8_t)clamp((int32_t)ul_mac_v[ti][5u + c] + s * 3, -100, 100);
+        else if (s != 0) ul_duell_reset_macros(ti);
         break;
     default:
         break;
@@ -467,14 +486,30 @@ static void graph_duell(uint32_t g, uint32_t c)
     const ul_duell_trk_t *d = &ul_ext.duell[ti];
     int32_t h = (int32_t)graph_h(), mid = h / 2, x;
     cv_oy = 0;
-    if (g == GR_MAC1 || g == GR_MAC2) {
+    if (g == GR_MAC1 || g == GR_MAC2 || g == GR_MAC3) {
+        static const char *const MN[8] = {"TIMB", "ENV", "FILT", "CHAR", "MOTN", "SPAC", "DRIV", "PTCH"};
         uint32_t i;
-        for (i = 0; i < 5u; i++) {
-            int32_t bx = 28 + (int32_t)i * 40;
-            int32_t mv = ul_mac_v[ti][i];
-            int32_t py = mid - (mv * (h / 2 - 8)) / 100;
-            cv_line(bx, mid, bx, py, mv ? T_THEME : T_DIM);
-            cv_rrect(bx - 6, py - 3, 12, 6, 2, mv ? T_THEME : T_SURF, T_SURF);
+        int32_t wide = (h >= 150);
+        if (wide) {
+            cv_text(6, 4, &AF_S, "8 HARDWARE MACROS (CC56-63)", T_THEME);
+            cv_line(6, mid, 234, mid, T_RAISE);
+            for (i = 0; i < 8u; i++) {
+                int32_t bx = 18 + (int32_t)i * 28;
+                int32_t mv = ul_mac_v[ti][i];
+                int32_t py = mid - (mv * (h / 2 - 22)) / 100;
+                uint16_t col = mv ? T_THEME : T_DIM;
+                cv_line(bx, mid, bx, py, col);
+                cv_rrect(bx - 7, py - 3, 14, 6, 2, col, T_SURF);
+                cv_text_in(bx - 13, h - 18, 26, &AF_S, MN[i], mv ? T_TEXT : T_DIM, T_SURF);
+            }
+        } else {
+            for (i = 0; i < 8u; i++) {
+                int32_t bx = 18 + (int32_t)i * 28;
+                int32_t mv = ul_mac_v[ti][i];
+                int32_t py = mid - (mv * (h / 2 - 8)) / 100;
+                cv_line(bx, mid, bx, py, mv ? T_THEME : T_DIM);
+                cv_rrect(bx - 5, py - 3, 10, 6, 2, mv ? T_THEME : T_SURF, T_SURF);
+            }
         }
         (void)c;
         return;

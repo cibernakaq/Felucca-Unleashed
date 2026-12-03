@@ -410,4 +410,26 @@ static int ul_arp_undo_capture(uint32_t ti)
     return 1;
 }
 
+static void ul_arp_rhythm_tap(track_t *t)
+{
+    uint32_t ti = trk_index(t) % NTRK;
+    ul_arp_rt_t *rt = &ul_arp_rt[ti];
+    uint32_t now = fm1_ms;
+    uint32_t dt = now - rt->tap_last_ms;
+    rt->tap_last_ms = now;
+    if (dt >= 80u && dt <= 2500u) {
+        uint32_t bpm = (uint32_t)clamp(song.g[G_BPM], 40, 240);
+        uint32_t prod = dt * bpm;
+        uint32_t div = 3u; /* 1/32 default fast */
+        if (prod >= 90000u)      div = 6u; /* 1/2 */
+        else if (prod >= 45000u) div = 0u; /* 1/4 */
+        else if (prod >= 25000u) div = 1u; /* 1/8 */
+        else if (prod >= 17500u) div = 4u; /* 8T */
+        else if (prod >= 12500u) div = 2u; /* 1/16 */
+        else if (prod >=  8800u) div = 5u; /* 16T */
+        t->p[P_ARATE] = (int16_t)div;
+        rt->tap_bpm = (uint16_t)clamp((int32_t)(60000u / dt), 40, 240);
+    }
+}
+
 #endif /* UNLEASHED_UL_SEQ_ARP_C */

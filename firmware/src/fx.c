@@ -755,7 +755,7 @@ enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANG
        IT_HRTH, IT_FLUX, IT_COMB, IT_SCRM, IT_NTCH, IT_APAN,
        IT_WARPS, IT_FREQS,
        IT_PITCH, IT_PIT2, IT_PHAS6, IT_DELAY, IT_LOCMP, IT_VINYL, IT_TWIDTH, IT_TDRIVE,
-       IT_OTT, IT_DSTR, IT_PHAS8, IT_MAXM, IT_TAPE2, IT_ROTRY, IT_EXCIT, IT_N };
+       IT_OTT, IT_DSTR, IT_PHAS8, IT_MAXM, IT_TAPE2, IT_ROTRY, IT_EXCIT, IT_SCMP, IT_N };
 #else
 enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANGER, IT_CHORUS, IT_N };
 #endif
@@ -1511,6 +1511,10 @@ static void mix_block(int32_t *out, uint32_t n)
     ens_blocks++;
     qgp_block(n);
     ul_duck_block(n);
+    {
+        uint32_t bpm = (uint32_t)clamp(song.g[G_BPM], 30, 300);
+        ul_scmp_beat_ph += (uint32_t)(((uint64_t)n * bpm * 106377600ull) >> 16);
+    }
     sk_throw_tick(n);
     ts_cord_tick(n);
     ts_longform_tick(n);

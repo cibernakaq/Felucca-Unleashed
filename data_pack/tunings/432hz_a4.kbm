@@ -1,0 +1,9 @@
+! 432hz_a4.kbm
+! Standard 12-note linear mapping anchored at A4 (MIDI 69) = 432.0 Hz
+0
+0
+127
+60
+69
+432.0
+0

@@ -217,22 +217,30 @@ static uint32_t fs1_str_len(const char *s)
     return n;
 }
 
+static int fs1_is_ext_ci(const char *name, const char *ext4)
+{
+    uint32_t nl = fs1_str_len(name), i;
+    if (nl < 4u) return 0;
+    for (i = 0u; i < 4u; i++) {
+        char a = name[nl - 4u + i], b = ext4[i];
+        if (a >= 'A' && a <= 'Z') a = (char)(a + 32);
+        if (a != b) return 0;
+    }
+    return 1;
+}
+
 static void fs1_build_path(char *out, uint32_t cap, uint32_t kind, const char *name)
 {
     const char *dir = FS1_DIRS[kind % FS1_KIND_N];
     const char *ext = FS1_EXTS[kind % FS1_KIND_N];
     uint32_t i = 0, j = 0, dl = fs1_str_len(dir), nl = fs1_str_len(name), el = fs1_str_len(ext);
     int has_ext = nl >= el;
-    if ((kind == FS1_KIND_WTAB || kind == FS1_KIND_SMP) && nl >= 4u) {
-        char e0 = name[nl - 4], e1 = name[nl - 3], e2 = name[nl - 2], e3 = name[nl - 1];
-        if (e1 >= 'A' && e1 <= 'Z') e1 = (char)(e1 + 32);
-        if (e2 >= 'A' && e2 <= 'Z') e2 = (char)(e2 + 32);
-        if (e3 >= 'A' && e3 <= 'Z') e3 = (char)(e3 + 32);
-        if (e0 == '.' && e1 == 'w' && e2 == 'a' && e3 == 'v')
-            has_ext = 1;
-    }
-    if (has_ext && nl >= el && ext[2] != name[nl - 1]) {
-        /* keep explicit .wav extension for WTAB */
+    if ((kind == FS1_KIND_WTAB || kind == FS1_KIND_SMP) && fs1_is_ext_ci(name, ".wav")) {
+        has_ext = 1;
+    } else if (kind == FS1_KIND_TUN && fs1_is_ext_ci(name, ".kbm")) {
+        has_ext = 1;
+    } else if (has_ext && nl >= el && ext[2] != name[nl - 1]) {
+        /* keep explicit alt extension */
     } else if (has_ext) {
         for (j = 0; j < el; j++) {
             char a = name[nl - el + j], b = ext[j];
@@ -1069,8 +1077,13 @@ static void fs1_on_sync_tun_done(int rc, uint32_t bytes)
         const char *base = fs1.job_path, *q = fs1.job_path;
         while (*q) { if (*q == '/') base = q + 1; q++; }
         fs1_mark_prst_file_done(base);
-        if (ul_scala_import_dedup(fs1.buf, bytes, base, 0) > 0)
-            fs1.sync_added_tun++;
+        if (fs1_is_ext_ci(base, ".kbm")) {
+            if (ul_kbm_import_dedup(fs1.buf, bytes, base, 0) > 0)
+                fs1.sync_added_tun++;
+        } else {
+            if (ul_scala_import_dedup(fs1.buf, bytes, base, 0) > 0)
+                fs1.sync_added_tun++;
+        }
     }
     fs1.ui_ver++;
     ui.force = 1;
@@ -1147,7 +1160,8 @@ static void fs1_sync_tick(void)
         }
     }
     if (fs1.sync_phase == 6u) {
-        while (fs1.sync_idx < fs1.count[FS1_KIND_TUN] && ul_scala_count() < UL_SCALA_SLOTS) {
+        while (fs1.sync_idx < fs1.count[FS1_KIND_TUN] &&
+               (ul_scala_count() < UL_SCALA_SLOTS || ul_kbm_count() < UL_KBM_SLOTS)) {
             const char *fn = fs1.names[FS1_KIND_TUN][fs1.sync_idx++];
             if (!fs1_prst_file_done(fn)) {
                 if (fs1_start_read(FS1_KIND_TUN, fn, fs1_on_sync_tun_done) > 0)
@@ -1238,7 +1252,14 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
             const char *base = fs1.job_path, *q = fs1.job_path;
             uint8_t slot = 0u;
             while (*q) { if (*q == '/') base = q + 1; q++; }
-            if (ul_scala_import_dedup(fs1.buf, bytes, base, &slot) >= 0) {
+            if (fs1_is_ext_ci(base, ".kbm")) {
+                if (ul_kbm_import_dedup(fs1.buf, bytes, base, &slot) >= 0) {
+                    uint32_t ti = trk_index(TSEL) % NTRK;
+                    ul_kbm_sel[ti] = (uint8_t)(slot + 1u);
+                    ok = 1;
+                    ui_message("KBM MAP LOADED");
+                }
+            } else if (ul_scala_import_dedup(fs1.buf, bytes, base, &slot) >= 0) {
                 uint32_t ti = trk_index(TSEL) % NTRK;
                 ts_cfg.trk[ti].micro_scl = (uint8_t)(TS_MICRO_COUNT + 2u + slot);
                 ok = 1;

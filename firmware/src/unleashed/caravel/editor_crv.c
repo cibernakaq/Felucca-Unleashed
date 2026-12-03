@@ -1881,7 +1881,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
 #endif
         return 1;
     }
-    if (op == 79u) { /* Lote L6 Scala .scl microtuning diagnostics & control */
+    if (op == 79u) { /* Lote L6 + v0.39 Scala .scl & .kbm microtuning diagnostics & control */
         uint32_t sub = n >= 2u ? a[1] : 0u;
         uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
         if (sub == 1u && n >= 4u) {
@@ -1903,6 +1903,40 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             uint32_t u = (uint32_t)(c10 + 16384);
             ed_b(79u);
             ed_b(3u);
+            ed_b((u >> 14) & 127u);
+            ed_b((u >> 7) & 127u);
+            ed_b(u & 127u);
+            return 1;
+        } else if (sub == 4u && n >= 6u) {
+            uint8_t slot = 0u;
+            int rv = ul_kbm_import_dedup(a + 2u, n - 2u, "syx.kbm", &slot);
+            ed_b(79u);
+            ed_b(4u);
+            ed_b(rv >= 0 ? 1u : 0u);
+            ed_b(slot & 127u);
+            ed_b(ul_kbm_count() & 127u);
+            ui.force = 1;
+            return 1;
+        } else if (sub == 5u && n >= 4u) {
+            uint32_t ktot = 1u + ul_kbm_count();
+            ul_kbm_sel[ti] = (uint8_t)(a[3] < ktot ? a[3] : 0u);
+            ui.force = 1;
+        } else if (sub == 6u) {
+            uint32_t ks = ul_kbm_sel[ti];
+            const ul_kbm_map_t *km = (ks && ks <= ul_kbm_count()) ? &ul_kbm_bank[ks - 1u] : 0;
+            uint32_t qn = n >= 4u ? a[3] : 60u;
+            int mapped = 1;
+            int32_t s_slot = ts_cfg.trk[ti].micro_scl >= TS_MICRO_COUNT + 2u
+                           ? (int32_t)(ts_cfg.trk[ti].micro_scl - (TS_MICRO_COUNT + 2u)) : -1;
+            int32_t c10 = ul_scala_kbm_pitch_c10(ti, s_slot, trk[ti].p[P_ROOT], trk[ti].p[P_TRANS], (uint8_t)qn, &mapped);
+            uint32_t u = (uint32_t)(c10 + 16384);
+            ed_b(79u);
+            ed_b(6u);
+            ed_b(ul_kbm_count() & 127u);
+            ed_b(ks & 127u);
+            ed_b(km ? (km->ref_note & 127u) : 69u);
+            ed_b(km ? (km->map_size & 127u) : 0u);
+            ed_b(mapped ? 1u : 0u);
             ed_b((u >> 14) & 127u);
             ed_b((u >> 7) & 127u);
             ed_b(u & 127u);
@@ -1949,6 +1983,22 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(((uint32_t)clamp(ul_scmp_gain_q15[ti], 0, 32767) >> 8) & 127u);
         ed_b(FS1_KIND_N & 127u);
         ed_b(((uint32_t)((int32_t)ul_mac_v[ti][5] + 100) >> 1) & 127u);
+        return 1;
+    }
+    if (op == 81u) { /* Punto 3 touch1 diagnostics: [81, kind, x_lo, x_hi, y_lo, y_hi] */
+        int32_t kind = n >= 2u ? (int32_t)a[1] : 0;
+        int32_t tx = n >= 4u ? (int32_t)(a[2] | (a[3] << 7)) : 0;
+        int32_t ty = n >= 6u ? (int32_t)(a[4] | (a[5] << 7)) : 0;
+        int32_t handled = ul_touch_event(kind, tx, ty, 0);
+        uint32_t ti = song.sel % NTRK;
+        if (handled)
+            ui_draw();
+        ed_b(81u);
+        ed_b(handled ? 1u : 0u);
+        ed_b(ui.hot_col & 127u);
+        ed_b(ti & 127u);
+        ed_b((uint32_t)(ul_xyz_cfg[ti].x_off + 64) & 127u);
+        ed_b((uint32_t)(ul_xyz_cfg[ti].y_off + 64) & 127u);
         return 1;
     }
 

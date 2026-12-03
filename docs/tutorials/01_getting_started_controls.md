@@ -1,6 +1,6 @@
 # Tutorial 01 — Getting Started, General Controls & Fast Navigation
 
-Welcome to **Felucca Unleashed (`v0.38.1`)**, a **32-voice**, **4-part multitimbral**, **55-engine** open-source workstation synthesizer designed exclusively for **Remote FM-1 (`v0.3.0+` / [`RemoteFM1Android v0.3.2-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.2-fb1))** on Android — booting out of the box with the vibrant **`PRISM`** spectrum theme, **bidirectional `480×272` `fb1` dual-pane widescreen visuals**, and live **3D audio/waveform visualizers (`AUTO`)** active!
+Welcome to **Felucca Unleashed (`v0.39`)**, a **32-voice**, **4-part multitimbral**, **55-engine** open-source workstation synthesizer designed exclusively for **Remote FM-1 (`v0.3.0+` / [`RemoteFM1Android v0.3.3-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.3-fb1))** on Android — booting out of the box with the vibrant **`PRISM`** spectrum theme, **direct touchscreen canvas control (`touch1`)**, **bidirectional `480×272` `fb1` dual-pane widescreen visuals**, and live **3D audio/waveform visualizers (`AUTO`)** active!
 
 ---
 
@@ -10,9 +10,9 @@ Since `v0.25`, the panel follows the natural audio signal flow with effortless o
 
 1. **`SELECT` knob (default):** Turns directly between pages inside the active button group without accidentally altering tempo.
 2. **`GLO` + `SELECT`:** Hold **`GLO`** and turn **`SELECT`** to adjust global **`BPM`** (`40..240`) from *anywhere*. (You can also dial `BPM` directly on `HOME → CLOCK` with `K1`).
-3. **Dual-Row & Widescreen Mode (`GLO + HOME` / `MENU > DISPLAY > VIEW`):**
+3. **Dual-Row, Widescreen & Direct Touch (`touch1`, `GLO + HOME`, `MENU > DISPLAY > VIEW`):**
    - On classic `240×240` hosts, **`GLO + HOME`** toggles between **`STD`** (`1×4` knobs + `122 px` visual panel) and **`DETAIL`** (**`2×4` = `8` simultaneous knobs**, editing Row 2 via **`[ARP] + K1..K4`**).
-   - On **`fb1` widescreen hosts (`RemoteFM1Android v0.3.2-fb1`)**, pressing **`GLO + HOME`** or **double-tapping the screen** toggles **`240×240` ↔ `480×272` (`WIDE`)** in sync across firmware and Android faceplate (inline expansion around controls without fullscreen takeover), displaying `K1..4` + companion `[ARP]+K1..4` (or `T1..T4` cards) across the top row, primary visualizers on the lower left, a 4-track live mixer on the lower right, and full-width 16-step LEDs along the bottom.
+   - On **`fb1` + `touch1` hosts (`RemoteFM1Android v0.3.3-fb1`)**, pressing **`GLO + HOME`** or **double-tapping the screen** toggles **`240×240` ↔ `480×272` (`WIDE`)** inline inside the faceplate (without fullscreen takeover), and you can **touch and drag directly on screen** across parameter cards (`Row 1` & `Row 2`), lower-right `T1..T4` mixer faders, `XYZ PAD`, `FILTER`, `SHAPER`, `MSEG`, `STEP` steps, `PARTS`, lists, and menus!
 4. **Bottom Family Color Bar:** Every button group (`ENV`, `LFO`, `FX`, `SCL`, `EDIT`, `SAVE`, `ARP`, `SEQ`, `HOME`) displays a themed color stripe above the footer so you always know which family you are editing.
 5. **Vibrant Default Look (`MENU > DISPLAY`):** Ships with **`PRISM`** as default theme (alongside **`AURORA`**, **`SOLAR`**, `NEON`, `QUARK`, `SKIFF`, `CRYPT`, etc.) and **`3D = AUTO`** spectrum/envelope/filter/LFO visualizers enabled by default.
 

@@ -1834,6 +1834,75 @@ static void ui_notices(void)
     }
 }
 
+static void ui_confirm_handle(uint32_t oct)
+{
+    if (oct & 2u) {
+        uint32_t kind = ui.confirm;
+        ui.confirm = 0;
+        ui.force = 1;
+        if (kind == CF_OVR_PROJ) {                  /* overwrite: the NAME screen writes it */
+            name_open(NK_PROJ_SAVE, ui.confirm_trk % PROJ_SLOTS);
+        } else if (kind == CF_OVR_USER) {
+            name_open(NK_USER_SAVE, ui.confirm_trk);
+        } else if (kind == CF_ERASE_USER) {
+            up_ui(1u, ui.confirm_trk);
+        } else if (kind == CF_ERASE_PROJ) {
+            (void)project_erase(ui.confirm_trk % PROJ_SLOTS);
+#if FELUCCA_UNLEASHED
+        } else if (kind == CF_ERASE_FILE) {
+            (void)fs1_ui_delete_cur();
+#endif
+        } else if (kind == CF_LOAD_PAT) {
+            pat_load_ui(&trk[ui.confirm_trk % NTRK], pat_pick());
+            str_cpy(ui.msg2, "[SAVE] HOLD TO UNDO", sizeof ui.msg2);
+        } else if (kind == CF_CLEAR_MOTION) {
+            track_t *t = &trk[ui.confirm_trk % NTRK];
+            if (!chain_busy()) { load_begin(t, UNDO_PAT); motion_clear(t); load_end(t); ui_message("AUTOMATION CLEARED"); }
+        } else if (kind == CF_DEL_ROW) {
+            uint32_t r = ui.confirm_trk;
+            if (!chain_busy() && r < chain_config.count) {
+                for (; r + 1u < chain_config.count; r++) chain_config.row[r] = chain_config.row[r + 1u];
+                chain_config.count--;
+                if (ui.song_row > chain_config.count) ui.song_row = chain_config.count;
+                ui_message("SECTION DELETED");
+            }
+        } else if (kind == CF_CLEAR_SONG) {
+            if (!chain_busy()) { chain_defaults(&chain_config); ui.song_row = 0; ui_message("SONG CLEARED"); }
+        } else if (kind == CF_INIT_SOUND) {
+            if (!chain_busy()) { set_engine(TSEL->eng_req); ui_message("SOUND INIT"); }
+        } else if (kind == CF_LEARN_CLEAR) {
+            ui_message(ml_clear_all() ? "LEARN CLEARED" : "NOTHING LEARNED");
+        } else if (kind == CF_LOAD_PROJ) {
+            project_load(ui.confirm_trk % PROJ_SLOTS);
+        } else if (kind == CF_CLEAR_ALL) {
+            (void)project_new();
+        } else if (kind == CF_CLEAN_SOUND) {
+            if (!chain_busy()) { clean_engine(); ui_message("CLEAN INIT"); }
+        } else {
+            track_t *t = &trk[ui.confirm_trk % NTRK];
+            load_begin(t, UNDO_PAT);
+            track_defaults_steps(t);
+            load_end(t);
+            t->nheld = 0;                           /* and the latched arp chord */
+            t->arp_phys = 0;
+            if (kind == CF_CLEAR_TRK) {
+                char b[12] = "1 CLEARED";
+                b[0] = (char)('1' + ui.confirm_trk);
+                ui_say("TRACK ", b);
+            } else {
+                ui_message("PATTERN CLEARED");
+            }
+        }
+    } else if (oct & 1u) {
+        ui.confirm = 0;
+        ui.force = 1;
+    }
+}
+
+#if FELUCCA_UNLEASHED
+#include "unleashed/lote13/ul_touch.c"
+#endif
+
 static void ui_input(void)
 {
     uint32_t pressed = fm1_input_edges(0), notes = fm1_input_note_edges(), now = fm1_ticks(), id, b, k;
@@ -2007,67 +2076,7 @@ static void ui_input(void)
     else if (save == BT_TAP && !ui.confirm)             /* SAVE acts on release (a hold is the undo) */
         open_family(FAM_SAVE);
     if (ui.confirm) {                                   /* OCT- cancels, OCT+ does it; nothing else reacts */
-        if (oct & 2u) {
-            uint32_t kind = ui.confirm;
-            ui.confirm = 0;
-            ui.force = 1;
-            if (kind == CF_OVR_PROJ) {                  /* overwrite: the NAME screen writes it */
-                name_open(NK_PROJ_SAVE, ui.confirm_trk % PROJ_SLOTS);
-            } else if (kind == CF_OVR_USER) {
-                name_open(NK_USER_SAVE, ui.confirm_trk);
-            } else if (kind == CF_ERASE_USER) {
-                up_ui(1u, ui.confirm_trk);
-            } else if (kind == CF_ERASE_PROJ) {
-                (void)project_erase(ui.confirm_trk % PROJ_SLOTS);
-#if FELUCCA_UNLEASHED
-            } else if (kind == CF_ERASE_FILE) {
-                (void)fs1_ui_delete_cur();
-#endif
-            } else if (kind == CF_LOAD_PAT) {
-                pat_load_ui(&trk[ui.confirm_trk % NTRK], pat_pick());
-                str_cpy(ui.msg2, "[SAVE] HOLD TO UNDO", sizeof ui.msg2);
-            } else if (kind == CF_CLEAR_MOTION) {
-                track_t *t = &trk[ui.confirm_trk % NTRK];
-                if (!chain_busy()) { load_begin(t, UNDO_PAT); motion_clear(t); load_end(t); ui_message("AUTOMATION CLEARED"); }
-            } else if (kind == CF_DEL_ROW) {
-                uint32_t r = ui.confirm_trk;
-                if (!chain_busy() && r < chain_config.count) {
-                    for (; r + 1u < chain_config.count; r++) chain_config.row[r] = chain_config.row[r + 1u];
-                    chain_config.count--;
-                    if (ui.song_row > chain_config.count) ui.song_row = chain_config.count;
-                    ui_message("SECTION DELETED");
-                }
-            } else if (kind == CF_CLEAR_SONG) {
-                if (!chain_busy()) { chain_defaults(&chain_config); ui.song_row = 0; ui_message("SONG CLEARED"); }
-            } else if (kind == CF_INIT_SOUND) {
-                if (!chain_busy()) { set_engine(TSEL->eng_req); ui_message("SOUND INIT"); }
-            } else if (kind == CF_LEARN_CLEAR) {
-                ui_message(ml_clear_all() ? "LEARN CLEARED" : "NOTHING LEARNED");
-            } else if (kind == CF_LOAD_PROJ) {
-                project_load(ui.confirm_trk % PROJ_SLOTS);
-            } else if (kind == CF_CLEAR_ALL) {
-                (void)project_new();
-            } else if (kind == CF_CLEAN_SOUND) {
-                if (!chain_busy()) { clean_engine(); ui_message("CLEAN INIT"); }
-            } else {
-                track_t *t = &trk[ui.confirm_trk % NTRK];
-                load_begin(t, UNDO_PAT);
-                track_defaults_steps(t);
-                load_end(t);
-                t->nheld = 0;                           /* and the latched arp chord */
-                t->arp_phys = 0;
-                if (kind == CF_CLEAR_TRK) {
-                    char b[12] = "1 CLEARED";
-                    b[0] = (char)('1' + ui.confirm_trk);
-                    ui_say("TRACK ", b);
-                } else {
-                    ui_message("PATTERN CLEARED");
-                }
-            }
-        } else if (oct & 1u) {
-            ui.confirm = 0;
-            ui.force = 1;
-        }
+        ui_confirm_handle(oct);
         ui.pg_down = 0;
         enc_drop();
         return;

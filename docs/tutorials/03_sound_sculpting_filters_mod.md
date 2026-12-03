@@ -1,6 +1,6 @@
 # Tutorial 03 — Sound Sculpting: ZDF Filters, Envelopes, LFOs & Super-Matrix
 
-Every track in **Felucca Unleashed (`v0.38.1`)** shares a unified modulation architecture laid out in logical signal-flow order (**Signal → Filter → Envelopes → LFOs → Super-Matrix**), with live **F1 + Twin F2 overlaid Bode curves**, active Super-Matrix route cards, and 8-bar Macro visualizers in `480×272` widescreen mode.
+Every track in **Felucca Unleashed (`v0.39`)** shares a unified modulation architecture laid out in logical signal-flow order (**Signal → Filter → Envelopes → LFOs → Super-Matrix**), with direct touchscreen editing (`FILTER`, `SHAPER`, `MSEG`, `XYZ PAD`), live **F1 + Twin F2 overlaid Bode curves**, active Super-Matrix route cards, and 8-bar Macro visualizers in `480×272` widescreen mode.
 
 ---
 
@@ -57,5 +57,5 @@ Tap **`LFO`** in order:
 ## 4. Universal Hardware Macros, Scala `.scl` & `XYZ Touch Matrix`
 
 - **8 Universal Macros (`SAVE > MACROS 1..3`, `CC 56..63`):** Shape any of the **55 engines** consistently via **`TIMBR`**, **`ENV`**, **`FILTR`**, **`CHAR`**, **`MOTN`**, plus Lote L6 **`SPACE`** (`CC61`), **`DRIVE`** (`CC62`), **`PITCH`** (`CC63`), and quick **`RESET ALL`** on `MACROS 3` (with a live 8-bar visualizer in `480×272` mode).
-- **Scala `.scl` Microtuning (`SCL > MICRO 61` & `SAVE > FILES > TUNE`):** Import up to `16` Huygens-Fokker `.scl` scales (including non-octave periods such as Bohlen-Pierce `3/1` or Carlos Alpha) from `/data/tunings/*.scl` and select them directly inside `MICRO 61`.
+- **Scala `.scl` & `.kbm` Microtuning (`SCL > MICRO 61` & `SAVE > FILES > TUNE`):** Import up to `16` Huygens-Fokker `.scl` scales (including non-octave periods such as Bohlen-Pierce `3/1` or Carlos Alpha) and `16` complementary `.kbm` keyboard mappings (non-linear key assignments, `'x'` unmapped keys, formal octaves, and `Hz` reference frequency anchoring such as `432 Hz`) from `/data/tunings/`, selecting scales on `K1` and `.kbm` maps on `K4` inside `MICRO 61`.
 - **`XYZ PAD` (`CC 85..88`):** Expressive 3-axis performance surface with **`HOLD`** freeze, 3 direct bindings on `XYZ MAP`, plus `PADX`, `PADY`, `PADZ` sources inside the Super-Matrix.

@@ -3,7 +3,7 @@
 Starting in **`v0.33`** (with automatic bulk deduplication since **`v0.34`**, plus **Scala `.scl` microtunings in `v0.38+`**), **Felucca Unleashed** ships with a complete external **`Surge Data Pack`** (`felucca_unleashed-surge_data_pack.zip` attached to Releases, or [`data_pack/`](../../data_pack/README.md) in this repository) containing:
 - **611 compatible Surge XT Factory presets** organized into **`15` category `.u1p` (`ULB1`) banks** (`SX_BASSES`, `SX_BRASS`, `SX_CHORDS`, `SX_FX`, `SX_KEYS`, `SX_LEADS`, `SX_MPE`, `SX_PADS`, `SX_PERCUSSI`, `SX_PLUCKS`, `SX_POLYSYNT`, `SX_SEQUENCE`, `SX_SPLITS`, `SX_VOCODER`, `SX_WINDS`).
 - **177 Surge XT `.wt` (`"vawt"`) multi-frame wavetables** compatible with `#49 DWAVE`.
-- **4 starter Scala `.scl` microtunings** (`tunings/*.scl`: `bohlen_pierce.scl`, `carlos_alpha.scl`, `werckmeister_iii.scl`, `just_7limit.scl`) loaded automatically into `SCL > MICRO 61`.
+- **4 starter Scala `.scl` + 2 `.kbm` microtunings** (`tunings/*.scl` + `432hz_a4.kbm`, `white_keys_7.kbm`) loaded automatically into `SCL > MICRO 61` (`K1` scale + `K4 KBM`).
 
 > **Important Distinction:** **`120` curated Surge XT presets** (including the 92 audio-audited factory patches + `"SX ..."` showcases) are **already embedded** inside `felucca_unleashed.rfm1` under **`#53 SURGE`**. Installing the Data Pack expands your Remote FM-1 shared storage with the **full 611-patch library + all 177 `.wt` wavetables**!
 
@@ -30,7 +30,7 @@ Under the Remote FM-1 (`fs1`) virtual storage specification (`VIRTUAL-CARTS.md`)
 
 ## 2. Step-by-Step Installation on Android
 
-1. **Boot Felucca Unleashed once inside Remote FM-1 (`v0.3.0+` / [`v0.3.2-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.2-fb1)):**
+1. **Boot Felucca Unleashed once inside Remote FM-1 (`v0.3.0+` / [`v0.3.3-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.3-fb1)):**
    - Make sure you have granted Remote FM-1 your shared folder.
    - On first boot, Felucca Unleashed **automatically creates** all 9 folders (`presets`, `wavetables`, `tunings`, `text`, `projects`, `patterns`, `songs`, `p600`, `samples`) inside `RemoteFM1/data/felucca_unleashed/`.
 2. **Extract `felucca_unleashed-surge_data_pack.zip`** from the latest Release onto your tablet, phone, or PC.
@@ -39,7 +39,7 @@ Under the Remote FM-1 (`fs1`) virtual storage specification (`VIRTUAL-CARTS.md`)
      `RemoteFM1/data/felucca_unleashed/presets/`
    - Copy **`wavetables/*.wt`** (up to `192` `.wt` files; all **`177`** fit at once in `v0.34+`!) into:
      `RemoteFM1/data/felucca_unleashed/wavetables/`
-   - Copy **`tunings/*.scl`** (`4` starter Scala tunings) into:
+   - Copy **`tunings/*.scl`** and **`tunings/*.kbm`** (`4` starter Scala tunings + `2` keyboard maps) into:
      `RemoteFM1/data/felucca_unleashed/tunings/`
 
 ---

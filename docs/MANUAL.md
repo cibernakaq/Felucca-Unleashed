@@ -1,6 +1,6 @@
-# Felucca Unleashed — User Manual (`v0.38.1`)
+# Felucca Unleashed — User Manual (`v0.39`)
 
-> **Target Platform:** Felucca Unleashed (`v0.38.1`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak / MiniFreak 49**, **ASM Leviasynth**, and similar flagships using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 (`v0.3.0+` / [`RemoteFM1Android v0.3.2-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.2-fb1)) on powerful Android tablets and smartphones** (with `fs1` storage, `fb1` widescreen display support, and optional host `ain1` audio-in support).
+> **Target Platform:** Felucca Unleashed (`v0.39`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak / MiniFreak 49**, **ASM Leviasynth**, and similar flagships using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 (`v0.3.0+` / [`RemoteFM1Android v0.3.3-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.3-fb1)) on powerful Android tablets and smartphones** (with `fs1` storage, `fb1` widescreen display support, `touch1` direct canvas control, and optional host `ain1` audio-in support).
 
 > **Step-by-Step Tutorials (`docs/tutorials/`):**
 > 1. [Tutorial 01 — Getting Started, General Controls & Navigation](tutorials/01_getting_started_controls.md)
@@ -47,13 +47,14 @@
 31. [Lote UI-2: Widescreen `fb1` Extension & `480×272` Dual-Zone UI (`v0.37`)](#31-lote-ui-2-widescreen-fb1-extension--480272-dual-zone-ui-v037)
 32. [Lote L6 & UI-3: Scala `.scl`, `8P-48`, `SCMP`, `8` Macros, `ARP TAP/DRIFT` & Deep `480×272` Visualizers (`v0.38`)](#32-lote-l6--ui-3-scala-scl-8p-48-scmp-8-macros-arp-tapdrift--deep-480272-visualizers-v038)
 33. [v0.38.1 Patch: Balanced `480×272` Layout, Bidirectional `GLO + HOME` ↔ `fb1` Sync & 3D `Q10` Scaling](#33-v0381-patch-balanced-480272-layout-bidirectional-glo--home--fb1-sync--3d-q10-scaling)
+34. [Punto 3 (`v0.39`): Direct Touchscreen (`touch1`) & Scala `.kbm` Keyboard Mapping](#34-punto-3-v039-direct-touchscreen-touch1--scala-kbm-keyboard-mapping)
 
 ---
 
 ## 1. Getting Started on Remote FM-1
 
-1. Download the latest `felucca_unleashed-0.38.1.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **Remote FM-1 (`v0.3.0+` / [`RemoteFM1Android v0.3.2-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.2-fb1))** and import `felucca_unleashed-0.38.1.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`; double-tap the screen or press **`GLO + HOME`** on `fb1` hosts to toggle `240×240 ↔ 480×272`).
+1. Download the latest `felucca_unleashed-0.39.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **Remote FM-1 (`v0.3.0+` / [`RemoteFM1Android v0.3.3-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.3-fb1))** and import `felucca_unleashed-0.39.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`; touch cards/curves directly on the display or double-tap / press **`GLO + HOME`** on `fb1` hosts to toggle `240×240 ↔ 480×272`).
 3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)**, **one-handed `SELECT` page navigation**, **`GLO + SELECT` global `BPM` adjustment**, and **family-color footer indicators**:
    - **`SELECT` & `GLO + SELECT` (`v0.25`):** Turning **`SELECT`** steps smoothly across pages inside the active button group without changing tempo; hold **`GLO` + turn `SELECT`** anywhere to adjust global **`BPM`** (`40..240`).
    - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `PARTS 2` → `HOME`**.
@@ -891,6 +892,18 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
   - When running inside an `fb1`-capable host (`RemoteFM1Android v0.3.2-fb1+`), pressing **`GLO + HOME`** toggles the framebuffer and UI geometry between **`240×240` (`STD`)** and **`480×272` (`WIDE`)**, automatically triggering inline faceplate expansion/collapse on Android (without fullscreen takeover). Conversely, double-tapping the Android screen resizes the firmware cleanly in real time. Classic `240×240`-only hosts retain `STD ↔ DETAIL` behavior.
 - **3D Visualizer `Q10` Scaling (`ui_graph3d.c`):**
   - Precomputes a single reciprocal factor `g3_sy_q10` once per frame to scale 3D shapes proportionally across compact `240×240 DETAIL` panels (`90 px`), `STD` (`122 px`), and `WIDE` (`152 px`) with zero bottom clipping and zero 64-bit divisions per pixel.
+
+---
+
+## 34. Punto 3 (`v0.39`): Direct Touchscreen (`touch1`) & Scala `.kbm` Keyboard Mapping
+
+- **Backward-Compatible `touch1` ABI Extension (`wants: ["ain1", "fb1", "touch1"]`, `rfm1_touch(kind, x, y, ptr_id)`):**
+  - **Cards (`K1..4` & Companion `[ARP]+K1..4`):** Touch and drag vertically inside any top-row knob card (`Row 1` or `Row 2`) to adjust parameters smoothly across `240×240 STD`, `240×240 DETAIL`, and `480×272 WIDE`.
+  - **`480×272` Lower-Right Mixer Dock:** Tap any track `T1..T4` to select it, or drag horizontally over its fader bar to adjust `LEVEL` in real time.
+  - **Interactive Visual Canvases:** Drag directly inside **`SAVE > XYZ PAD`** (`X`/`Y`/`Z`), **`EDIT > FILTER`** (`CUT`/`RES`), **`LFO > SHAPER`** (`16` nodes), **`ENV > MSEG`** (`8` points), **`HOME > PARTS` / `PARTS 2`** (track toggle/select), **`SEQ > STEP`** columns & footer step bar, **`PRESETS` / `FILES` / `USER` / `PROJECT` / `SONG`** scrollable lists, confirmation YES/NO buttons, and `MENU` rows — while fast double-tap cleanly toggles `240×240 ↔ 480×272` inline inside **Remote FM-1 `v0.3.3-fb1`**.
+- **Scala `.kbm` Keyboard Mapping Importer (`ul_scala.c` + `FS1_KIND_TUN` + `SCL > MICRO 61`):**
+  - Imports standard Huygens-Fokker `.kbm` keyboard mapping files from `/data/tunings/*.kbm` (with `SYNC ALL` deduplication and `16`-slot `.pool` bank `ul_kbm_bank`), supporting non-linear degree tables, `'x'` unmapped keys, `first_note`/`last_note` bounds, `mid_note` degree zero, formal octave wrap, and exact `Hz` reference pitch anchoring (`ref_note` @ `ref_hz`).
+  - Selectable directly on **`K4 KBM`** inside **`SCL > MICRO 61`** (`LINEAR` or loaded `.kbm`, working alongside both `.scl` files and `12-TET`, verified via `ED_CRV 79 sub=4/5/6`).
 
 ---
 

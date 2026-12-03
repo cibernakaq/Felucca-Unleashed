@@ -354,11 +354,21 @@ static int ts_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const 
             *ratio = (int32_t)ts_ui_usr_deg * 1000 / 11;
             return tc->micro_scl == TS_MICRO_COUNT + 1u;
         }
-        *lb = "CENTS";
-        fmt_int(val, ts_cfg.user_scale_c10[ts_ui_usr_deg % 12u] / 10);
-        *unit = "c";
-        *ratio = (ts_cfg.user_scale_c10[ts_ui_usr_deg % 12u] / 10 + 100) * 1000 / 200;
-        return tc->micro_scl == TS_MICRO_COUNT + 1u && ts_cfg.user_scale_c10[ts_ui_usr_deg % 12u] != 0;
+        if (tc->micro_scl == TS_MICRO_COUNT + 1u) {
+            *lb = "CENTS";
+            fmt_int(val, ts_cfg.user_scale_c10[ts_ui_usr_deg % 12u] / 10);
+            *unit = "c";
+            *ratio = (ts_cfg.user_scale_c10[ts_ui_usr_deg % 12u] / 10 + 100) * 1000 / 200;
+            return ts_cfg.user_scale_c10[ts_ui_usr_deg % 12u] != 0;
+        }
+        {
+            uint32_t kcnt = ul_kbm_count();
+            uint32_t ksel = ul_kbm_sel[ti % NTRK];
+            *lb = "KBM";
+            str_cpy(val, ksel ? ul_kbm_name(ksel - 1u) : "LINEAR", 7);
+            *ratio = kcnt ? (int32_t)ksel * 1000 / (int32_t)kcnt : 0;
+            return ksel != 0u;
+        }
 
     default:
         return 0;
@@ -523,7 +533,12 @@ static void ts_ui_knob(uint32_t g, uint32_t c, int32_t s)
             ts_dx7_sel[ti] = nx;
             if (nx && (ts_dx7_used & (1u << (nx - 1u)))) fm6_load_dx7_user(ti, nx - 1u);
         } else if (c == 2u) ts_ui_usr_deg = (uint8_t)((ts_ui_usr_deg + 12u + step) % 12u);
-        else ts_cfg.user_scale_c10[ts_ui_usr_deg % 12u] = (int16_t)clamp((int32_t)ts_cfg.user_scale_c10[ts_ui_usr_deg % 12u] + s * 50, -1000, 1000);
+        else if (tc->micro_scl == TS_MICRO_COUNT + 1u) {
+            ts_cfg.user_scale_c10[ts_ui_usr_deg % 12u] = (int16_t)clamp((int32_t)ts_cfg.user_scale_c10[ts_ui_usr_deg % 12u] + s * 50, -1000, 1000);
+        } else {
+            uint32_t total_k = 1u + ul_kbm_count();
+            ul_kbm_sel[ti % NTRK] = (uint8_t)((ul_kbm_sel[ti % NTRK] + total_k + step) % total_k);
+        }
         break;
 
     default:

@@ -335,11 +335,16 @@ static void ts_ensure_defaults(void)
     }
 }
 
-/* Microtonal scale pitch offset in tenths of a cent (returns 0 if micro_scl == 0) */
+/* Microtonal scale pitch offset in tenths of a cent (supports built-in, .scl, and .kbm mapping) */
 static inline int32_t ts_micro_pitch_c10(uint32_t ti, const track_t *t, uint8_t note, int oneshot)
 {
     uint32_t ms = ts_cfg.trk[ti % NTRK].micro_scl;
-    if (!ms || oneshot) return 0;
+    if (oneshot) return 0;
+    if (ul_kbm_sel[ti % NTRK] && (ms == 0u || ms >= TS_MICRO_COUNT + 2u)) {
+        int32_t s_slot = ms >= TS_MICRO_COUNT + 2u ? (int32_t)(ms - (TS_MICRO_COUNT + 2u)) : -1;
+        return ul_scala_kbm_pitch_c10(ti % NTRK, s_slot, t->p[P_ROOT], t->p[P_TRANS], note, 0);
+    }
+    if (!ms) return 0;
     if (ms == TS_MICRO_COUNT + 1u) {
         /* 12-tone editable USER scale */
         int32_t pc = ((int32_t)note - t->p[P_ROOT] - t->p[P_TRANS]) % 12;
@@ -352,7 +357,6 @@ static inline int32_t ts_micro_pitch_c10(uint32_t ti, const track_t *t, uint8_t 
         int32_t cnt = (int32_t)s->count;
         int32_t cyc = d >= 0 ? (d / cnt) : -((-d + cnt - 1) / cnt);
         int32_t idx = d - cyc * cnt;
-        /* pitch table values are 1/10000 semitone (= tenths of a cent? Check: 120000 = 12 st = 1200c -> 1 unit = 0.01c!) */
         int32_t target_c100 = (60 + t->p[P_ROOT] + t->p[P_TRANS]) * 10000 + cyc * s->pitch[cnt] + s->pitch[idx];
         int32_t eq_c100 = (int32_t)note * 10000;
         return (target_c100 - eq_c100) / 10; /* tenths of a cent */

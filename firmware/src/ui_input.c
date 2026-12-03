@@ -1922,11 +1922,15 @@ static void ui_input(void)
         notes = 0;                                      /* (the keys are the layer's, not the grid's or a step's) */
         if (pressed & (1u << panel.btn[B_SAVE]))       /* no UNDO, no page */
             ui.save_t0 |= 2u;
-        if (pressed & (1u << panel.btn[B_HOME])) {     /* no menu, no HOME; GLO + HOME toggles STD/DETAIL */
+        if (pressed & (1u << panel.btn[B_HOME])) {     /* no menu, no HOME; GLO + HOME toggles STD/DETAIL or WIDE */
             ui.home_t0 |= 2u;
 #if FELUCCA_UNLEASHED
-            if (glo && !ui.menu && !ui.confirm && !name_on())
+            if (glo && !ui.menu && !ui.confirm && !name_on()) {
+                uint16_t pw = ul_lay.scr_w, ph = ul_lay.scr_h;
                 ul_view_toggle();
+                if (ul_lay.scr_w != pw || ul_lay.scr_h != ph)
+                    ui_draw();
+            }
 #endif
         }
         for (k = 0; k < 4u; k++)                        /* KNOB 1..4: the layer's (ui_layer.c layer_knob) */

@@ -294,11 +294,19 @@ static __attribute__((minsize)) void g3_plot(int32_t x, int32_t y, uint16_t c, i
         *p = swap16(g3_mix(o, c, a > 256 ? 256 : a));
     }
 }
+/* Precomputed Q10 reciprocal scaling factor set per g3_draw() call so inner rasterizers avoid 64-bit divisions. */
+static int32_t g3_sy_q10;
+#define G3_SY(y) (g3_sy_q10 ? (((y) * g3_sy_q10) >> 10) : (y))
 /* a line (Q8 ends) w (Q8 px) wide, anti-aliased: per column (or row) the span across it, its edges in part */
 static __attribute__((minsize)) void g3_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t w, uint16_t c)
 {
-    int32_t dx = x1 - x0, dy = y1 - y0, adx, ady, t, hw, i, i0, i1, sl, len;
-    if ((x0 < -4096 && x1 < -4096) || (x0 > 65536 && x1 > 65536) || (y0 < -4096 && y1 < -4096) || (y0 > 36000 && y1 > 36000))
+    int32_t dx, dy, adx, ady, t, hw, i, i0, i1, sl, len, maxy;
+    y0 = G3_SY(y0);
+    y1 = G3_SY(y1);
+    dx = x1 - x0;
+    dy = y1 - y0;
+    maxy = (((int32_t)cv_h) << 8) + 4096;
+    if ((x0 < -4096 && x1 < -4096) || (x0 > 65536 && x1 > 65536) || (y0 < -4096 && y1 < -4096) || (y0 > maxy && y1 > maxy))
         return;
     adx = dx < 0 ? -dx : dx;
     ady = dy < 0 ? -dy : dy;
@@ -362,6 +370,7 @@ static __attribute__((minsize)) void g3_gline(int32_t x0, int32_t y0, int32_t x1
 static __attribute__((minsize)) void g3_dot(int32_t x, int32_t y, int32_t r, uint16_t c)   /* a disc, Q8 centre and radius */
 {
     int32_t px, py;
+    y = G3_SY(y);
     for (py = (y - r - 128) >> 8; py <= (y + r + 128) >> 8; py++)
         for (px = (x - r - 128) >> 8; px <= (x + r + 128) >> 8; px++) {
             int32_t ex = (px << 8) + 128 - x, ey = (py << 8) + 128 - y;
@@ -372,11 +381,16 @@ static __attribute__((minsize)) void g3_dot(int32_t x, int32_t y, int32_t r, uin
 /* a convex polygon (Q8 points), filled: each pixel whose centre is inside; a its opacity (256: opaque) */
 static __attribute__((minsize)) void g3_fill(const int32_t *xs, const int32_t *ys, uint32_t n, uint16_t c, int32_t a)
 {
-    int32_t ymin = ys[0], ymax = ys[0], y, i;
+    int32_t sy[16], ymin, ymax, y, i;
     uint16_t sc = swap16(c);
+    if (n > 16u) n = 16u;
+    for (i = 0; i < (int32_t)n; i++)
+        sy[i] = G3_SY(ys[i]);
+    ymin = sy[0];
+    ymax = sy[0];
     for (i = 1; i < (int32_t)n; i++) {
-        if (ys[i] < ymin) ymin = ys[i];
-        if (ys[i] > ymax) ymax = ys[i];
+        if (sy[i] < ymin) ymin = sy[i];
+        if (sy[i] > ymax) ymax = sy[i];
     }
     ymin = (ymin - 128 + 255) >> 8;
     ymax = (ymax - 128) >> 8;
@@ -385,7 +399,7 @@ static __attribute__((minsize)) void g3_fill(const int32_t *xs, const int32_t *y
     for (y = ymin; y <= ymax; y++) {
         int32_t yy = (y << 8) + 128, xl = 0x7FFFFFFF, xr = -0x7FFFFFFF, x, x0, x1;
         for (i = 0; i < (int32_t)n; i++) {
-            int32_t j = i + 1 == (int32_t)n ? 0 : i + 1, ya = ys[i], yb = ys[j];
+            int32_t j = i + 1 == (int32_t)n ? 0 : i + 1, ya = sy[i], yb = sy[j];
             if ((ya <= yy && yb > yy) || (yb <= yy && ya > yy)) {
                 int32_t xi = xs[i] + g3_sdiv((int64_t)(xs[j] - xs[i]) * (yy - ya), yb - ya);
                 if (xi < xl) xl = xi;
@@ -430,6 +444,7 @@ static __attribute__((minsize)) void g3_halo(int32_t x, int32_t y, int32_t s, ui
     uint8_t ad = g3_add;
     if (k <= 0 || s <= 0)
         return;
+    y = G3_SY(y);
     if (s2 < 1)
         s2 = 1;
     g3_add = 1;
@@ -1657,6 +1672,7 @@ static __attribute__((minsize)) void g3_draw(uint32_t kind)
     const track_t *t = TSEL;
     static uint32_t last;
     cv_oy = 0;
+    g3_sy_q10 = ((int32_t)cv_h == 122 || !cv_h) ? 0 : (((int32_t)cv_h << 10) + 61) / 122;
     g3_add = 0;
     g3_alpha = 256;
     g3_dt = (q16)((fm1_ms - last) * 65536u / 40u);

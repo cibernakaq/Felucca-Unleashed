@@ -350,7 +350,7 @@ static void web_ms(void)
     if (web_boot_ms) {                                    /* main.c: the splash goes, the loop starts */
         web_boot_ms = 0;
         kb_boot_hold = 0;
-        lcd_fill(0, 0, 240, 240, T_BG);
+        lcd_fill(0, 0, web_fb_w, web_fb_h, T_BG);
         web_last_frame = fm1_ms - 15u;
     }
     if (fm1_ms - web_last_frame >= 15u) {                /* main.c: a frame, then ui_input until 15 ms are over */

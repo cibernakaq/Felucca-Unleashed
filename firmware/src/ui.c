@@ -169,7 +169,7 @@ static void draw_gaps(uint32_t y, uint32_t h);        /* (ui_draw.c) */
 
 static uint8_t sync_reload;                  /* engine / preset / project / user preset loaded: editor RELOAD push */
 
-static uint32_t col_dest_base, col_dest_y, col_dest_h;
+static uint32_t col_dest_base, col_dest_x, col_dest_y, col_dest_h;
 #define ACC T_THEME                /* values, curves */
 #define VAL(c) (((col_dest_base + (c)) == ui.hot_col && ui.hot_t) ? T_ACCENT : T_THEME)   /* the knob just turned: accent */
 #define RATIO(d, v) ((d)->max > (d)->min ? ((int32_t)(v) - (d)->min) * 1000 / ((d)->max - (d)->min) : -1)

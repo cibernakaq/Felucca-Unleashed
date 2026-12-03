@@ -2361,7 +2361,7 @@ static void draw_tracks(void)
             GFX_HOOK_ALIGN(42 - KNOB_SMALL_R, 0, 42 + KNOB_SMALL_R, 0, AL_H, "mixer value under its knob");
             cv_text_in(42 - KNOB_SMALL_R, KS_Y + 17, 2 * KNOB_SMALL_R, &AF_S, v, rc, T_SURF);
         }
-        cv_blit(UIG_GX + (uint32_t)CARD_X(c), Y_GRAPH);
+        cv_blit(UIG_GX + (uint32_t)CARD_X(c), graph_y());
     }
 }
 /* HOME > TRACKS (1.3, Discussions #112 / #134: MENU > DISPLAY > HOME TRACKS): the four tracks as rows in the panel, one
@@ -2920,8 +2920,8 @@ static void draw_graph(void)
         cv_oy = 3;
         graph_ht = (int32_t)graph_h() - 6;
     } else if (graph_h() > H_GRAPH && strip_kind() == SK_NONE) {
-        cv_oy = 6;
-        graph_ht = (int32_t)graph_h() - 36;
+        cv_oy = 2;
+        graph_ht = (int32_t)graph_h() - 2;
     }
 #endif
     cv_bg = T_SURF;                                  /* (text drawn with cv_text lands on it) */
@@ -3155,19 +3155,5 @@ static void draw_graph(void)
     }
     graph_ht = 100;
     cv_oy = 0;
-#if FELUCCA_UNLEASHED
-    if (graph_h() > H_GRAPH) {
-        int32_t gh = (int32_t)graph_h();
-        char btm[32];
-        const char *en = ENGINES[t->eng_req % NENGINES]->name;
-        const char *pt = ui.home ? "OSCILLOSCOPE" : pg->title;
-        cv_rect(8, gh - 24, 224, 1, T_RAISE);
-        str_cpy(btm, en, sizeof btm);
-        str_cpy(btm + str_len(btm), " / ", sizeof btm - str_len(btm));
-        str_cpy(btm + str_len(btm), pt, sizeof btm - str_len(btm));
-        cv_free_text(10, gh - 18, &AF_S, btm, T_THEME, T_SURF, 160);
-        cv_text_r(228, gh - 18, &AF_S, "WIDE VIEW", T_MID, T_SURF);
-    }
-#endif
     cv_blit(UIG_GX, graph_y());
 }

@@ -363,6 +363,15 @@ static void ul_lote08_ui_graph(uint32_t g, uint32_t c)
             cv_line(gx, mid - 12, gx, mid + 12, T_RAISE);
             cv_rrect(px - 2, mid - 8, 5, 16, 1, ac->step_drift ? T_ACCENT : T_MID, T_SURF);
         }
+        if (h >= 140) {
+            char sub[28];
+            str_cpy(sub, "DRIFT ", 7);
+            fmt_int(sub + 6, (int32_t)ac->step_drift);
+            str_cpy(sub + str_len(sub), "%", 2);
+            cv_rect(8, h - 28, 224, 1, T_RAISE);
+            cv_text(8, h - 20, &AF_S, sub, ac->step_drift ? T_ACCENT : T_MID);
+            cv_text_r(232, h - 20, &AF_S, rt->tap_bpm ? "TAP LOCK" : "FREE CLOCK", T_DIM, T_SURF);
+        }
         return;
     }
 

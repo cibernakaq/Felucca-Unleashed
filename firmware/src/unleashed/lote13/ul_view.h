@@ -28,6 +28,8 @@ typedef struct {
 } ul_layout_t;
 
 static ul_layout_t ul_lay;
+static uint8_t ul_fb1_host;
+static uint16_t ul_wide_w, ul_wide_h;
 
 static int      ul_view_on(void);
 static int      ul_view_wide(void);

@@ -1,17 +1,17 @@
 # Tutorial 03 — Sound Sculpting: ZDF Filters, Envelopes, LFOs & Super-Matrix
 
-Every track in **Felucca Unleashed (`v0.34`)** shares a unified modulation architecture laid out in logical signal-flow order (**Signal → Filter → Envelopes → LFOs → Super-Matrix**).
+Every track in **Felucca Unleashed (`v0.38.1`)** shares a unified modulation architecture laid out in logical signal-flow order (**Signal → Filter → Envelopes → LFOs → Super-Matrix**), with live **F1 + Twin F2 overlaid Bode curves**, active Super-Matrix route cards, and 8-bar Macro visualizers in `480×272` widescreen mode.
 
 ---
 
 ## 1. Filters: Engine Filter to Universal ZDF / Z-Plane Twin Filter
 
 ### Per-Engine Filter (`EDIT > FILTER`)
-On engines with dedicated filter controls (such as `ANALOG`, `RODEO`, `MARE`, `P5 REV4`, `JUNO`, `P600`, `DWAVE`, `SURGE`, or `GRNSM`), **`EDIT > FILTER`** displays a live interactive **Bode magnitude curve** (`LP`, `BP`, `HP`) showing cutoff position, slope, and resonant peaking in real time (and in **3D** mode when active!).
+On engines with dedicated filter controls (such as `ANALOG`, `RODEO`, `MARE`, `P5 REV4`, `JUNO`, `P600`, `DWAVE`, `SURGE`, or `GRNSM`), **`EDIT > FILTER`** displays a live interactive **Bode magnitude curve** (`LP`, `BP`, `HP`, plus **Twin F2 response** in `480×272` mode) showing cutoff position, slope, and resonant peaking in real time (and in **3D** mode when active!).
 
 ### Universal Twin Filter (`EDIT > TWIN FLT` & `TWIN 2/2`)
 Available **on all 55 engines** right at the voice output stage:
-- **18 Modes (`TYPE`):** `OFF`, `LP`, `BP`, `HP`, `NOTCH`, `LADDR` (4-pole Moog), `COMB`, **`OBX12`**, **`OBX24`** (Oberheim ZDF with Newton-Raphson damping), **`K35`** (aggressive MS-20 Sallen-Key), **`DIODE`** (TB-303/EMS ladder), **`ZPLAN`** (Airwindows 4-stage op-amp Z-Plane cascade), **`COMBB`** (bipolar Comb), Surge XT nonlinear modes **`CWARP`** (Cutoff Warp), **`RWARP`** (Resonance Warp), **`TRIPL`** (3-pole asymmetric multimode), plus Lote L4 modes **`VOWEL`** (morphing 3-band A→E→I→O→U formant resonator) and **`V.LPG`** (West Coast Vactrol Low-Pass Gate with organic strike + decay).
+- **19 Modes (`TYPE` — `OFF` + 18 Filter Algorithms):** `OFF`, `LP`, `BP`, `HP`, `NOTCH`, `LADDR` (4-pole Moog), `COMB`, **`OBX12`**, **`OBX24`** (Oberheim ZDF with Newton-Raphson damping), **`K35`** (aggressive MS-20 Sallen-Key), **`DIODE`** (TB-303/EMS ladder), **`ZPLAN`** (Airwindows 4-stage op-amp Z-Plane cascade), **`COMBB`** (bipolar Comb), Surge XT nonlinear modes **`CWARP`** (Cutoff Warp), **`RWARP`** (Resonance Warp), **`TRIPL`** (3-pole asymmetric multimode), Lote L4 modes **`VOWEL`** (morphing 3-band A→E→I→O→U formant resonator) and **`V.LPG`** (West Coast Vactrol Low-Pass Gate with organic strike + decay), plus **Lote L6 `8P-48`** (cascaded **8-pole `48 dB/oct`** resonant ZDF ladder).
 - **Routing (`TWIN 2/2`):** Toggle **`SERI`** (series shaping after the primary engine filter) or **`PARA`** (parallel dual-filter `BLEND`), plus **`LINK ON`** to track primary cutoff moves proportionally.
 
 ### `EDIT > VOICE PRO` (`Lote L4`): Stereo Panner Maps, VoiceMod, Snap & Sostenuto
@@ -49,12 +49,13 @@ Tap **`LFO`** in order:
    - **Per-Voice Phase Stagger (`STAGGR 0..100%`):** Spreads LFO phase evenly up to `360°` across voices for living chorus/filter motion.
    - **Envelope Quantize & AD Loop (`ENVQNT` / `ELOOP+`):** Stepped "spit" ADSR quantization (`1..64`) or continuously looping Attack→Decay envelopes while held.
 5. **`MOD 24` & `MOD ADV` (24-Slot Super-Matrix):**
-   - **54 Sources (`SM_SRC_*`):** LFO 1/2, ENV 1/2, `CYCLE`, `MSEG`, Mod Lanes `ML1..ML4`, `TIDE 1..3`, `SWARM 1..8`, **`ENVF`** (live audio envelope follower), **`ALT`** (per-voice alternating `-1/+1` polarity), **`VMOD`** (per-voice VoiceMod), **`SLFO`** (64-Step LFO), Macros `MAC 1..5`, `PAD X/Y/Z`, Velocity, Keytrack, Mono Aftertouch, **Poly-Aftertouch (`0xA0`)**, and **MPE Slide (`CC74`)**.
-   - **Shapes & Polarity (`MOD ADV`):** Select **`LIN` / `EXP` / `LOG` / `S-CRV` / `STEP`** curves and **`BI` / `UNI` / `ABS` / `GATE`** polarity, or cross-modulate another slot's **`M1..M24 AMT`** in `ADD` or `VCA` mode.
+   - **57 Sources (`SM_SRC_*`, `OFF` + 56 Active Sources):** LFO 1/2, ENV 1/2, `CYCLE`, `MSEG`, Mod Lanes `ML1..ML4`, `TIDE 1..3`, `SWARM 1..8`, **`ENVF`** (live audio envelope follower), **`ALT`** (per-voice alternating `-1/+1` polarity), **`VMOD`** (per-voice VoiceMod), **`SLFO`** (64-Step LFO), Macros **`MAC 1..8`**, `PAD X/Y/Z`, Velocity, Keytrack, Mono Aftertouch, **Poly-Aftertouch (`0xA0`)**, and **MPE Slide (`CC74`)**.
+   - **Shapes & Polarity (`MOD ADV`):** Select **`LIN` / `EXP` / `LOG` / `S-CRV` / `STEP`** curves and **`BI` / `UNI` / `ABS` / `GATE`** polarity, or cross-modulate another slot's **`M1..M24 AMT`** in `ADD` or `VCA` mode (plus Lote L6 destinations `ARP_ENT`, `ARP_OFF`, `SLFO_RTE`, and `SCMP`).
 
 ---
 
-## 4. Universal Macros & `XYZ Touch Matrix` (`SAVE > MACROS` / `XYZ PAD`)
+## 4. Universal Hardware Macros, Scala `.scl` & `XYZ Touch Matrix`
 
-- **5 Universal Macros (`TIMBR`, `ENV`, `FILTR`, `CHAR`, `MOTN`):** Shape any of the 53 engines consistently from `SAVE > MACROS` or MIDI `CC 56..60`.
+- **8 Universal Macros (`SAVE > MACROS 1..3`, `CC 56..63`):** Shape any of the **55 engines** consistently via **`TIMBR`**, **`ENV`**, **`FILTR`**, **`CHAR`**, **`MOTN`**, plus Lote L6 **`SPACE`** (`CC61`), **`DRIVE`** (`CC62`), **`PITCH`** (`CC63`), and quick **`RESET ALL`** on `MACROS 3` (with a live 8-bar visualizer in `480×272` mode).
+- **Scala `.scl` Microtuning (`SCL > MICRO 61` & `SAVE > FILES > TUNE`):** Import up to `16` Huygens-Fokker `.scl` scales (including non-octave periods such as Bohlen-Pierce `3/1` or Carlos Alpha) from `/data/tunings/*.scl` and select them directly inside `MICRO 61`.
 - **`XYZ PAD` (`CC 85..88`):** Expressive 3-axis performance surface with **`HOLD`** freeze, 3 direct bindings on `XYZ MAP`, plus `PADX`, `PADY`, `PADZ` sources inside the Super-Matrix.

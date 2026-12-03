@@ -1,6 +1,6 @@
 # Tutorial 04 — Effects Chain (`FX`): Triple Inserts 1→2→3, Reverbs, Delays & Master Bus
 
-Pressing **`FX`** in **Felucca Unleashed (`v0.34`)** steps strictly down the physical audio path with no repeated labels or awkward jumps:
+Pressing **`FX`** in **Felucca Unleashed (`v0.38.1`)** steps strictly down the physical audio path with no repeated labels or awkward jumps (with enlarged curves, spectrum/grain displays, and 4-track peak mixer docks in `480×272` widescreen mode):
 
 ```text
 FX (Sends) ─▶ SLICER ─▶ INSERT 1 ─▶ INSRT 1M ─▶ INSERT 2 ─▶ INSRT 2M ─▶ INSERT 3 ─▶ INSRT 3M ─▶ DLY ─▶ DLY 2 ─▶ DLY 3 ─▶ REVERB ─▶ CHORUS ─▶ MI FX ─▶ VOCODER ─▶ MASTER ─▶ MASTER 2 ─▶ AFTER
@@ -10,10 +10,10 @@ FX (Sends) ─▶ SLICER ─▶ INSERT 1 ─▶ INSRT 1M ─▶ INSERT 2 ─▶ 
 
 ## 1. Triple Serial Insert Rack (`INSERT 1 → INSERT 2 → INSERT 3`)
 
-Each track has **3 serial insert processors**, each with independent Wet/Dry `MIX` (`INSRT 1M`, `INSRT 2M` with bipolar DJ `FILT`, and `INSRT 3M`) and **44 studio/creative algorithms**:
+Each track has **3 serial insert processors**, each with independent Wet/Dry `MIX` (`INSRT 1M`, `INSRT 2M` with bipolar DJ `FILT`, and `INSRT 3M`) and **45 studio/creative algorithms**:
 
 - **Saturation / Distortion / Tape / Exciter:** `SOFT`, `HARD`, `FOLD`, `FUZZ`, `SFLD`, `RECT`, `HARM`, **`TDRV`** (Tessera wavefolder overdrive), **`DSTR`** (Destroyer bitcrush + fold), **`VINYL`** (dust, crackle & analog pitch warp), **`TAPE+` (`#42`)** (Surge-inspired magnetic hysteresis, asymmetric bias & flutter), and **`EXCIT` (`#44`)** (split-band harmonic air exciter).
-- **Dynamics / EQ / Stereo Width:** `COMP`, `LOCMP` (low-end punch compressor), `EQ3`, **`OTT`** (Xfer-style 3-band upward/downward multiband comp), **`MAXM`** (lookahead brickwall maximizer), **`TWID`** (all-pass stereo widener), `WIDE`, and `APAN` (stereo Auto-Pan).
+- **Dynamics / EQ / Stereo Width:** `COMP`, `LOCMP` (low-end punch compressor), **`SCMP` (`#45` — *Lote L6*)** (Sidechain Duck/Pump Compressor driven by `CLK` beat pump, `TRK 1..4` live peak, or `SUM`, also modulatable via `SM_DST_SCMP`), `EQ3`, **`OTT`** (Xfer-style 3-band upward/downward multiband comp), **`MAXM`** (lookahead brickwall maximizer), **`TWID`** (all-pass stereo widener), `WIDE`, and `APAN` (stereo Auto-Pan).
 - **Modulation, Spectral & Filters (`Mutable Instruments` & Classics):**
   - `JUNO` (Juno-106 BBD stereo chorus `I`, `II`, `I+II`), **`PHAS8`** (8-stage stereo phaser), **`ROTRY` (`#43`)** (dual-rotor stereo Leslie horn & drum crossover), `PHAS6`, `FLANG`, `CHOR`, `FLUX`.
   - **`WARPS` (`#28`):** 6×-oversampled Warps cross-modulation & 20-band vocoder.

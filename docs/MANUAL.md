@@ -1,10 +1,10 @@
-# Felucca Unleashed — User Manual (`v0.38`)
+# Felucca Unleashed — User Manual (`v0.38.1`)
 
-> **Target Platform:** Felucca Unleashed (`v0.38`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak / MiniFreak 49**, **ASM Leviasynth**, and similar flagships using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 (`v0.3.0+` / [`RemoteFM1Android v0.3.1-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.1-fb1)) on powerful Android tablets and smartphones** (with `fs1` storage, `fb1` widescreen display support, and optional host `ain1` audio-in support).
+> **Target Platform:** Felucca Unleashed (`v0.38.1`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak / MiniFreak 49**, **ASM Leviasynth**, and similar flagships using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 (`v0.3.0+` / [`RemoteFM1Android v0.3.2-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.2-fb1)) on powerful Android tablets and smartphones** (with `fs1` storage, `fb1` widescreen display support, and optional host `ain1` audio-in support).
 
 > **Step-by-Step Tutorials (`docs/tutorials/`):**
 > 1. [Tutorial 01 — Getting Started, General Controls & Navigation](tutorials/01_getting_started_controls.md)
-> 2. [Tutorial 02 — Master Guide to All 53 Synthesis Engines](tutorials/02_synthesis_engines_guide.md)
+> 2. [Tutorial 02 — Master Guide to All 55 Synthesis Engines](tutorials/02_synthesis_engines_guide.md)
 > 3. [Tutorial 03 — Sound Sculpting: ZDF Filters, Envelopes, LFOs & Super-Matrix](tutorials/03_sound_sculpting_filters_mod.md)
 > 4. [Tutorial 04 — Effects Chain (`FX`): Triple Inserts 1→2→3, Reverbs, Delays & Master](tutorials/04_effects_audio_chain.md)
 > 5. [Tutorial 05 — Hybrid `Skiff + Tessera` Sequencer, Modern Arpeggiator & Live](tutorials/05_hybrid_sequencer_arp_live.md)
@@ -46,23 +46,24 @@
 30. [Lote UI-1: Dual UI Density `VIEW: STD / DETAIL` & Runtime Geometry (`v0.36`)](#30-lote-ui-1-dual-ui-density-view-std--detail--runtime-geometry-v036)
 31. [Lote UI-2: Widescreen `fb1` Extension & `480×272` Dual-Zone UI (`v0.37`)](#31-lote-ui-2-widescreen-fb1-extension--480272-dual-zone-ui-v037)
 32. [Lote L6 & UI-3: Scala `.scl`, `8P-48`, `SCMP`, `8` Macros, `ARP TAP/DRIFT` & Deep `480×272` Visualizers (`v0.38`)](#32-lote-l6--ui-3-scala-scl-8p-48-scmp-8-macros-arp-tapdrift--deep-480272-visualizers-v038)
+33. [v0.38.1 Patch: Balanced `480×272` Layout, Bidirectional `GLO + HOME` ↔ `fb1` Sync & 3D `Q10` Scaling](#33-v0381-patch-balanced-480272-layout-bidirectional-glo--home--fb1-sync--3d-q10-scaling)
 
 ---
 
 ## 1. Getting Started on Remote FM-1
 
-1. Download the latest `felucca_unleashed-0.37.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **Remote FM-1 (`v0.3.0+`)** and import `felucca_unleashed-0.37.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`).
+1. Download the latest `felucca_unleashed-0.38.1.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **Remote FM-1 (`v0.3.0+` / [`RemoteFM1Android v0.3.2-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.2-fb1))** and import `felucca_unleashed-0.38.1.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`; double-tap the screen or press **`GLO + HOME`** on `fb1` hosts to toggle `240×240 ↔ 480×272`).
 3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)**, **one-handed `SELECT` page navigation**, **`GLO + SELECT` global `BPM` adjustment**, and **family-color footer indicators**:
    - **`SELECT` & `GLO + SELECT` (`v0.25`):** Turning **`SELECT`** steps smoothly across pages inside the active button group without changing tempo; hold **`GLO` + turn `SELECT`** anywhere to adjust global **`BPM`** (`40..240`).
    - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `PARTS 2` → `HOME`**.
    - **`FX` cycle (Signal-Flow Order):** tap `FX` or turn `SELECT` through **`FX` → `SLICER` → `INSERT` → `INSRT 1M` → `INSERT 2` → `INSRT 2M` → `INSERT 3` → `INSRT 3M` → `DLY` → `DLY 2` → `DLY 3` → `REVERB` (`LOCUT`) → `CHORUS` (`BBD`/`HISS`) → `MI FX` → `VOCODER` → `MASTER` → `MASTER 2` → `AFTER`**.
    - **`SEQ` cycle (Base `Skiff` → `SEQ MIX` → `Tessera`):** tap `SEQ` or turn `SELECT` through **`STEP` → `DETAIL` → `NOTES` → `FEEL` → `TAKE` → `AUTOMATION` → `MOD LNS` → `SPICE` → `SEQ MIX` → `LIVE GEN` → `GEN MOD` → `EVOLVE` → `TWEAK` → `LOGIC` → `GEN` → `GEN 2` → `CAPTURE` → `CHNCE+TX`** (with pattern lengths up to **512 steps** and **1,024 motion events**).
-   - **`ARP` cycle:** tap `ARP` or turn `SELECT` through **`ARP` → `ARP 2` → `ARP 3` (`TRILL`/`OROSHI`) → `ARP PRO`** (`RATCH%`, `OCT+%`, `MUTAT%`, `ARP>SEQ`, plus live 16-step `graph_arp_visual()`).
-   - **`SCL` cycle:** tap `SCL` for **`SCL`** → **`CHORD`** (`CHRD`, `VOIC`, **`LATCH`** `OFF`/`NEW`/`STACK`, **`MEM`** `LEARN`/`KEEP`) → **`EXT`** (`CHORD EXT`) → **`TUNING`** (`TEMPER`/`DEPTH`/`A4`/`FINE`) → **`MICRO`** (`USER` ±50 ct) → **`STRUM`** → **`FOLLOW`** → **`MICRO 61`**.
+   - **`ARP` cycle:** tap `ARP` or turn `SELECT` through **`ARP` → `ARP 2` → `ARP 3` (`TRILL`/`OROSHI`) → `ARP PRO`** (`RATCH%`, `OCT+%`, `MUTAT%`, `ARP>SEQ`) → **`ARP SEQ` (`SEQARP`)** → **`ARP TAP`** (`TAP` capture + `DRIFT %` humanization, plus live 16-step `graph_arp_visual()`).
+   - **`SCL` cycle:** tap `SCL` for **`SCL`** → **`CHORD`** (`CHRD`, `VOIC`, **`LATCH`** `OFF`/`NEW`/`STACK`, **`MEM`** `LEARN`/`KEEP`) → **`EXT`** (`CHORD EXT`) → **`TUNING`** (`TEMPER`/`DEPTH`/`A4`/`FINE`) → **`MICRO`** (`USER` ±50 ct) → **`STRUM`** → **`FOLLOW`** → **`MICRO 61`** (incl. imported Scala `.scl` tunings).
    - **`ENV` cycle (Signal-Flow Order):** tap `ENV` through **`ENV` → `ENV DEST` → `CYCLE` → `CYCLE 2` → `ENV 2` → `TIDES 2` → `MSEG`**.
-   - **`LFO` cycle (Signal-Flow Order):** tap `LFO` through **`LFO` → `LFO 2` → `LFO DEST` → `LFO 2A` → `LFO 2B` → `SHAPER` → `CORDS` → `TIDE SWM` → `MOD` → `MOD 24` → `MOD ADV`**.
-   - **`SAVE` cycle:** tap `SAVE` repeatedly to step through **`USER` → `PRESETS` → `PRST FIND` (`4-char find` + `OCT+ A-Z sort`) → `PHRASES` → `PROJECT` → `TOOLS` → `FILES` (`/data/`, incl. `WTAB`, `SAMP` & `PRST`) → `MORPH` → `MACROS` → `MACROS 2` → `XYZ PAD` → `XYZ MAP`**, browsing all **53 selectable engines**, **1,509 built-in browsable presets (`1,339` core engine patches incl. `120` in `#53 SURGE`)** + **611 Surge XT Factory patches (`SX_*.u1p`)**, **34 `"UL ..."` + 10 `"SX ..."` Showcase patches**, and **53/53 universal `INIT`** patches (`LIST = INIT`).
+   - **`LFO` cycle (Signal-Flow Order):** tap `LFO` through **`LFO` → `LFO 2` → `LFO DEST` → `LFO 2A` → `LFO 2B` → `SHAPER` → `CORDS` → `TIDE SWM` → `MOD` → `MOD 24` → `MOD ADV` → `LFO STEP`**.
+   - **`SAVE` cycle:** tap `SAVE` repeatedly to step through **`USER` → `PRESETS` → `PRST FIND` (`4-char find` + `OCT+ A-Z sort`) → `PHRASES` → `PROJECT` → `TOOLS` → `FILES` (`9` `/data/` tabs, incl. `WTAB`, `SAMP`, `PRST`, `TXT`, `TUNE`) → `MORPH` → `MACROS` → `MACROS 2` → `MACROS 3` → `XYZ PAD` → `XYZ MAP`**, browsing all **55 selectable engines**, **1,531 built-in browsable presets (`1,361` core engine patches incl. `120` in `#53 SURGE`)** + **611 Surge XT Factory patches (`SX_*.u1p`)**, **34 `"UL ..."` + 10 `"SX ..."` Showcase patches**, and **55/55 universal `INIT`** patches (`LIST = INIT`).
    - **`EDIT` cycle (Signal-Flow Order):** tap `EDIT` to access **`EDIT 1`**, **`EDIT 2`**, engine-specific pages (e.g., **`FILTER` live Bode curve**, `LANES`, `SLICES`, `OPERATOR`, `P5` pages, `P600` pages), **`DUAL ENG` → `DUAL MOD` → `SUB OSC` → `AUDIO FM` → `TWIN FLT` → `TWIN 2/2` → `VOICE` → `VOICE 2` → `VOICE 3` → `VOICE 4` → `FUMI ART` → `FUMI BND`**.
 
 > **Performance Tip:** Because Felucca Unleashed runs inside `wasm3` with up to 32 simultaneous voices, 4-timbral layering, and stereo algorithmic reverbs, flagship Android devices (such as Snapdragon 8 Elite / 8-series tablets and phones) are strongly recommended.
@@ -876,7 +877,20 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
   - Appends `SM_SRC_MAC6..MAC8` (`54..56`) and destinations `SM_DST_ARP_ENT`, `SM_DST_ARP_OFF`, `SM_DST_SLFO_RTE`, and `SM_DST_SCMP`.
   - Adds **`ARP > ARP TAP`** (`GR_ARP_TAP`) with rhythmic **`TAP`** division/BPM capture (`ul_arp_rhythm_tap()`) and **`DRIFT %`** (`step_drift` `E.Deviation` micro-timing humanization) verified via `ED_CRV 80`.
 - **Lote UI-3 — Expanded `480×272` (`UL_VIEW_WIDE`) Visualizers:**
-  - In `480×272` right pane (`240×202`, targeting [`cibernakaq/RemoteFM1Android v0.3.1-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.1-fb1)), renders lower-pane telemetry across **`HOME > PARTS`** (4-track live mixer), **`EDIT > FILTER`** (`F1 + Twin F2` overlaid Bode response), **`LFO > MOD 24`** (active Super-Matrix route & curve card), **`EDIT > VOICE PRO` / `LFO STEP`** (16-voice `VoiceMod` & stagger bars), **`SEQ > STEP`** (velocity/ratchet lane), **`#55 HYPER8`** (8-op output meter bars), and **`MACROS 1..3`** (live 8-bar hardware Macro visualizer) while keeping `240×240` `STD`/`DETAIL` bit-clean.
+  - Across `480×272` widescreen hosts, renders expanded visualizer telemetry for **`HOME > PARTS`** (4-track live mixer), **`EDIT > FILTER`** (`F1 + Twin F2` overlaid Bode response), **`LFO > MOD 24`** (active Super-Matrix route & curve card), **`EDIT > VOICE PRO` / `LFO STEP`** (16-voice `VoiceMod` & stagger bars), **`SEQ > STEP`** (velocity/ratchet lane), **`#55 HYPER8`** (8-op output meter bars), and **`MACROS 1..3`** (live 8-bar hardware Macro visualizer) while keeping `240×240` `STD`/`DETAIL` bit-clean.
+
+---
+
+## 33. `v0.38.1` Patch: Balanced `480×272` Layout, Bidirectional `GLO + HOME` ↔ `fb1` Sync & 3D `Q10` Scaling
+
+- **Balanced `480×272` Dual-Pane Geometry (`ul_view.c` / `ui_draw.c` / `ui_graph.c`):**
+  - **Top Parameter Row (`y = 28..72`, `44 px`):** Displays Row 1 (`K1..4`) on the left (`x = 0..238`) and companion `[ARP] + K1..4` on the top right (`x = 240..478`, or a `T1..T4` engine/level overview row on full-panel pages such as `STEP`, `SONG`, `PRESETS`, and `MIXER`).
+  - **Lower Stage (`y = 78..230`, `152 px` tall):** Left lower viewport (`x = 0..238`, bordered by continuous center divider `x = 239`) renders primary visualizers, scopes, Bode graphs, 3D graphics, and `Lote UI-3` meters cleanly (without overlapping internal overlay banners); right lower dock (`x = 243..477`) houses a spacious **4-track live mixer** (`T1..T4` level bars, peak meters, and companion cue).
+  - **Full-Width Step & Status Footer (`y = 234..272`):** Stretches 16 wide step LEDs cleanly across `x = 12..468` with centered active track/slot telemetry.
+- **Bidirectional `GLO + HOME` ↔ Host Inline Widescreen Sync (`ul_view.c` / `core_felucca_unleashed.c`):**
+  - When running inside an `fb1`-capable host (`RemoteFM1Android v0.3.2-fb1+`), pressing **`GLO + HOME`** toggles the framebuffer and UI geometry between **`240×240` (`STD`)** and **`480×272` (`WIDE`)**, automatically triggering inline faceplate expansion/collapse on Android (without fullscreen takeover). Conversely, double-tapping the Android screen resizes the firmware cleanly in real time. Classic `240×240`-only hosts retain `STD ↔ DETAIL` behavior.
+- **3D Visualizer `Q10` Scaling (`ui_graph3d.c`):**
+  - Precomputes a single reciprocal factor `g3_sy_q10` once per frame to scale 3D shapes proportionally across compact `240×240 DETAIL` panels (`90 px`), `STD` (`122 px`), and `WIDE` (`152 px`) with zero bottom clipping and zero 64-bit divisions per pixel.
 
 ---
 

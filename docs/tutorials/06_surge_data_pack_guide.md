@@ -17,6 +17,8 @@ Under the Remote FM-1 (`fs1`) virtual storage specification (`VIRTUAL-CARTS.md`)
 <Your_Selected_Android_Folder>/RemoteFM1/data/felucca_unleashed/
   ├── presets/      <-- Copy all 15 SX_*.u1p banks here
   ├── wavetables/   <-- Copy all 177 .wt files here
+  ├── tunings/      <-- Copy the 4 starter Scala .scl microtunings here (v0.38+)
+  ├── text/         <-- User .txt singing phrases for #54 VOX SING (v0.35+)
   ├── projects/     <-- Saved .f11 projects
   ├── patterns/     <-- Saved .fpt patterns
   ├── songs/        <-- Saved .fsg song chains
@@ -28,24 +30,26 @@ Under the Remote FM-1 (`fs1`) virtual storage specification (`VIRTUAL-CARTS.md`)
 
 ## 2. Step-by-Step Installation on Android
 
-1. **Boot Felucca Unleashed once inside Remote FM-1 (`v0.3.0+`):**
+1. **Boot Felucca Unleashed once inside Remote FM-1 (`v0.3.0+` / [`v0.3.2-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.2-fb1)):**
    - Make sure you have granted Remote FM-1 your shared folder.
-   - On first boot, Felucca Unleashed **automatically creates** all 7 folders (`presets`, `wavetables`, `projects`, `patterns`, `songs`, `p600`, `samples`) inside `RemoteFM1/data/felucca_unleashed/`.
+   - On first boot, Felucca Unleashed **automatically creates** all 9 folders (`presets`, `wavetables`, `tunings`, `text`, `projects`, `patterns`, `songs`, `p600`, `samples`) inside `RemoteFM1/data/felucca_unleashed/`.
 2. **Extract `felucca_unleashed-surge_data_pack.zip`** from the latest Release onto your tablet, phone, or PC.
 3. **Copy all files into your Android Remote FM-1 folders:**
    - Copy **`presets/*.u1p`** (`15` files) into:
      `RemoteFM1/data/felucca_unleashed/presets/`
    - Copy **`wavetables/*.wt`** (up to `192` `.wt` files; all **`177`** fit at once in `v0.34+`!) into:
      `RemoteFM1/data/felucca_unleashed/wavetables/`
+   - Copy **`tunings/*.scl`** (`4` starter Scala tunings) into:
+     `RemoteFM1/data/felucca_unleashed/tunings/`
 
 ---
 
-## 3. Automatic Bulk Loading & Strict Deduplication (`v0.34`)
+## 3. Automatic Bulk Loading & Strict Deduplication (`v0.34+`)
 
-In **`v0.34`**, you do **not** need to load presets or wavetables one by one:
+In **`v0.34+`** (with Scala `.scl` sync added in **`v0.38+`**), you do **not** need to load presets, wavetables, or tunings one by one:
 
 1. **Auto-Sync at Startup & Folder Changes (`fs1_sync`):**
-   - As soon as Felucca Unleashed boots (or whenever Remote FM-1 detects newly copied files in `/data/`), a **non-blocking background task** automatically scans `/data/wavetables/` and `/data/presets/`.
+   - As soon as Felucca Unleashed boots (or whenever Remote FM-1 detects newly copied files in `/data/`), a **non-blocking background task** automatically scans `/data/wavetables/`, `/data/presets/`, and `/data/tunings/`.
    - **Zero Duplicates Guaranteed:**
      - Every `.wt` file is checked by both **filename hash** and **waveform content hash** (`dwv_ext_import_dedup`) before importing into `#49 DWAVE` extended slots (`29..220`), so already-loaded wavetables are skipped cleanly without re-decoding or creating clones.
      - Every preset inside `.u1p` / `.u1p` (`ULB1`) banks is checked by **preset signature** (engine + normalized name + `E1..E8` + Filter2 + ADAA + Dual Engine `ENG B`) against both already-synced presets and the `120` presets built directly into `#53 SURGE`!

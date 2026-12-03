@@ -6,7 +6,7 @@ Since `v0.26`, **Felucca Unleashed** pairs **Skiff's deterministic step engine**
 
 ## 1. Hybrid Sequencer: `Skiff` Base + `Tessera` Generative Layer (`SEQ MIX`)
 
-In **Felucca Unleashed (`v0.34`)**, `Skiff` is always your solid rhythmic/melodic foundation, while `Tessera` layers on top through 4 selectable blend modes in **`SEQ > SEQ MIX`** (located right between `SPICE` and `LIVE GEN`):
+In **Felucca Unleashed (`v0.38.1`)**, `Skiff` is always your solid rhythmic/melodic foundation (now rendered with a dedicated `VEL / RATCHET` lane on `STEP` in `480×272` widescreen mode), while `Tessera` layers on top through 4 selectable blend modes in **`SEQ > SEQ MIX`** (located right between `SPICE` and `LIVE GEN`):
 
 ### Step 1: Build Your Base Track (`Skiff`)
 - **`STEP` / `DETAIL`:** Edit up to **`512` steps** (`32` bars) per track, with **independent per-note ties**, step conditions (`1:4`, `FILL`, `CHANCE`), **ratchets `x1..x8`**, and micro-timing **`NUDGE` (`-32..+31`)**.
@@ -56,6 +56,10 @@ Joining the existing `19` modes (including `CHORD`, `TURING`, `INCL`, `TRILL`, `
 - **`K4 ARP>SEQ`:**
   - Turn **right (`>`)** after improvising a great arpeggio groove: **captures the last 16 live triggered steps directly into the track's `STEP` sequencer** (complete with notes, velocities, and ratchets!).
   - Turn **left (`<`)**: undoes the capture instantly or adjusts Euclidean pulses (`E1..E16`) overlaid across any arp mode.
+
+### `ARP TAP` (`ARP` Page 6 — *Lote L6*): Live Rhythm Tap & Micro-Timing `DRIFT %`
+- **Rhythmic `TAP` Capture:** Tap to lock arpeggiator timing / division feel directly to your live groove, displayed alongside the bottom clock telemetry bar in `480×272` widescreen view.
+- **`DRIFT %` (`step_drift`):** Adds musical `E.Deviation` micro-timing humanization so mechanical arps breathe like a live performer.
 
 ---
 

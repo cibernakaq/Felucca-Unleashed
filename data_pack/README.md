@@ -1,6 +1,6 @@
-# Felucca Unleashed — Surge XT & Tuning Data Pack (`v0.38`)
+# Felucca Unleashed — Surge XT & Tuning Data Pack (`v0.38.1`)
 
-This directory contains the batch-transpiled Surge XT Factory patch library, wavetables, and starter Scala `.scl` microtunings ready for **Felucca Unleashed (`v0.34+` / `v0.38+`)** under **Remote FM-1 (`v0.3.0+` / [`cibernakaq/RemoteFM1Android v0.3.1-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.1-fb1))** shared `/data/` storage.
+This directory contains the batch-transpiled Surge XT Factory patch library, wavetables, and starter Scala `.scl` microtunings ready for **Felucca Unleashed (`v0.34+` / `v0.38.1`)** under **Remote FM-1 (`v0.3.0+` / [`cibernakaq/RemoteFM1Android v0.3.2-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.2-fb1))** shared `/data/` storage.
 
 ## Contents
 - `presets/SX_*.u1p` (**15 `ULB1` category banks**, **611 compatible presets** out of 641 Surge XT `patches_factory` `.fxp` files; 30 `Templates/` & `Tutorials/` skipped):

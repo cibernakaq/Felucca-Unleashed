@@ -26,6 +26,9 @@ static const char *const N_F2_TYPE[] = {
     "CWARP", "RWARP", "TRIPL", "VOWEL", "V.LPG", "8P-48"
 };
 static const char *const N_F2_ROUTE[] = {"SERI", "PARA"};
+enum { F2L_OFF = 0, F2L_TWIN, F2L_ESC, F2L_OPP, F2L_BST, F2L_N };
+static const char *const N_F2_LINK[F2L_N] = {"OFF", "TWIN", "ESC", "OPPOS", "BOOST"};
+static const char *const N_F2_LINK_LONG[F2L_N] = {"OFF", "TWIN PK", "ESCAPING", "OPPOSITN", "BOOST"};
 static const char *const N_SUB_WAVE[] = {"SINE", "TRI", "SQR", "PLS"};
 static const char *const N_SUB_OCT[] = {"-2 OCT", "-1 OCT", "0 OCT"};
 static const char *const N_CYC_MODE[] = {"LOOP", "ONCE"};
@@ -414,6 +417,50 @@ static void duell_f2_comb(duell_f2_state_t *s, int16_t *line, const int32_t *in,
 
 #include "lote02/ul_zdf_dsp.c"
 
+static uint8_t duell_f1_cut_cache[NENGINES];
+
+static int duell_lbl_has(const char *s, const char *sub)
+{
+    uint32_t i, j;
+    if (!s || !sub) return 0;
+    for (i = 0; s[i]; i++) {
+        for (j = 0; sub[j] && s[i + j]; j++) {
+            char a = s[i + j], b = sub[j];
+            if (a >= 'a' && a <= 'z') a = (char)(a - 32);
+            if (b >= 'a' && b <= 'z') b = (char)(b - 32);
+            if (a != b) break;
+        }
+        if (!sub[j]) return 1;
+    }
+    return 0;
+}
+
+static int32_t duell_f1_cut_get(const track_t *t)
+{
+    uint32_t e = t->engine % NENGINES, k;
+    uint8_t c;
+    if (!duell_f1_cut_cache[e]) {
+        const engine_t *g = ENGINES[e];
+        uint8_t found = 0xFEu;
+        for (k = 0u; k < 8u && g && g->edit[k].label; k++) {
+            const param_desc_t *pd = &g->edit[k];
+            if (pd->max - pd->min <= 8) continue;
+            if (duell_lbl_has(pd->label, "CUT") || duell_lbl_has(pd->label, "LPF") ||
+                duell_lbl_has(pd->label, "FILT") || duell_lbl_has(pd->label, "BRIG")) {
+                found = (uint8_t)(k + 1u);
+                break;
+            }
+        }
+        duell_f1_cut_cache[e] = found;
+    }
+    c = duell_f1_cut_cache[e];
+    if (c == 0xFEu || c == 0u || c > 8u) return 64;
+    const param_desc_t *pd = &ENGINES[e]->edit[c - 1u];
+    int32_t span = pd->max - pd->min;
+    if (span <= 0) return 64;
+    return clamp(((int32_t)t->p[P_E0 + (c - 1u)] - pd->min) * 127 / span, 0, 127);
+}
+
 static void duell_f2_block_ar(track_t *t, voice_t *v, int32_t *buf, const int32_t *fm_sig, int has_fm,
                               uint32_t n, const vmod_t *m, int32_t dcut)
 {
@@ -423,9 +470,11 @@ static void duell_f2_block_ar(track_t *t, voice_t *v, int32_t *buf, const int32_
     const ul_ar_trk_t *ar = &ul_ar_cfg[ti];
     duell_f2_state_t *st = &duell_f2s[ti][vi];
     uint32_t ty = clamp(d->f2_type, 0, F2_N - 1);
+    uint32_t lmode = d->f2_link < F2L_N ? d->f2_link : (uint32_t)F2L_TWIN;
     int32_t wet_b[CTL], dry_b[CTL];
     uint32_t i;
     int32_t cut_q8, res, blend, wt;
+    int32_t link_cut = 0, link_res = 0, link_drv = 0;
 
     if (!ty) {
         st->active_ty = 0;
@@ -444,19 +493,44 @@ static void duell_f2_block_ar(track_t *t, voice_t *v, int32_t *buf, const int32_
     for (i = 0; i < n; i++)
         dry_b[i] = buf[i];
 
-    if (d->f2_route && d->f2_drv) {   /* PARALLEL: DRIVE before split */
-        duell_apply_drive(st, dry_b, n, clamp(d->f2_drv, 0, 127));
+    if (lmode) {
+        int32_t f1_dev_q8 = (duell_f1_cut_get(t) - 64) << 8;
+        switch (lmode) {
+        case F2L_TWIN:
+            link_cut = m->cutoff + (f1_dev_q8 >> 1);
+            break;
+        case F2L_ESC:
+            link_cut = -(f1_dev_q8 >> 1) - (m->cutoff >> 1);
+            break;
+        case F2L_OPP:
+            link_cut = -f1_dev_q8 - m->cutoff - ((m->envq15 * 40) >> 7);
+            break;
+        case F2L_BST:
+            link_cut = m->cutoff + (f1_dev_q8 >> 1) + (7 << 8);
+            link_res = 18;
+            link_drv = 18;
+            break;
+        default:
+            break;
+        }
     }
 
-    cut_q8 = (duell_f2_cut_get(d) << 8)
-           + (d->f2_link ? m->cutoff : 0)
-           + ((int32_t)d->f2_env * (m->envq15 >> 7))
-           + (((int32_t)d->f2_ktrk * ((int32_t)v->note - 60)) << 2)
-           + ul_f2_mod_cut[ti] + dcut;
-    res = clamp((int32_t)d->f2_res + (int32_t)ul_f2_mod_res[ti], 0, 127);
+    {
+        uint32_t eff_drv = (uint32_t)clamp((int32_t)d->f2_drv + link_drv, 0, 127);
+        if (d->f2_route && eff_drv) {   /* PARALLEL: DRIVE before split */
+            duell_apply_drive(st, dry_b, n, eff_drv);
+        }
 
-    if (!d->f2_route && d->f2_drv) {  /* SERIES: DRIVE feeds Twin Filter */
-        duell_apply_drive(st, dry_b, n, clamp(d->f2_drv, 0, 127));
+        cut_q8 = (duell_f2_cut_get(d) << 8)
+               + link_cut
+               + ((int32_t)d->f2_env * (m->envq15 >> 7))
+               + (((int32_t)d->f2_ktrk * ((int32_t)v->note - 60)) << 2)
+               + ul_f2_mod_cut[ti] + dcut;
+        res = clamp((int32_t)d->f2_res + (int32_t)ul_f2_mod_res[ti] + link_res, 0, 127);
+
+        if (!d->f2_route && eff_drv) {  /* SERIES: DRIVE feeds Twin Filter */
+            duell_apply_drive(st, dry_b, n, eff_drv);
+        }
     }
 
     int32_t eff_fm = (int32_t)ar->fm_amt;

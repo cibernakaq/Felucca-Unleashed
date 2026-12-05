@@ -162,7 +162,16 @@ static uint32_t sp_fft(int32_t *x, int inv, uint32_t budget)
     while (pstx.stage < ST_LOG && done < budget) {
         uint32_t s = pstx.stage, half = 1u << s, j = pstx.cur, k = j & (half - 1u);
         uint32_t top = ((j >> s) << (s + 1u)) + k, bot = top + half, ph = k << (31u - s);
-        int32_t wr = sine_i(ph + 0x40000000u) >> 1, wi = sine_i(ph) >> 1;
+        /* Stages 0..9 align with exact 1024-pt SINE entries; only stage 10 needs interpolation */
+        int32_t wr, wi;
+        if (s < 10u) {
+            uint32_t si = ph >> 22;
+            wr = SINE[(si + 256u) & 1023u] >> 1;
+            wi = SINE[si] >> 1;
+        } else {
+            wr = sine_i(ph + 0x40000000u) >> 1;
+            wi = sine_i(ph) >> 1;
+        }
         int32_t br = x[2u * bot], bi = x[2u * bot + 1u], ar = x[2u * top], ai = x[2u * top + 1u], tr, ti;
         if (!inv)
             wi = -wi;
@@ -185,7 +194,8 @@ static uint32_t sp_fft(int32_t *x, int inv, uint32_t budget)
 AINL void pst_turn(int32_t *r, int32_t *i, uint32_t smear)
 {
     uint32_t ph = (noise32(&pstx.rng) >> 7) * smear;
-    int32_t c = sine_i(ph + 0x40000000u) >> 1, s = sine_i(ph) >> 1, a = *r, b = *i;
+    uint32_t si = ph >> 22;
+    int32_t c = SINE[(si + 256u) & 1023u] >> 1, s = SINE[si] >> 1, a = *r, b = *i;
     *r = pst_mul14(a, c) - pst_mul14(b, s);
     *i = pst_mul14(a, s) + pst_mul14(b, c);
 }
@@ -212,10 +222,12 @@ static uint32_t sp_split(uint32_t budget, uint32_t smear)
         int32_t ar = pst_a[2u * k], ai = pst_a[2u * k + 1u], br = pst_a[2u * mk], bi = pst_a[2u * mk + 1u], xr, xi, yr, yi;
         pst_split1(ar, ai, br, bi, k, &xr, &xi);
         pst_split1(br, bi, ar, ai, mk, &yr, &yi);
-        pst_turn(&xr, &xi, smear);
+        if (smear)
+            pst_turn(&xr, &xi, smear);
         pst_a[2u * k] = xr, pst_a[2u * k + 1u] = xi;
         if (mk != k) {
-            pst_turn(&yr, &yi, smear);
+            if (smear)
+                pst_turn(&yr, &yi, smear);
             pst_a[2u * mk] = yr, pst_a[2u * mk + 1u] = yi;
         }
         pstx.cur++, done += U_SPLIT;
@@ -231,9 +243,7 @@ static uint32_t sp_map(uint32_t budget, const int16_t *p, int32_t mcut)
     uint32_t kc = 1u << ecut, blur = (uint32_t)clamp(p[P_E7], 0, 127);
     int32_t dec = clamp(32767 - ((32767 * 8) >> ecut), 0, 32767);
     if (pstx.cur == 0 && pstx.pass == 0) {
-        uint32_t i;
-        for (i = 0; i < 2u * ST_M + 2u; i++)
-            pst_b[i] = 0;
+        memset(pst_b, 0, sizeof(pst_b));
         done += ST_M / 4u;
     }
     while (pstx.pass < pst_passes() && done < budget) {

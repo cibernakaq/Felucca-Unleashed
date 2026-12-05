@@ -31,6 +31,9 @@ typedef struct {
     int trigger;
     float note;
     float timbre, morph, harmonics, accent;
+    float decay;        /* 0.0f = legacy bypass; >0..1.0f = authentic Plaits LPG decay */
+    float lpg_colour;   /* 0.0f..1.0f = Plaits LPG vactrol colour (HF bleed & tail) */
+    float fm_amt;       /* -1.0f..+1.0f = Plaits internal envelope -> pitch FM depth */
 } mi_plx_params_t;
 
 extern const int16_t *const mi_plx_waves;
@@ -88,11 +91,12 @@ void mi_rgx_render(void *mem, const mi_rgx_params_t *p, float *out, float *aux, 
 #define MI_BRX_STRIDE    17408u
 
 typedef struct {
-    int shape;          /* 0..46 (MACRO_OSC_SHAPE_*) */
+    int shape;          /* 0..47 (MACRO_OSC_SHAPE_*) */
     int strike;         /* 1 on note trigger edge */
     int16_t pitch16;    /* Felucca Q4 MIDI note (note * 16) */
     int16_t timbre;     /* 0..32767 */
     int16_t color;      /* 0..32767 */
+    uint8_t drift;      /* 0..127: VCO analog jitter/drift intensity (0 = off) */
 } mi_brx_params_t;
 
 unsigned mi_brx_size(void);

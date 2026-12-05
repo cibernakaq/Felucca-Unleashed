@@ -1204,7 +1204,7 @@ static void edit_param(uint32_t slot, int32_t steps)
         }
         return;
     }
-    if ((act_cols() >> slot) & 1u) {                      /* an action's knob picks it (right) or drops it (left); */
+    if (pg->graph != GR_MORPH && ((act_cols() >> slot) & 1u)) { /* an action's knob picks it (right) or drops it (left); */
         if (pg->graph != GR_PATS)                         /* OCT+ does it (act_do) */
             ui.act = steps > 0 ? (uint8_t)(slot + 1u) : ui.act == slot + 1u ? 0u : ui.act;
         return;
@@ -1230,6 +1230,10 @@ static void edit_param(uint32_t slot, int32_t steps)
     }
     if (pg->graph == GR_MIFX) {                          /* FX > MI FX: PITCH DENS POS FREZ (ui_mi.c) */
         mifxu_knob(slot, steps);
+        return;
+    }
+    if (mi_pro_ui_page(pg->graph)) {                     /* EDIT > PLAITS+ / BRAIDS+ (ui_mi_pro.c) */
+        mi_pro_ui_knob(pg->graph, slot, steps);
         return;
     }
     if (pg->graph == GR_INS2 || pg->graph == GR_INS2M ||
@@ -1273,18 +1277,14 @@ static void edit_param(uint32_t slot, int32_t steps)
     }
     if (pg->graph == GR_MORPH) {
         if (slot == 0u) {
-            uint32_t at = ui.mph_pos;
-            eng_list_step(steps);
-            ui.mph_pos = 0u;
-            ui.mph_trk = 0u;
-            if (at)
-                mph_set(ui.mph_b, at);
+            mph_a_step(steps);
         } else if (slot == 1u) {
             mph_set(mph_b_step(steps), ui.mph_pos);
         } else if (slot == 2u) {
-            mph_set(ui.mph_b, (uint32_t)clamp((int32_t)ui.mph_pos + steps, 0, 100));
+            mph_set(mph_b_norm(TSEL->eng_req % NENGINES, ui.mph_b),
+                    (uint32_t)clamp((int32_t)ui.mph_pos + accel(EN_K3, steps, 100), 0, 100));
         } else {
-            ui.mph_amt = (uint8_t)clamp((int32_t)(ui.mph_amt ? ui.mph_amt : 40u) + steps, 1, 127);
+            ui.mph_amt = (uint8_t)clamp((int32_t)(ui.mph_amt ? ui.mph_amt : 40u) + accel(EN_K4, steps, 126), 1, 127);
         }
         return;
     }
@@ -1726,6 +1726,22 @@ static int page_tap(uint32_t b)
         else confirm_open(CF_ERASE_FILE, fs1_ui_cur());
         return 1;
     }
+    if (b == B_EDIT && !ui.home && cur_page()->graph == GR_MORPH) {
+        mph_a_snap();
+        return 1;
+    }
+    if (b == B_EDIT && !ui.home && cur_page()->graph == GR_XYZ) {
+        uint32_t ti = song.sel % NTRK;
+        ul_xyz_cfg[ti].hold = (uint8_t)!ul_xyz_cfg[ti].hold;
+        if (!ul_xyz_cfg[ti].hold) {
+            ul_xyz_cfg[ti].z = 0u;
+            if (ul_xyz_cfg[ti].x_off || ul_xyz_cfg[ti].y_off)
+                ul_xyz_spring[ti] = 1u;
+        }
+        ui_message(ul_xyz_cfg[ti].hold ? "XYZ HOLD ON" : "XYZ HOLD OFF");
+        ui.force = 1;
+        return 1;
+    }
 #endif
     for (f = FAM_HOME + 1u; f < FAM_COUNT; f++)        /* (GLO SEQ SAVE ..: HOME is ui_input's, home_tap) */
         if (FAM_BTN[f] == b && b != B_HOME) {
@@ -1909,6 +1925,9 @@ static void ui_input(void)
     uint32_t home, rec, save;
     uint32_t oct;
     uint32_t lay, combo = 0, lytap, lkeys, glo, kq = 0;
+#if FELUCCA_UNLEASHED
+    uint32_t play = BT_NONE;
+#endif
     int32_t s, sel = 0, ks[4] = {0, 0, 0, 0};
     static uint32_t lock_ms;                            /* BPM LOCK: the last locked SELECT turn (fm1_ms | 1; 0 none) */
     midi_take();                                        /* (MIDI IN notes: lights, SCREEN WAKE, AUTO SELECT's) */
@@ -1935,6 +1954,33 @@ static void ui_input(void)
     follow_poll();                                      /* (1.6, #242: SEQ's roll follows the play position) */
     if (scr_input(pressed, notes))                      /* MENU > SCREEN OFF: dark, or the wake gesture: swallowed */
         return;                                         /* (before the buttons' timers: no tap or hold after it) */
+#if FELUCCA_UNLEASHED
+    if (ul_help_on()) {
+        int32_t hs;
+        if (pressed & ((1u << panel.btn[B_EDIT]) | (1u << panel.btn[B_HOME]) | (1u << panel.btn[B_OCTDN]))) {
+            if (pressed & (1u << panel.btn[B_HOME]))
+                ui.home_t0 |= 2u;
+            ul_help_close();
+            enc_drop();
+            return;
+        }
+        if (pressed & (1u << panel.btn[B_OCTUP])) {
+            ul_help_tab = (uint8_t)((ul_help_tab + 1u) % UL_HELP_TAB_N);
+            ui.force = 1;
+        }
+        if ((hs = panel_enc(EN_SELECT)) != 0 || (hs = panel_enc(EN_K1)) != 0) {
+            int32_t nt = (int32_t)ul_help_tab + (hs > 0 ? 1 : -1);
+            if (nt < 0) nt = UL_HELP_TAB_N - 1;
+            if (nt >= UL_HELP_TAB_N) nt = 0;
+            ul_help_tab = (uint8_t)nt;
+            ui.force = 1;
+        }
+        if ((hs = panel_enc(EN_ALGO)) != 0 || (hs = panel_enc(EN_K2)) != 0)
+            track_select((uint32_t)clamp((int32_t)song.sel + (hs > 0 ? 1 : -1), 0, NTRK - 1));
+        enc_drop();
+        return;
+    }
+#endif
     if (mom.n && !mom_down()) {                         /* MOMENTARY: LFO let go (or the menu, a layer ..): back */
         mom_restore();
         ui_message("BACK");
@@ -1947,6 +1993,32 @@ static void ui_input(void)
     home = btn_hold(&ui.home_t0, B_HOME, now, 1);
     rec = btn_hold(&ui.rec_t0, B_REC, now, 0);          /* (a tap; held, the REC layer: ui_layer.c) */
     save = btn_hold(&ui.save_t0, B_SAVE, now, !ui.menu && !ui.confirm);   /* held: UNDO (ui.c undo_swap) */
+#if FELUCCA_UNLEASHED
+    play = btn_hold(&ui.play_t0, B_PLAY, now, !ui.menu && !ui.confirm && !name_on() && !layer_held());
+    if (!play && !layer_held() && !ui.menu && !ui.confirm && !name_on() &&
+        ((pressed >> panel.btn[B_PLAY]) & 1u) && !((fm1_in.buttons >> panel.btn[B_PLAY]) & 1u) && !ui.play_t0)
+        play = BT_TAP;
+    {
+        uint32_t ti;
+        for (ti = 0; ti < NTRK; ti++) {
+            if (ul_xyz_spring[ti]) {
+                ul_xyz_trk_t *xc = &ul_xyz_cfg[ti];
+                if (xc->hold) {
+                    ul_xyz_spring[ti] = 0;
+                } else {
+                    int32_t dx = xc->x_off, dy = xc->y_off;
+                    int32_t sx = dx > 0 ? (dx + 3) / 4 : dx < 0 ? (dx - 3) / 4 : 0;
+                    int32_t sy = dy > 0 ? (dy + 3) / 4 : dy < 0 ? (dy - 3) / 4 : 0;
+                    xc->x_off = (int8_t)(dx - sx);
+                    xc->y_off = (int8_t)(dy - sy);
+                    if (!xc->x_off && !xc->y_off)
+                        ul_xyz_spring[ti] = 0;
+                    ui.force = 1;
+                }
+            }
+        }
+    }
+#endif
     layer_lock_input(pressed);                          /* (#83: a button closes a locked layer) */
     layer_arm(pressed, now);
     if (((pressed >> panel.btn[B_REC]) & 1u) && ui.ly == LAYER_REC)
@@ -2011,6 +2083,16 @@ static void ui_input(void)
         }
         if (ui.ly == LAYER_FX && ((pressed >> panel.btn[B_EDIT]) & 1u))
             fx_default();                               /* .. EDIT: its default back */
+#if FELUCCA_UNLEASHED
+        if (glo && !ui.menu && !ui.confirm && !name_on() && ((pressed >> panel.btn[B_EDIT]) & 1u)) {
+            ui.ly = 0u;
+            ui.ly_t0 = 0u;
+            ui.layer = 0u;
+            ul_help_open(UL_HELP_TAB_ENG);
+            enc_drop();
+            return;
+        }
+#endif
         panel_enc(EN_ALGO);                             /* (another track: OCT- puts back the layer's track only) */
         if (glo && (sel = panel_enc(EN_SELECT)) != 0)   /* GLO + SELECT: the tempo, a combo (OCT- puts it back) */
             combo = 1;
@@ -2050,10 +2132,14 @@ static void ui_input(void)
             rec_tap();
     }
     if ((ui.menu || ui.confirm || name_on()) && ((pressed >> panel.btn[B_PLAY]) & 1u) &&
-        (song.playing || chain_busy() || seq_counting()))
+        (song.playing || chain_busy() || seq_counting())) {
         transport_req = 2;                              /* PLAY stops a transport from the menu, a dialog, NAME (1.8;
                                                          * NAME: one started meanwhile, MIDI Start, the editor, so the
                                                          * name can be saved); here it never starts one */
+#if FELUCCA_UNLEASHED
+        ui.play_t0 |= 2u;
+#endif
+    }
     if (ui.menu) {                                      /* SAVE / REC taps do nothing here (HOME: above) */
         if (ui.save_t0)
             ui.save_t0 |= 2u;
@@ -2086,27 +2172,59 @@ static void ui_input(void)
     if (home == BT_TAP)                                 /* HOME acts on release: a hold opens the menu */
         home_tap();
     cursor_fix();                                       /* LEN may have changed (knob, editor, load) */
+#if FELUCCA_UNLEASHED
+    if (play == BT_HOLD) {
+        play_src_cycle();
+    } else if (play == BT_TAP) {
+        static uint32_t play_last_ms;
+        if (play_last_ms && fm1_ms - play_last_ms <= 300u) {
+            fx_flush_req = 1;
+            transport_req = 2;
+            play_last_ms = 0;
+            ui_message("STOP ALL");
+        } else {
+            play_last_ms = fm1_ms ? fm1_ms : 1u;
+            if (song.playing || chain_busy() || seq_counting()) {
+                transport_req = 2;
+            } else {
+                uint32_t src = play_src_active();
+                if (src == PLAY_SRC_SONG || (!ui.home && cur_page()->graph == GR_SONG))
+                    chain_play_ui();
+                else if (src == PLAY_SRC_CAP) {
+                    uint32_t ti = song.sel % NTRK;
+                    cap_ensure_defaults();
+                    if (cap.ln[ti] > 0u && cap.state[ti] != 1u)
+                        cap_toggle(ti);
+                    transport_req = 1;
+                } else {
+                    transport_req = 1;
+                }
+            }
+        }
+    }
+#endif
     for (id = 0; id < 14u; id++) {
         if (!((pressed >> id) & 1u))
             continue;
         b = panel_btn_of(id);
         switch (b) {
         case B_PLAY:
+#if FELUCCA_UNLEASHED
+            if (layer_play()) {                         /* (GLO held: RESTART) */
+                ui.play_t0 |= 2u;
+                break;
+            }
+            if (lay == LAYER_REC) {
+                ui.play_t0 |= 2u;
+                if (song.playing || chain_busy() || seq_counting())
+                    transport_req = 2;
+                else
+                    transport_req = 1;
+            }
+            break;
+#else
             if (layer_play())                           /* (GLO held: RESTART) */
                 break;
-#if FELUCCA_UNLEASHED
-            {
-                static uint32_t play_last_ms;
-                if (play_last_ms && fm1_ms - play_last_ms <= 300u) {
-                    fx_flush_req = 1;
-                    transport_req = 2;
-                    play_last_ms = 0;
-                    ui_message("STOP ALL");
-                    break;
-                }
-                play_last_ms = fm1_ms ? fm1_ms : 1u;
-            }
-#endif
             if (song.playing || chain_busy() || seq_counting())   /* (a count-in: PLAY stops it) */
                 transport_req = 2;
             else if (!ui.home && cur_page()->graph == GR_SONG)
@@ -2114,6 +2232,7 @@ static void ui_input(void)
             else
                 transport_req = 1;
             break;
+#endif
         case B_SEQ:
         case B_REC:                                     /* tap: above; held, its layer (ui_layer.c) */
         case B_SAVE:
@@ -2128,6 +2247,12 @@ static void ui_input(void)
             uint32_t both = (1u << panel.btn[B_OCTDN]) | (1u << panel.btn[B_OCTUP]);
             if (act_cols() || layer_set_open() || ui.ml.on)   /* action pages: enter / back (below); SET layers: OCT-; */
                 break;                                  /* MIDI LEARN: clear / done (below) */
+#if FELUCCA_UNLEASHED
+            if (!ui.home && !ui.menu && (fm1_in.buttons & both) != both &&
+                ((ts_ui_page(cur_page()->graph) && ts_ui_key_any(cur_page()->graph, b)) ||
+                 ul_smat_ui_key(cur_page()->graph, b) || ul_modpro_ui_key(cur_page()->graph, b)))
+                break;
+#endif
             if ((fm1_in.buttons & both) == both)
                 song.octave = 0;
             else
@@ -2272,6 +2397,86 @@ static void ui_input(void)
             continue;
         }
 #if FELUCCA_UNLEASHED
+        if (!ui.home && pg->graph == GR_MORPH && arp_mod()) {   /* MORPH + ARP+K1..4: Mutator Section / Mode / Explorer / Undo */
+            if (k == 0u) {
+                ul_mut_step_sect(s);
+            } else if (k == 1u) {
+                ul_ext.mph_wild = (s > 0) ? 1u : 0u;
+                ui.force = 1;
+                ui_message(ul_ext.mph_wild ? "MUTATE: WILD" : "MUTATE: SMART");
+            } else if (k == 2u) {
+                if (s > 0) {
+                    ul_mut_snapshot(song.sel % NTRK);
+                    load_begin(TSEL, UNDO_SOUND);
+                    ul_mut_apply(TSEL, TSEL->p, TSEL->p, UL_MUT_FX, 64u, 0);
+                    ul_mut_apply(TSEL, TSEL->p, TSEL->p, UL_MUT_ENV, 64u, 0);
+                    load_end(TSEL);
+                    ui.force = 1;
+                    ui_message("EXPLR FX+ENV");
+                } else {
+                    ul_mut_undo();
+                }
+            } else {
+                ul_mut_undo();
+            }
+            ui.hot_col = (uint8_t)(4u + k);
+            ui.hot_t = 40;
+            continue;
+        }
+        if (!ui.home && mi_pro_ui_page(pg->graph) && arp_mod()) {
+            mi_pro_ui_sub_knob(pg->graph, k, s);
+            ui.hot_col = (uint8_t)(4u + k);
+            ui.hot_t = 40;
+            continue;
+        }
+        if (!ui.home && pg->graph == GR_WAVE_PRO && arp_mod()) {
+            ul_wave_pro_glo_knob(k, s);
+            ui.hot_col = (uint8_t)(4u + k);
+            ui.hot_t = 40;
+            continue;
+        }
+        if (!ui.home && pg->graph == GR_VAPRO_PRO && arp_mod()) {
+            uint32_t ti = song.sel % NTRK;
+            if (k == 0u) ul_vapro_cfg[ti].sub_pg = (uint8_t)(s > 0 ? 1u : 0u);
+            else if (k == 1u) ul_vapro_cfg[ti].bass_comp = (uint8_t)clamp((int32_t)ul_vapro_cfg[ti].bass_comp + s * 4, 0, 127);
+            else if (k == 2u) ul_vapro_cfg[ti].slope = (uint8_t)clamp((int32_t)ul_vapro_cfg[ti].slope + s * 4, 0, 127);
+            else ul_vapro_cfg[ti].wdf_bias = (uint8_t)clamp((int32_t)ul_vapro_cfg[ti].wdf_bias + s * 4, 0, 127);
+            ul_vapro_dirty = 1u;
+            ui.force = 1;
+            ui.hot_col = (uint8_t)(4u + k);
+            ui.hot_t = 40;
+            continue;
+        }
+        if (!ui.home && pg->graph == GR_WAYPNTS && arp_mod()) {
+            uint32_t ti = song.sel % NTRK;
+            if (k == 0u) {
+                ul_wp_ui_sub[ti] = (uint8_t)(s > 0 ? 1u : 0u);
+                ui.force = 1;
+            } else {
+                uint8_t saved = ul_wp_ui_sub[ti];
+                ul_wp_ui_sub[ti] = 1u;
+                ul_wp_ui_knob(GR_WAYPNTS, k == 1u ? 0u : (k == 2u ? 1u : 2u), s);
+                ul_wp_ui_sub[ti] = saved;
+            }
+            ui.hot_col = (uint8_t)(4u + k);
+            ui.hot_t = 40;
+            continue;
+        }
+        if (!ui.home && pg->graph == GR_H8_TMPL && arp_mod()) {
+            uint32_t ti = song.sel % NTRK;
+            if (k == 0u) {
+                ul_h8_tmpl_ui_bank[ti] = (uint8_t)(s > 0 ? 1u : 0u);
+                ui.force = 1;
+            } else {
+                uint8_t saved = ul_h8_tmpl_ui_bank[ti];
+                ul_h8_tmpl_ui_bank[ti] = 1u;
+                ul_h8_tmpl_ui_knob(GR_H8_TMPL, k, s);
+                ul_h8_tmpl_ui_bank[ti] = saved;
+            }
+            ui.hot_col = (uint8_t)(4u + k);
+            ui.hot_t = 40;
+            continue;
+        }
         if (ul_view_dense_active() && ul_lay.card2_h && arp_mod()) {   /* DETAIL: ARP + K1..K4 edits Row 2 */
             if (ui.home) {
                 int edit_lv = !home_levels();
@@ -2313,6 +2518,8 @@ static void ui_input(void)
             || pg->graph == GR_MORPH
             || duell_ui_page(pg->graph)
             || duell_inline_slot(pg, k)
+            || mi_pro_ui_page(pg->graph)
+            /* Carril 2A extension point: GR_TS_FORM..GR_TS_PERF input handling */
 #endif
             ) {   /* (not an empty
                                                                                                           * column) */
@@ -2346,7 +2553,9 @@ static void ui_input(void)
 #define SETUP_GIVE_UP(t0) (fm1_ms - (t0) > SETUP_IDLE_MS || fm1_in.notes != 0u)
 static void setup_title(void)
 {
-    lcd_fill(0, 0, 240, 240, T_BG);
+    uint32_t sw = UI_W, sh = UI_H;
+    int32_t ox = (int32_t)(sw - 240u) / 2, oy = (int32_t)(sh - 240u) / 2;
+    lcd_fill(0, 0, sw, sh, T_BG);
     {   /* the title with its icon (the menu row's), centred together; M from y 8 as before */
         const char *t = "HARDWARE CALIBRATION";
         int32_t x = (240 - (16 + 6 + text_w(&AF_M, t))) / 2;
@@ -2356,16 +2565,18 @@ static void setup_title(void)
                        "header icon on its title's line");
         cv_icon_mid(x, 12, 16, ICON_X_DOCTOR, T_THEME, T_BG);
         cv_text(x + 22, HEAD_MY, &AF_M, t, T_TEXT);
-        cv_blit(0, 5);
+        cv_blit((uint32_t)ox, (uint32_t)(oy + 5));
     }
-    draw_text_box(0, 32, 240, &AF_S, "TEACH EACH BUTTON AND KNOB", T_MID, 1);
-    lcd_fill(16, 56, 208, 1, T_LINE);
-    draw_text_box(0, 206, 240, &AF_S, "ANY KEY: CANCEL", T_DIM, 1);
+    draw_text_box((uint32_t)ox, (uint32_t)(oy + 32), 240, &AF_S, "TEACH EACH BUTTON AND KNOB", T_MID, 1);
+    lcd_fill((uint32_t)(ox + 16), (uint32_t)(oy + 56), 208, 1, T_LINE);
+    draw_text_box((uint32_t)ox, (uint32_t)(oy + 206), 240, &AF_S, "ANY KEY: CANCEL", T_DIM, 1);
 }
 static void setup_show(const char *what, const char *name)     /* "PRESS" / "TURN RIGHT", the control */
 {
-    draw_text_box(0, 80, 240, &AF_S, what, T_MID, 1);
-    draw_text_box(0, 100, 240, &AF_L, name, T_THEME, 1);
+    uint32_t sw = UI_W, sh = UI_H;
+    int32_t ox = (int32_t)(sw - 240u) / 2, oy = (int32_t)(sh - 240u) / 2;
+    draw_text_box((uint32_t)ox, (uint32_t)(oy + 80), 240, &AF_S, what, T_MID, 1);
+    draw_text_box((uint32_t)ox, (uint32_t)(oy + 100), 240, &AF_L, name, T_THEME, 1);
 }
 static void panel_setup(void)
 {

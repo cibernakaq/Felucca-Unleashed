@@ -755,7 +755,7 @@ enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANG
        IT_HRTH, IT_FLUX, IT_COMB, IT_SCRM, IT_NTCH, IT_APAN,
        IT_WARPS, IT_FREQS,
        IT_PITCH, IT_PIT2, IT_PHAS6, IT_DELAY, IT_LOCMP, IT_VINYL, IT_TWIDTH, IT_TDRIVE,
-       IT_OTT, IT_DSTR, IT_PHAS8, IT_MAXM, IT_TAPE2, IT_ROTRY, IT_EXCIT, IT_SCMP, IT_N };
+       IT_OTT, IT_DSTR, IT_PHAS8, IT_MAXM, IT_TAPE2, IT_ROTRY, IT_EXCIT, IT_SCMP, IT_ORBIT360, IT_N };
 #else
 enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANGER, IT_CHORUS, IT_N };
 #endif
@@ -1158,7 +1158,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
                                              175, 165, 210,                  /* SEM HADES ENSEMB */
                                              210, 290, 240, 280,             /* RODEO MARE FMX HYBRID */
                                              240, 210, 250, 290, 230,        /* P600, DWAVE, GRNSM, PHYS 2, VOX PRO */
-                                            220,                            /* SURGE */
+                                            220, 230, 260, 240,             /* SURGE, VOX SING, HYPER8, VA PRO */
 #endif
 };
 #endif
@@ -1169,6 +1169,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
 #include "unleashed/tessera/ts_cords.c"
 #include "unleashed/lote01/ul_smat.c"
 #include "unleashed/lote05/ul_perf5.c"
+#include "unleashed/lote18/ul_waypoints.c"
 #endif
 static void mix_part_(track_t *t, uint32_t n SM_DECL);
 static void mix_part(track_t *t, uint32_t n SM_DECL)
@@ -1209,11 +1210,14 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
     duell_macro_begin(t);
     sk_throw_begin(t);
     ts_cord_block_begin(t, (uint32_t)(t - trk) % NTRK);
+    ul_modpro_block_tick((uint32_t)(t - trk) % NTRK);
+    ul_wp_block_tick((uint32_t)(t - trk) % NTRK);
     ul_smat_block_begin(t, (uint32_t)(t - trk) % NTRK);
     {
         uint32_t ti = (uint32_t)(t - trk) % NPART;
         sk_dpan_on[ti] = 0u;
-        if (ENGINES[t->engine]->oneshot || ul_lv_cfg[(uint32_t)(t - trk) % NTRK].pan_map > 0u) {
+        if (ENGINES[t->engine]->oneshot || ul_lv_cfg[(uint32_t)(t - trk) % NTRK].pan_map > 0u ||
+            (t->engine == ENGI_PRISM && mi_pro_cfg[(uint32_t)(t - trk) % NTRK].pl_aux_width > 0u)) {
             uint32_t k2;
             for (k2 = 0; k2 < n; k2++) sk_dpan_side[ti][k2] = 0;
         }
@@ -1290,6 +1294,7 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
 #if FELUCCA_UNLEASHED
         if (crv_filt[(uint32_t)(t - trk) % NTRK] || crv_tf[(uint32_t)(t - trk) % NTRK].mode)
             crv_track_filter(t, b, 0, n);
+        ul_modpro_flavour_block((uint32_t)(t - trk) % NTRK, b, n);
 #endif
         if ((pf.mute >> (t - trk)) & 1u)
             perf_mute((uint32_t)(t - trk), b, n);       /* perform.c: a black key in the FX layer */
@@ -1605,7 +1610,10 @@ static void mix_block(int32_t *out, uint32_t n)
             }
             out[2u * i] = l;
             out[2u * i + 1u] = r;
+            mix_l[i] = l;
+            mix_r[i] = r;
         }
+        ul_fft_push_stereo(mix_l, mix_r, n);
         return;
     }
     if (ul_ext.bass_mono || ul_ext.warm_amt || duell_aw.a) {
@@ -1620,7 +1628,10 @@ static void mix_block(int32_t *out, uint32_t n)
             master_out(&l, &r);
             out[2u * i] = l;
             out[2u * i + 1u] = r;
+            mix_l[i] = l;
+            mix_r[i] = r;
         }
+        ul_fft_push_stereo(mix_l, mix_r, n);
         return;
     }
 #endif
@@ -1630,5 +1641,12 @@ static void mix_block(int32_t *out, uint32_t n)
         master_out(&l, &r);
         out[2u * i] = l;
         out[2u * i + 1u] = r;
+#if FELUCCA_UNLEASHED
+        mix_l[i] = l;
+        mix_r[i] = r;
+#endif
     }
+#if FELUCCA_UNLEASHED
+    ul_fft_push_stereo(mix_l, mix_r, n);
+#endif
 }

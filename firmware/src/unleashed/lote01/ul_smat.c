@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Felucca Unleashed Contributors
- * Lote 01 (v0.18): Unified 24-Slot Per-Track Super-Matrix, Shaping Curves,
- * M1..M24 VCA/Add Self-Modulation, and Per-Voice MPE Bend/Poly-AT/CC74 Slide. */
+ * Lote 01 (v0.18 / Wave 3 Carril 3A): Unified 40-Slot Per-Track Super-Matrix, Shaping Curves,
+ * Ctrl Scaling, Slot Bypass, M1..M40 VCA/Add Self-Modulation, and Per-Voice MPE Bend/Poly-AT/CC74 Slide. */
 #ifndef UNLEASHED_UL_SMAT_C
 #define UNLEASHED_UL_SMAT_C
 
@@ -24,7 +24,8 @@ static int sm_src_is_bipolar(uint32_t s)
            (s >= SM_SRC_MAC6 && s <= SM_SRC_MAC8) ||
            s == SM_SRC_MSEG || (s >= SM_SRC_ML1 && s <= SM_SRC_ML4) ||
            s == SM_SRC_PADX || s == SM_SRC_PADY || s == SM_SRC_ALT ||
-           s == SM_SRC_VMOD || s == SM_SRC_SLFO;
+           s == SM_SRC_VMOD || s == SM_SRC_SLFO ||
+           s == SM_SRC_KMPX1 || s == SM_SRC_KMPX2;
 }
 
 static int32_t sm_shape_val(int32_t raw, uint8_t curve, uint8_t pol, int is_bip)
@@ -93,6 +94,9 @@ static int32_t sm_read_block_src(const track_t *t, uint32_t ti, uint32_t s)
     case SM_SRC_ALT:     return (int32_t)ul_alt_voice[ti][t->m_vi % NVOICE] * 32767;
     case SM_SRC_VMOD:    return ul_l4_vmod_q15(ti, t->m_vi % NVOICE);
     case SM_SRC_SLFO:    return ul_l5_step_lfo_q15(ti, t->lfo_ph);
+    case SM_SRC_KMPX1:   return ul_kmpx_q15(ti, 0u);
+    case SM_SRC_KMPX2:   return ul_kmpx_q15(ti, 1u);
+    case SM_SRC_FLAV:    return ul_flav_q15(ti);
     default:
         if (s >= SM_SRC_SWARM1 && s <= SM_SRC_SWARM8)
             return ts_organic_out(ti, 3u + (s - SM_SRC_SWARM1));
@@ -109,6 +113,23 @@ static int32_t sm_read_block_src(const track_t *t, uint32_t ti, uint32_t s)
     }
 }
 
+static int32_t sm_read_voice_src(const track_t *t, const voice_t *v, uint32_t ti, uint32_t vi, uint32_t s, int32_t envq15)
+{
+    switch (s) {
+    case SM_SRC_ENV:     return envq15;
+    case SM_SRC_VEL:     return (int32_t)v->mvel * 258;
+    case SM_SRC_KEY:     return mod_key(v->note);
+    case SM_SRC_CYC:     return duell_cycle_value((track_t *)t, (voice_t *)v);
+    case SM_SRC_ENV2:    return sk_v_env2[ti][vi] >> 9;
+    case SM_SRC_POLY_AT: return (int32_t)ul_v_poly_at[ti][vi] * 258;
+    case SM_SRC_SLIDE:   return clamp(((int32_t)ul_v_cc74[ti][vi] - 64) * 512, -32767, 32767);
+    case SM_SRC_MSEG:    return ul_mseg_val_of(ti, vi);
+    case SM_SRC_ALT:     return (int32_t)ul_alt_voice[ti][vi] * 32767;
+    case SM_SRC_VMOD:    return ul_l4_vmod_q15(ti, vi);
+    default:             return v->mrnd;
+    }
+}
+
 static void ul_smat_refresh_flags(uint32_t ti)
 {
     uint32_t i;
@@ -116,7 +137,7 @@ static void ul_smat_refresh_flags(uint32_t ti)
     ti %= NTRK;
     for (i = 0; i < UL_SMAT_SLOTS; i++) {
         const ul_smod_slot_t *sl = &ul_smat[ti][i];
-        if (!sl->src || !sl->dst || (!sl->amt && !sl->scale_vca)) continue;
+        if (!sl->src || !sl->dst || (sl->flags & SM_FLG_BYPASS) || (!sl->amt && !sl->scale_vca)) continue;
         f |= 1u;
         if (sl->dst >= SM_DST_PITCH && sl->dst <= SM_DST_AMP) f |= 2u;
         else if (sl->dst == SM_DST_VEL) f |= 8u;
@@ -135,11 +156,65 @@ static void ul_smat_refresh_flags(uint32_t ti)
     ul_smat_has[ti] = f;
 }
 
+static int32_t ul_smat_fast_assign(uint32_t ti, uint32_t src, uint32_t dst, int32_t amt)
+{
+    uint32_t i;
+    int32_t free_idx = -1;
+    ti %= NTRK;
+    if (!src || src >= SM_SRC_N || !dst || dst >= SM_DST_N)
+        return -1;
+    amt = clamp(amt, -100, 100);
+    for (i = 0; i < UL_SMAT_SLOTS; i++) {
+        ul_smod_slot_t *sl = &ul_smat[ti][i];
+        if (sl->src == src && sl->dst == dst) {
+            sl->amt = (int8_t)amt;
+            sl->flags &= (uint8_t)~SM_FLG_BYPASS;
+            ul_smat_ui_slot[ti] = (uint8_t)i;
+            ul_smat_refresh_flags(ti);
+            return (int32_t)i;
+        }
+        if (free_idx < 0 && (!sl->src || !sl->dst))
+            free_idx = (int32_t)i;
+    }
+    if (free_idx < 0)
+        return -1;
+    {
+        ul_smod_slot_t *sl = &ul_smat[ti][(uint32_t)free_idx];
+        sl->src = (uint8_t)src;
+        sl->dst = (uint8_t)dst;
+        sl->amt = (int8_t)amt;
+        sl->curve = SM_CRV_LIN;
+        sl->pol = SM_POL_BI;
+        sl->scale_vca = 0u;
+        sl->flags = 0u;
+        sl->ctrl_src = 0u;
+        sl->ctrl_amt = 0;
+        ul_smat_ui_slot[ti] = (uint8_t)free_idx;
+        ul_smat_refresh_flags(ti);
+    }
+    return free_idx;
+}
+
+static int ul_smat_toggle_active(uint32_t ti, uint32_t slot)
+{
+    ti %= NTRK;
+    slot %= UL_SMAT_SLOTS;
+    ul_smat[ti][slot].flags ^= SM_FLG_BYPASS;
+    ul_smat_refresh_flags(ti);
+    return (ul_smat[ti][slot].flags & SM_FLG_BYPASS) == 0u;
+}
+
 static int32_t sm_gain_q15(uint8_t pol, int32_t raw_q15, int32_t amt_100)
 {
     int32_t u = (pol == SM_POL_BI) ? ((raw_q15 + 32768) >> 1) : clamp(raw_q15, 0, 32767);
     int32_t a64 = (amt_100 * 64) / 100;
     return clamp(32767 - (a64 > 0 ? (((32767 - u) * a64) >> 6) : ((u * -a64) >> 6)), 0, 32767);
+}
+
+static int32_t sm_ctrl_scale_q15(uint32_t ctrl_src, int32_t raw_q15, int32_t ctrl_amt)
+{
+    uint8_t pol = sm_src_is_bipolar(ctrl_src) ? SM_POL_BI : SM_POL_UNI;
+    return sm_gain_q15(pol, raw_q15, clamp(ctrl_amt, -100, 100));
 }
 
 /* Backup buffers in .pool for safe per-block restoration (CPU2-safe by track index) */
@@ -279,6 +354,18 @@ static void sm_apply_block_dest(track_t *t, uint32_t ti, uint8_t dst, uint8_t po
         if (dst == SM_DST_ARP_OFF) ul_arp_cfg[ti].step_off = (int8_t)clamp((int32_t)ul_arp_cfg[ti].step_off + ((o * 16) >> 15), -16, 16);
         return;
     }
+    if (dst == SM_DST_KMPX_MRP) {
+        ul_kmpx_mrp_off[ti] = (int8_t)clamp((int32_t)ul_kmpx_mrp_off[ti] + ((o * 100) >> 15), -100, 100);
+        return;
+    }
+    if (dst == SM_DST_KMPX_ENT) {
+        ul_kmpx_ent_off[ti] = (int8_t)clamp((int32_t)ul_kmpx_ent_off[ti] + ((o * 100) >> 15), -100, 100);
+        return;
+    }
+    if (dst == SM_DST_FLAV) {
+        ul_flav_mod_off[ti] = (int8_t)clamp((int32_t)ul_flav_mod_off[ti] + ((o * 100) >> 15), -100, 100);
+        return;
+    }
     if (dst == SM_DST_SCMP) {
         if (t->p[P_ITYPE] == IT_SCMP) {
             pid = P_IB;
@@ -308,6 +395,15 @@ static void sm_apply_block_dest(track_t *t, uint32_t ti, uint8_t dst, uint8_t po
     }
 }
 
+static int sm_dst_self_idx(uint32_t d)
+{
+    if (d >= SM_DST_M1_AMT && d <= SM_DST_M24_AMT)
+        return (int)(d - SM_DST_M1_AMT);
+    if (d >= SM_DST_M25_AMT && d <= SM_DST_M40_AMT)
+        return (int)(24u + (d - SM_DST_M25_AMT));
+    return -1;
+}
+
 static void ul_smat_block_begin(track_t *t, uint32_t ti)
 {
     uint32_t i;
@@ -316,7 +412,11 @@ static void ul_smat_block_begin(track_t *t, uint32_t ti)
     ti %= NTRK;
     ul_mlane_block_tick(ti);
     ul_xyz_block_tick(ti);
+    ul_modpro_block_tick(ti);
     ul_spice_mod_off[ti] = 0;
+    ul_kmpx_mrp_off[ti] = 0;
+    ul_kmpx_ent_off[ti] = 0;
+    ul_flav_mod_off[ti] = 0;
     sm_bak_n[ti] = 0u;
     sm_extra_bak[ti] = 0u;
     ul_smat_ldep1[ti] = 32767;
@@ -327,7 +427,7 @@ static void ul_smat_block_begin(track_t *t, uint32_t ti)
         const ul_smod_slot_t *sl = &ul_smat[ti][i];
         ul_smat_eff_amt[ti][i] = sl->amt;
         vca_q12[ti][i] = 4096;
-        if (!sl->src || !sl->dst) {
+        if (!sl->src || !sl->dst || (sl->flags & SM_FLG_BYPASS)) {
             raw_blk[ti][i] = 0;
             ul_smat_out[ti][i] = 0;
             continue;
@@ -336,12 +436,18 @@ static void ul_smat_block_begin(track_t *t, uint32_t ti)
         raw_blk[ti][i] = sm_shape_val(rv, sl->curve, sl->pol, sm_src_is_bipolar(sl->src));
     }
 
-    /* Self-Modulation pass: M1..M24 AMT modifiers (additive or VCA) */
+    /* Self-Modulation pass: M1..M40 AMT modifiers (additive or VCA) */
     for (i = 0; i < UL_SMAT_SLOTS; i++) {
         const ul_smod_slot_t *sl = &ul_smat[ti][i];
-        if (!sl->src || sl->dst < SM_DST_M1_AMT || sl->dst > SM_DST_M24_AMT) continue;
-        uint32_t tgt = sl->dst - SM_DST_M1_AMT;
+        int self = sm_dst_self_idx(sl->dst);
+        if (!sl->src || (sl->flags & SM_FLG_BYPASS) || self < 0) continue;
+        uint32_t tgt = (uint32_t)self;
         int32_t mv = (raw_blk[ti][i] * sl->amt) / 32767;
+        if (sl->ctrl_src && sl->ctrl_src < SM_SRC_N && !sm_src_is_voice(sl->ctrl_src)) {
+            int32_t cv = sm_read_block_src(t, ti, sl->ctrl_src);
+            int32_t sc = sm_ctrl_scale_q15(sl->ctrl_src, cv, sl->ctrl_amt);
+            mv = (mv * sc + (mv >= 0 ? 16383 : -16383)) / 32767;
+        }
         if (sl->scale_vca) {
             int32_t sc = 4096 + (mv * 4096) / 100;
             vca_q12[ti][tgt] = (vca_q12[ti][tgt] * (sc < 0 ? 0 : sc)) >> 12;
@@ -350,17 +456,24 @@ static void ul_smat_block_begin(track_t *t, uint32_t ti)
         }
     }
     for (i = 0; i < UL_SMAT_SLOTS; i++) {
+        const ul_smod_slot_t *sl = &ul_smat[ti][i];
         ul_smat_eff_amt[ti][i] = clamp((ul_smat_eff_amt[ti][i] * vca_q12[ti][i]) >> 12, -100, 100);
+        if (sl->ctrl_src && sl->ctrl_src < SM_SRC_N && !(sl->flags & SM_FLG_BYPASS) && !sm_src_is_voice(sl->ctrl_src)) {
+            int32_t cv = sm_read_block_src(t, ti, sl->ctrl_src);
+            int32_t sc = sm_ctrl_scale_q15(sl->ctrl_src, cv, sl->ctrl_amt);
+            int32_t ea = ul_smat_eff_amt[ti][i];
+            ul_smat_eff_amt[ti][i] = clamp((ea * sc + (ea >= 0 ? 16383 : -16383)) / 32767, -100, 100);
+        }
         ul_smat_out[ti][i] = (int16_t)clamp((raw_blk[ti][i] * ul_smat_eff_amt[ti][i]) / 100, -32767, 32767);
     }
 
-    /* Apply block destinations (24 Super-Matrix slots + 3 XYZ direct routes) */
+    /* Apply block destinations (40 Super-Matrix slots + 3 XYZ direct routes) */
     for (i = 0; i < UL_SMAT_SLOTS; i++) {
         const ul_smod_slot_t *sl = &ul_smat[ti][i];
         int32_t a = ul_smat_eff_amt[ti][i], sx = raw_blk[ti][i], o = ul_smat_out[ti][i];
-        if (!sl->src || !sl->dst || (!a && !sl->scale_vca)) continue;
+        if (!sl->src || !sl->dst || (sl->flags & SM_FLG_BYPASS) || (!a && !sl->scale_vca)) continue;
         if (sl->dst >= SM_DST_PITCH && sl->dst <= SM_DST_AMP) continue;
-        if (sl->dst >= SM_DST_M1_AMT && sl->dst <= SM_DST_M24_AMT) continue;
+        if (sm_dst_self_idx(sl->dst) >= 0) continue;
         if (sl->dst == SM_DST_VEL) continue;
         sm_apply_block_dest(t, ti, sl->dst, sl->pol, sx, o, a);
     }
@@ -371,7 +484,7 @@ static void ul_smat_block_begin(track_t *t, uint32_t ti)
         int32_t xs = ul_xyz_cur[ti][i];
         if (!zd || !za) continue;
         if (zd >= SM_DST_PITCH && zd <= SM_DST_AMP) continue;
-        if (zd >= SM_DST_M1_AMT && zd <= SM_DST_M24_AMT) continue;
+        if (sm_dst_self_idx(zd) >= 0) continue;
         if (zd == SM_DST_VEL) continue;
         sm_apply_block_dest(t, ti, zd, i < 2u ? SM_POL_BI : SM_POL_UNI, xs, (xs * za) / 100, za);
     }
@@ -412,30 +525,27 @@ static void ul_smat_voice(const track_t *t, const voice_t *v, int32_t *pit, int3
     for (i = 0; i < UL_SMAT_SLOTS; i++) {
         const ul_smod_slot_t *sl = &ul_smat[ti][i];
         int32_t a = ul_smat_eff_amt[ti][i];
-        if (!sl->src || !sl->dst || !a) continue;
+        int ctrl_v = 0;
+        if (!sl->src || !sl->dst || (sl->flags & SM_FLG_BYPASS) || !a) continue;
         if (sl->dst < SM_DST_PITCH || sl->dst > SM_DST_AMP) continue;
+
+        if (sl->ctrl_src && sl->ctrl_src < SM_SRC_N && sm_src_is_voice(sl->ctrl_src)) {
+            int32_t cv = sm_read_voice_src(t, v, ti, vi, sl->ctrl_src, envq15);
+            int32_t sc = sm_ctrl_scale_q15(sl->ctrl_src, cv, sl->ctrl_amt);
+            a = (a * sc + (a >= 0 ? 16383 : -16383)) / 32767;
+            if (!a) continue;
+            ctrl_v = 1;
+        }
 
         int32_t rv, sx, o;
         if (sm_src_is_voice(sl->src)) {
-            switch (sl->src) {
-            case SM_SRC_ENV:     rv = envq15; break;
-            case SM_SRC_VEL:     rv = (int32_t)v->mvel * 258; break;
-            case SM_SRC_KEY:     rv = mod_key(v->note); break;
-            case SM_SRC_CYC:     rv = duell_cycle_value((track_t *)t, (voice_t *)v); break;
-            case SM_SRC_ENV2:    rv = sk_v_env2[ti][vi] >> 9; break;
-            case SM_SRC_POLY_AT: rv = (int32_t)ul_v_poly_at[ti][vi] * 258; break;
-            case SM_SRC_SLIDE:   rv = clamp(((int32_t)ul_v_cc74[ti][vi] - 64) * 512, -32767, 32767); break;
-            case SM_SRC_MSEG:    rv = ul_mseg_val_of(ti, vi); break;
-            case SM_SRC_ALT:     rv = (int32_t)ul_alt_voice[ti][vi] * 32767; break;
-            case SM_SRC_VMOD:    rv = ul_l4_vmod_q15(ti, vi); break;
-            default:             rv = v->mrnd; break;
-            }
+            rv = sm_read_voice_src(t, v, ti, vi, sl->src, envq15);
             sx = sm_shape_val(rv, sl->curve, sl->pol, sm_src_is_bipolar(sl->src));
             o = (sx * a) / 100;
         } else {
             sx = sm_read_block_src(t, ti, sl->src);
             sx = sm_shape_val(sx, sl->curve, sl->pol, sm_src_is_bipolar(sl->src));
-            o = ul_smat_out[ti][i];
+            o = ctrl_v ? ((sx * a) / 100) : ul_smat_out[ti][i];
         }
         sm_apply_voice_dest(sl->dst, sl->pol, sx, o, a, pit, cut, shp, gain);
     }
@@ -456,13 +566,23 @@ static int32_t ul_smat_vel_off(const track_t *t, uint32_t note, uint32_t vel, in
     if (!(ul_smat_has[ti] & 8u)) return 0;
     for (i = 0; i < UL_SMAT_SLOTS; i++) {
         const ul_smod_slot_t *sl = &ul_smat[ti][i];
-        if (!sl->src || sl->dst != SM_DST_VEL || !sl->amt) continue;
+        int32_t a = sl->amt;
+        if (!sl->src || sl->dst != SM_DST_VEL || (sl->flags & SM_FLG_BYPASS) || !a) continue;
+        if (sl->ctrl_src && sl->ctrl_src < SM_SRC_N) {
+            int32_t cv = (sl->ctrl_src == SM_SRC_VEL) ? (int32_t)vel * 258
+                       : (sl->ctrl_src == SM_SRC_KEY) ? mod_key(note)
+                       : (sl->ctrl_src == SM_SRC_RAND) ? rnd
+                       : sm_read_block_src(t, ti, sl->ctrl_src);
+            int32_t sc = sm_ctrl_scale_q15(sl->ctrl_src, cv, sl->ctrl_amt);
+            a = (a * sc + (a >= 0 ? 16383 : -16383)) / 32767;
+            if (!a) continue;
+        }
         int32_t rv = (sl->src == SM_SRC_VEL) ? (int32_t)vel * 258
                    : (sl->src == SM_SRC_KEY) ? mod_key(note)
                    : (sl->src == SM_SRC_RAND) ? rnd
                    : sm_read_block_src(t, ti, sl->src);
         int32_t sx = sm_shape_val(rv, sl->curve, sl->pol, sm_src_is_bipolar(sl->src));
-        sum += (((sx * sl->amt) / 100) * 127) >> 15;
+        sum += (((sx * a) / 100) * 127) >> 15;
     }
     return sum;
 }

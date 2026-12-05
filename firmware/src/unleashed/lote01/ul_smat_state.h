@@ -1,13 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Felucca Unleashed Contributors, monch1962 (mvave-fm1-mpe), andrixb (OPQuencer)
- * Lote 01 (v0.18) State & Data Model:
- *   - Unified 24-Slot Per-Track Super-Matrix (curves, polarity, VCA self-mod, E1..E8, INS1/2, Twin/Sub)
+ * Lote 01 (v0.18 / Wave 3 Carril 3A) State & Data Model:
+ *   - Unified 40-Slot Per-Track Super-Matrix (curves, polarity, ctrl scaling, bypass, VCA self-mod)
  *   - Per-Voice MPE (ROUTE_MPE=6) + Polyphonic Aftertouch (0xA0) + CC74 Slide in .pool
  *   - OPQuencer Chance Pitch (CV-P, CV-R quantized to track scale) + per-track TX MIDI OUT channel */
 #ifndef UNLEASHED_UL_SMAT_STATE_H
 #define UNLEASHED_UL_SMAT_STATE_H
 
-#define UL_SMAT_SLOTS 24u
+#define UL_SMAT_SLOTS 40u
+#define SM_FLG_BYPASS 0x01u
 
 enum {
     SM_CRV_LIN = 0,
@@ -49,6 +50,8 @@ enum {
     SM_SRC_VMOD, SM_SRC_SLFO,
     /* Lote L6: Macros 6..8 (SPACE, DRIVE, PITCH) */
     SM_SRC_MAC6, SM_SRC_MAC7, SM_SRC_MAC8,
+    /* Lote 17 (ModPro): Komplex Morph LFO 3/4 & Flavour Macro */
+    SM_SRC_KMPX1, SM_SRC_KMPX2, SM_SRC_FLAV,
     SM_SRC_N
 };
 
@@ -75,9 +78,9 @@ enum {
     SM_DST_INS2_A, SM_DST_INS2_B, SM_DST_INS2_C, SM_DST_INS2_MIX,
     /* Note-time */
     SM_DST_VEL,
-    /* Self-Modulation M1..M24 AMT (additive or VCA scaling) */
+    /* Self-Modulation M1..M24 AMT (additive or VCA scaling) -- preserved ABI indices! */
     SM_DST_M1_AMT,
-    SM_DST_M24_AMT = SM_DST_M1_AMT + (UL_SMAT_SLOTS - 1u),
+    SM_DST_M24_AMT = SM_DST_M1_AMT + 23u,
     /* Lote 02 Audio-Rate Filter FM, ADAA Fold, Ring Mod, Tides2 */
     SM_DST_FM_AMT, SM_DST_FOLD, SM_DST_RING, SM_DST_TIDE_SHP, SM_DST_TIDE_SMT,
     /* Lote 03 Spice & MSEG Rate */
@@ -90,6 +93,10 @@ enum {
     SM_DST_INS3_A, SM_DST_INS3_B, SM_DST_INS3_C, SM_DST_INS3_MIX,
     /* Lote L6: Arpeggiator Entropy/Offset, Step LFO Rate, SCMP Sidechain Depth */
     SM_DST_ARP_ENT, SM_DST_ARP_OFF, SM_DST_SLFO_RTE, SM_DST_SCMP,
+    /* Wave 3 (Lote 17): M25..M40 AMT + Komplex / Flavour (appended, non-breaking) */
+    SM_DST_M25_AMT,
+    SM_DST_M40_AMT = SM_DST_M25_AMT + (UL_SMAT_SLOTS - 25u),
+    SM_DST_KMPX_MRP, SM_DST_KMPX_ENT, SM_DST_FLAV,
     SM_DST_N
 };
 
@@ -100,6 +107,9 @@ typedef struct {
     uint8_t curve;     /* SM_CRV_LIN..STEP */
     uint8_t pol;       /* SM_POL_BI..GATE */
     uint8_t scale_vca; /* 0 = ADD (for M* AMT / offset), 1 = VCA multiply */
+    uint8_t flags;     /* bit0 SM_FLG_BYPASS: 1 = slot disabled, default 0 = ACTIVE */
+    uint8_t ctrl_src;  /* 0 = NONE, else SM_SRC_* scaling slot intensity */
+    int8_t  ctrl_amt;  /* -100..+100 scaling factor from ctrl_src */
 } ul_smod_slot_t;
 
 typedef struct {
@@ -166,12 +176,18 @@ static void ul_mpe_ensure_defaults(void)
     }
 }
 
+static uint8_t ul_smat_ui_slot[NTRK] __attribute__((section(".pool")));
+
+#include "../lote17/ul_modpro_state.h"
+
 /* Forward declarations */
-static void ul_smat_refresh_flags(uint32_t ti);
-static void ul_smat_block_begin(track_t *t, uint32_t ti);
-static void ul_smat_block_end(track_t *t, uint32_t ti);
-static void ul_smat_voice(const track_t *t, const voice_t *v, int32_t *pit, int32_t *cut, int32_t *shp, int32_t *gain, int32_t envq15);
-static void ul_smat_note_on(uint32_t ti, uint32_t vi);
+static void    ul_smat_refresh_flags(uint32_t ti);
+static int32_t ul_smat_fast_assign(uint32_t ti, uint32_t src, uint32_t dst, int32_t amt);
+static int     ul_smat_toggle_active(uint32_t ti, uint32_t slot);
+static void    ul_smat_block_begin(track_t *t, uint32_t ti);
+static void    ul_smat_block_end(track_t *t, uint32_t ti);
+static void    ul_smat_voice(const track_t *t, const voice_t *v, int32_t *pit, int32_t *cut, int32_t *shp, int32_t *gain, int32_t envq15);
+static void    ul_smat_note_on(uint32_t ti, uint32_t vi);
 static int32_t ul_smat_vel_off(const track_t *t, uint32_t note, uint32_t vel, int32_t rnd);
 static int32_t ul_mpe_voice_bend_q8(uint32_t ti, uint32_t vi);
 

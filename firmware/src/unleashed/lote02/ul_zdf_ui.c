@@ -12,7 +12,53 @@ static const char *const AR_SHP_CARD[AR_SHP_N] = {"FOLD", "ASYM", "SIN", "WEST",
 
 static int ul_zdf_ui_page(uint32_t g)
 {
+    if (g == GR_DIGI_FRM) return 1;
     return g == GR_AR_FM || g == GR_TIDES;
+}
+
+static int ul_digi_frm_card(uint32_t c, const char **lb, char *val, const char **unit, int32_t *ratio)
+{
+    uint32_t ti = song.sel % NTRK;
+    const ul_ar_trk_t *ar = &ul_ar_cfg[ti];
+    *lb = ""; *unit = ""; *ratio = -1; val[0] = 0;
+    if (c == 0u) {
+        *lb = "SHAPE";
+        str_cpy(val, AR_SHP_NAMES[ar->fold_type % AR_SHP_N], 7);
+        *ratio = (int32_t)(ar->fold_type % AR_SHP_N) * 1000 / (AR_SHP_N - 1u);
+        return ar->fold_amt > 0u || ar->bit_crush > 0u;
+    }
+    if (c == 1u) {
+        *lb = "FOLD";
+        fmt_int(val, ar->fold_amt);
+        *unit = "%";
+        *ratio = (int32_t)ar->fold_amt * 10;
+        return ar->fold_amt > 0u;
+    }
+    if (c == 2u) {
+        *lb = "CRUSH";
+        fmt_int(val, ar->bit_crush);
+        *ratio = (int32_t)ar->bit_crush * 1000 / 127;
+        return ar->bit_crush > 0u;
+    }
+    *lb = "RING";
+    fmt_int(val, ar->ring_amt);
+    *unit = "%";
+    *ratio = (int32_t)ar->ring_amt * 10;
+    return ar->fm_src && ar->ring_amt > 0u;
+}
+
+static void ul_digi_frm_knob(uint32_t c, int32_t s)
+{
+    uint32_t ti = song.sel % NTRK;
+    ul_ar_trk_t *ar = &ul_ar_cfg[ti];
+    int32_t step = s > 0 ? 1 : -1;
+    if (!s) return;
+    c &= 3u;
+    if (c == 0u)      ar->fold_type = (uint8_t)((ar->fold_type + (step > 0 ? 1u : AR_SHP_N - 1u)) % AR_SHP_N);
+    else if (c == 1u) ar->fold_amt  = (uint8_t)clamp((int32_t)ar->fold_amt + s * 4, 0, 100);
+    else if (c == 2u) ar->bit_crush = (uint8_t)clamp((int32_t)ar->bit_crush + s * 4, 0, 127);
+    else              ar->ring_amt  = (uint8_t)clamp((int32_t)ar->ring_amt + s * 4, 0, 100);
+    ui.force = 1;
 }
 
 static int ul_zdf_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const char **unit, int32_t *ratio)
@@ -23,6 +69,9 @@ static int ul_zdf_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, co
     *unit = "";
     *ratio = -1;
     val[0] = 0;
+
+    if (g == GR_DIGI_FRM)
+        return ul_digi_frm_card(c, lb, val, unit, ratio);
 
     if (g == GR_AR_FM) {
         if (c == 0u) {
@@ -44,6 +93,12 @@ static int ul_zdf_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, co
             *unit = "%";
             *ratio = (int32_t)ar->fold_amt * 10;
             return ar->fold_amt > 0u;
+        }
+        if (((fm1_in.buttons >> panel.btn[B_GLO]) & 1u) || (ar->bit_crush > 0u && ar->ring_amt == 0u)) {
+            *lb = "CRUSH";
+            fmt_int(val, ar->bit_crush);
+            *ratio = (int32_t)ar->bit_crush * 1000 / 127;
+            return ar->bit_crush > 0u;
         }
         *lb = "RING";
         fmt_int(val, ar->ring_amt);
@@ -90,6 +145,11 @@ static void ul_zdf_ui_knob(uint32_t g, uint32_t c, int32_t s)
     if (!s) return;
     c &= 3u;
 
+    if (g == GR_DIGI_FRM) {
+        ul_digi_frm_knob(c, s);
+        return;
+    }
+
     if (g == GR_AR_FM) {
         if (c == 0u)      ar->fm_src   = (uint8_t)clamp((int32_t)ar->fm_src + step, 0, AR_FMS_N - 1);
         else if (c == 1u) ar->fm_amt   = (int8_t)clamp((int32_t)ar->fm_amt + s * 4, -100, 100);
@@ -100,8 +160,14 @@ static void ul_zdf_ui_knob(uint32_t g, uint32_t c, int32_t s)
             } else {
                 ar->fold_amt = (uint8_t)clamp((int32_t)ar->fold_amt + s * 4, 0, 100);
             }
+        } else {
+            if ((fm1_in.buttons >> panel.btn[B_GLO]) & 1u) {
+                ar->bit_crush = (uint8_t)clamp((int32_t)ar->bit_crush + s * 4, 0, 127);
+                ui_message(ar->bit_crush ? "CRUSH ON" : "CRUSH OFF");
+            } else {
+                ar->ring_amt = (uint8_t)clamp((int32_t)ar->ring_amt + s * 4, 0, 100);
+            }
         }
-        else              ar->ring_amt = (uint8_t)clamp((int32_t)ar->ring_amt + s * 4, 0, 100);
     } else if (g == GR_TIDES) {
         if (c == 0u) {
             uint8_t prev = ar->t2_mode;
@@ -116,6 +182,43 @@ static void ul_zdf_ui_knob(uint32_t g, uint32_t c, int32_t s)
     ui.force = 1;
 }
 
+static void ul_digi_frm_graph(uint32_t c)
+{
+    uint32_t ti = song.sel % NTRK, i;
+    uint16_t tc = T_TRK(ti);
+    int32_t h = (int32_t)graph_h();
+    int32_t tall = (h >= 150);
+    int32_t top = 22, bot = tall ? (h - 24) : (h - 8), mid = (top + bot) / 2;
+    const ul_ar_trk_t *ar = &ul_ar_cfg[ti];
+    int32_t px = 16, py = mid;
+    float drv = 1.0f + (float)ar->fold_amt * 0.055f;
+    float mix = ul_clampf((float)ar->fold_amt * 0.02f, 0.0f, 1.0f);
+    (void)c;
+    cv_oy = 0;
+
+    cv_text(8, 4, &AF_S, "DIGI FORMER", tc);
+    cv_text_r(230, 4, &AF_S, AR_SHP_NAMES[ar->fold_type % AR_SHP_N], T_ACCENT, cv_bg);
+    cv_line(16, mid, 224, mid, T_DIM);
+    cv_line(120, top, 120, bot, T_GRID);
+    for (i = 0; i <= 52u; i++) {
+        float dry = -1.0f + 2.0f * ((float)i / 52.0f);
+        float f, ad;
+        ul_ws_eval(ar->fold_type, dry * drv, &f, &ad);
+        float y = ul_bitcrush_quant(dry + mix * (f - dry), ar->bit_crush);
+        y = ul_clampf(y, -1.0f, 1.0f);
+        int32_t x = 16 + (int32_t)(i * 208u / 52u);
+        int32_t yy = clamp(mid - (int32_t)(y * (float)((bot - top) / 2 - 2)), top, bot);
+        if (i > 0u) cv_line(px, py, x, yy, (ar->fold_amt || ar->bit_crush) ? T_ACCENT : tc);
+        px = x; py = yy;
+    }
+    if (tall) {
+        char info[24];
+        str_cpy(info, "CRUSH:", sizeof info);
+        fmt_int(info + 6, ar->bit_crush);
+        cv_text(10, h - 16, &AF_S, info, ar->bit_crush ? T_ACCENT : T_DIM);
+    }
+}
+
 static void ul_zdf_ui_graph(uint32_t g, uint32_t c)
 {
     uint32_t ti = song.sel % NTRK, i;
@@ -126,22 +229,38 @@ static void ul_zdf_ui_graph(uint32_t g, uint32_t c)
     (void)c;
     cv_oy = 0;
 
+    if (g == GR_DIGI_FRM) {
+        ul_digi_frm_graph(c);
+        return;
+    }
+
     if (g == GR_AR_FM) {
-        cv_text(8, 4, &AF_S, "AUDIO FM + FOLD", tc);
-        cv_text(160, 4, &AF_S, N_F2_TYPE[clamp(d->f2_type, 0, F2_N - 1)], T_ACCENT);
-        cv_line(16, mid, 224, mid, T_DIM);
-        int32_t px = 16, py = mid;
+        int32_t tall = (h >= 150);
+        int32_t top = 20, bot = tall ? (h - 22) : (h - 8), gmid = (top + bot) / 2;
+        cv_text(8, 4, &AF_S, "AUDIO FM + FORMER", tc);
+        cv_text_r(230, 4, &AF_S, d->f2_type ? N_F2_TYPE[clamp(d->f2_type, 0, F2_N - 1)] : AR_SHP_NAMES[ar->fold_type % AR_SHP_N], T_ACCENT, cv_bg);
+        cv_line(16, gmid, 224, gmid, T_DIM);
+        int32_t px = 16, py = gmid;
         float drv = 1.0f + (float)ar->fold_amt * 0.055f;
         float mix = ul_clampf((float)ar->fold_amt * 0.02f, 0.0f, 1.0f);
         for (i = 0; i <= 52u; i++) {
             float dry = -1.0f + 2.0f * ((float)i / 52.0f);
             float f, ad;
             ul_ws_eval(ar->fold_type, dry * drv, &f, &ad);
-            float y = ul_clampf(dry + mix * (f - dry), -1.0f, 1.0f);
+            float y = ul_bitcrush_quant(dry + mix * (f - dry), ar->bit_crush);
+            y = ul_clampf(y, -1.0f, 1.0f);
             int32_t x = 16 + (int32_t)(i * 208u / 52u);
-            int32_t yy = clamp(mid - (int32_t)(y * (float)(h / 2 - 16)), 18, h - 8);
-            if (i > 0u) cv_line(px, py, x, yy, ar->fold_amt ? T_ACCENT : tc);
+            int32_t yy = clamp(gmid - (int32_t)(y * (float)((bot - top) / 2 - 2)), top, bot);
+            if (i > 0u) cv_line(px, py, x, yy, (ar->fold_amt || ar->bit_crush) ? T_ACCENT : tc);
             px = x; py = yy;
+        }
+        if (tall) {
+            char st[24];
+            str_cpy(st, AR_SHP_NAMES[ar->fold_type % AR_SHP_N], sizeof st);
+            str_cpy(st + str_len(st), " CR:", sizeof st - str_len(st));
+            fmt_int(st + str_len(st), ar->bit_crush);
+            cv_text(10, h - 16, &AF_S, st, ar->bit_crush ? T_ACCENT : T_MID);
+            cv_text_r(230, h - 16, &AF_S, "[GLO+K4] CRUSH", T_DIM, cv_bg);
         }
         return;
     }

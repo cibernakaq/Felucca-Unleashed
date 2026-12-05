@@ -97,6 +97,7 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "unleashed/lote11/eng_surge.c"          /* 53 SURGE: Surge XT Multi-Algo Classic/Modern/Window/Alias/FM3/WT */
 #include "unleashed/lote12/eng_voxsing.c"        /* 54 VOX SING: Bilingual Text-to-Singing Formant & FOF */
 #include "unleashed/lote12/eng_hyper8.c"         /* 55 HYPER8: 8-Op PM/FM/PW-Mod/HTE-Sync/PD1-3/Algo-Morph */
+#include "unleashed/lote18/eng_vapro.c"          /* 56 VA PRO: 5-Model WDF/RK2 Nonlinear Virtual Analog */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -166,6 +167,7 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_SURGE,                  /* 53 (ENGI_SURGE) */
     &ENG_VOXSING,                /* 54 (ENGI_VOXSING) */
     &ENG_HYPER8,                 /* 55 (ENGI_HYPER8) */
+    &ENG_VAPRO,                  /* 56 (ENGI_VAPRO) */
 #endif
 };
 
@@ -217,8 +219,9 @@ static const char *snd_missing(const track_t *t, uint32_t *code)
  * stores and the protocol hold them); only this table orders them */
 static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
 #if FELUCCA_UNLEASHED
-    /* Family 1: Classic & Virtual Analog Polysynths / Bass / Strings (14) */
+    /* Family 1: Classic & WDF Virtual Analog Polysynths / Bass (14) */
     0,                           /* ANALOG */
+    ENGI_VAPRO,                  /* VA PRO */
     ENGI_P5,                     /* P5 REV4 */
     ENGI_P600,                   /* P600 */
     ENGI_PROPHET,                /* PROPHET */
@@ -231,9 +234,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_ACID,                   /* ACID */
     ENGI_SUPER,                  /* SUPER */
     6,                           /* TRIO */
-    ENGI_STRINGS,                /* STRINGS */
-    ENGI_ENSEMBLE,               /* ENSEMB */
-    /* Family 2: FM, Phase Distortion & Organ (6) */
+    /* Family 2: FM, Phase Distortion & Organ (7 + FM4) */
     12,                          /* FM6 */
     ENGI_FMX,                    /* FMX */
     ENGI_HYPER8,                 /* HYPER8 */
@@ -244,7 +245,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_CZ,                     /* CZ */
     2,                           /* PHASE */
     7,                           /* WHEEL */
-    /* Family 3: Wavetable, Hybrid, Vector, Additive & Lo-Fi / Chiptune (10) */
+    /* Family 3: Wavetable, Hybrid, String Ensemble, Vector, Additive & Chiptune (13) */
     ENGI_WAVE,                   /* WAVE */
     ENGI_DWAVE,                  /* DWAVE */
     ENGI_SURGE,                  /* SURGE */
@@ -253,6 +254,8 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_VECTOR,                 /* VECTOR */
     ENGI_VPS,                    /* VPS */
     ENGI_TERRAIN,                /* TERRAIN */
+    ENGI_STRINGS,                /* STRINGS */
+    ENGI_ENSEMBLE,               /* ENSEMB */
     ENGI_ADDTV,                  /* ADDTV */
     ENGI_SID,                    /* SID */
     3,                           /* LOFI */

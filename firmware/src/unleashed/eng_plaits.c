@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* PLAITS: four of Mutable Instruments Plaits' synthesis models in fixed point (via Optimist,
- * ported to Felucca Unleashed).
+/* PL:LIT: four of Mutable Instruments Plaits' synthesis models in fixed point (via Optimist,
+ * ported to Felucca Unleashed as lightweight 4-model Plaits; full 24-model MI Plaits is #35 PLAITS).
  *
  * Copyright 2016 Emilie Gillet (emilie.o.gillet@gmail.com), MIT License.
  * EDIT 1 (MODEL): MODEL, HARM, TIMB, MORPH   EDIT 2 (OUT): AUX, TONE, LPG, VEL */
@@ -527,7 +527,7 @@ static const preset_t PLAITS_PRESETS[] = {
 };
 
 static const engine_t ENG_PLAITS = {
-    .name = "PLAITS",
+    .name = "PL:LIT",
     .page_title = {"MODEL", "OUT"},
     .edit = {
         PN("MODEL", F_ENUM, 0, PLM_N - 1,   0, N_PLAITS_MODEL),

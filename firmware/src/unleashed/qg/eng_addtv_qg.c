@@ -76,44 +76,60 @@ static void qgad_note_on(track_t *t, voice_t *v)
         V->gp[k] = 0;
     }
     V->sub = 0;
+    /* Reset filter & DC blocker state on note_on; voice_start() restores s[0..1] on retrigger via .keep */
+    v->s[0] = v->s[1] = v->s[2] = v->s[3] = 0;
 }
 
 static __attribute__((noinline)) void qgad_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
+    static const uint8_t QGAD_K2M1[QGAD_NP] = {0u, 3u, 8u, 15u, 24u, 35u, 48u, 63u};
     qgad_part_t *P = qgad_part(t);
     uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
     qgad_vc_t *V = &P->vc[vi];
     const int16_t *p = t->p;
     int32_t acc[CTL], ic1 = v->s[0], ic2 = v->s[1], dcx = v->s[2], dcy = v->s[3];
     int32_t cut = (p[P_E4] << 8) + m->cutoff + ((v->pitch16 - 60 * 16) * 4);
-    int32_t drv = p[P_E6], drive = 32768 + drv * 512;
-    int32_t sub = p[P_E7] * 258, stretch = clamp(p[P_E3], 0, 127), dec = clamp(p[P_E2], 0, 127);
+    int32_t res = clamp(p[P_E5], 0, 127);
+    int32_t drv = clamp(p[P_E6], 0, 127), drive = 32768 + drv * 512;
+    int32_t sub = clamp(p[P_E7], 0, 127) * 258;
+    int32_t stretch = clamp(p[P_E3], 0, 127), dec = clamp(p[P_E2], 0, 127);
+    uint32_t str_q12 = stretch ? (((uint32_t)stretch * 48u) << 12) / 127u : 0u;
     uint32_t i, k, sph = V->sub;
     tsvf_t flt;
     if (n > CTL)
         n = CTL;
     for (i = 0; i < n; i++)
         acc[i] = 0;
-    tsvf_coef(&flt, cut, p[P_E5]);
+    tsvf_coef(&flt, cut, res);
     for (k = 0; k < QGAD_NP; k++) {
-        uint32_t inc = m->inc, ph = V->ph[k], d = V->dk[k];
-        int32_t g1, g0;
-        if (k) {
-            uint32_t rq = (k + 1u) * 1024u +
-                          (uint32_t)(((uint32_t)(k + 1u) * (k + 1u) - 1u) * (uint32_t)stretch * 48u) / 127u;
-            inc = (uint32_t)(((uint64_t)inc * rq) >> 10);
+        int32_t pg = P->g[k], g0 = V->gp[k], g1;
+        uint32_t d = V->dk[k], ph = V->ph[k], inc;
+        uint64_t inc64;
+        if (dec && k) {
+            d -= (d * (uint32_t)((dec * (int32_t)k) >> 2)) >> 15;
+            V->dk[k] = (uint16_t)d;
         }
-        d -= (d * (uint32_t)((dec * (int32_t)k) >> 2)) >> 15;
-        V->dk[k] = (uint16_t)d;
-        g1 = mulq15(P->g[k], (int32_t)(d >> 1));
-        if (inc >= QGAD_HI)
+        if (!pg && !g0)
+            continue;
+        inc64 = (uint64_t)m->inc;
+        if (k) {
+            uint32_t rq = (k + 1u) * 1024u + ((uint32_t)QGAD_K2M1[k] * str_q12 >> 12);
+            inc64 = (inc64 * rq) >> 10;
+        }
+        /* Check 64-bit inc64 before narrowing to uint32_t to prevent ultrasonic wraparound aliasing */
+        if (inc64 >= QGAD_HI) {
+            inc = QGAD_HI;
             g1 = 0;
-        else if (inc > QGAD_LO)
-            g1 = (int32_t)(((uint32_t)g1 * ((QGAD_HI - inc) >> 19)) / 280u);
-        g0 = V->gp[k];
+        } else {
+            inc = (uint32_t)inc64;
+            g1 = mulq15(pg, (int32_t)(d >> 1));
+            if (inc > QGAD_LO)
+                g1 = (int32_t)(((uint32_t)g1 * ((QGAD_HI - inc) >> 19) * 234u) >> 16);
+        }
         V->gp[k] = (int16_t)g1;
         if (!g0 && !g1) {
-            V->ph[k] = ph + inc * n;
+            if (inc64 < QGAD_HI)
+                V->ph[k] = ph + inc * n;
             continue;
         }
         if (g0 == g1) {
@@ -198,5 +214,6 @@ static const engine_t ENG_ADDTV = {
     .knob = {P_E0, P_E1, P_E4, P_E7},
     .block = qgad_block,
     .poly = NVOICE,
-    .keep = 0x0f,
+    .keep = 0x03,
+    .mem = (uint16_t)sizeof(qgad_part_t),
 };

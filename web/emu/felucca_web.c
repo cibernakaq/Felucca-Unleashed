@@ -12,7 +12,7 @@
  *     millisecond in between as main.c's wait loop calls it;
  *   - the panel: buttons and encoders by their printed labels (panel.c's table maps them to the matrix),
  *     the keys as fm1_in.notes, the LEDs read back from fm1_led / fm1_led_dim through the key matrix;
- *   - the screen: lcd_fill / lcd_blit into a 240 x 240 RGB565 frame (the panel's byte order);
+ *   - the screen: lcd_fill / lcd_blit into a 480 x 360 RGB565 frame (native Unleashed resolution);
  *   - the flash: a 1 MiB NOR image behind storage.c's hooks (settings, projects, user presets, the user
  *     sample slots read through it as XIP); the page keeps its storage sectors and gives them back at boot.
  * Not here: USB (MIDI, audio, the editor, updates), TRS MIDI, the serial console, the battery (full), the
@@ -128,8 +128,11 @@ static void fm1_irq_on(void) {}
 
 /* ----------------------------------------------------------- the screen --- */
 #if FELUCCA_UNLEASHED
-static uint32_t web_fb_w = 240u, web_fb_h = 240u;
-static uint16_t web_fb[480u * 320u];     /* RGB565 BE framebuffer (up to 480x320 via fb1; default 240x240) */
+#ifndef FM1CORE_RFM1
+#define FM1CORE_RFM1 1
+#endif
+static uint32_t web_fb_w = 480u, web_fb_h = 360u;
+static uint16_t web_fb[480u * 360u];     /* RGB565 BE framebuffer (native 480x360) */
 #else
 static const uint32_t web_fb_w = 240u, web_fb_h = 240u;
 static uint16_t web_fb[240 * 240];       /* RGB565 as the panel gets it (high byte first) */
@@ -524,6 +527,8 @@ EXPORT uint32_t web_test_step_count(uint32_t i) { return i < NSTEP ? TSEL->step[
 EXPORT uint32_t web_test_seq_idx(void) { return TSEL->seq_idx; }
 
 EXPORT uint16_t *web_screen(void) { return web_fb; }
+EXPORT uint32_t web_screen_w(void) { return web_fb_w; }
+EXPORT uint32_t web_screen_h(void) { return web_fb_h; }
 EXPORT uint32_t web_screen_draws(void) { return web_draws; }
 EXPORT uint32_t web_now_ms(void) { return fm1_ms; }
 EXPORT uint32_t web_playing(void) { return song.playing; }

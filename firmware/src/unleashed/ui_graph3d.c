@@ -59,7 +59,7 @@ static __attribute__((minsize)) uint32_t g3_page_style(const page_t *pg)
 {
     static const struct { const char *t; uint8_t s; } M[] = {
         {"REVERB", G3S_CELL}, {"CHORUS", G3S_WALLS}, {"DLY", G3S_TUNNEL}, {"ARP 2", G3S_SPARKS}, {"ENV DEST", G3S_WAVES},
-        {"CLOCK", G3S_FLOWER}, {"ARP", G3S_BLOCKS}, {"OSC 2", G3S_CASCADE}, {"POLY MOD", G3S_RIBBON}, {"LFO 2", G3S_HELIX},
+        {"ARP", G3S_BLOCKS}, {"OSC 2", G3S_CASCADE}, {"POLY MOD", G3S_RIBBON}, {"LFO 2", G3S_HELIX},
     };
     uint32_t i;
     for (i = 0; i < NELEM(M); i++)
@@ -80,6 +80,8 @@ static __attribute__((minsize)) uint32_t g3_kind(void)
         g3_pstyle = m >= G3M_DISC ? (m - G3M_DISC) : G3S_DISC;
         return G3_HOME;
     }
+    if (pg->graph == GR_CLOCK)
+        return G3_NONE;
     if (m >= G3M_DISC) {
         if (g3_page_style(pg) != 0xFFu || pg->graph == GR_NONE || pg->graph == GR_ADSR ||
             pg->graph == GR_LFO || pg->graph == GR_ARP ||

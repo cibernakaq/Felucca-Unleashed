@@ -70,7 +70,11 @@ static void slicer_start(void)   /* seq_start: the next block starts step 0 of e
     }
 }
 
+#if FELUCCA_UNLEASHED
+static uint32_t sl_pattern(const track_t *t) { return ul_slicer_pattern_ex(t, SL_PAT, SL_NPAT); }
+#else
 static uint32_t sl_pattern(const track_t *t) { return SL_PAT[(uint32_t)(t->p[P_SLPAT] - 1) % SL_NPAT]; }
+#endif
 
 /* the step clock enters the next step */
 static void sl_enter(const track_t *t, sl_t *s)

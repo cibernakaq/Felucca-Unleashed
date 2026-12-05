@@ -1,6 +1,6 @@
-# Tutorial 02 — Master Guide to All 55 Synthesis Engines
+# Tutorial 02 — Master Guide to All 56 Synthesis Engines
 
-**Felucca Unleashed** includes **55 selectable engines** (13 stock engines + `ADPCM` + 41 Unleashed engines culminating in **`#53 SURGE`**, **`#54 VOX SING`**, and **`#55 HYPER8`**) sharing a **32-voice dynamic pool**, plus a **True Dual-Engine (`ENG B`)** system that layers or cross-modulates a second synthesis engine per voice on top of *any* of the 55 engines.
+**Felucca Unleashed (`v0.40`)** includes **56 selectable engines (`57` total)** (13 stock engines + `ADPCM` + 42 Unleashed engines culminating in **`#53 SURGE`**, **`#54 VOX SING`**, **`#55 HYPER8`**, and **`#56 VA PRO`**) sharing a **32-voice dynamic pool**, plus a **True Dual-Engine (`ENG B`)** system that layers or cross-modulates a second synthesis engine per voice on top of *any* of the 56 engines.
 
 ---
 
@@ -8,7 +8,8 @@
 
 In `SAVE > PRESETS` or when holding `EDIT`, engines are organized cleanly by sonic family:
 
-### Family 1 — Classic Analog & Virtual Analog
+### Family 1 — Classic Analog & Virtual Analog (`14` engines)
+- **`VA PRO` (`#56` — *Wave 4*):** 16-voice nonlinear analog modeling engine powered by Wave Digital Filters (**WDF**) and RK2/ZDF topologies with **5 switchable filter models** (`WDF-LAD`, `DIODE`, `K35-SK`, `OB-OTA`, `WDF-LP12`), self-oscillation, thermal drift, asym bias/drive, `24` open-source presets, and deep **`EDIT > VA PRO+`** screen (`ED_CRV 106`).
 - **`ANALOG`:** Crisp VA engine paired with **`EDIT > FILTER`**, featuring a real-time interactive **Bode magnitude graph** (`LP` / `BP` / `HP`).
 - **`P600` (`#48`, Guru-600):** Authentic **Prophet-600** emulation (dual VCO CEM3340, 4-pole Curtis CEM3372 ladder filter, Poly-Mod, 255 factory slots & `.syx` import/export).
 - **`P5 REV4` (`#32`, Saadet):** Authentic **Prophet-5 Rev 4** with switchable **`SSI` (Rev 1/2)** vs **`CURTIS` (Rev 3/4)** filters at 2× oversampling, thermal drift (`VINTAGE`), and true filter self-oscillation.
@@ -16,20 +17,22 @@ In `SAVE > PRESETS` or when holding `EDIT`, engines are organized cleanly by son
 - **`MARE` (`#45`, Stallion):** Inspired by **Moog Matriarch** (4 VCOs per voice, dual stereo TPT ladder `SPACE`/`SPLT`, and paraphonic chords).
 - **`SEM` (`#41`, Caravel):** Oberheim SEM dual oscillator with continuous variable **`STATE`** (`LP ↔ NOTCH ↔ HP`) filter.
 - **`HADES` (`#42`, Caravel):** Dreadbox Hades-inspired bass/lead with 2 frequency-divider sub-oscillators, 3-pole `18 dB/oct` LP, `120 Hz` `BODY`, and drive.
-- **`JUNO`, `PROPHET`, `CS80`, `SUPER`, `STRINGS`, `ENSEMB`, `ACID`:** Calibrated analog polysynths and acid 303 basslines.
+- **`STRINGS`, `ENSEMB`:** Moved into Family 3 (`WT/VEC`) in `v0.40` so every `HOLD + EDIT` family stays `<= 14` engines (`INIT`/`CLEAN` never collide).
+- **`JUNO`, `PROPHET`, `CS80`, `SUPER`, `ACID`:** Calibrated analog polysynths and acid 303 basslines.
 
 ### Family 2 — Multi-Algo Hybrid, FM & Phase
 - **`SURGE` (`#53` — *Surge XT Suite S2–S5*):** 16-voice hybrid synthesizer with **6 core synthesis modes** inspired by Surge XT (`CLAS` saw/pulse morph + unison spread, `MODRN` PolyBLEP hard sync + sub, `WINDW` formant window wavetables, `ALIAS` quantized metallic waves, `FM3` 3-op linear/feedback FM, `WTBL` 4-frame spectral morph) + ZDF Simper SVF and **120 built-in presets** (including 92 audio-audited Surge XT Factory patches). Load hundreds more `SX_*.u1p` presets effortlessly via **`SAVE > FILES > PRST`**!
 - **`FMX` (`#46`, Stallion):** **6-operator** multi-wave `PM`/`FM`/`RING` synthesizer with **10 waveforms** and **40 algorithms**.
-- **`HYPER8` (`#55` — *Lote L3*):** 16-voice **8-operator** phase/frequency/pulse-width/hard-sync/CZ-PD synthesizer featuring **32 factory algorithms**, continuous **8-slot `Algo Morph` (`MORPH`)**, global **Operator Env Level/Time Bias (`E.LVL` / `E.TIM`)**, and a customizable **8×8 Free Matrix + Direct Out** (`ED_CRV 75` + matrix canvas UI).
+- **`HYPER8` (`#55` — *Lote L3 + Wave 4*):** 16-voice **8-operator** phase/frequency/pulse-width/hard-sync/CZ-PD synthesizer featuring **32 factory algorithms**, continuous **8-slot `Algo Morph` (`MORPH`)**, global **Operator Env Level/Time Bias (`E.LVL` / `E.TIM`)**, a customizable **8×8 Free Matrix + Direct Out** (`ED_CRV 75`), calibrated presets, and **`EDIT > H8 MACRO`** (`8` curated macro templates × `5` pots).
 - **`HYBRID` (`#47`, Stallion):** **3 oscillators × 10 modes**, dual filter (incl. ladder), 16-slot matrix, and 4 macros.
 - **`FM6`:** DX7-compatible 6-op FM with **FuMi-1 Japanese** + **ZEN-1** packs + 32-slot `.syx` VMEM user bank.
 - **`CZ`, `TONE`, `PHASE`, `TRIO`, `WHEEL`:** Phase distortion, 3-op FM, and drawbar organ engines.
 
-### Family 3 — Wavetables, Additive & Retro-Digital
+### Family 3 — Wavetables, Additive & Retro-Digital (`13` engines)
+- **`WAVE` (`#29`, Super-PPG+ & Surge XT GPL-3.0 — *Wave 4*):** Upgraded to **`32` open-source wavetables** (`8` legacy + `8` procedural PPG + `16` Surge XT `GPL-3.0`) and **`61` presets** (`0..34` preserving legacy zero-config parity), featuring **`SMOOTH` / `PPG STEP` / `ZC-MORPH` / `UPPER+SUB`** scan modes, **5 spectral warps**, sub-to-pos audio-rate FM, **`PPG-24dB` / `DIODE`** ladder filters, and **`EDIT > WAVE+`** (`3D` waterfall, 16-band harmonics & touch scrub).
 - **`DWAVE` (`#49`, DUELL):** **26 mathematical band-limited harmonic wavetables** (`0..25`), **3 manual `USR1..USR3` slots** (`26..28`), plus an **extended `192`-slot `/data/wavetables/` RAM bank (`29..220`)** automatically populated with Surge XT **`"vawt"` (`int16`/`float32`)** `.wt` or `.wav` files (all **177 `.wt`** wavetables from `data_pack/` fit right in memory!), complete with `BEND`, PolyBLEP `SYNC`, and `STEPS`.
 - **`ADDTV` (`#33`, Quantum):** 32-voice **8-partial additive synth** with spectral profiles, inharmonic `STRC`, and independent per-partial decay.
-- **`WAVE`, `WSEQ`, `VECTOR`, `VPS`, `TERRAIN`, `SID`, `LOFI`:** PPG wavetable scanning, wave sequencing, 4-corner vector morphing, Wave Terrain, and reSID 6581/8580.
+- **`WSEQ`, `VECTOR`, `VPS`, `TERRAIN`, `SID`, `LOFI`, `STRINGS`, `ENSEMB`:** Wave sequencing, 4-corner vector morphing, Wave Terrain, reSID 6581/8580, and ensemble string machines.
 
 ### Family 4 — Physical Modeling & Mutable Instruments Quintet
 - **`PHYS 2` (`#51 WGUIDE`):** 8-voice waveguide engine with acoustic **`BODY`** & **`SYMP`** sympathetic strings across 4 real physical models:

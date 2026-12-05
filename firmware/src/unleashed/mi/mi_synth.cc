@@ -11,8 +11,10 @@
 #include "stmlib/dsp/limiter.h"
 #include "stmlib/dsp/units.h"
 
-/* Plaits 19 C++ models */
+/* Plaits 19 C++ models + LPG/Envelope */
 #include "plaits/resources.h"
+#include "plaits/dsp/envelope.h"
+#include "plaits/dsp/fx/low_pass_gate.h"
 #include "plaits/dsp/engine/virtual_analog_engine.h"
 #include "plaits/dsp/engine/fm_engine.h"
 #include "plaits/dsp/engine/grain_engine.h"
@@ -38,8 +40,9 @@
 /* Rings Part (6 official modes, kSampleRate = 44100.0f) */
 #include "rings/dsp/part.h"
 
-/* Braids MacroOscillator (47 shapes) */
+/* Braids MacroOscillator (48 shapes) + VCO Jitter */
 #include "braids/macro_oscillator.h"
+#include "braids/vco_jitter_source.h"
 
 namespace {
 
@@ -50,6 +53,10 @@ struct PlxBase {
   stmlib::Limiter limiter;
   stmlib::Limiter aux_limiter;
   plaits::Engine *engine;
+  plaits::LPGEnvelope lpg_env;
+  plaits::DecayEnvelope decay_env;
+  plaits::LowPassGate lpg_out;
+  plaits::LowPassGate lpg_aux;
 };
 template <class E> struct PlxInst : PlxBase {
   E e;
@@ -65,6 +72,10 @@ template <class E> PlxBase *plx_make(void *mem, unsigned n, const uint8_t *user,
   in->engine = &in->e;
   in->limiter.Init();
   in->aux_limiter.Init();
+  in->lpg_env.Init();
+  in->decay_env.Init();
+  in->lpg_out.Init();
+  in->lpg_aux.Init();
   in->e.Init(&a);
   in->e.LoadUserData(user);
   in->e.Reset();
@@ -128,6 +139,9 @@ struct RgxInst {
 /* ==================== 4. BRAIDS MACRO OSCILLATOR ==================== */
 struct BrxInst {
   braids::MacroOscillator osc;
+  braids::VcoJitterSource jitter;
+  uint32_t drift_rng;
+  int32_t drift_lp;
   int32_t prev_s;
 };
 
@@ -167,6 +181,8 @@ void mi_plx_render(void *mem, const mi_plx_params_t *p, float *out, float *aux, 
   bool enveloped = b->engine->post_processing_settings.already_enveloped;
   float g = b->engine->post_processing_settings.out_gain;
   float ag = b->engine->post_processing_settings.aux_gain;
+  bool pro_env = (p->decay > 0.0f) || (p->fm_amt != 0.0f);
+  float short_decay = 0.0f, d = 0.0f, col = 0.0f;
   e.trigger = p->trigger;
   e.note = p->note + kPlxTuneOffset;
   e.timbre = p->timbre;
@@ -175,6 +191,23 @@ void mi_plx_render(void *mem, const mi_plx_params_t *p, float *out, float *aux, 
   e.accent = p->accent;
   if (n > MI_PLX_MAX_BLOCK)
     n = MI_PLX_MAX_BLOCK;
+  if (pro_env) {
+    if (p->trigger & MI_PLX_TRIG_RISE) {
+      b->lpg_env.Trigger();
+      b->decay_env.Trigger();
+    }
+    d = p->decay > 0.0f ? (p->decay > 1.0f ? 1.0f : p->decay) : 0.35f;
+    col = p->lpg_colour < 0.0f ? 0.0f : (p->lpg_colour > 1.0f ? 1.0f : p->lpg_colour);
+    short_decay = (200.0f * (float)n / 44100.0f) * stmlib::SemitonesToRatio(-96.0f * d);
+    if (short_decay > 1.0f) short_decay = 1.0f;
+    if (p->fm_amt != 0.0f) {
+      float fa = p->fm_amt < -1.0f ? -1.0f : (p->fm_amt > 1.0f ? 1.0f : p->fm_amt);
+      float abs_fa = fa < 0.0f ? -fa : fa;
+      float fm = fa * (abs_fa > 0.05f ? abs_fa - 0.05f : 0.05f) * 1.05f;
+      b->decay_env.Process(short_decay);
+      e.note += 60.0f * fm * b->decay_env.value();
+    }
+  }
   b->engine->Render(e, out, aux, n, &enveloped);
   if (g < 0.0f) {
     b->limiter.Process(-g, out, n);
@@ -187,6 +220,18 @@ void mi_plx_render(void *mem, const mi_plx_params_t *p, float *out, float *aux, 
   } else {
     for (unsigned i = 0; i < n; ++i)
       aux[i] *= ag;
+  }
+  if (p->decay > 0.0f && !enveloped) {
+    float attack = plaits::NoteToFrequency(e.note) * (float)n * 2.0f;
+    float decay_tail;
+    if (attack > 1.0f) attack = 1.0f;
+    if (attack < 0.05f) attack = 0.05f;
+    decay_tail = (20.0f * (float)n / 44100.0f) * stmlib::SemitonesToRatio(-72.0f * d + 12.0f * col) - short_decay;
+    if (decay_tail < 0.0f) decay_tail = 0.0f;
+    if (decay_tail > 1.0f) decay_tail = 1.0f;
+    b->lpg_env.ProcessPing(attack, short_decay, decay_tail, col);
+    b->lpg_out.Process(b->lpg_env.gain(), b->lpg_env.frequency(), b->lpg_env.hf_bleed(), out, n);
+    b->lpg_aux.Process(b->lpg_env.gain(), b->lpg_env.frequency(), b->lpg_env.hf_bleed(), aux, n);
   }
 }
 
@@ -325,6 +370,9 @@ void mi_brx_init(void *mem) {
   BrxInst *b = new (mem) BrxInst();
   b->osc.Init();
   b->osc.set_shape(braids::MACRO_OSC_SHAPE_CSAW);
+  b->jitter.Init();
+  b->drift_rng = 0x6A09E667u;
+  b->drift_lp = 0;
   b->prev_s = 0;
 }
 
@@ -335,6 +383,12 @@ void mi_brx_render(void *mem, const mi_brx_params_t *p, int16_t *out, unsigned n
   int sh = p->shape < 0 ? 0 : (p->shape >= (int)MI_BRX_NSHAPES ? (int)MI_BRX_NSHAPES - 1 : p->shape);
   int32_t pitch = (int32_t)p->pitch16 * 8 + 188;
   unsigned done = 0;
+  if (p->drift > 0u) {
+    b->drift_rng = b->drift_rng * 1664525u + 1013904223u;
+    int32_t target = (int32_t)(b->drift_rng >> 16) - 32768;
+    b->drift_lp += (target - b->drift_lp) >> 7;
+    pitch += b->jitter.Render((int32_t)p->drift >> 2) + ((b->drift_lp * (int32_t)p->drift) >> 15);
+  }
   if (pitch < 0) pitch = 0;
   if (pitch > 16383) pitch = 16383;
   b->osc.set_shape((braids::MacroOscillatorShape)sh);

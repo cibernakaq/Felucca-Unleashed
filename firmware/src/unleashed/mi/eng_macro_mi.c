@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Felucca Unleashed Contributors
- * Engine #38 MACRO: Mutable Instruments Braids (MIT, Emilie Gillet) all 48 official shapes,
- * running 100% integer MacroOscillator at 2x oversampling (88.2 kHz -> 44.1 kHz) with exact
- * concert-pitch compensation (+188) and 12-voice polyphony per part. */
+ * Engine #38 BRAIDS: Mutable Instruments Braids (Copyright 2012 Emilie Gillet, MIT License)
+ * All 48 official shapes + BRAIDS+ deep sound design parameters, running 100% integer
+ * MacroOscillator at 2x oversampling (88.2 kHz -> 44.1 kHz) with exact concert-pitch
+ * compensation (+188) and 12-voice polyphony per part. */
 #include "mi_synth.h"
 
 static const char *const N_MIB_SHAPE[MI_BRX_NSHAPES] = {
@@ -40,19 +41,26 @@ static void *mib_slot(uint32_t p, uint32_t vi)
 
 static void mib_note_on(track_t *t, voice_t *v)
 {
-    uint32_t p = (uint32_t)(t - trk), vi = (uint32_t)(v - t->v);
+    uint32_t p = (t >= &trk[0] && t < &trk[NTRK]) ? (uint32_t)(t - trk) : 0u;
+    uint32_t vi = (uint32_t)(v - t->v);
     if (p < NPART && vi < MIB_POLY)
         (void)mib_slot(p, vi);
     v->s[0] = 0;  /* SVF ic1 */
     v->s[1] = 0;  /* SVF ic2 */
     v->s[2] = 1;  /* Strike edge */
+    v->s[3] = (int32_t)((((uint32_t)v->note * 2654435761u ^ ((uint32_t)vi * 0x9E3779B9u) ^ fm1_ms) >> 24) & 0xFFu) - 128;
+    v->s[4] = 0;  /* Sample-rate reducer phase */
+    v->s[5] = 0;  /* Sample-rate reducer held sample */
+    v->s[6] = 0;  /* Previous LFO sign for STRK+ */
     v->ph[2] = 0; /* Sub phase */
 }
 
 static void mib_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
-    uint32_t pi = (uint32_t)(t - trk), vi = (uint32_t)(v - t->v), i;
+    uint32_t pi = (t >= &trk[0] && t < &trk[NTRK]) ? (uint32_t)(t - trk) : 0u;
+    uint32_t vi = (uint32_t)(v - t->v), i;
     const int16_t *p = t->p;
+    const mi_pro_cfg_t *cfg = &mi_pro_cfg[pi];
     void *inst;
     mi_brx_params_t q;
     int16_t buf[CTL];
@@ -61,6 +69,13 @@ static void mib_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
     int32_t sub = clamp(p[P_E7], 0, 127) * 200;
     int32_t ic1 = v->s[0], ic2 = v->s[1];
     uint32_t sph = v->ph[2];
+    uint32_t sub_inc = cfg->br_sub_oct ? (m->inc >> 2) : (m->inc >> 1);
+    uint8_t srate = cfg->br_srate;
+    uint32_t sr_acc = (uint32_t)v->s[4], sr_inc = 0;
+    int32_t sr_hold = v->s[5], bit_sh = 0;
+    uint8_t flt_mode = cfg->br_flt_mode;
+    int flt_on = (cut < 126 || res > 4 || flt_mode != MI_BR_FLT_LP);
+    int32_t k_q12 = 8192 - res * 7600 / 127;
     tsvf_t flt;
     if (pi >= NPART || vi >= MIB_POLY)
         return;
@@ -71,33 +86,79 @@ static void mib_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         n = CTL;
 
     timb = (p[P_E1] << 8) + m->cutoff + mulq15(m->envq15, p[P_E3] * 256);
+    if (cfg->br_timb_env)
+        timb += mulq15(m->envq15, (int32_t)cfg->br_timb_env * 512);
     colr = (p[P_E2] << 8) + m->shape - (64 << 8);
+    if (cfg->br_colr_env)
+        colr += mulq15(m->envq15, (int32_t)cfg->br_colr_env * 512);
+
+    memset(&q, 0, sizeof q);
     q.shape = clamp(p[P_E0], 0, (int32_t)MI_BRX_NSHAPES - 1);
     q.strike = v->s[2] != 0;
     v->s[2] = 0;
-    q.pitch16 = (int16_t)clamp(m->pitch16, 0, 2047);
+
+    if (cfg->br_strike == MI_BR_STRK_PLUS) {
+        int32_t lfo_pos = t->lfo_val > 0 ? 1 : 0;
+        if (lfo_pos && !v->s[6] && v->gate)
+            q.strike = 1;
+        v->s[6] = lfo_pos;
+        if (q.strike)
+            timb += (int32_t)v->vel * 64;
+    } else if (cfg->br_strike == MI_BR_STRK_META) {
+        int32_t meta_off = ((m->envq15 * (int32_t)v->vel) >> 17) + ((m->shape - (64 << 8)) >> 10);
+        if (q.shape < 47)
+            q.shape = clamp(q.shape + meta_off, 0, 46);
+    }
+
+    q.pitch16 = (int16_t)clamp(m->pitch16 + (cfg->br_drift ? ((v->s[3] * (int32_t)cfg->br_drift) >> 8) : 0), 0, 2047);
     q.timbre = (int16_t)(clamp(timb, 0, 127 << 8) * 32767 / (127 << 8));
     q.color = (int16_t)(clamp(colr, 0, 127 << 8) * 32767 / (127 << 8));
+    q.drift = cfg->br_drift;
 
     mi_brx_render(inst, &q, buf, n);
 
-    if (cut < 126 || res > 4)
+    if (srate) {
+        sr_inc = 65536u - ((uint32_t)srate * 63488u) / 127u;
+        bit_sh = srate > 32u ? (int32_t)(((uint32_t)(srate - 32u) * 11u) / 95u) : 0;
+    }
+    if (flt_on)
         tsvf_coef(&flt, (cut << 8) + ((m->pitch16 - 60 * 16) * 4), res);
 
     for (i = 0; i < n; i++) {
         int32_t x = q.shape == 47 ? clamp((int32_t)buf[i] * 3, -32767, 32767) : (int32_t)buf[i];
+        if (srate) {
+            sr_acc += sr_inc;
+            if (sr_acc >= 65536u) {
+                sr_acc -= 65536u;
+                sr_hold = bit_sh ? (x >= 0 ? (x >> bit_sh) << bit_sh : -((-x >> bit_sh) << bit_sh)) : x;
+            }
+            x = sr_hold;
+        }
         if (sub) {
-            sph += m->inc >> 1;
+            sph += sub_inc;
             x += mulq15(osc_sine(sph), sub);
         }
         if (drv)
             x = softclip(((x >> 2) * (drive >> 2)) >> 11);
-        if (cut < 126 || res > 4)
-            x = soft_knee(tsvf_lp(&flt, x >> 1, &ic1, &ic2), 16000) * 2;
+        if (flt_on) {
+            if (flt_mode == MI_BR_FLT_BP) {
+                int32_t bp = 0;
+                (void)tsvf_tick(&flt, x >> 1, &ic1, &ic2, &bp);
+                x = soft_knee(bp, 16000) * 2;
+            } else if (flt_mode == MI_BR_FLT_HP) {
+                int32_t bp = 0, lp_v = tsvf_tick(&flt, x >> 1, &ic1, &ic2, &bp);
+                int32_t hp = (x >> 1) - lp_v - ((k_q12 * bp) >> 12);
+                x = soft_knee(hp, 16000) * 2;
+            } else {
+                x = soft_knee(tsvf_lp(&flt, x >> 1, &ic1, &ic2), 16000) * 2;
+            }
+        }
         out[i] += voice_amp(x, m, i);
     }
     v->s[0] = ic1;
     v->s[1] = ic2;
+    v->s[4] = (int32_t)sr_acc;
+    v->s[5] = sr_hold;
     v->ph[2] = sph;
 }
 
@@ -133,7 +194,7 @@ static const preset_t MIB_PRESETS[] = {
 };
 
 static const engine_t ENG_MACRO_MI = {
-    .name = "MACRO",
+    .name = "BRAIDS",
     .page_title = {"SHAPE", "TONE"},
     .edit = {
         {"SHAP", F_ENUM, 0, MI_BRX_NSHAPES - 1, 0, N_MIB_SHAPE, 0},

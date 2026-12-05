@@ -74,7 +74,11 @@ static const char *const PRESET_CAT[] = {
 #else
     "KUBLPUKU",                  /* 12 FM6: TINE EP, BELL, FM BASS, BRASS, PAD, MARIMBA, ORGAN, PLUCK */
 #endif
+#if FELUCCA_UNLEASHED
+    "DDDDDDDDDDKKKKPB",          /* 13 SLICE (16 presets on BREAK & PIANO ROM) */
+#else
     "DD",                        /* 13 SLICE: CHOP, STUTTER */
+#endif
     "LLBBKKPD",                  /* 14 ADPCM: SQUARE LEAD, PULSE LEAD, SAW BASS, SUB BASS, SOFT SINE, ORGAN, ECHO PAD,
                                   * NOISE HAT */
 #if FELUCCA_UNLEASHED
@@ -129,7 +133,8 @@ static const char *const PRESET_CAT[] = {
     "OBLPUKBLLBPUKPLPPPUBKBFPPLPP"
     "LLLLLLLLLLLLBBBBBBBBBBBBPPPPPPPPPPPPUUUUUUUUUUUUPPPPPPPPPPPPKKKKKKKKPPPPPPPPPPPPPFFFPPPLLLDD",   /* 53 SURGE (24 + 4 SX + 92 Surge Factory) */
     "OPPPPOOPPP",                    /* 54 VOX SING (10, 0=INIT) */
-    "OPLPKPBUKKPB",                  /* 55 HYPER8 (12, 0=INIT) */
+    "OPLPKPBUKKPB"
+    "KKBBBUULLUPP",              /* 55 HYPER8 (24 presets, 0=INIT) */
 #endif
 };
 static uint32_t preset_cat(uint32_t e, uint32_t k)    /* factory preset k of engine e */

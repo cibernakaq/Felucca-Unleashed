@@ -30,6 +30,32 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
     cap_ensure_defaults();
     op = n ? a[0] : 127u;
 
+    if (op >= 90u && op <= 95u && ul_modpro_sysex(op, n ? a + 1u : a, n ? n - 1u : 0u)) {
+        uint32_t k;
+        for (k = 0; k < ul_modpro_syx_len; k++)
+            ed_b(ul_modpro_syx_rep[k]);
+        ui.force = 1;
+        return 1;
+    }
+    if (op >= 96u && op <= 101u && ul_wave3_fx_sysex(op, a, n))
+        return 1;
+    if (op >= 102u && op <= 105u && mi_pro_sysex(op, n ? a + 1u : a, n ? n - 1u : 0u)) {
+        ui.force = 1;
+        return 1;
+    }
+    if (op == 106u && ul_vapro_sysex_emit(op, n ? a + 1u : a, n ? n - 1u : 0u, ed_b)) {
+        ui.force = 1;
+        return 1;
+    }
+    if (op == 107u && ul_wave_pro_sysex_emit(op, n ? a + 1u : a, n ? n - 1u : 0u, ed_b)) {
+        ui.force = 1;
+        return 1;
+    }
+    if (op >= 108u && op <= 110u && ul_wp_sysex(op, n ? a + 1u : a, n ? n - 1u : 0u)) {
+        ui.force = 1;
+        return 1;
+    }
+
     if (op == 0u) {
         ed_b(0u);
         ed_b(afb_cfg.on);
@@ -444,7 +470,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             d->f2_drv = a[10] & 127u;
             d->f2_route = a[11] & 1u;
             d->f2_blend = (int8_t)(clamp((int32_t)a[12] - 64, -64, 63) - 63);
-            d->f2_link = a[13] & 1u;
+            d->f2_link = (uint8_t)(a[13] % F2L_N);
             d->f2_env = (int8_t)clamp((int32_t)a[14] - 64, -64, 63);
             d->f2_ktrk = a[15] & 127u;
             d->drift = a[16] & 127u;

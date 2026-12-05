@@ -147,8 +147,11 @@ static int32_t ts_cord_raw_src(uint32_t s, uint32_t tr)
     default:
         if (s >= TS_CS_SWARM1 && s <= TS_CS_SWARM8)
             return ts_organic_out(tr, 3u + (s - TS_CS_SWARM1));
-        if (s >= TS_CS_MAC1 && s <= TS_CS_MAC4)
-            return ts_cclamp((int32_t)ul_mac_v[tr][s - TS_CS_MAC1] * 327, -32767, 32767);
+        if (s >= TS_CS_MAC1 && s <= TS_CS_MAC4) {
+            uint32_t m = s - TS_CS_MAC1;
+            int32_t v = (int32_t)ul_mac_v[tr][m] + (int32_t)ts_cfg.perf_macro[m];
+            return ts_cclamp(v * 327, -32767, 32767);
+        }
         return 0;
     }
 }

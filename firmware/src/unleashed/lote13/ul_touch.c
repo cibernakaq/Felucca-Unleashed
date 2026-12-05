@@ -20,13 +20,21 @@ enum {
     TOUCH_Z_CARD,
     TOUCH_Z_WIDE_MIX,
     TOUCH_Z_XYZ,
+    TOUCH_Z_XYZ_HOLD,
+    TOUCH_Z_EDIT_LAYER,
     TOUCH_Z_FILT,
     TOUCH_Z_SHAPER,
     TOUCH_Z_MSEG,
     TOUCH_Z_PARTS,
     TOUCH_Z_LIST,
     TOUCH_Z_ROLL,
-    TOUCH_Z_FOOT
+    TOUCH_Z_FOOT,
+    TOUCH_Z_TESSERA,
+    TOUCH_Z_MI_PRO,
+    TOUCH_Z_SMAT,
+    TOUCH_Z_MODPRO,
+    TOUCH_Z_WAVE_PRO,
+    TOUCH_Z_WAYPNTS
 };
 
 static struct {
@@ -97,17 +105,32 @@ static void ul_touch_apply_xyz(int32_t x, int32_t y, int is_up)
 {
     uint32_t ti = song.sel % NTRK;
     ul_xyz_trk_t *xc = &ul_xyz_cfg[ti];
+    uint32_t g_cur = cur_page()->graph;
     int32_t gx = (int32_t)ul_lay.graph_x, gy = (int32_t)ul_lay.graph_y;
     int32_t gw = (int32_t)(ul_lay.graph_w ? ul_lay.graph_w : 240u);
-    int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 122u);
-    int32_t pw = gw > 48 ? (gw - 48) : gw;
-    int32_t ph = gh > 30 ? (gh - 30) : gh;
-    int32_t px0 = gx + 24, py0 = gy + 20;
+    int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u);
+    int32_t px0 = (g_cur == GR_XYZ) ? gx + 16 : gx + 24;
+    int32_t py0 = (g_cur == GR_XYZ) ? gy + 26 : gy + 20;
+    int32_t pw = (g_cur == GR_XYZ) ? (gw > 32 ? gw - 32 : gw) : (gw > 48 ? gw - 48 : gw);
+    int32_t ph = (g_cur == GR_XYZ) ? (gh > 52 ? gh - 52 : gh) : (gh > 30 ? gh - 30 : gh);
+    if (is_up) {
+        if (!xc->hold) {
+            xc->z = 0u;
+            if (xc->x_off || xc->y_off)
+                ul_xyz_spring[ti] = 1u;
+        } else {
+            xc->z = 127u;
+        }
+        ul_xyz_latched[ti] = 0u;
+        ui.force = 1;
+        return;
+    }
     int32_t rx = clamp(x - px0, 0, pw);
     int32_t ry = clamp(py0 + ph - y, 0, ph);
+    ul_xyz_spring[ti] = 0u;
     xc->x_off = (int8_t)clamp((rx * 127) / (pw ? pw : 1) - 64, -64, 63);
     xc->y_off = (int8_t)clamp((ry * 127) / (ph ? ph : 1) - 64, -64, 63);
-    xc->z = (uint8_t)((is_up && !xc->hold) ? 0u : 127u);
+    xc->z = 127u;
     ul_xyz_latched[ti] = 0u;
     ui.force = 1;
 }
@@ -197,6 +220,15 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
             ul_touch_st.zone = TOUCH_Z_MENU;
             return 1;
         }
+        if (ui.layer == LAYER_EDIT && !ui.uboot && !name_on()) {
+            int32_t gy = (int32_t)(ul_lay.graph_y ? ul_lay.graph_y : Y_GRAPH);
+            int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : H_GRAPH);
+            if (sw >= 480 && y >= gy && y < gy + gh) {
+                ul_touch_st.zone = TOUCH_Z_EDIT_LAYER;
+                return 1;
+            }
+            return 0;
+        }
         if (ui.uboot || ui.layer || name_on())
             return 0;
 
@@ -230,11 +262,12 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
             return 1;
         }
         /* Wide Mode Lower-Right Live Mixer Dock */
-        if (ul_view_wide() && x >= 240 && y >= (int32_t)ul_lay.graph_y && y < (int32_t)ul_lay.foot_y) {
+        if (ul_view_wide() && !ul_view_full_panel_graph() && x >= 240 && y >= (int32_t)ul_lay.graph_y && y < (int32_t)ul_lay.foot_y) {
             int32_t gh = (int32_t)(ul_lay.foot_y - ul_lay.graph_y);
-            int32_t footer_sp = gh >= 140 ? 28 : 4;
+            int32_t footer_sp = gh >= 180 ? 64 : (gh >= 140 ? 28 : 4);
+            int32_t max_rh = gh >= 180 ? 34 : 25;
             int32_t row_h = (gh - 24 - footer_sp) / (int32_t)NTRK;
-            if (row_h > 25) row_h = 25;
+            if (row_h > max_rh) row_h = max_rh;
             if (row_h < 10) row_h = 10;
             int32_t rel_y = y - ((int32_t)ul_lay.graph_y + 24);
             uint32_t trk_idx = (uint32_t)clamp(rel_y / row_h, 0, (int32_t)NTRK - 1);
@@ -248,6 +281,48 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
         /* Main Visual / List / Pad Canvas */
         if (x >= (int32_t)ul_lay.graph_x && x < (int32_t)(ul_lay.graph_x + ul_lay.graph_w) &&
             y >= (int32_t)ul_lay.graph_y && y < (int32_t)(ul_lay.graph_y + ul_lay.graph_h)) {
+            if (!ui.home && ts_ui_page(g) && ts_ui_touch(g, UL_TOUCH_DOWN, x, y)) {
+                ul_touch_st.zone = TOUCH_Z_TESSERA;
+                return 1;
+            }
+            if (!ui.home && mi_pro_ui_page(g) && mi_pro_ui_touch(g, UL_TOUCH_DOWN, x, y)) {
+                ul_touch_st.zone = TOUCH_Z_MI_PRO;
+                return 1;
+            }
+            if (!ui.home && (g == GR_SMAT || g == GR_SMGRID) &&
+                ul_smat_ui_touch(g, UL_TOUCH_DOWN, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                                 (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h)) {
+                ul_touch_st.zone = TOUCH_Z_SMAT;
+                return 1;
+            }
+            if (!ui.home && ul_modpro_ui_page(g) &&
+                ul_modpro_touch(g, UL_TOUCH_DOWN, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                                (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h)) {
+                ul_touch_st.zone = TOUCH_Z_MODPRO;
+                return 1;
+            }
+            if (!ui.home && ul_wave_pro_ui_page(g) && ul_wave_pro_ui_touch(g, UL_TOUCH_DOWN, x, y)) {
+                ul_touch_st.zone = TOUCH_Z_WAVE_PRO;
+                return 1;
+            }
+            if (!ui.home && (ul_wp_ui_page(g) || ul_h8_tmpl_ui_page(g)) &&
+                ul_wp_touch(g, UL_TOUCH_DOWN, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                            (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h)) {
+                ul_touch_st.zone = TOUCH_Z_WAYPNTS;
+                return 1;
+            }
+            if (!ui.home && g == GR_SLCR &&
+                ul_slicer_touch(TSEL, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                                (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h)) {
+                ui.force = 1;
+                return 1;
+            }
+            if (!ui.home && g == GR_XYZ &&
+                x >= (int32_t)ul_lay.graph_x + 170 && x <= (int32_t)ul_lay.graph_x + 234 &&
+                y >= (int32_t)ul_lay.graph_y + 2 && y <= (int32_t)ul_lay.graph_y + 26) {
+                ul_touch_st.zone = TOUCH_Z_XYZ_HOLD;
+                return 1;
+            }
             if (!ui.home && (g == GR_XYZ || g == GR_XYZ_MAP)) {
                 ul_touch_st.zone = TOUCH_Z_XYZ;
                 ul_touch_apply_xyz(x, y, 0);
@@ -322,6 +397,21 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
         case TOUCH_Z_XYZ:
             ul_touch_apply_xyz(x, y, 0);
             return 1;
+        case TOUCH_Z_TESSERA:
+            return ts_ui_touch(g, UL_TOUCH_MOVE, x, y);
+        case TOUCH_Z_MI_PRO:
+            return mi_pro_ui_touch(g, UL_TOUCH_MOVE, x, y);
+        case TOUCH_Z_SMAT:
+            return ul_smat_ui_touch(g, UL_TOUCH_MOVE, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                                    (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h);
+        case TOUCH_Z_MODPRO:
+            return ul_modpro_touch(g, UL_TOUCH_MOVE, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                                   (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h);
+        case TOUCH_Z_WAVE_PRO:
+            return ul_wave_pro_ui_touch(g, UL_TOUCH_MOVE, x, y);
+        case TOUCH_Z_WAYPNTS:
+            return ul_wp_touch(g, UL_TOUCH_MOVE, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                               (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h);
         case TOUCH_Z_FILT: {
             ul_touch_st.accum_x += dx;
             ul_touch_st.accum_y += -dy;
@@ -389,6 +479,111 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
         if (zone == TOUCH_Z_XYZ) {
             ul_touch_apply_xyz(x, y, 1);
             return 1;
+        }
+        if (zone == TOUCH_Z_TESSERA) {
+            ts_ui_touch(g, UL_TOUCH_UP, x, y);
+            return 1;
+        }
+        if (zone == TOUCH_Z_MI_PRO) {
+            mi_pro_ui_touch(g, UL_TOUCH_UP, x, y);
+            return 1;
+        }
+        if (zone == TOUCH_Z_SMAT) {
+            ul_smat_ui_touch(g, UL_TOUCH_UP, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                             (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h);
+            return 1;
+        }
+        if (zone == TOUCH_Z_MODPRO) {
+            ul_modpro_touch(g, UL_TOUCH_UP, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                            (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h);
+            return 1;
+        }
+        if (zone == TOUCH_Z_WAVE_PRO) {
+            ul_wave_pro_ui_touch(g, UL_TOUCH_UP, x, y);
+            return 1;
+        }
+        if (zone == TOUCH_Z_WAYPNTS) {
+            ul_wp_touch(g, UL_TOUCH_UP, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                        (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h);
+            return 1;
+        }
+        if (zone == TOUCH_Z_XYZ_HOLD && !dragged) {
+            uint32_t ti = song.sel % NTRK;
+            ul_xyz_cfg[ti].hold = (uint8_t)!ul_xyz_cfg[ti].hold;
+            if (!ul_xyz_cfg[ti].hold) {
+                ul_xyz_cfg[ti].z = 0u;
+                if (ul_xyz_cfg[ti].x_off || ul_xyz_cfg[ti].y_off)
+                    ul_xyz_spring[ti] = 1u;
+            }
+            ui_message(ul_xyz_cfg[ti].hold ? "XYZ HOLD ON" : "XYZ HOLD OFF");
+            ui.force = 1;
+            return 1;
+        }
+        if (zone == TOUCH_Z_EDIT_LAYER && !dragged && ui.layer == LAYER_EDIT) {
+            int32_t gy = (int32_t)(ul_lay.graph_y ? ul_lay.graph_y : Y_GRAPH);
+            int32_t ry = y - gy;
+            uint32_t f = ui.edit_fam % UL_EFAM_N;
+            uint32_t fs = UL_ENG_FAM[f].start, fc = UL_ENG_FAM[f].count;
+            if (ry >= 4 && ry <= 28) {
+                uint32_t i;
+                for (i = 0; i < UL_EFAM_N; i++) {
+                    int32_t tx = 8 + (int32_t)i * 78;
+                    if (x >= tx && x < tx + 74) {
+                        ui.edit_fam = (uint8_t)i;
+                        ui.force = 1;
+                        return 1;
+                    }
+                }
+            } else if (ry >= 30 && ry < 162 && x >= 8 && x < 472) {
+                int32_t col = (x - 8) / 117, row = (ry - 30) / 33;
+                if (col >= 0 && col < 4 && row >= 0 && row < 4 &&
+                    (x - 8) % 117 < 113 && (ry - 30) % 33 < 29) {
+                    uint32_t idx = (uint32_t)row * 4u + (uint32_t)col;
+                    if (idx < fc && (fs + idx) < NENG_SHOWN) {
+                        uint32_t ev = eng_vis(fs + idx);
+                        if (ev != TSEL->eng_req % NENGINES) {
+                            select_engine(ev);
+                            preset_hinted();
+                        }
+                        ui.force = 1;
+                        return 1;
+                    }
+                }
+            } else if (ry >= 164 && ry <= 188) {
+                if (x >= 8 && x < 121) {
+                    if (chain_busy()) ui_message("STOP TO EDIT");
+                    else confirm_open(CF_INIT_SOUND, song.sel);
+                    return 1;
+                }
+                if (x >= 125 && x < 238) {
+                    if (chain_busy()) ui_message("STOP TO EDIT");
+                    else confirm_open(CF_CLEAN_SOUND, song.sel);
+                    return 1;
+                }
+            }
+            return 1;
+        }
+        if (zone == TOUCH_Z_CARD && !dragged && !ui.home && ul_touch_st.row == 0u) {
+            if (g == GR_MORPH && ul_touch_st.col == 0u) {
+                mph_a_snap();
+                return 1;
+            }
+            if (g == GR_MORPH && ul_touch_st.col == 3u) {
+                if (act_ready()) mph_mutate();
+                return 1;
+            }
+            if (g == GR_XYZ && ul_touch_st.col == 3u) {
+                uint32_t ti = song.sel % NTRK;
+                ul_xyz_cfg[ti].hold = (uint8_t)!ul_xyz_cfg[ti].hold;
+                if (!ul_xyz_cfg[ti].hold) {
+                    ul_xyz_cfg[ti].z = 0u;
+                    if (ul_xyz_cfg[ti].x_off || ul_xyz_cfg[ti].y_off)
+                        ul_xyz_spring[ti] = 1u;
+                }
+                ui_message(ul_xyz_cfg[ti].hold ? "XYZ HOLD ON" : "XYZ HOLD OFF");
+                ui.force = 1;
+                return 1;
+            }
         }
         if (zone == TOUCH_Z_CONFIRM && !dragged) {
             int32_t ox = (sw - 240) / 2;

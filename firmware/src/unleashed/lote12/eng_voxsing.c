@@ -121,6 +121,11 @@ static void sing_note_on(track_t *t, voice_t *v)
     st->coda_fired = 0u;
     st->rng = (v->age * 1664525u) ^ ((uint32_t)v->note * 2654435761u) ^ 0x39A17E21u;
     sing_load_unit_voice(st, &cfg->units[uidx % cfg->unit_cnt], clamp(t->p[P_E5], 0, 127));
+    if (!v->env && !v->env_out) {
+        v->ph[0] = v->ph[1] = v->ph[2] = 0u;
+        v->s[0] = 0;
+        v->s[1] = 0;
+    }
     (void)in_chord;
 }
 
@@ -193,10 +198,12 @@ static void sing_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     int32_t blend_q8 = ((4096 - st->coart_q12) >> 4); /* 0 -> 256 */
 
     uint32_t tract_scl = VXP_TRACT_SCL[tract];
-    uint32_t shft_q8 = 150u + ((uint32_t)fshft * 220u) / 127u;
+    uint32_t shft_q8 = 160u + ((uint32_t)fshft * 192u) / 127u;
     uint32_t total_scl = (tract_scl * shft_q8) >> 8;
+    int32_t bw_scl = (int32_t)VXP_TRACT_BW[tract];
+    int32_t f0_hz = (int32_t)(((uint64_t)m->inc * (uint32_t)FS) >> 32);
 
-    int32_t fg[5], fq = (int32_t)VXP_TRACT_Q[tract];
+    int32_t fa1[5], fa2[5], fa3[5], fkq[5];
     int32_t f_hz_tab[2] = { 500, 1200 };
     uint32_t k, i;
     for (k = 0; k < 5u; k++) {
@@ -212,10 +219,15 @@ static void sing_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
             if (k == 2u && ut->onset == SC_R)
                 f_hz = (f_hz * (256 - cg) + 1450 * cg) >> 8;
         }
-        int32_t scaled_hz = clamp((f_hz * (int32_t)total_scl) >> 8, 80, (int32_t)(FS / 2 - 400));
+        int32_t scaled_hz = clamp((f_hz * (int32_t)total_scl) >> 8, 160, (int32_t)(FS / 2 - 600));
+        if (k == 0u && scaled_hz < f0_hz + (f0_hz >> 4))
+            scaled_hz = clamp(f0_hz + (f0_hz >> 4), 160, (int32_t)(FS / 2 - 600));
         if (k < 2u) f_hz_tab[k] = scaled_hz;
-        fg[k] = clamp((scaled_hz * 102944) / (int32_t)FS, 400, 13600);
+        int32_t bw_hz = clamp(((int32_t)VXP_BASE_BW[k] * bw_scl) >> 8, 28, 600);
+        vxp_svf_coef(scaled_hz, bw_hz, &fa1[k], &fa2[k], &fa3[k], &fkq[k]);
     }
+    int32_t na1, na2, na3, nkq;
+    vxp_svf_coef(275, 75, &na1, &na2, &na3, &nkq);
 
     uint32_t fof_inc1 = (uint32_t)(((uint64_t)(uint32_t)f_hz_tab[0] << 32) / FS);
     uint32_t fof_inc2 = (uint32_t)(((uint64_t)(uint32_t)f_hz_tab[1] << 32) / FS);
@@ -224,19 +236,41 @@ static void sing_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     int32_t is_nasal = (ut->onset == SC_M || ut->onset == SC_N_CONS) ? (st->coart_q12 >> 5) :
                        ((coda == SC_M || coda == SC_N_CONS) && !v->gate ? 88 : 0);
     uint8_t act_cons = (!v->gate && st->coda_fired && coda) ? coda : ut->onset;
-    int32_t c_decay = (act_cons >= SC_F && act_cons <= SC_H) ? (16180 + (127 - spd) * 1) : 15800;
+    int32_t c_decay = (act_cons >= SC_F && act_cons <= SC_H) ? (16180 + (127 - spd)) : 15800;
+    int32_t unvoiced_cons = (act_cons >= SC_P && act_cons <= SC_K) || (act_cons >= SC_F && act_cons <= SC_H);
 
+    int32_t oq = clamp((int32_t)VXP_TRACT_OQ[tract] - growl * 60, 18000, 52000);
+    uint32_t te = (uint32_t)oq << 16;
+    uint32_t tp = (te >> 8) * 166u;
+    int32_t rp = (int32_t)((1u << 30) / ((tp >> 16) | 1u));
+    int32_t rn = (int32_t)((1u << 30) / (((te - tp) >> 16) | 1u));
+    int32_t tilt = (tract == VXT_ROBT || tract == VXT_CYBG) ? 12800 : clamp(5200 + growl * 34 + (fshft - 64) * 24, 2800, 12000);
+    int32_t gv = breath > 80 ? clamp(32767 - (breath - 80) * (breath - 80) * 14, 1800, 32767) : 32767;
+    int32_t lp = clamp(v->s[0], -32768, 32768);
+    uint32_t rob_ph = (uint32_t)v->s[1];
+    uint32_t rob_inc = (tract == VXT_ROBT) ? (uint32_t)(((uint64_t)96u << 32) / FS)
+                     : (uint32_t)(((uint64_t)210u << 32) / FS);
+
+    int has_rob = (tract == VXT_ROBT || tract == VXT_CYBG);
     for (i = 0; i < n; i++) {
-        st->vib_ph += vib_inc;
-        int32_t vsin = SINE[st->vib_ph >> 22];
-        int32_t vmod_d = (vsin * choir) >> 12;
-        uint32_t inc = (uint32_t)clamp((int32_t)m->inc + ((int32_t)(m->inc >> 8) * vmod_d >> 6), 1024, 1 << 30);
+        uint32_t inc = m->inc;
+        if (choir > 0) {
+            st->vib_ph += vib_inc;
+            int32_t vsin = SINE[st->vib_ph >> 22];
+            int32_t vmod_d = (vsin * choir) >> 12;
+            inc = (uint32_t)clamp((int32_t)m->inc + ((int32_t)(m->inc >> 8) * vmod_d >> 6), 1024, 1 << 30);
+        }
 
         uint32_t prev_ph = v->ph[0];
         v->ph[0] += inc;
-        v->ph[1] += inc + (uint32_t)((int32_t)(inc >> 11) * det1);
-        v->ph[2] += inc - (uint32_t)((int32_t)(inc >> 11) * det1);
-        st->sub_ph += (inc >> 1);
+        if (choir > 0) {
+            v->ph[1] += inc + (uint32_t)((int32_t)(inc >> 11) * det1);
+            v->ph[2] += inc - (uint32_t)((int32_t)(inc >> 11) * det1);
+        }
+        if (growl > 0)
+            st->sub_ph += (inc >> 1);
+        if (has_rob)
+            rob_ph += rob_inc;
 
         if (v->ph[0] < prev_ph) {
             st->fof_e1 = 32767;
@@ -246,80 +280,108 @@ static void sing_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         }
         st->fof_p1 += fof_inc1;
         st->fof_p2 += fof_inc2;
-        st->fof_e1 = (st->fof_e1 * 16180) >> 14;
-        st->fof_e2 = (st->fof_e2 * 15950) >> 14;
+        st->fof_e1 = (st->fof_e1 * 16260) >> 14;
+        st->fof_e2 = (st->fof_e2 * 16140) >> 14;
 
-        /* Glottal source (attenuated during unvoiced plosive/fricative burst, blooming on vowel) */
-        int32_t p0 = (int32_t)(v->ph[0] >> 20);
-        int32_t glot = (p0 < 1600) ? (SINE[(p0 * 1024) / 1600] >> 1) : -12000;
+        /* Zero-DC Rosenberg glottal source (VOT-attenuated during unvoiced consonant bursts) */
+        int32_t e0 = vxp_glottal_pulse(v->ph[0], inc, te, tp, rp, rn);
+        lp += ((e0 - lp) * tilt) >> 14;
+        int32_t glot = lp;
         if (choir > 0) {
-            int32_t p1 = (int32_t)(v->ph[1] >> 20);
-            int32_t p2 = (int32_t)(v->ph[2] >> 20);
-            int32_t g1 = (p1 < 1600) ? (SINE[(p1 * 1024) / 1600] >> 1) : -12000;
-            int32_t g2 = (p2 < 1600) ? (SINE[(p2 * 1024) / 1600] >> 1) : -12000;
-            glot = ((glot * (256 - choir)) + ((g1 + g2) >> 1) * choir) >> 8;
+            int32_t e1 = vxp_glottal_pulse(v->ph[1], inc, te, tp, rp, rn);
+            int32_t e2 = vxp_glottal_pulse(v->ph[2], inc, te, tp, rp, rn);
+            glot = ((glot * (256 - choir)) + (((e1 + e2) >> 1) * choir)) >> 8;
         }
+        if (tract == VXT_ROBT) {
+            int32_t buzz = osc_pulse(v->ph[0], inc, 0x48000000u);
+            int32_t rmod = (buzz * sine_i(rob_ph)) >> 15;
+            glot = (glot >> 2) + (buzz >> 1) + (rmod >> 2);
+        } else if (tract == VXT_CYBG) {
+            int32_t saw = osc_saw(v->ph[0], inc);
+            int32_t rmod = (saw * sine_i(rob_ph)) >> 15;
+            glot = (glot >> 1) + (saw >> 2) + (rmod >> 1);
+        }
+        if (unvoiced_cons && st->cons_env > 1500) {
+            int32_t vot = clamp(32767 - st->cons_env, 4096, 32767);
+            glot = (int32_t)(((int64_t)glot * gv * vot) >> 30);
+        } else if (gv < 32767) {
+            glot = (glot * gv) >> 15;
+        }
+
         if (growl > 0) {
-            int32_t sub = (st->sub_ph >> 31) ? 16000 : -16000;
+            int32_t sub = (osc_saw(st->sub_ph, inc >> 1) * 3) >> 2;
             glot += (sub * growl) >> 8;
         }
 
         /* Articulated consonant noise shaping (highpass sibilants vs mid-band ch/sh vs plosive puff) */
-        int32_t raw_nz = (int32_t)(sing_rng(&st->rng) & 0xFFFFu) - 32768;
-        int32_t hp_nz = raw_nz - st->fric_z;
-        st->fric_z = (st->fric_z * 3 + raw_nz) >> 2;
         int32_t cons_nz = 0;
-        if (st->cons_env > 16) {
-            st->cons_env = (st->cons_env * c_decay) >> 14;
-            int32_t shaped_nz = (act_cons == SC_S || act_cons == SC_T) ? hp_nz
-                              : (act_cons == SC_SH || act_cons == SC_CH) ? ((raw_nz - (st->fric_z >> 1)) >> 1)
-                              : (raw_nz >> 1);
-            cons_nz = (shaped_nz * st->cons_env) >> 15;
-            glot += cons_nz >> 1;
+        if (st->cons_env > 16 || breath > 12) {
+            int32_t raw_nz = (int32_t)(sing_rng(&st->rng) & 0xFFFFu) - 32768;
+            int32_t hp_nz = raw_nz - st->fric_z;
+            st->fric_z = (st->fric_z * 3 + raw_nz) >> 2;
+            if (st->cons_env > 16) {
+                st->cons_env = (st->cons_env * c_decay) >> 14;
+                int32_t shaped_nz = (act_cons == SC_S || act_cons == SC_T) ? hp_nz
+                                  : (act_cons == SC_SH || act_cons == SC_CH) ? ((raw_nz - (st->fric_z >> 1)) >> 1)
+                                  : (raw_nz >> 1);
+                cons_nz = (shaped_nz * st->cons_env) >> 15;
+                glot += cons_nz >> 1;
+            }
+            if (breath > 12) {
+                int32_t br_lvl = breath <= 80 ? (breath - 12) : (68 + (breath - 80) * 7);
+                glot += (raw_nz * br_lvl) >> 9;
+            }
         }
-        if (breath > 16)
-            glot += (raw_nz * (breath - 16)) >> 11;
 
-        /* 5-Formant Resonator Bank */
+        /* 5-Formant Simper SVF Resonator Bank */
         int32_t form_sum = 0;
-        static const int32_t F_WT[5] = { 10, 7, 5, 3, 2 };
+        static const int32_t F_WT[5] = { 16, 11, 5, 2, 1 };
+        int32_t x_in = glot >> 2;
         for (k = 0; k < 5u; k++) {
-            int32_t s1 = st->s1[k] + ((((glot >> 2) - st->s2[k]) * fg[k]) >> 14);
-            int32_t s2 = st->s2[k] + ((s1 * fg[k]) >> 14);
-            st->s1[k] = clamp((s1 * fq) >> 14, -32000, 32000);
-            st->s2[k] = clamp((s2 * fq) >> 14, -32000, 32000);
-            form_sum += (st->s1[k] * F_WT[k]) >> 3;
+            int32_t v3 = x_in - st->s2[k];
+            int32_t v1 = (fa1[k] * st->s1[k] + fa2[k] * v3) >> 13;
+            int32_t v2 = st->s2[k] + ((fa2[k] * st->s1[k] + fa3[k] * v3) >> 13);
+            st->s1[k] = clamp(2 * v1 - st->s1[k], -160000, 160000);
+            st->s2[k] = clamp(2 * v2 - st->s2[k], -160000, 160000);
+            int32_t bp = (v1 * fkq[k]) >> 12;
+            if (k == 0u && is_nasal > 0)
+                bp = (bp * (256 - ((is_nasal * 96) >> 7))) >> 8;
+            form_sum += (bp * F_WT[k]) >> 4;
         }
 
-        int32_t fof1 = (SINE[st->fof_p1 >> 22] * st->fof_e1) >> 16;
-        int32_t fof2 = (SINE[st->fof_p2 >> 22] * st->fof_e2) >> 17;
-        int32_t out_v = form_sum + ((fof1 + fof2) >> 1) + (cons_nz >> 2);
+        int32_t fof1 = (SINE[st->fof_p1 >> 22] * st->fof_e1) >> 17;
+        int32_t fof2 = (SINE[st->fof_p2 >> 22] * st->fof_e2) >> 18;
+        int32_t fof_mix = (((fof1 + fof2) >> 1) * gv) >> 15;
+        int32_t out_v = form_sum + fof_mix + (cons_nz >> 3);
 
         if (is_nasal > 0) {
-            int32_t ns1 = st->nas_s1 + ((((glot >> 2) - st->nas_s2) * 1650) >> 14);
-            int32_t ns2 = st->nas_s2 + ((ns1 * 1650) >> 14);
-            st->nas_s1 = clamp((ns1 * 15600) >> 14, -32000, 32000);
-            st->nas_s2 = clamp((ns2 * 15600) >> 14, -32000, 32000);
-            out_v += (st->nas_s1 * is_nasal) >> 7;
+            int32_t nv3 = x_in - st->nas_s2;
+            int32_t nv1 = (na1 * st->nas_s1 + na2 * nv3) >> 13;
+            int32_t nv2 = st->nas_s2 + ((na2 * st->nas_s1 + na3 * nv3) >> 13);
+            st->nas_s1 = clamp(2 * nv1 - st->nas_s1, -160000, 160000);
+            st->nas_s2 = clamp(2 * nv2 - st->nas_s2, -160000, 160000);
+            out_v += (((nv1 * nkq) >> 12) * is_nasal) >> 7;
         }
 
-        out_v = softclip((out_v * 3) >> 1);
-        out[i] += voice_amp(out_v, m, i);
+        out_v = soft_knee((out_v * 11) >> 2, 19000);
+        out[i] += voice_amp(out_v, m, i) << 1;
     }
+    v->s[0] = lp;
+    v->s[1] = (int32_t)rob_ph;
 }
 
 static const preset_t VOXSING_PRESETS[] = {
     /* TRACT, MODE, LANG, SPEED, FSHFT, BREAT, GROWL, CHOIR */
-    {"SING INIT", {VXT_ALTO, SING_ADV_SYLL, SING_LANG_ES, 64, 64, 28,  0, 42}, { 8, 86, 118, 46}, 18, 0, FX(0, 18, 22, 54), PAT(5)},
-    {"ESPA CORO", {VXT_SOPR, SING_ADV_SYLL, SING_LANG_ES, 58, 70, 24,  0, 88}, {14, 90, 120, 60}, 20, 0, FX(0, 28, 24, 64), PAT(5)},
-    {"ENGL CHOR", {VXT_ALTO, SING_ADV_SYLL, SING_LANG_EN, 68, 66, 32,  0, 82}, {12, 88, 118, 56}, 20, 0, FX(0, 24, 22, 60), PAT(5)},
-    {"WORD FLOW", {VXT_TENR, SING_ADV_WORD, SING_LANG_ES, 72, 62, 34,  6, 54}, { 6, 92, 122, 48}, 22, 0, FX(0, 20, 26, 52), PAT(5)},
-    {"AUTO PHRS", {VXT_SOPR, SING_ADV_AUTO, SING_LANG_ES, 64, 72, 30,  0, 76}, {10, 94, 124, 58}, 20, 0, FX(0, 26, 28, 64), PAT(5)},
-    {"ROBOT TXT", {VXT_ROBT, SING_ADV_SYLL, SING_LANG_EN, 96, 68, 42, 48, 12}, { 0, 76, 116, 26}, 24, 0, FX(4, 16, 22, 36), PAT(13)},
-    {"CYBRG SNG", {VXT_CYBG, SING_ADV_PHON, SING_LANG_EN, 108, 86, 52, 56, 36},{ 2, 74, 114, 30}, 28, 0, FX(8, 20, 24, 44), PAT(3)},
-    {"GREGO TXT", {VXT_BASS, SING_ADV_WORD, SING_LANG_ES, 44, 46, 22, 42, 92}, {22, 94, 122, 68}, 16, 0, FX(0, 32, 30, 72), PAT(5)},
-    {"ANGEL SNG", {VXT_CHLD, SING_ADV_AUTO, SING_LANG_EN, 56, 82, 26,  0, 108},{18, 92, 122, 74}, 18, 0, FX(0, 34, 32, 76), PAT(5)},
-    {"WHISP SNG", {VXT_SOPR, SING_ADV_SYLL, SING_LANG_ES, 76, 74, 112, 0, 68}, {28, 92, 112, 78}, 16, 0, FX(0, 28, 34, 70), PAT(5)},
+    {"SING INIT", {VXT_ALTO, SING_ADV_SYLL, SING_LANG_ES, 64, 62, 16,  0, 36}, { 6, 86, 118, 46}, 18, 0, FX(0, 22, 22, 54), PAT(5)},
+    {"ESPA CORO", {VXT_SOPR, SING_ADV_SYLL, SING_LANG_ES, 58, 64, 16,  0, 84}, {12, 90, 120, 60}, 20, 0, FX(0, 32, 24, 66), PAT(5)},
+    {"ENGL CHOR", {VXT_ALTO, SING_ADV_SYLL, SING_LANG_EN, 68, 62, 18,  0, 80}, {10, 88, 118, 56}, 20, 0, FX(0, 28, 22, 62), PAT(5)},
+    {"WORD FLOW", {VXT_TENR, SING_ADV_WORD, SING_LANG_ES, 72, 60, 16,  8, 50}, { 6, 92, 122, 48}, 22, 0, FX(0, 22, 26, 52), PAT(5)},
+    {"AUTO PHRS", {VXT_SOPR, SING_ADV_AUTO, SING_LANG_ES, 64, 66, 18,  0, 74}, { 8, 94, 124, 58}, 20, 0, FX(0, 28, 28, 64), PAT(5)},
+    {"ROBOT TXT", {VXT_ROBT, SING_ADV_SYLL, SING_LANG_EN, 88, 64, 14, 34,  8}, { 0, 76, 116, 26}, 24, 0, FX(4, 18, 22, 36), PAT(13)},
+    {"CYBRG SNG", {VXT_CYBG, SING_ADV_PHON, SING_LANG_EN, 96, 72, 22, 44, 28}, { 2, 74, 114, 30}, 28, 0, FX(8, 22, 24, 44), PAT(3)},
+    {"GREGO TXT", {VXT_BASS, SING_ADV_WORD, SING_LANG_ES, 44, 46, 14, 24, 88}, {16, 94, 122, 68}, 16, 0, FX(0, 36, 28, 74), PAT(5)},
+    {"ANGEL SNG", {VXT_CHLD, SING_ADV_AUTO, SING_LANG_EN, 56, 68, 18,  0, 104},{14, 92, 122, 74}, 18, 0, FX(0, 38, 32, 78), PAT(5)},
+    {"WHISP SNG", {VXT_SOPR, SING_ADV_SYLL, SING_LANG_ES, 76, 66, 108, 0, 64}, {16, 92, 114, 76}, 16, 0, FX(0, 30, 34, 70), PAT(5)},
 };
 
 static const engine_t ENG_VOXSING = {

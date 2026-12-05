@@ -42,32 +42,63 @@ static inline float sg_clampf(float x, float lo, float hi)
     return x < lo ? lo : (x > hi ? hi : x);
 }
 
-static inline int32_t sg_polyblep(uint32_t ph, uint32_t inc)
+static float sg_g_lut[128];
+static float sg_g3_lut[128];
+static float sg_tanh_lut[257];
+static uint8_t sg_lut_ready;
+
+static void sg_ensure_luts(void)
 {
-    if (inc < 256u) return 0;
+    uint32_t c;
+    if (sg_lut_ready) return;
+    for (c = 0; c < 128u; c++) {
+        float hz = 20.0f * fm_exp2f((float)c * (9.80f / 127.0f));
+        if (hz > (float)FS * 0.42f) hz = (float)FS * 0.42f;
+        float g = fm_tanf(3.14159265f * hz / (float)FS);
+        sg_g_lut[c] = g;
+        sg_g3_lut[c] = g / (1.0f + g);
+    }
+    for (c = 0; c <= 256u; c++)
+        sg_tanh_lut[c] = (float)TANH_Q15[c] * (1.0f / 32767.0f);
+    sg_lut_ready = 1u;
+}
+
+static inline float sg_fast_tanh(float x)
+{
+    float ax = x < 0.0f ? -x : x;
+    float pos = ax * 32.0f;
+    if (pos >= 256.0f) return x < 0.0f ? -1.0f : 1.0f;
+    uint32_t i = (uint32_t)pos;
+    float y = sg_tanh_lut[i] + (sg_tanh_lut[i + 1u] - sg_tanh_lut[i]) * (pos - (float)i);
+    return x < 0.0f ? -y : y;
+}
+
+static inline int32_t sg_polyblep(uint32_t ph, uint32_t inc, uint32_t d15)
+{
+    if (!d15) return 0;
     if (ph < inc) {
-        int32_t t = (int32_t)(((uint64_t)ph << 15) / inc);
+        int32_t t = (int32_t)(ph / d15);
         return (t + t) - ((t * t) >> 15) - 32768;
     }
     uint32_t tail = 0xFFFFFFFFu - ph;
     if (tail < inc) {
-        int32_t t = -(int32_t)(((uint64_t)tail << 15) / inc);
+        int32_t t = -(int32_t)(tail / d15);
         return (t + t) + ((t * t) >> 15) + 32768;
     }
     return 0;
 }
 
-static inline int32_t sg_saw(uint32_t ph, uint32_t inc)
+static inline int32_t sg_saw(uint32_t ph, uint32_t inc, uint32_t d15)
 {
     int32_t s = (int32_t)(ph >> 16) - 32768;
-    return s - sg_polyblep(ph, inc);
+    return s - sg_polyblep(ph, inc, d15);
 }
 
-static inline int32_t sg_pulse(uint32_t ph, uint32_t inc, uint32_t pw)
+static inline int32_t sg_pulse(uint32_t ph, uint32_t inc, uint32_t d15, uint32_t pw)
 {
     int32_t s = ph < pw ? 32767 : -32767;
-    s += sg_polyblep(ph, inc);
-    s -= sg_polyblep(ph - pw, inc);
+    s += sg_polyblep(ph, inc, d15);
+    s -= sg_polyblep(ph - pw, inc, d15);
     return s;
 }
 
@@ -87,9 +118,13 @@ static void sg_note_on(track_t *t, voice_t *v)
 
 static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
+    static const int8_t DET_MUL[5] = { 0, -2, 2, -1, 1 };
+    static const int32_t SG_INV_UN[6] = { 0, 32768, 16384, 10923, 8192, 6554 };
     uint32_t ti = (uint32_t)(t - trk) % NTRK;
     uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
     sg_vstate_t *vs = &sg_v[ti][vi];
+
+    sg_ensure_luts();
 
     uint32_t mode = (uint32_t)clamp(t->p[P_E0], 0, (int32_t)SG_MODE_N - 1);
     int32_t shp_p = clamp(t->p[P_E1] + ((m->shape - (64 << 8)) >> 8), 0, 127);
@@ -105,55 +140,73 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     uint32_t n_un = (unis >= 24) ? (uint32_t)(2 + ((unis - 24) * 3) / 103) : 1u;
     if (n_un > 5u) n_un = 5u;
 
-    /* Symmetrical detune table around center (-2, -1, 0, +1, +2) */
-    static const int8_t DET_MUL[5] = { 0, -2, 2, -1, 1 };
     uint32_t det_step = (uint32_t)(((uint64_t)inc * (uint32_t)unis * 11u) >> 14);
-    uint32_t uinc[5];
+    uint32_t uinc[5], ud15[5];
     uint32_t k, i;
     for (k = 0; k < n_un; k++) {
         int32_t di = (int32_t)det_step * DET_MUL[k];
         int64_t s = (int64_t)inc + di;
         uinc[k] = s > 64 ? (uint32_t)s : 64u;
+        ud15[k] = uinc[k] >> 15;
     }
 
-    float hz = 20.0f * fm_exp2f((float)cut_i * (9.80f / 127.0f));
-    if (hz > (float)FS * 0.42f) hz = (float)FS * 0.42f;
-    float g = fm_tanf(3.14159265f * hz / (float)FS);
+    float g = sg_g_lut[cut_i];
     float k_svf = 2.0f - ((float)res_i * (1.0f / 127.0f)) * 1.90f;
     float a1 = 1.0f / (1.0f + g * (g + k_svf));
     float a2 = g * a1;
     float a3 = g * a2;
-    float g3 = g / (1.0f + g);
-    float drv = 1.0f + ((float)drv_i * (1.0f / 127.0f)) * 3.2f;
+    float g3 = sg_g3_lut[cut_i];
+    float drv_scl = (1.0f + ((float)drv_i * (1.0f / 127.0f)) * 3.2f) * (1.0f / 32768.0f);
     float s1 = vs->s1, s2 = vs->s2, s3 = vs->s3;
+
+    /* Hoist block-constant mode parameters & filter mix weights outside sample loop */
+    int32_t inv_un = SG_INV_UN[n_un];
+    uint32_t pw = (uint32_t)clamp(10 + (shp_p * 107 / 127), 8, 120) << 25;
+    uint32_t sync_inc = (uint32_t)(((uint64_t)inc * (uint32_t)(128 + shp_p * 3)) >> 7);
+    uint32_t sync_d15 = sync_inc >> 15;
+    uint32_t form_inc = (uint32_t)(((uint64_t)inc * (uint32_t)(128 + shp_p * 7)) >> 7);
+    uint32_t alias_sh = (uint32_t)(25 + ((shp_p * 5) / 127));
+    if (alias_sh > 30u) alias_sh = 30u;
+    uint32_t m1_inc = inc << 1, m2_inc = (inc * 3u) >> 1;
+    int32_t fb_amt = sub_amt * 1024, fm_idx = (shp_p * 32000) >> 7;
+    int32_t wtbl_seg = (shp_p < 43) ? 0 : (shp_p < 85 ? 1 : 2);
+    int32_t wtbl_fr = (wtbl_seg == 0) ? (shp_p * 3) : (wtbl_seg == 1 ? ((shp_p - 43) * 3) : ((shp_p - 85) * 3));
+    float w_lp = 0.0f, w_bp = 0.0f, w_hp = 0.0f;
+    if (flt_m < 43) {
+        float m1 = (float)flt_m * (1.0f / 42.0f);
+        w_lp = 1.0f - m1;
+        w_bp = m1;
+    } else {
+        float m2 = (float)(flt_m - 43) * (1.0f / 84.0f);
+        w_bp = 1.0f - m2;
+        w_hp = m2;
+    }
+    int use_res_v2 = (res_i > 48);
 
     for (i = 0; i < n; i++) {
         int32_t osc_acc = 0;
         if (mode == SG_CLAS) {
-            uint32_t pw = (uint32_t)clamp(10 + (shp_p * 107 / 127), 8, 120) << 25;
             for (k = 0; k < n_un; k++) {
-                int32_t sw = sg_saw(vs->ph[k], uinc[k]);
-                int32_t sq = sg_pulse(vs->ph[k] + 0x10000000u, uinc[k], pw);
+                uint32_t ph = vs->ph[k];
+                int32_t sw = sg_saw(ph, uinc[k], ud15[k]);
+                int32_t sq = sg_pulse(ph + 0x10000000u, uinc[k], ud15[k], pw);
                 osc_acc += sw + (((sq - sw) * shp_p) >> 7);
-                vs->ph[k] += uinc[k];
+                vs->ph[k] = ph + uinc[k];
             }
-            osc_acc /= (int32_t)n_un;
+            if (n_un > 1u) osc_acc = (osc_acc * inv_un) >> 15;
         } else if (mode == SG_MODRN) {
-            uint32_t sync_inc = (uint32_t)(((uint64_t)inc * (uint32_t)(128 + shp_p * 3)) >> 7);
             for (k = 0; k < n_un; k++) {
                 uint32_t prev = vs->ph[k];
                 vs->ph[k] += uinc[k];
                 if (k == 0u && vs->ph[0] < prev)
                     vs->sync_ph = 0u;
-                int32_t s = sg_saw(vs->sync_ph + k * 0x20000000u, sync_inc);
-                int32_t base_s = sg_saw(vs->ph[k], uinc[k]);
+                int32_t s = sg_saw(vs->sync_ph + k * 0x20000000u, sync_inc, sync_d15);
+                int32_t base_s = sg_saw(vs->ph[k], uinc[k], ud15[k]);
                 osc_acc += (s * 3 + base_s) >> 2;
                 vs->sync_ph += sync_inc;
             }
-            osc_acc /= (int32_t)n_un;
+            if (n_un > 1u) osc_acc = (osc_acc * inv_un) >> 15;
         } else if (mode == SG_WINDW) {
-            /* Surge Windowed oscillator: high-formant sine wrapped by raised-cosine window */
-            uint32_t form_inc = (uint32_t)(((uint64_t)inc * (uint32_t)(128 + shp_p * 7)) >> 7);
             for (k = 0; k < n_un; k++) {
                 uint32_t prev = vs->ph[k];
                 vs->ph[k] += uinc[k];
@@ -164,87 +217,75 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                 osc_acc += (car * win) >> 14;
                 vs->sync_ph += form_inc;
             }
-            osc_acc /= (int32_t)n_un;
+            if (n_un > 1u) osc_acc = (osc_acc * inv_un) >> 15;
         } else if (mode == SG_ALIAS) {
-            /* Surge Alias / bit-crush phase-quantized metallic oscillator */
-            uint32_t sh = (uint32_t)(25 + ((shp_p * 5) / 127));
-            if (sh > 30u) sh = 30u;
             for (k = 0; k < n_un; k++) {
-                uint32_t qph = (vs->ph[k] >> sh) << sh;
+                uint32_t qph = (vs->ph[k] >> alias_sh) << alias_sh;
                 int32_t v1 = sine_i(qph);
                 int32_t v2 = (int32_t)(qph >> 16) - 32768;
                 osc_acc += (v1 + v2) >> 1;
                 vs->ph[k] += uinc[k];
             }
-            osc_acc /= (int32_t)n_un;
+            if (n_un > 1u) osc_acc = (osc_acc * inv_un) >> 15;
         } else if (mode == SG_FM3) {
-            /* 3-Op Surge FM stack with self-feedback */
-            uint32_t m1_inc = inc << 1;
-            uint32_t m2_inc = (inc * 3u) >> 1;
-            int32_t fb_amt = (sub_amt * 1024);
             int32_t m1 = sine_i(vs->sync_ph + (uint32_t)(vs->fb * fb_amt));
             int32_t m2 = sine_i(vs->mod2_ph);
-            int32_t idx = (shp_p * 32000) >> 7;
-            int32_t pm = ((m1 + (m2 >> 1)) * idx);
+            int32_t pm = (m1 + (m2 >> 1)) * fm_idx;
             vs->fb = (vs->fb + m1) >> 1;
             osc_acc = sine_i(vs->ph[0] + (uint32_t)pm);
             vs->ph[0] += inc;
             vs->sync_ph += m1_inc;
             vs->mod2_ph += m2_inc;
         } else {
-            /* SG_WTBL: 4-frame harmonic morph (Warm -> Nasal -> Brass -> Metallic) */
-            int32_t w = shp_p;
+            /* SG_WTBL: compute only the two adjacent wavetable frames for this block's morph segment */
             for (k = 0; k < n_un; k++) {
                 uint32_t ph = vs->ph[k];
-                int32_t f0 = (sine_i(ph) * 3 + sine_i(ph * 2u)) >> 2;
-                int32_t f1 = (sine_i(ph) * 2 + sine_i(ph * 3u) + sine_i(ph * 5u)) >> 2;
-                int32_t f2 = sg_saw(ph, uinc[k]);
-                int32_t f3 = (sine_i(ph) + sine_i(ph * 4u) + sine_i(ph * 7u)) / 3;
                 int32_t s;
-                if (w < 43)      s = f0 + (((f1 - f0) * (w * 3)) >> 7);
-                else if (w < 85) s = f1 + (((f2 - f1) * ((w - 43) * 3)) >> 7);
-                else             s = f2 + (((f3 - f2) * ((w - 85) * 3)) >> 7);
+                if (wtbl_seg == 0) {
+                    int32_t f0 = (sine_i(ph) * 3 + sine_i(ph * 2u)) >> 2;
+                    int32_t f1 = (sine_i(ph) * 2 + sine_i(ph * 3u) + sine_i(ph * 5u)) >> 2;
+                    s = f0 + (((f1 - f0) * wtbl_fr) >> 7);
+                } else if (wtbl_seg == 1) {
+                    int32_t f1 = (sine_i(ph) * 2 + sine_i(ph * 3u) + sine_i(ph * 5u)) >> 2;
+                    int32_t f2 = sg_saw(ph, uinc[k], ud15[k]);
+                    s = f1 + (((f2 - f1) * wtbl_fr) >> 7);
+                } else {
+                    int32_t f2 = sg_saw(ph, uinc[k], ud15[k]);
+                    int32_t f3 = ((sine_i(ph) + sine_i(ph * 4u) + sine_i(ph * 7u)) * 10923) >> 15;
+                    s = f2 + (((f3 - f2) * wtbl_fr) >> 7);
+                }
                 osc_acc += s;
-                vs->ph[k] += uinc[k];
+                vs->ph[k] = ph + uinc[k];
             }
-            osc_acc /= (int32_t)n_un;
+            if (n_un > 1u) osc_acc = (osc_acc * inv_un) >> 15;
         }
 
-        /* Optional sub-oscillator mix (mode != FM3) */
         if (mode != SG_FM3 && sub_amt > 0) {
             int32_t sub = sine_i(vs->sub_ph);
             osc_acc = ((osc_acc * (256 - sub_amt)) >> 8) + ((sub * sub_amt) >> 8);
             vs->sub_ph += sub_inc;
         }
 
-        /* ZDF resonant Simper SVF + gentle 3rd pole + nonlinear drive */
-        float xf = ((float)osc_acc * (1.0f / 32768.0f)) * drv;
+        float xf = (float)osc_acc * drv_scl;
         if (drv_i > 0)
-            xf = fm_tanhf(xf);
+            xf = sg_fast_tanh(xf);
         float v3 = xf - s2;
         float v1 = a1 * s1 + a2 * v3;
         float v2 = s2 + a2 * s1 + a3 * v3;
         s1 = 2.0f * v1 - s1;
         s2 = 2.0f * v2 - s2;
         s3 += g3 * (v2 - s3);
-        float lp = (res_i > 48) ? v2 : s3;
+        float lp = use_res_v2 ? v2 : s3;
         float bp = v1;
         float hp = xf - k_svf * v1 - v2;
-        float fout;
-        if (flt_m < 43) {
-            float m1 = (float)flt_m * (1.0f / 42.0f);
-            fout = lp + m1 * (bp - lp);
-        } else {
-            float m2 = (float)(flt_m - 43) * (1.0f / 84.0f);
-            fout = bp + m2 * (hp - bp);
-        }
+        float fout = w_lp * lp + w_bp * bp + w_hp * hp;
         int32_t samp = (int32_t)(sg_clampf(fout, -1.5f, 1.5f) * 28000.0f);
         out[i] += voice_amp(samp, m, i);
     }
 
-    vs->s1 = (s1 >= -12.0f && s1 <= 12.0f) ? s1 : 0.0f;
-    vs->s2 = (s2 >= -12.0f && s2 <= 12.0f) ? s2 : 0.0f;
-    vs->s3 = (s3 >= -12.0f && s3 <= 12.0f) ? s3 : 0.0f;
+    vs->s1 = (s1 >= -12.0f && s1 <= 12.0f) ? fm_flush(s1) : 0.0f;
+    vs->s2 = (s2 >= -12.0f && s2 <= 12.0f) ? fm_flush(s2) : 0.0f;
+    vs->s3 = (s3 >= -12.0f && s3 <= 12.0f) ? fm_flush(s3) : 0.0f;
 }
 
 #include "ul_surge_pack.h"

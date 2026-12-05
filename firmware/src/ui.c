@@ -193,6 +193,8 @@ static uint32_t col_dest_base, col_dest_x, col_dest_y, col_dest_h;
 #define LG_H_GRAPH 62
 #if FELUCCA_UNLEASHED
 #include "unleashed/lote13/ul_view.h"
+#include "unleashed/lote16/ul_mutator.h"
+#include "unleashed/lote16/ul_help.h"
 #endif
 
 static struct {
@@ -267,8 +269,106 @@ static struct {
 #if FELUCCA_UNLEASHED
     uint8_t mph_trk, mph_apre, mph_auser, mph_aeng, mph_pos, mph_amt;
     uint16_t mph_b;
+    uint32_t play_t0;
+    uint8_t play_src;
+    uint8_t edit_fam;
 #endif
 } ui;
+
+#if FELUCCA_UNLEASHED
+enum { PLAY_SRC_AUTO = 0, PLAY_SRC_STEP, PLAY_SRC_GEN, PLAY_SRC_SONG, PLAY_SRC_CAP, PLAY_SRC_N };
+enum { UL_EFAM_VA, UL_EFAM_FM, UL_EFAM_WT, UL_EFAM_MI, UL_EFAM_SMP, UL_EFAM_DRM, UL_EFAM_N };
+typedef struct { const char *short_name, *full_name; uint8_t start, count; } ul_efam_t;
+static const ul_efam_t UL_ENG_FAM[UL_EFAM_N] = {
+    {"VA/PLY", "VA & POLYSYNTH",  0u, 14u},
+    {"FM/ORG", "FM / PD / ORGAN", 14u, (uint8_t)(7u + FELUCCA_FM4)},
+    {"WT/VEC", "WAVE & VECTOR",   (uint8_t)(21u + FELUCCA_FM4), 13u},
+    {"MI/PHY", "MI & PHYSICAL",   (uint8_t)(34u + FELUCCA_FM4), 8u},
+    {"SMP/VX", "SAMPLE & VOCAL",  (uint8_t)(42u + FELUCCA_FM4), 11u},
+    {"DRUMS",  "DRUMS & PERC",    (uint8_t)(53u + FELUCCA_FM4), 3u},
+};
+typedef char ul_efam_fits[(56u + FELUCCA_FM4) == NENG_SHOWN ? 1 : -1];
+static uint32_t ul_efam_of_eng(uint32_t eng)
+{
+    uint32_t rk = eng_rank(eng), f;
+    for (f = 0; f < UL_EFAM_N; f++)
+        if (rk >= UL_ENG_FAM[f].start && rk < (uint32_t)UL_ENG_FAM[f].start + UL_ENG_FAM[f].count)
+            return f;
+    return 0u;
+}
+static uint8_t ul_xyz_spring[NTRK];
+static void chain_play_ui(void);
+static const page_t *cur_page(void);
+static void ui_message(const char *s);
+static uint32_t play_src_active(void)
+{
+    uint32_t ti = song.sel % NTRK;
+    if (chain.running || chain.armed)
+        return PLAY_SRC_SONG;
+    if (ui.play_src >= PLAY_SRC_STEP && ui.play_src < PLAY_SRC_N)
+        return ui.play_src;
+    if (!ui.home && cur_page()->graph == GR_SONG)
+        return PLAY_SRC_SONG;
+    if (cap.state[ti] == 1u)
+        return PLAY_SRC_CAP;
+    if (ts_cfg.trk[ti].mode != TS_ENG_OFF)
+        return PLAY_SRC_GEN;
+    return PLAY_SRC_STEP;
+}
+static const char *play_src_name(uint32_t s)
+{
+    static const char *const N[PLAY_SRC_N] = {"STEP SEQ", "STEP SEQ", "LIVE GEN", "SONG", "CAPTURE"};
+    return N[s < PLAY_SRC_N ? s : 0u];
+}
+static uint32_t play_src_sig(void)
+{
+    uint32_t ti = song.sel % NTRK;
+    return (uint32_t)play_src_active() * 17u + (uint32_t)ui.play_src * 53u + (uint32_t)chain.running * 7u +
+           (uint32_t)chain.armed * 13u + (uint32_t)cap.state[ti] * 11u + (uint32_t)ts_cfg.trk[ti].mode * 29u;
+}
+static void play_src_cycle(void)
+{
+    uint32_t ti = song.sel % NTRK;
+    uint32_t cur = play_src_active();
+    uint32_t next = (cur % 4u) + 1u;
+    ui.play_src = (uint8_t)next;
+    if (next == PLAY_SRC_STEP) {
+        if (chain.running || chain.armed) {
+            chain.running = 0;
+            chain.armed = 0;
+        }
+        ts_cfg.trk[ti].mode = TS_ENG_OFF;
+        if (cap.state[ti] == 1u)
+            cap_toggle(ti);
+        ui_message("PLAY: STEP SEQ");
+    } else if (next == PLAY_SRC_GEN) {
+        if (chain.running || chain.armed) {
+            chain.running = 0;
+            chain.armed = 0;
+        }
+        ts_ensure_defaults();
+        if (ts_cfg.trk[ti].mode == TS_ENG_OFF) {
+            ts_cfg.trk[ti].mode = TS_ENG_TURING;
+            ts_reset_track_seed(ti);
+        }
+        ui_message("PLAY: LIVE GEN");
+    } else if (next == PLAY_SRC_SONG) {
+        if (song.playing && !chain.running && chain_config.count)
+            chain_play_ui();
+        ui_message(chain_config.count ? "PLAY: SONG" : "PLAY: SONG (EMPTY)");
+    } else {
+        if (chain.running || chain.armed) {
+            chain.running = 0;
+            chain.armed = 0;
+        }
+        cap_ensure_defaults();
+        if (cap.ln[ti] > 0u && cap.state[ti] != 1u)
+            cap_toggle(ti);
+        ui_message(cap.ln[ti] ? "PLAY: CAPTURE" : "PLAY: CAP (EMPTY)");
+    }
+    ui.force = 1;
+}
+#endif
 
 enum { CF_NONE, CF_CLEAR_SEQ, CF_CLEAR_TRK, CF_OVR_PROJ, CF_OVR_USER, CF_LOAD_PAT,
        CF_DEL_ROW, CF_CLEAR_SONG, CF_INIT_SOUND, CF_CLEAR_MOTION, CF_ERASE_USER, CF_ERASE_PROJ, CF_CLEAN_SOUND,
@@ -524,6 +624,16 @@ static int page_visible(uint32_t i)
                TSEL->eng_req % NENGINES == ENGI_HEX;
     if (PAGES[i].graph >= GR_P5OSC && PAGES[i].graph <= GR_P5MOD)
         return TSEL->eng_req % NENGINES == ENGI_P5;
+    if (PAGES[i].graph == GR_PLAITS_PRO)
+        return TSEL->eng_req % NENGINES == ENGI_PRISM;
+    if (PAGES[i].graph == GR_BRAIDS_PRO)
+        return TSEL->eng_req % NENGINES == ENGI_MACRO;
+    if (PAGES[i].graph == GR_VAPRO_PRO)
+        return TSEL->eng_req % NENGINES == ENGI_VAPRO;
+    if (PAGES[i].graph == GR_WAVE_PRO)
+        return TSEL->eng_req % NENGINES == ENGI_WAVE;
+    if (PAGES[i].graph == GR_H8_TMPL)
+        return TSEL->eng_req % NENGINES == ENGI_HYPER8;
 #endif
 #if FELUCCA_SLICE
     if (PAGES[i].graph == GR_SLICES)
@@ -1188,6 +1298,12 @@ static void undo_swap(void)
     uint32_t i;
     char b[16] = {'T', 0, ' ', 0};
     if (!undo.trk) {
+#if FELUCCA_UNLEASHED
+        if (ul_mut_undo_avail(song.sel)) {
+            ul_mut_undo();
+            return;
+        }
+#endif
         ui_message("NOTHING TO UNDO");
         return;
     }
@@ -1614,6 +1730,8 @@ static void clean_engine(void) { clean_engine_of(TSEL); }
 static int up_eng_morph(uint32_t k, uint32_t eng, int16_t *p);
 static void up_slot_label(char *out, uint32_t k);
 static int16_t mph_a[P_COUNT], mph_bp[P_COUNT];
+static uint8_t mph_a_locked;
+static uint16_t mph_a_sel;
 
 static int mph_switch(uint32_t i)
 {
@@ -1642,36 +1760,14 @@ static uint32_t mph_b_norm(uint32_t eng, uint32_t b)
     }
     return 0u;
 }
-static void mph_set(uint32_t target, uint32_t pos)
+static uint32_t mph_a_code(void);
+static void mph_label(char *t, uint32_t c);
+static void mph_apply(uint32_t pos)
 {
     track_t *t = TSEL;
-    uint32_t eng = t->eng_req % NENGINES, np = ENGINES[eng]->npresets, i;
-    if (!mph_b_limit(eng))
-        return;
-    target = mph_b_norm(eng, target);
+    uint32_t eng = t->eng_req % NENGINES, i;
     if (pos > 100u)
         pos = 100u;
-    if (!ui.mph_amt)
-        ui.mph_amt = 40u;
-    if (ui.mph_trk != song.sel + 1u || t->eng_req != ui.mph_aeng || t->preset != ui.mph_apre || t->user != ui.mph_auser) {
-        ui.mph_pos = 0u;
-        ui.mph_trk = 0u;
-    }
-    if (!ui.mph_trk) {
-        memcpy(mph_a, t->p, sizeof mph_a);
-        ui.mph_trk = (uint8_t)(song.sel + 1u);
-        ui.mph_aeng = t->eng_req;
-        ui.mph_apre = t->preset;
-        ui.mph_auser = t->user;
-    }
-    if (target != ui.mph_b || !ui.mph_pos) {
-        memcpy(mph_bp, mph_a, sizeof mph_bp);
-        if (target < np)
-            preset_params(eng, target, mph_bp);
-        else
-            (void)up_eng_morph(target - np, eng, mph_bp);
-    }
-    ui.mph_b = (uint16_t)target;
     ui.mph_pos = (uint8_t)pos;
     for (i = 0; i < P_COUNT; i++) {
         int32_t a, b, v;
@@ -1682,9 +1778,11 @@ static void mph_set(uint32_t target, uint32_t pos)
             continue;
         a = mph_a[i];
         b = mph_bp[i];
-        if (a == b)
-            continue;
         d = track_desc(t, i);
+        if (a == b) {
+            t->p[i] = (int16_t)clamp(a, d->min, d->max);
+            continue;
+        }
         if (mph_switch(i)) {
             uint32_t thr = ul_ext.mph_wild ? 50u : (20u + (i * 37u) % 61u);
             v = (int32_t)(pos < thr ? a : b);
@@ -1695,7 +1793,7 @@ static void mph_set(uint32_t target, uint32_t pos)
     }
     memcpy(duell_mph_a, mph_a, sizeof duell_mph_a);
     memcpy(duell_mph_bp, mph_bp, sizeof duell_mph_bp);
-    duell_mph_trk = ui.mph_trk;
+    duell_mph_trk = pos ? ui.mph_trk : 0u;
     duell_mph_pos = ui.mph_pos;
     if (eng == ENGI_P600) {
         static const uint8_t F[5] = {P_E0, P_E0 + 2, P_FM2_REL, P_FM3_SUS, P_FM3_REL};
@@ -1710,10 +1808,119 @@ static void mph_set(uint32_t target, uint32_t pos)
     } else {
         p6m.t = 0;
     }
-    if (!pos) {
+}
+static void mph_set(uint32_t target, uint32_t pos)
+{
+    track_t *t = TSEL;
+    uint32_t eng = t->eng_req % NENGINES, np = ENGINES[eng]->npresets;
+    if (!mph_b_limit(eng))
+        return;
+    target = mph_b_norm(eng, target);
+    if (pos > 100u)
+        pos = 100u;
+    if (!ui.mph_amt)
+        ui.mph_amt = 40u;
+    if (ui.mph_trk != song.sel + 1u || t->eng_req != ui.mph_aeng ||
+        (!mph_a_locked && !ui.mph_pos && (t->preset != ui.mph_apre || t->user != ui.mph_auser))) {
+        ui.mph_pos = 0u;
         ui.mph_trk = 0u;
-        duell_mph_trk = 0u;
+        mph_a_locked = 0u;
     }
+    if (!ui.mph_trk) {
+        memcpy(mph_a, t->p, sizeof mph_a);
+        ui.mph_trk = (uint8_t)(song.sel + 1u);
+        ui.mph_aeng = t->eng_req;
+        ui.mph_apre = t->preset;
+        ui.mph_auser = t->user;
+        mph_a_sel = (uint16_t)mph_a_code();
+    }
+    if (target != ui.mph_b || !ui.mph_pos) {
+        memcpy(mph_bp, mph_a, sizeof mph_bp);
+        if (target < np)
+            preset_params(eng, target, mph_bp);
+        else
+            (void)up_eng_morph(target - np, eng, mph_bp);
+    }
+    ui.mph_b = (uint16_t)target;
+    mph_apply(pos);
+}
+static void mph_a_snap(void)
+{
+    track_t *t = TSEL;
+    uint32_t eng = t->eng_req % NENGINES, np = ENGINES[eng]->npresets;
+    memcpy(mph_a, t->p, sizeof mph_a);
+    ui.mph_trk = (uint8_t)(song.sel + 1u);
+    ui.mph_aeng = t->eng_req;
+    ui.mph_apre = t->preset;
+    ui.mph_auser = t->user;
+    mph_a_locked = 1u;
+    mph_a_sel = (uint16_t)mph_a_code();
+    if (!ui.mph_b && mph_b_limit(eng) > 1u)
+        ui.mph_b = (uint16_t)mph_b_norm(eng, 1u);
+    memcpy(mph_bp, mph_a, sizeof mph_bp);
+    if (ui.mph_b < np)
+        preset_params(eng, ui.mph_b, mph_bp);
+    else if (ui.mph_b < np + UP_SLOTS)
+        (void)up_eng_morph(ui.mph_b - np, eng, mph_bp);
+    ui.mph_pos = 0u;
+    duell_mph_trk = 0u;
+    duell_mph_pos = 0u;
+    ui.force = 1;
+    ui_message("SNAP A LOCKED");
+}
+static void mph_a_step(int32_t steps)
+{
+    track_t *t = TSEL;
+    uint32_t eng = t->eng_req % NENGINES, np = ENGINES[eng]->npresets, n = mph_b_limit(eng);
+    uint32_t a, dir = steps < 0 ? (n ? n - 1u : 0u) : 1u;
+    int32_t m = steps < 0 ? -steps : steps;
+    if (!n || !steps)
+        return;
+    if (ui.mph_trk != song.sel + 1u || t->eng_req != ui.mph_aeng) {
+        memcpy(mph_a, t->p, sizeof mph_a);
+        ui.mph_trk = (uint8_t)(song.sel + 1u);
+        ui.mph_aeng = t->eng_req;
+        ui.mph_apre = t->preset;
+        ui.mph_auser = t->user;
+        mph_a_sel = (uint16_t)mph_a_code();
+        mph_a_locked = 0u;
+    }
+    a = mph_a_sel % n;
+    while (m-- > 0) {
+        uint32_t tries = 0;
+        do {
+            a = (a + dir) % n;
+            tries++;
+        } while (tries < n && ((a < np && preset_orig(ENGINES[eng], a) != a) ||
+                               (a >= np && up_eng_morph(a - np, eng, 0))));
+    }
+    mph_a_sel = (uint16_t)a;
+    mph_a_locked = 0u;
+    if (a < np)
+        preset_params(eng, a, mph_a);
+    else
+        (void)up_eng_morph(a - np, eng, mph_a);
+    if (!ui.mph_pos) {
+        memcpy(mph_bp, mph_a, sizeof mph_bp);
+        if (ui.mph_b < np)
+            preset_params(eng, ui.mph_b, mph_bp);
+        else
+            (void)up_eng_morph(ui.mph_b - np, eng, mph_bp);
+    }
+    mph_apply(ui.mph_pos);
+    ui.force = 1;
+}
+static void mph_a_label(char *out)
+{
+    if (ui.mph_trk == song.sel + 1u && TSEL->eng_req == ui.mph_aeng) {
+        if (mph_a_locked) {
+            str_cpy(out, "SNAP", 8);
+            return;
+        }
+        mph_label(out, mph_a_sel);
+        return;
+    }
+    mph_label(out, mph_a_code());
 }
 static uint32_t mph_a_code(void)
 {
@@ -1772,17 +1979,9 @@ static int32_t mph_smart_step(const track_t *t, uint32_t id, int32_t cur, int32_
     }
     return v;
 }
+#include "unleashed/lote16/ul_mutator.c"
 static void mph_mutate(void)
 {
-    static const uint8_t GEN_MUT[] = {
-        P_E0, P_E0 + 1, P_E0 + 2, P_E0 + 3, P_E0 + 4, P_E0 + 5, P_E0 + 6, P_E0 + 7,
-        P_ATK, P_DEC, P_SUS, P_REL, P_ED_FLT, P_ED_PIT, P_ED_SHP,
-        P_LRATE, P_LD_PIT, P_LD_FLT, P_LD_SHP, P_LD_AMP, P_DETUNE
-    };
-    static const uint8_t P6_MUT[] = {
-        P_FM1_ATK, P_FM1_DEC, P_FM1_SUS, P_FM1_REL, P_FM2_ATK, P_FM2_DEC, P_FM2_SUS, P_FM2_REL,
-        P_FM3_ATK, P_FM3_DEC, P_FM3_SUS, P_FM4_DEC, P_FM4_SUS, P_FM4_REL, P_FM1_LEVEL, P_FM2_LEVEL
-    };
     track_t *t = TSEL;
     uint32_t k, eng = t->eng_req % NENGINES, amt = ui.mph_amt ? ui.mph_amt : 40u;
     uint32_t ti = trk_index(t);
@@ -1791,39 +1990,11 @@ static void mph_mutate(void)
     int16_t *dst = chained ? mph_bp : t->p;
     const int16_t *ref = chained ? mph_a : t->p;
     ui.mph_amt = (uint8_t)amt;
-    if (!chained)
+    if (!chained) {
+        ul_mut_snapshot(ti);
         load_begin(t, UNDO_SOUND);
-    for (k = 0; k < NELEM(GEN_MUT); k++) {
-        uint32_t id = GEN_MUT[k];
-        dst[id] = (int16_t)mph_smart_step(t, id, dst[id], ref[id], amt, wild);
     }
-    for (k = 0; k < 4u; k++) {
-        uint32_t aid = P_M1AMT + 3u * k;
-        if (wild || ref[aid] != 0)
-            dst[aid] = (int16_t)mph_smart_step(t, aid, dst[aid], ref[aid], amt, wild);
-    }
-    if (eng == ENGI_P600) {
-        for (k = 0; k < NELEM(P6_MUT); k++) {
-            uint32_t id = P6_MUT[k];
-            dst[id] = (int16_t)mph_smart_step(t, id, dst[id], ref[id], amt, wild);
-        }
-        if (!dst[P_E0] && !dst[P_E0 + 2])
-            dst[P_E0] = 1;
-        if (dst[P_E0 + 4] < 24)
-            dst[P_E0 + 4] = 24;
-    }
-    {
-        ul_duell_trk_t *d = &ul_ext.duell[ti];
-        if (d->f2_type != F2_OFF) {
-            int32_t r = 127 * (int32_t)amt / 381 + 1;
-            int32_t c = duell_f2_cut_get(d) + (int32_t)(mph_rng() % (uint32_t)(2 * r + 1)) - r;
-            int32_t rs = (int32_t)d->f2_res + (int32_t)(mph_rng() % (uint32_t)(2 * r + 1)) - r;
-            if (!wild) { c = clamp(c, 24, 127); rs = clamp(rs, 0, 108); }
-            else { c = clamp(c, 0, 127); rs = clamp(rs, 0, 127); }
-            duell_f2_cut_set(d, c);
-            d->f2_res = (uint8_t)rs;
-        }
-    }
+    ul_mut_apply(t, dst, ref, ul_mut_sect, amt, wild);
     p6m.t = 0;
     if (chained) {
         for (k = 0; k < P_COUNT; k++) {
@@ -1840,11 +2011,16 @@ static void mph_mutate(void)
         memcpy(duell_mph_bp, mph_bp, sizeof duell_mph_bp);
         ui_message("ROLL CHAINED");
     } else {
+        char m[24];
         load_end(t);
         ui.mph_pos = 0u;
-        ui.mph_trk = 0u;
+        if (!mph_a_locked)
+            ui.mph_trk = 0u;
         duell_mph_trk = 0u;
-        ui_message(wild ? "MUTATED (WILD)" : "MUTATED (SMART)");
+        str_cpy(m, "MUT ", sizeof m);
+        str_cpy(m + 4, UL_MUT_NAMES[ul_mut_sect % UL_MUT_SECT_N], sizeof m - 4);
+        str_cpy(m + str_len(m), wild ? " (WILD)" : " (SMART)", sizeof m - str_len(m));
+        ui_message(m);
     }
 }
 #endif

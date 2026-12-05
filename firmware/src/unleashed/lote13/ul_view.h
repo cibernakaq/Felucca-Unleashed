@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * Lote UI-1 / UI-2: Dual UI Density Mode (STD 1x4 / DETAIL 2x4) & Widescreen Runtime Geometry (`fb1`).
- * Isolates screen and panel layout coordinates into `ul_lay` so 240x240 classic/dense views
- * and dynamic rectangular hosts (e.g. 480x272 WIDE) share a single unified rendering path.
+ * Lote UI-1 / UI-2: Exclusive 480x360 Native Geometry (`fb1`) & Companion Cards.
+ * Isolates screen and panel layout coordinates into `ul_lay` for native 480x360 rendering.
  */
 #ifndef UL_VIEW_H
 #define UL_VIEW_H
 
 #include <stdint.h>
+
+#define UL_NATIVE_W 480u
+#define UL_NATIVE_H 360u
 
 enum {
     UL_VIEW_STD    = 0,
@@ -34,6 +36,8 @@ static uint16_t ul_wide_w, ul_wide_h;
 static int      ul_view_on(void);
 static int      ul_view_wide(void);
 static int      ul_view_dense_active(void);
+static int      ul_view_full_panel_graph(void);
+static int      ul_seq_is_tessera(uint32_t g);
 static uint32_t ul_companion_page(uint32_t pg_idx);
 static void     ul_lay_sync(void);
 static void     ul_view_set(uint32_t on);

@@ -286,6 +286,37 @@ static void ul_adaa_fold_block(ul_zdf_voice_t *zv, int32_t *buf, uint32_t n, uin
     zv->adaa_ad1 = ad1;
 }
 
+static inline float ul_bitcrush_quant(float x, uint8_t bit_crush)
+{
+    if (!bit_crush) return x;
+    float norm = ul_clampf((float)bit_crush * (1.0f / 127.0f), 0.0f, 1.0f);
+    float bits = 12.0f - norm * 9.5f; /* 12 bits down to 2.5 bits */
+    float qlev = fm_exp2f(bits - 1.0f);
+    float s = x * qlev;
+    int32_t qi = (int32_t)(s + (s >= 0.0f ? 0.5f : -0.5f));
+    return ul_clampf((float)qi / qlev, -2.0f, 2.0f);
+}
+
+static void ul_bitcrush_block(ul_zdf_voice_t *zv, int32_t *buf, uint32_t n, uint8_t bit_crush)
+{
+    if (!bit_crush) return; /* 0 = bit-identical bypass */
+    uint32_t hold = 1u + ((uint32_t)clamp((int32_t)bit_crush, 0, 127) * 23u) / 127u;
+    uint8_t cnt = zv->crush_cnt;
+    float held = zv->crush_hold;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        if (!cnt) {
+            float xf = (float)buf[i] * (1.0f / 32768.0f);
+            held = ul_bitcrush_quant(xf, bit_crush);
+            cnt = (uint8_t)hold;
+        }
+        cnt--;
+        buf[i] = clamp((int32_t)(held * 32768.0f), -65535, 65535);
+    }
+    zv->crush_cnt = cnt;
+    zv->crush_hold = held;
+}
+
 static void ul_ring_mod_block(int32_t *buf, const int32_t *mod_sig, uint32_t n, uint8_t ring_amt)
 {
     if (!ring_amt) return;

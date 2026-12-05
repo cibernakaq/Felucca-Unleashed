@@ -75,11 +75,23 @@ static const page_t *ly_page(uint32_t l) { return l == LAYER_SCL ? &LY_SCL : l =
 #define LY_OPEN 2u                     /* ui.ly_t0: the map opened (no tap any more) */
 #define LY_COMBO 4u                    /* .. by a combo */
 #define LY_DEAD 8u                     /* .. pressed where there is no layer: does nothing */
+#if FELUCCA_UNLEASHED
+#define LY_ENG_KEYS 14u                                 /* EDIT: active family engines on white keys (F3..), */
+#else
 #define LY_ENG_KEYS ((uint32_t)(NENG_SHOWN < 13u ? NENG_SHOWN : 13u))   /* EDIT: white keys keep the 13 classic engines
                                         * from F3, INIT on E5, CLEAN INIT on F5; extra engines picked with ENG knob */
+#endif
 #define LY_INIT LY_ENG_KEYS            /* .. INIT, the white key after them */
 #define LY_CLEAN (LY_INIT + 1u)         /* .. and CLEAN INIT's, the next (1.5.5, #190: F5) */
 typedef char ly_init_fits[LY_CLEAN < 16u ? 1 : -1];   /* (a white key: F3 .. G5) */
+
+#if FELUCCA_UNLEASHED
+static uint32_t ul_edit_fam_idx(void) { return ui.edit_fam % UL_EFAM_N; }
+static uint32_t ul_edit_fam_start(uint32_t f) { return UL_ENG_FAM[f % UL_EFAM_N].start; }
+static uint32_t ul_edit_fam_count(uint32_t f) { return UL_ENG_FAM[f % UL_EFAM_N].count; }
+static uint32_t ul_edit_init_key(uint32_t f) { uint32_t c = ul_edit_fam_count(f); return c <= 14u ? 14u : c; }
+static uint32_t ul_edit_clean_key(uint32_t f) { uint32_t c = ul_edit_fam_count(f); return c <= 14u ? 15u : 16u; }
+#endif
 #define layer_seen (favorites.factory[15][31])   /* bit l: layer l opened once (a byte no engine uses) */
 static const khint_t FX_LATCH_FOOT[3] = {{KC_KEYS, "ON / OFF"}, {KC_K14, "MACROS"}, {KC_OCTDN, "ALL OFF"}};
 static const khint_t FX_KEY_FOOT[3] = {{KC_PRESETS, "ASSIGN"}, {KC_EDIT, "DEFAULT"}, {KC_K14, "MACROS"}};   /* (a key held) */
@@ -263,6 +275,10 @@ static void layer_opened(uint32_t l)
     memcpy(lys.mute, drum_mute, sizeof lys.mute);
     if (l == LAYER_REC)
         lys.v[0] = ui_rec_prefs;
+#if FELUCCA_UNLEASHED
+    if (l == LAYER_EDIT)
+        ui.edit_fam = (uint8_t)ul_efam_of_eng(TSEL->eng_req % NENGINES);
+#endif
 }
 
 /* the armed button: 0, or the layer whose button was tapped (let go) */
@@ -359,6 +375,9 @@ static void edit_load(uint32_t e, int32_t step)
             return;                                     /* its engine already: the sound stays */
         select_engine(e);
         preset_hinted();
+#if FELUCCA_UNLEASHED
+        ui.edit_fam = (uint8_t)ul_efam_of_eng(TSEL->eng_req % NENGINES);
+#endif
     } else {
         eng_list_step(step);
     }
@@ -674,6 +693,20 @@ static void layer_key(uint32_t l, uint32_t k)
     } else if (l == LAYER_SCL) {
         TSEL->p[P_ROOT] = (int16_t)((k + 5u) % 12u);    /* the key's note name (F3 = F) */
     } else if (l == LAYER_EDIT && !key_black(k)) {
+#if FELUCCA_UNLEASHED
+        uint32_t f = ul_edit_fam_idx(), fs = ul_edit_fam_start(f), fc = ul_edit_fam_count(f);
+        uint32_t ik = ul_edit_init_key(f), ck = ul_edit_clean_key(f);
+        if (p < fc && (fs + p) < NENG_SHOWN)
+            edit_load(eng_vis(fs + p), 0);
+        else if (p == ik && chain_busy())
+            ui_message("STOP TO EDIT");
+        else if (p == ik)
+            confirm_open(CF_INIT_SOUND, song.sel);
+        else if (p == ck && chain_busy())
+            ui_message("STOP TO EDIT");
+        else if (p == ck)
+            confirm_open(CF_CLEAN_SOUND, song.sel);
+#else
         if (p < NENG_SHOWN && p < LY_INIT)
             edit_load(eng_vis(p), 0);
         else if (p == LY_INIT && chain_busy())
@@ -684,6 +717,7 @@ static void layer_key(uint32_t l, uint32_t k)
             ui_message("STOP TO EDIT");
         else if (p == LY_CLEAN)
             confirm_open(CF_CLEAN_SOUND, song.sel);
+#endif
     } else if (l == LAYER_EDIT) {
         eqa_key(k, p);                                  /* (black keys: the engine's quick actions) */
     } else if (l == LAYER_REC) {
@@ -733,13 +767,20 @@ static void layer_knob(uint32_t k, int32_t s)
                              TP[P_LEVEL].max);
         motion_capture(&trk[k], P_LEVEL, *vp);
         ml_knob(&trk[k], P_LEVEL);                      /* (MIDI LEARN: Tk LEVEL picked) */
-    } else if (l == LAYER_EDIT) {                       /* ENG, No., FAV */
+    } else if (l == LAYER_EDIT) {                       /* ENG, No., FAV, FAM */
         if (k == 0u)
             edit_load(eng_step(TSEL->eng_req, s), 0);
         else if (k == 1u)
             edit_load(NENGINES, s);
         else if (k == 2u)
             preset_mark(s > 0);
+#if FELUCCA_UNLEASHED
+        else if (k == 3u) {
+            ui.edit_fam = (uint8_t)((ui.edit_fam + (s > 0 ? 1u : UL_EFAM_N - 1u)) % UL_EFAM_N);
+            ui_say("FAM ", UL_ENG_FAM[ui.edit_fam].short_name);
+            ui.force = 1;
+        }
+#endif
     } else if (l == LAYER_REC) {                        /* CLICK, COUNT-IN, LEVEL, REC FEEL */
         if (k < 3u)
             rec_set(k, (uint32_t)clamp((int32_t)rp_get(RL_F[k]) + s, 0, 2));
@@ -881,8 +922,15 @@ static uint32_t layer_leds(uint32_t *br)
             on = e == 0u;
             can = (mask >> e) & 1u;
         } else if (l == LAYER_EDIT && !b) {             /* the engine lit, the others and INIT breathe */
+#if FELUCCA_UNLEASHED
+            uint32_t f = ul_edit_fam_idx(), fs = ul_edit_fam_start(f), fc = ul_edit_fam_count(f);
+            uint32_t ik = ul_edit_init_key(f), ck = ul_edit_clean_key(f);
+            on = p < fc && (fs + p) < NENG_SHOWN && eng_vis(fs + p) == TSEL->eng_req % NENGINES;
+            can = (p < fc && (fs + p) < NENG_SHOWN) ? 1u : (p == ik || p == ck) && !chain_busy();
+#else
             on = p < NENG_SHOWN && p < LY_INIT && eng_vis(p) == TSEL->eng_req % NENGINES;
             can = p < NENG_SHOWN && p < LY_INIT ? 1u : (p == LY_INIT || p == LY_CLEAN) && !chain_busy();
+#endif
         } else if (l == LAYER_EDIT && (a = eqa_of(TSEL, p)) != 0) {   /* the quick actions: on lit (DRUM: sounding), */
             on = a->on(TSEL, a->arg) != 0u;             /* a HOLD one off breathes, none dark */
             can = a->kind == LK_HOLD;
@@ -1074,6 +1122,85 @@ static void eqa_row(uint32_t n)
             cv_rect(x + (int32_t)w - 7 + j, 102 + j, 4 - j, 1, ink);
     }
 }
+#if FELUCCA_UNLEASHED
+static void layer_edit_wide(void)
+{
+    static const char *const FAM_TABS[UL_EFAM_N] = {"1:BASIC", "2:FM/PM", "3:PHYS", "4:SPEC", "5:HYB", "6:UTIL"};
+    uint32_t f = ul_edit_fam_idx(), fs = ul_edit_fam_start(f), fc = ul_edit_fam_count(f);
+    uint32_t cur_eng = TSEL->eng_req % NENGINES, cur_fam = ul_efam_of_eng(cur_eng);
+    uint32_t i, na = eqa_count(TSEL);
+    int32_t y_eq = 192;
+    for (i = 0; i < UL_EFAM_N; i++) {
+        int32_t tx = 8 + (int32_t)i * 78;
+        uint32_t st = i == f ? LS_SEL : i == cur_fam ? LS_WAIT : LS_OFF;
+        uint16_t ink, fill = lc_box(tx, 6, 74, 20, lc_fill(st, &ink));
+        cv_text_in(tx, 6 + CAP_IN(S, 20), 74, &AF_S, FAM_TABS[i], ink, fill);
+    }
+    for (i = 0; i < fc && (fs + i) < NENG_SHOWN; i++) {
+        int32_t col = (int32_t)(i % 4u), row = (int32_t)(i / 4u);
+        int32_t cx = 8 + col * 117, cy = 30 + row * 33;
+        uint32_t ev = eng_vis(fs + i);
+        const engine_t *en = ENGINES[ev % NENGINES];
+        uint32_t st = ev == cur_eng ? LS_SEL : (i & 1u) ? (LS_OFF | LS_ALT) : LS_OFF;
+        uint16_t ink, fill = lc_box(cx, cy, 113, 29, lc_fill(st, &ink));
+        cv_icon_in(cx + 4, cy, 0, 29, 12, engine_icon(en->name), ink, fill);
+        cv_free_text(cx + 19, cy + CAP_IN(S, 29), &AF_S, en->name, ink, fill, 90);
+    }
+    {
+        uint16_t ink, fill = lc_box(8, 165, 113, 22, lc_fill(chain_busy() ? LS_DIM : LS_OFF, &ink));
+        cv_icon_in(14, 165, 0, 22, 12, ICON_X_WARN, ink, fill);
+        cv_text_in(26, 165 + CAP_IN(S, 22), 90, &AF_S, "INIT", ink, fill);
+        fill = lc_box(125, 165, 113, 22, lc_fill(chain_busy() ? LS_DIM : LS_OFF, &ink));
+        cv_text_in(125, 165 + CAP_IN(S, 22), 113, &AF_S, "CLEAN", ink, fill);
+        fill = lc_box(242, 165, 230, 22, lc_fill(LS_OFF, &ink));
+        {
+            char info[40];
+            str_cpy(info, ENGINES[cur_eng]->name, sizeof info);
+            str_cpy(info + str_len(info), " (", sizeof info - str_len(info));
+            fmt_int(info + str_len(info), (int32_t)(eng_rank(cur_eng) + 1u));
+            str_cpy(info + str_len(info), "/", sizeof info - str_len(info));
+            fmt_int(info + str_len(info), (int32_t)NENG_SHOWN);
+            str_cpy(info + str_len(info), ") [K4] FAM", sizeof info - str_len(info));
+            cv_text_in(244, 165 + CAP_IN(S, 22), 226, &AF_S, info, T_MID, fill);
+        }
+    }
+    if (na) {
+        uint32_t w = (464u - 4u * (na - 1u)) / na;
+        for (i = 0; i < na; i++) {
+            const eqa_t *a = eqa_of(TSEL, i);
+            uint32_t on = a->on(TSEL, a->arg) != 0u, st = a->show == EQ_SHOW_MUTE ? (on ? LS_OFF : LS_MUTE)
+                        : on ? (a->kind == LK_HOLD ? LS_HELD : LS_SEL) : LS_OFF;
+            int32_t ax = 8 + (int32_t)((w + 4u) * i), j;
+            uint16_t ink, fill = lc_box(ax, y_eq, (int32_t)w, 26, lc_fill(st, &ink));
+            cv_text_in(ax, y_eq + CAP_IN(S, 26), (int32_t)w, &AF_S, a->name(TSEL, a->arg), ink, fill);
+            for (j = 0; a->kind == LK_HOLD && j < 4; j++)
+                cv_rect(ax + (int32_t)w - 7 + j, y_eq + 2 + j, 4 - j, 1, ink);
+        }
+    } else {
+        const engine_t *en = ENGINES[cur_eng];
+        uint32_t total = 0, cur = eng_list_pos(&total), u = user_of(TSEL);
+        uint16_t ink, fill = lc_box(8, y_eq, 464, 28, lc_fill(LS_OFF, &ink));
+        char s[40], tag[8], nm[16];
+        if (u < UP_SLOTS) {
+            up_slot_label(tag, u);
+            up_name(u, nm);
+        } else {
+            fmt_int(tag, (int32_t)(cur + 1u));
+            if (trk_init_flag[song.sel % NTRK])
+                str_cpy(nm, "INIT", sizeof nm);
+            else
+                str_cpy(nm, en->npresets ? en->presets[TSEL->preset % en->npresets].name : "PRESET", sizeof nm);
+        }
+        str_cpy(s, tag, sizeof s);
+        str_cpy(s + str_len(s), "  ", sizeof s - str_len(s));
+        str_cpy(s + str_len(s), nm, sizeof s - str_len(s));
+        cv_text_on(16, y_eq + 9, &AF_M, s, T_TEXT, fill);
+        cv_icon_in(446, y_eq, 0, 28, 12, ICON_X_STAR, preset_favorite() ? T_ACCENT : T_DIM, fill);
+        cv_text_r(442, y_eq + 10, &AF_S, "HOLD [K1-K4]", T_DIM, fill);
+        (void)total;
+    }
+}
+#endif
 static void layer_edit(void)                            /* the engines from F3, INIT next (LY_INIT), CLEAN INIT after */
 {                                                        /* it (1.5.5), the sound under them (cells show the engine's
                                                          * icon, not the key's note) */
@@ -1285,11 +1412,50 @@ static void draw_layer(void)
                (eu.on ? 7u + eu.hits * 13u + eu.steps * 1031u + eu.rot * 65537u + (uint32_t)TSEL->p[P_SLEN] * 257u : 0u);
     else
         sig += snd_id() * 31u + (uint32_t)preset_favorite() * 5u + (uint32_t)chain_busy() * 3u + up_gen * 101u +
+#if FELUCCA_UNLEASHED
+               (uint32_t)ui.edit_fam * 131u +
+#endif
                eqa_sig() * 2654435761u;
     if (ui.force || sig != ui.layer_sig) {
+        uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : 240u;
         uint32_t gx = ul_lay.graph_x, gy = ul_lay.graph_y ? ul_lay.graph_y : Y_GRAPH;
         uint32_t gh = ul_lay.graph_h ? ul_lay.graph_h : H_GRAPH;
         ui.layer_sig = sig;
+#if FELUCCA_UNLEASHED
+        if (l == LAYER_EDIT && sw >= 480u) {
+            uint32_t pw = sw, slice_h = CV_MAX / pw, y0 = 0;
+            if (!slice_h) slice_h = 1u;
+            while (y0 < gh) {
+                uint32_t sh = (gh - y0) > slice_h ? slice_h : (gh - y0);
+                cv_begin(pw, sh, T_BG);
+                cv_oy = -(int32_t)y0;
+                cv_rrect(3, 0, (int32_t)pw - 6, (int32_t)gh, 5, T_SURF, T_BG);
+                cv_bg = T_SURF;
+                layer_edit_wide();
+                cv_oy = 0;
+                cv_blit(0, gy + y0);
+                y0 += sh;
+            }
+        } else {
+            gx = sw > 240u ? (sw - 240u) / 2u : gx;
+            cv_begin(240, gh, T_BG);
+            cv_rrect(3, 0, 234, (int32_t)gh, 5, T_SURF, T_BG);
+            cv_bg = T_SURF;
+            if (l == LAYER_FX)
+                layer_fx();
+            else if (l == LAYER_GLO)
+                layer_glo();
+            else if (l == LAYER_SCL)
+                layer_scl();
+            else if (l == LAYER_SEQ)
+                layer_seq();
+            else if (l == LAYER_REC)
+                layer_rec();
+            else
+                layer_edit();
+            cv_blit(gx, gy);
+        }
+#else
         cv_begin(240, gh, T_BG);
         cv_rrect(3, 0, 234, (int32_t)gh, 5, T_SURF, T_BG);
         cv_bg = T_SURF;
@@ -1306,6 +1472,7 @@ static void draw_layer(void)
         else
             layer_edit();
         cv_blit(gx, gy);
+#endif
     }
     if (ui.force) {                                     /* the footer: what the keys, knobs and buttons do */
         uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : 240u, fy = ul_lay.foot_y ? ul_lay.foot_y : Y_FOOT;

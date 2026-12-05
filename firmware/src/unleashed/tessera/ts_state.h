@@ -170,6 +170,22 @@ typedef struct {
     uint8_t chord_user[8], chord_user_n;
     uint8_t mod_depth_set; /* 0 = neutral 100%, 1..128 = val-1 */
     uint8_t rec_lock;
+    /* Extended Tessera page state (appended after existing layout for save-compat) */
+    uint8_t nl_keys[NTRK];       /* LENGTH: 0=OWN, 1=FOLLOW KEYS */
+    uint8_t sub_human[NTRK];     /* TIMING: 0..100% micro-timing humanize */
+    uint8_t sub_split_how[NTRK]; /* TIMING: 0=OCT, 1=SCALE, 2=CYCLE */
+    uint8_t key_link;            /* KEY: 0=OWN, 1=TRK1, 2=5THS, 3=REL */
+    uint8_t qnt_own[NTRK];       /* KEY: 0=GLOBAL, 1=OWN */
+    int8_t  fc_key[2];           /* CHAIN: phrase key transpose offsets */
+    int8_t  perf_macro[4];       /* PERF: global Tessera cord macros 1..4 (-100..+100) */
+    uint8_t ch_rep4;             /* CHAIN: 4th position repeats (1..8, 0=default 1) */
+    uint8_t fm_follow[NTRK];     /* FORM: 0=OWN, 1=CHAIN, 2=SKIP, 3=ROLE */
+    uint8_t tw_cond[NTRK];       /* LOGIC: 0=ALWAYS, 1=1/2, 2=1/4, 3=FILL, 4=!FILL */
+    uint8_t qcol[NTRK];          /* QUAD: column rotation 0..3 */
+    uint8_t en_depth_set;        /* ENERGY: bitmask where bit i=1 allows explicit 0% depth */
+    uint8_t ui_layer_mask;       /* reserved */
+    uint8_t sub_div[NTRK];       /* TIMING: 0..7 -> 1..8 subdivisions */
+    uint8_t nl_shape[NTRK];      /* LENGTH: 0=STEP, 1=FIXED, 2=GROW, 3=RAND, 4=STACC, 5=LEGATO */
 } ts_cfg_t;
 
 /* Runtime state (all large arrays cleanly in .pool) */
@@ -223,6 +239,15 @@ typedef struct {
     uint32_t live_seq;
     uint16_t undo_plen, last_commit;
     uint8_t  undo_valid;
+    /* Visual & generative telemetry */
+    uint8_t  bnc_hit;
+    uint8_t  cs_trail_y[16];
+    uint8_t  cs_trail_n;
+    uint8_t  grd_last_mask;
+    uint8_t  grd_last_acc;
+    uint8_t  an_status;
+    int8_t   sub_last_off;
+    uint8_t  nl_last_dur;
 } ts_trk_run_t;
 
 static ts_trk_run_t ts_run[NTRK] __attribute__((section(".pool")));
@@ -330,8 +355,9 @@ static void ts_ensure_defaults(void)
     if (!ts_cfg.lf.ent_dwell) ts_cfg.lf.ent_dwell = 2u;
     if (!ts_cfg.lf.ent_fade) ts_cfg.lf.ent_fade = 1u;
     if (!ts_cfg.lf.pl_peak) ts_cfg.lf.pl_peak = 60u;
-    if (!ts_cfg.lf.en_depth[0]) {
+    if (!ts_cfg.lf.en_depth[0] && !(ts_cfg.en_depth_set & 1u)) {
         for (i = 0; i < NTRK; i++) ts_cfg.lf.en_depth[i] = 100u;
+        ts_cfg.en_depth_set = 0x0Fu;
     }
 }
 
@@ -395,5 +421,12 @@ static void ts_note_off(uint32_t ti, uint8_t note);
 static int  ts_live_guide(uint32_t ti, uint8_t *out_note, uint8_t *out_vel, uint8_t *out_cnt);
 static uint8_t ts_snap_to_scale(const track_t *t, int32_t note);
 static void ts_hybrid_step(track_t *t, uint32_t ti, uint32_t idx, const step_t *sk_s, step_t *out, int *skip_hit);
+static uint32_t ts_commit_to_steps(uint32_t ti, uint32_t bars, uint32_t prt_mode);
+static void ts_form_clear(uint32_t ti);
+static void ts_key_link_sync(uint32_t src_ti);
+static uint32_t ts_sub_at(uint32_t ti, uint32_t step_idx);
+static uint32_t ts_nl_dur_32nds(uint32_t ti, uint32_t step_idx, uint8_t note, uint8_t held);
+static uint8_t ts_ch_rep_get(uint32_t pos);
+static void ts_ch_rep_set(uint32_t pos, uint8_t val);
 
 #endif /* UNLEASHED_TS_STATE_H */

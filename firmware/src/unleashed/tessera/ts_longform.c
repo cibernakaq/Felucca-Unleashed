@@ -269,6 +269,21 @@ static void ts_apply_section(uint32_t ti, uint32_t sec_letter, uint32_t contrast
     r->step_idx = 0u;
 }
 
+static uint8_t ts_ch_rep_get(uint32_t pos)
+{
+    uint32_t p = pos & 3u;
+    uint8_t v = (p < 3u) ? ts_cfg.lf.ch_rep[p] : ts_cfg.ch_rep4;
+    return (v < 1u) ? 1u : (v > 8u ? 8u : v);
+}
+
+static void ts_ch_rep_set(uint32_t pos, uint8_t val)
+{
+    uint32_t p = pos & 3u;
+    uint8_t v = (val < 1u) ? 1u : (val > 8u ? 8u : val);
+    if (p < 3u) ts_cfg.lf.ch_rep[p] = v;
+    else        ts_cfg.ch_rep4 = v;
+}
+
 static void ts_longform_bar(uint32_t bar_idx)
 {
     uint32_t ti;
@@ -285,8 +300,7 @@ static void ts_longform_bar(uint32_t bar_idx)
     /* Project CHAIN progression */
     if (ts_cfg.lf.ch_form && ts_cfg.lf.ch_form < TS_FORM_N) {
         uint32_t flen = TS_FORM_LEN[ts_cfg.lf.ch_form];
-        uint32_t rep = ts_cfg.lf.ch_rep[ts_rt.ch_sec % 3u];
-        if (rep < 1u) rep = 1u; else if (rep > 8u) rep = 8u;
+        uint32_t rep = ts_ch_rep_get(ts_rt.ch_sec % flen);
         ts_rt.ch_rep_cnt++;
         if (ts_rt.ch_rep_cnt >= rep) {
             ts_rt.ch_rep_cnt = 0u;
@@ -307,7 +321,8 @@ static void ts_longform_bar(uint32_t bar_idx)
 
     for (ti = 0; ti < NTRK; ti++) {
         ts_trk_cfg_t *c = &ts_cfg.trk[ti];
-        if (ts_cfg.lf.ch_form && c->form == TS_FORM_OFF) {
+        if (ts_cfg.fm_follow[ti] == 2u) continue; /* SKIP */
+        if (ts_cfg.lf.ch_form && (c->form == TS_FORM_OFF || ts_cfg.fm_follow[ti] == 1u)) {
             ts_apply_section(ti, global_letter, sec_moved ? 10u : 0u);
         } else if (c->form && c->form < TS_FORM_N) {
             uint32_t fl = TS_FORM_LEN[c->form];
@@ -395,7 +410,7 @@ static void ts_longform_tick(uint32_t n)
 static int ts_energy_allow_hit(uint32_t ti, int is_chord, uint8_t *vel)
 {
     ti %= NTRK;
-    uint32_t dep = ts_cfg.lf.en_depth[ti] ? ts_cfg.lf.en_depth[ti] : 100u;
+    uint32_t dep = (ts_cfg.en_depth_set & (1u << ti)) ? (uint32_t)ts_cfg.lf.en_depth[ti] : 100u;
     if (dep == 0u) return 1;
     if (ts_rt.energy_rest && !is_chord) return 0;
     int32_t e = ((int32_t)ts_rt.energy_q15 * (int32_t)dep) / 100;
@@ -531,7 +546,7 @@ static void ts_generate_piece(void)
         c->poly_pitch[0] = 0u; c->poly_pitch[1] = 2u; c->poly_pitch[2] = 4u; c->poly_pitch[3] = 7u;
         c->poly_span = 2u;
         c->qd_dir = (uint8_t)TS_GRR(0, 3); c->qd_prob = 85u; c->qd_range = 2u;
-        c->cs_y = 64u; c->cs_size = 3u; c->cs_dens = 60u; c->cs_auto = 1u; c->cs_len = 8u;
+        c->cs_y = 7u; c->cs_size = 3u; c->cs_dens = 60u; c->cs_auto = 1u; c->cs_len = 8u;
         c->sr_start = (uint8_t)TS_GRR(0, 32); c->sr_intv = 1u; c->sr_loop = 8u;
         c->ch_prog = (uint8_t)TS_GRR(0, 7); c->ch_bars = 2u; c->ch_hit = 1u; c->ch_breath = (uint8_t)(i == 0u ? 0u : 2u);
         c->an_mode = 1u; c->an_vary = 35u; c->an_time = 4u; c->an_len = 4u; c->an_fade = 4u;

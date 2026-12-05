@@ -1,18 +1,18 @@
 # Felucca Unleashed
 
-[![Version: v0.39](https://img.shields.io/badge/version-v0.39-brightgreen.svg)](#development-status)
+[![Version: v0.40](https://img.shields.io/badge/version-v0.40-brightgreen.svg)](#development-status)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
-[![Target: Remote FM-1 (Android)](https://img.shields.io/badge/target-Remote%20FM--1%20(Android)-brightgreen.svg)](#target-platform--requirements)
+[![Target: Remote FM-1 v0.4.0 (Android)](https://img.shields.io/badge/target-Remote%20FM--1%20v0.4.0%20(Android)-brightgreen.svg)](#target-platform--requirements)
 
-**Felucca Unleashed** (`v0.39`) is an **Open Source fantasy custom firmware** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments), running as a `.rfm1` WebAssembly core inside **Remote FM-1 (`v0.3.0+` / [`RemoteFM1Android v0.3.3-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.3-fb1))**!
+**Felucca Unleashed** (`v0.40`) is an **Open Source fantasy custom firmware** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments), running as a `.rfm1` WebAssembly core inside **Remote FM-1 (`v0.4.0+` / [`RemoteFM1Android v0.4.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.4.0))**!
 
-> **Project Goal:** Create a modern, deeply expressive open-source workstation synthesizer capable of matching and surpassing flagship commercial hardware synthesizers such as the **Arturia MiniFreak / MiniFreak 49**, **ASM Leviasynth**, and similar algorithmic/hybrid flagships in synthesis diversity, sound sculpting, per-voice modulation, integrated studio effects, hybrid generative sequencing, and live control — built **100% on Open Source technologies** (GPL-3.0 / MIT / MPL-2.0 / Apache-2.0).
+> **Project Goal:** Create a modern, deeply expressive open-source workstation synthesizer capable of matching and surpassing flagship commercial hardware synthesizers such as the **Arturia MiniFreak / MiniFreak 49**, **Waldorf Iridium MK2**, and **ASM Leviasynth** in synthesis diversity, sound sculpting, per-voice modulation, integrated studio effects, hybrid generative sequencing, and live control — built **100% on Open Source technologies** (GPL-3.0 / MIT / MPL-2.0 / Apache-2.0).
 
 > **Documentation & Tutorials:**
-> - Read the full **[Felucca Unleashed User Manual (`v0.39`)](docs/MANUAL.md)**
+> - Read the full **[Felucca Unleashed User Manual (`v0.40`)](docs/MANUAL.md)**
 > - Step-by-step **Tutorials (English)**:
 >   - [Tutorial 01 — Getting Started, General Controls & Navigation](docs/tutorials/01_getting_started_controls.md)
->   - [Tutorial 02 — Master Guide to All 55 Synthesis Engines](docs/tutorials/02_synthesis_engines_guide.md)
+>   - [Tutorial 02 — Master Guide to All 56 Synthesis Engines](docs/tutorials/02_synthesis_engines_guide.md)
 >   - [Tutorial 03 — Sound Sculpting: ZDF Filters, Envelopes, LFOs & Super-Matrix](docs/tutorials/03_sound_sculpting_filters_mod.md)
 >   - [Tutorial 04 — Effects Chain (`FX`): Triple Inserts 1→2→3, Reverbs, Delays & Master](docs/tutorials/04_effects_audio_chain.md)
 >   - [Tutorial 05 — Hybrid `Skiff + Tessera` Sequencer, Modern Arpeggiator & Live](docs/tutorials/05_hybrid_sequencer_arp_live.md)
@@ -22,15 +22,15 @@
 
 Instead of shrinking features to fit the physical M-VAVE FM-1's microcontroller limits, Felucca Unleashed unleashes its DSP engine inside Remote FM-1 on Android:
 
-| Capability | Commercial Flagships (MiniFreak 49 / ASM Leviasynth / etc.) | Felucca Unleashed (`v0.39`, Open Source) |
+| Capability | Commercial Flagships (MiniFreak 49 / ASM Leviasynth / Iridium MK2) | Felucca Unleashed (`v0.40`, Open Source) |
 | --- | --- | --- |
 | **Polyphony & Multitimbrality** | 6–12 voices, bi-timbral | **32 shared voices**, **4 independent parts** (`MONO` / 11-combo `LAYER` / `SPLIT` / `XFADE` / `DUEL`) |
-| **Sound Engines** | ~22 oscillator types (VA, FM, Karplus, MicroFreak speech, granular) | **55 selectable engines** incl. **`#55 HYPER8`** (`8-Op`, `7` mod modes, `Algo Morph`), **`#54 VOX SING`** (`<=60` char ES/EN Text-to-Singing), **`#53 SURGE`** (`120` presets), **`#51 PHYS 2`**, **`#52 VOX PRO`**, **`#50 GRNSM`**, **`P600`**, **`P5 REV4`**, **`RODEO`**, **`MARE`**, **`FMX`**, **`HYBRID`**, **`DWAVE`** (`.wt`/`.wav`), **MI `PRISM`/`MACRO`/`ELEM`/`RINGS`/`BEADS`**, **`HEX`**, + **Dual-Engine `ENG A+ENG B` per voice** (`LYR`/`FLTFM`/`XFM`/`WRPS`/`VLKY`) |
-| **Preset Library** | ~256–512 slots | **1,361 core engine presets (`1,531` total across FM6/DRUM/HEX banks)** + **611 Surge XT Factory presets** across **15 `/data/presets/SX_*.u1p` (`ULB1`) banks** + **`177` `.wt` wavetables** + **`4` Scala `.scl` + `2` `.kbm` tunings** (`data_pack/`), **Universal `INIT` (55/55)**, **`.fxp` XML transpiler (`surge_fxp2ul.py`)**, **4-char `PRST FIND` + `A-Z` sort** |
-| **Filters & Audio-Rate Mod** | Analog SVF + basic FM | **Per-voice 19-mode ZDF/Z-Plane `Twin Filter`** (`OBX12`/`OBX24`/`K35`/`DIODE`/`ZPLAN`/`COMBB`/`CWARP`/`RWARP`/`TRIPL`/`VOWEL`/`V.LPG`/`8P-48`), `SERIES`/`PARALLEL` routing, **44.1 kHz Audio-Rate Filter FM**, **6 ADAA Waveshapers**, Ring Mod, **`VOICE PRO`** (`16` Panner Maps/`VoiceMod`/`Snap` DCA/`Sostenuto CC66`), interactive **`FILTER` Bode curve** |
-| **Envelopes, LFOs & Matrix** | 1 ADSR + Cycling Env + 2 LFO + 7-slot Matrix | **`ENV` (Quantize + AD Loop) + `ENV 2` + `CYCLE` + `Tides2` (kHz audio-rate) + 8-pt `MSEG` + `64-Step LFO` (`Semi Lock`) + `Phase Stagger` + 16-node `Shaper` + 24-slot Super-Matrix (`57` sources, `8` Macros) + `16` Tessera `CORDS` + MPE & Poly-AT + Scala `.scl`/`.kbm`** |
-| **Effects & Sampling** | 3-slot insert FX (11 algos) | **3 serial Inserts (`45` FX incl. `TAPE+`/`ROTRY`/`EXCIT`/`OTT`/`WARPS`/`FREQS`/`PHAS8`/`MAXM`/`TDRV`/`SCMP`) + `DLY` + `17` stereo Reverbs (Clouds/`Spectral Madness`/Beads) + `BBD CHORUS` + `20-Band Vocoder` (`ain1` + inter-track) + Master Bus + 9 Punch-In FX** |
-| **Sequencer & Arpeggiator** | 64-step seq + Spice/Dice + Arp | **512-step `Skiff` base sequencer** + **13 `Tessera` generators (`SEQ MIX`: `OVR`/`FILL`/`HARM`/`ACMP` + Live Key Follow + `COMMIT`)** & **`ARP PRO` / `SEQARP`** (`25` modes incl. **`SEQARP`** transposable sequences, `POLY`/`EUCLID`/`MARKOV`/`BROKEN`/`HOLLOW` + `RATCH%`/`OCT+%`/`MUTAT%`/Entropy/`ARP>SEQ`) |
+| **Sound Engines** | ~22 oscillator types (VA, FM, Karplus, MicroFreak speech, granular) | **56 selectable engines (`57` total)** incl. **`#56 VA PRO`** (5 nonlinear WDF/RK2 filter models), **Super-`WAVE` (`#29`, PPG+ & Surge XT GPL-3.0, 32 tables / 61 presets)**, **`#55 HYPER8`** (`8-Op`, `H8 MACRO` rigs), **`#54 VOX SING`** (ES/EN Singing), **`#53 SURGE`** (`120` presets), **`#51 PHYS 2`**, **`#52 VOX PRO`**, **`#50 GRNSM`**, **`P600`**, **`P5 REV4`**, **`RODEO`**, **`MARE`**, **`FMX`**, **`HYBRID`**, **`DWAVE`**, **MI `PRISM+`/`MACRO+`/`ELEM`/`RINGS`/`BEADS`**, **`HEX`**, + **Dual-Engine `ENG A+ENG B`** |
+| **Preset Library** | ~256–512 slots | **1,445 audited presets across all `56` selectable engines (`1,575+` total across FM6/DRUM/HEX banks)** + **611 Surge XT Factory presets** across **15 `/data/presets/SX_*.u1p` (`ULB1`) banks** + **`177` `.wt` wavetables** + **`4` Scala `.scl` + `2` `.kbm` tunings** (`data_pack/`), **Universal `INIT` (`56/56`)**, **4-char `PRST FIND` + `A-Z` sort** |
+| **Filters & Audio-Rate Mod** | Analog SVF + basic FM | **5 WDF/ZDF `VA PRO` filters (`WDF-LAD`/`DIODE`/`K35-SK`/`OB-OTA`/`WDF-LP12`)**, **Super-`WAVE` `PPG-24dB`/`DIODE`**, per-voice **19-mode ZDF/Z-Plane `Twin Filter`** (`8P-48`, `OBX12/24`, `K35`, `DIODE`, `ZPLAN`, `CWARP`/`RWARP`/`TRIPL`, `VOWEL`, `V.LPG`), **`AUDIO FM` + 6-curve `DIGI FRM`**, **`#46 ORBIT360`**, **`VOICE PRO`** |
+| **Envelopes, LFOs & Matrix** | 1 ADSR + Cycling Env + 2 LFO + 7-slot Matrix | **`ENV` (Quantize + AD Loop) + `ENV 2` + `CYCLE` + `Tides2` (kHz audio-rate) + 8-pt `MSEG` + `64-Step LFO` (`NOTE LOCK`) + `KOMPLEX` 4D chaotic/quantized LFO (`FLAVOUR`) + 40-slot Super-Matrix (`SMAT 40`) + `WAYPNTS` 4-corner bilinear morph + Orbit LFO + `H8 MACRO` + `Mutator Smart Explorer` + MPE & Poly-AT** |
+| **Effects & Sampling** | 3-slot insert FX (11 algos) | **3 serial Inserts (`46` FX incl. `ORBIT360`, `TAPE+`/`ROTRY`/`EXCIT`/`OTT`/`WARPS`/`FREQS`/`PHAS8`/`MAXM`/`SCMP`) + `DLY` + `17` stereo Reverbs + `FFT SPEC` (`128`-pt live spectrum analyzer) + `BBD CHORUS` + `20-Band Vocoder` + Master Bus + 9 Punch-In FX** |
+| **Sequencer, Touch & UI** | 64-step seq + Spice/Dice + Arp | **Native `480×360` (4:3) Dual-Pane Widescreen UI + `touch1` (`8` simultaneous knobs `K1..4` + `[ARP]+K1..4`) + `GLO+EDIT` Contextual Help + `512`-step `Skiff` + `13` `Tessera` generators (`SEQ MIX` + `COMMIT`) + `ARP PRO` / `SEQARP` + `SLICER` `USER` 16-bar draw** |
 
 ## Custom Firmware Lineage & Open Source Debt
 
@@ -44,7 +44,13 @@ Felucca Unleashed exists thanks to an extraordinary open-source M-VAVE FM-1 cust
 
 ---
 
-> **v0.39 Direct Touchscreen (`touch1`) & Scala `.kbm` Mapping (`Punto 3`):** Added backward-compatible **`touch1`** (`wants: ["ain1", "fb1", "touch1"]`, `rfm1_touch(kind, x, y, pointer_id)`) allowing direct Android screen touch/drag in **Remote FM-1 (`v0.3.3-fb1`)** across top Row 1/Row 2 knob cards, lower-right `480×272` track mixer sliders, `XYZ PAD`, `FILTER` Bode graph, `SHAPER`/`MSEG` nodes, `STEP` step bars, `PARTS`, lists, and menus (while preserving fast double-tap to expand `240×240 ↔ 480×272`). Added full **Huygens-Fokker `.kbm` Keyboard Mapping** (`/data/tunings/*.kbm` inside `SAVE > FILES > TUNE` and `SCL > MICRO 61`) supporting non-linear key maps, `'x'` unmapped keys, formal octaves, `mid_note`, and `Hz` reference frequency anchoring (`432hz_a4.kbm`, `white_keys_7.kbm`).
+> **v0.40 (`Waves 1–4` — Native `480×360` Tablet UI, `#56 VA PRO` WDF, Super-`WAVE` PPG+ & Surge XT, `WAYPNTS`, `H8 MACRO` & `SMAT 40`):**
+> - **Wave 1 (`480×360` Native + UX Overhaul):** Promoted **`480×360` (4:3)** dual-zone widescreen as the single native UI canvas (retiring legacy `240×240` sizing), added full-panel `480×360` screens across `EDIT`/`ENV`/`LFO`/`FX`/`SEQ`/`SAVE`, added `Mutator` section selector + 1-slot Undo, and added **`GLO + EDIT` 3-tab Contextual Help Overlay**.
+> - **Wave 2 (`480×360` Deep Visuals + Polish):** Upgraded `TWIN FLT`, `DIGI FRM`, `FFT SPEC` (`128`-pt real-time analyzer), **`#46 ORBIT360`** psychoacoustic binaural panner insert, **`SLICER` `USER` 16-bar touch-drawable step sequence**, calibrated `HYPER8`/`SLICE`/`VOX SING` presets, and paired with **`Remote FM-1 v0.4.0`** `480×360` tablet ergonomics.
+> - **Wave 3 (`SMAT 40`, `KOMPLEX`, `NOTE LOCK` & `PLAITS+`/`BRAIDS+`):** Expanded the Super-Matrix to **40 slots** (`SMAT 40`) with per-slot bypass/offset/VCA & fast-assign, **`KOMPLEX` 4D chaotic/quantized LFO**, **`FLAVOUR`** analog micro-variance, per-note Pitch-Class Parameter Locks (**`LFO > NOTE LOCK`**), and deep modular engines **`EDIT > PLAITS+`** & **`BRAIDS+`**.
+> - **Wave 4 (`#56 VA PRO`, Super-`WAVE` PPG+, `WAYPNTS`, `H8 MACRO` & Audit):** Added 16-voice **`#56 VA PRO`** (5 nonlinear WDF/RK2/ZDF filter models + self-oscillation + `VA PRO+`, `24` open-source presets), upgraded **`#29 WAVE`** with **`32` wavetables (`8` legacy + `8` procedural PPG + `16` Surge XT GPL-3.0)** / `61` presets / `PPG STEP` + `ZC-MORPH` + `UPPER+SUB` / `5` spectral warps / `PPG-24dB` & `DIODE` filters / `WAVE+` 3D waterfall & touch scrub, added **`SAVE > WAYPNTS`** (4-corner A/B/C/D bilinear morph + Orbit LFO), **`EDIT > H8 MACRO`** (`8` templates × `5` pots + calibrated `HYPER8`), **`Mutator Smart Explorer`**, re-balanced **6 engine families** (`14+7+13+8+11+3 = 56`), and calibrated `#5 VOICE`, `#54 VOX SING`, and `#13 SLICE`.
+
+> **v0.39 Direct Touchscreen (`touch1`) & Scala `.kbm` Mapping (`Punto 3`):** Added backward-compatible **`touch1`** (`wants: ["ain1", "fb1", "touch1"]`, `rfm1_touch(kind, x, y, pointer_id)`) allowing direct Android screen touch/drag in **Remote FM-1 (`v0.3.3-fb1+`)** across top Row 1/Row 2 knob cards, lower-right track mixer sliders, `XYZ PAD`, `FILTER` Bode graph, `SHAPER`/`MSEG` nodes, `STEP` step bars, `PARTS`, lists, and menus. Added full **Huygens-Fokker `.kbm` Keyboard Mapping** (`/data/tunings/*.kbm` inside `SAVE > FILES > TUNE` and `SCL > MICRO 61`).
 
 > **v0.38.1 Widescreen UX & `fb1` Sync Polish:** Rebalanced the **`480×272` dual-pane layout** (8 top-row parameters or `T1..T4` cards, clean `152 px` lower-left visualizers + `Lote UI-3` meters, spacious lower-right `T1..T4` live mixer, continuous `x=239` divider, and full-width `480 px` step bars), made **`GLO + HOME`** toggle `240×240 ↔ 480×272` bidirectionally in sync with **Remote FM-1 (`v0.3.2-fb1+`)** inline double-tap expansion, and added zero-division `Q10` vertical scaling (`g3_sy_q10`) in `ui_graph3d` to prevent bottom clipping in `240×240 DETAIL` mode.
 
@@ -71,7 +77,7 @@ Felucca Unleashed exists thanks to an extraordinary open-source M-VAVE FM-1 cust
 
 Felucca Unleashed runs **exclusively** as a `.rfm1` WebAssembly core inside **Remote FM-1** on **powerful Android tablets and smartphones**.
 
-- **Required host:** **Remote FM-1 `v0.3.0+`** for Android (supports `.rfm1` `virtual: true` fantasy cores, `32 MiB` linear memory, ABI `fm1core` 6, and `fs1` `/data/` persistent file storage).
+- **Required host:** **Remote FM-1 `v0.4.0+`** for Android (supports `.rfm1` `virtual: true` fantasy cores, `32 MiB` linear memory, ABI `fm1core` 6, native `480×360` `fb1` 4:3 widescreen canvas, `touch1` direct canvas interaction, and `fs1` `/data/` persistent file storage).
 - **Recommended hardware:** High-performance Android tablets or flagship smartphones (e.g., Snapdragon 8 Elite / Snapdragon 8-series or equivalent flagship SoC with ample RAM) to sustain heavy 16–32 voice layered patches, 4-part splits, and stereo reverbs smoothly in real time under `wasm3`.
 - **Upstream FM-1 hardware:** If you are looking for firmware for a physical M-VAVE FM-1, use upstream [Felucca](https://github.com/hugelton/Felucca) or [Fune](https://github.com/hugelton/Fune).
 
@@ -246,11 +252,11 @@ Ported and adapted from [FuMi-1](https://github.com/cartesive/fumi-1) (`v1.1.1`,
 
 ## Development Status
 
-**Current version: `v0.39` (`felucca_unleashed-0.39.rfm1`)**
+**Current version: `v0.40` (`felucca_unleashed-0.40.rfm1`)**
 
-- Core audio, **32-voice polyphony**, **4-timbral `PARTS` / `PARTS 2`** (`XFADE` & `DUEL`) + `PRO` curves, **Direct Touchscreen Control (`touch1` across cards, mixer sliders, `XYZ PAD`, `FILTER`, `SHAPER`, `MSEG`, `STEP`, `PARTS`, lists & menus)** + **Balanced `480×272` Dual-Pane Widescreen UI (`Lote UI-2 + UI-3 + v0.38.1` with bidirectional `GLO + HOME` ↔ host inline double-tap sync, clean `152 px` visualizers, spacious lower-right `T1..T4` live mixer, and full-width step footer, targeting [`cibernakaq/RemoteFM1Android v0.3.3-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.3-fb1))** + **Dual UI Density `VIEW: STD | DETAIL`** (`[ARP] + K1..K4` + `Q10` 3D vertical scaling), **`PRISM` colorful default UI (`17` themes)** + **3D visualizers ON (`AUTO`)**, **Lote L6 + Scala `.kbm`** (**Scala `.scl` + `.kbm` Microtuning Importer** `/data/tunings/*.scl/*.kbm`, **`8P-48` `48 dB/oct` 8-pole Twin Filter**, **`#45 SCMP` Sidechain Duck/Pump Comp**, **`8` Universal Hardware Macros `CC56..63`**, new Super-Matrix `MAC6..8` & `ARP_ENT`/`ARP_OFF`/`SLFO_RTE`/`SCMP`, and **`ARP TAP` + `STEP DRIFT %`**), **Lotes L1–L5**, **Surge XT Suite (`S1–S6`)**, **Batch A–D**, **Lotes 01–07**, **1,361 core engine presets** (`1,531` total across all banks), and **44 automated `wasm3` verification suites** (`test_unleashed_*.py`) are implemented and verified.
+- Core audio, **32-voice polyphony**, **4-timbral `PARTS` / `PARTS 2`** (`XFADE` & `DUEL`) + `PRO` curves, **Native `480×360` (4:3) Dual-Pane Widescreen UI + `touch1` Direct Touchscreen Control**, **`#56 VA PRO`** (5 WDF/ZDF nonlinear analog filters), **Super-`WAVE` (`#29 WAVE` PPG+ & Surge XT GPL-3.0, 32 wavetables / 61 presets)**, **`WAYPNTS`** (4-corner morph + Orbit LFO), **`H8 MACRO`** (`8` templates × `5` pots), **`Mutator Smart Explorer`**, **`SMAT 40` + `KOMPLEX` + `FLAVOUR` + `NOTE LOCK`**, **`PLAITS+`/`BRAIDS+`**, **`ORBIT360` (`#46`)**, **`FFT SPEC` (`128`-pt)**, **`SLICER` `USER` draw**, **`GLO+EDIT` Contextual Help**, **`1,445` audited presets across all `56` selectable engines**, and **21+ automated `wasm3` verification & regression suites (`TOTAL_FAILED = 0`)** are implemented and verified.
 - Complete documentation in **[MANUAL.md](docs/MANUAL.md)** and **6 step-by-step English tutorials** under [`docs/tutorials/`](docs/tutorials/).
-- Real-device testing targets **[Remote FM-1 `v0.3.3-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.3-fb1) (`fb1` + `touch1` Android fork)** on flagship tablets and smartphones.
+- Real-device testing targets **[Remote FM-1 `v0.4.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.4.0) (`480×360` `fb1` + `touch1` Android fork)** on flagship tablets and smartphones (including OnePlus Pad / Snapdragon 8-series).
 
 ---
 

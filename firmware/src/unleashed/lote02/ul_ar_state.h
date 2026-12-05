@@ -48,8 +48,9 @@ typedef struct {
     uint8_t t2_ktrk;   /* 0..100%: pitch key tracking for Tides2 */
     int8_t  t2_tune;   /* -60..+60: semitone/rate tuning offset */
     uint8_t fold_type; /* AR_SHP_* (uses previously reserved byte 0; size unchanged) */
-    uint8_t rsv_pad;
+    uint8_t bit_crush; /* 0..127: Digital Former bit-depth / sample-rate decimation (0=bypass) */
 } ul_ar_trk_t;
+_Static_assert(sizeof(ul_ar_trk_t) == 12u, "ul_ar_trk_t: zero struct size change");
 
 typedef struct {
     /* Tides2 voice phase + filters */
@@ -63,8 +64,10 @@ typedef struct {
     float s1, s2, s3, s4;
     float fb1, fb2, fb3;
     float z_s1[4], z_s2[4];
-    /* ADAA prev state */
+    /* ADAA prev state & Digital Former bitcrush state */
     float adaa_x1, adaa_ad1;
+    float crush_hold;
+    uint8_t crush_cnt;
     uint8_t last_gate;
     uint8_t active_ar;
 } ul_zdf_voice_t;

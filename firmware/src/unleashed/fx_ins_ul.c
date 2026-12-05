@@ -103,6 +103,8 @@ static int32_t ins_ul_side[NPART][CTL];
 static uint8_t ins_ul_sd[NPART];
 
 #include "lote06/ul_perf6_ins.c"
+#include "lote17/ul_wave3_fx.h"
+#include "lote17/ul_wave3_fx.c"
 
 static inline int32_t iul_mulq15z(int32_t a, int32_t b)
 {
@@ -181,6 +183,7 @@ static void ins_ul_reset(uint32_t slot, uint32_t ti)
     ins_ul[si].lc_cp = ins_ul[si].lc_cg = 32768;
     mi_wrp_reset(si);
     ul_perf6_ins_reset(slot, ti);
+    ul_orbit360_reset(si);
     if (!slot && ti < NPART)
         ins_ul_sd[ti] = 0;
 }
@@ -842,6 +845,18 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
     case 38: case 39: case 40: case 41: case 42: case 43: case 44: case 45:
         ul_perf6_ins_run(si, u, b, n, tw, ty, a, pb, pc, &s->w, ti);
         break;
+    case UL_ORBIT360_INS_ID: { /* ORB360 (Wave 3 360 Spatial Orbit Panner): A=RATE, B=DEPTH, C=AZIM */
+        int32_t sd[CTL];
+        ul_orbit360_process(si, b, sd, n, tw, a, pb, pc, &s->w, ti < NPART);
+        if (ti < NPART) {
+            for (i = 0; i < n; i++) {
+                if (ins_ul_sd[ti]) ins_ul_side[ti][i] += sd[i];
+                else ins_ul_side[ti][i] = sd[i];
+            }
+            ins_ul_sd[ti] = 1;
+        }
+        break;
+    }
     default:
         break;
     }

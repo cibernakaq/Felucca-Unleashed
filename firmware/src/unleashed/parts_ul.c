@@ -14,10 +14,16 @@
  *     Per-track SPLIT zone (lo, hi): (0,0)=---, (1,0)=LOW, (0,1)=HI, (1,1)=FULL.
  *     G_ENGGO == 0 means fresh/legacy project -> auto-normalized cleanly. */
 
-enum { PT_MONO = 0, PT_LAYER = 1, PT_SPLIT = 2, PT_N = 3 };
+enum { PT_MONO = 0, PT_LAYER = 1, PT_SPLIT = 2, PT_RR = 3, PT_RND = 4, PT_N = 5 };
 enum { SPLZ_NONE = 0, SPLZ_LOW = 1, SPLZ_HI = 2, SPLZ_FULL = 3 };
 #define PARTS_SPLIT_BASE 60
 #define PARTS_DEFAULT_PACK 0x2130u   /* off=0, lyr=T1+T2 (0x3), spl_lo=T1 (0x1), spl_hi=T2 (0x2) */
+
+/* Round-Robin & Random-Robin runtime routing state */
+static uint8_t  parts_rr_cursor = 3u;
+static uint8_t  parts_rr_last_trk = 0u;
+static uint32_t parts_rr_rng = 0x7A2B9C1Du;
+static uint8_t  parts_note_mask[NTRK][128];
 
 /* All 11 multi-layer combinations of 2, 3, or 4 tracks (bits 0..3 = T1..T4). */
 static const uint8_t PARTS_STACKS[11] = {
@@ -278,6 +284,63 @@ static void parts_step_stack(int32_t dir)
 
 static void part_silence_track(uint32_t ti);    /* defined in seq.c */
 
+static inline uint32_t parts_rr_pool(void)
+{
+    uint32_t on = parts_on_mask();
+    uint32_t pool = parts_lyr_mask() & on;
+    return pool ? pool : on;
+}
+
+static uint32_t parts_rr_pick(int is_rnd)
+{
+    uint32_t pool = parts_rr_pool(), cnt = parts_pop4(pool), k;
+    if (!pool)
+        return 0u;
+    if (cnt <= 1u) {
+        uint32_t idx = (uint32_t)__builtin_ctz(pool);
+        parts_rr_cursor = (uint8_t)idx;
+        parts_rr_last_trk = (uint8_t)idx;
+        return idx;
+    }
+    if (is_rnd) {
+        uint32_t pick, seen = 0u;
+        parts_rr_rng ^= parts_rr_rng << 13;
+        parts_rr_rng ^= parts_rr_rng >> 17;
+        parts_rr_rng ^= parts_rr_rng << 5;
+        pick = parts_rr_rng % cnt;
+        for (k = 0; k < NTRK; k++) {
+            if ((pool >> k) & 1u) {
+                if (seen == pick) {
+                    parts_rr_last_trk = (uint8_t)k;
+                    return k;
+                }
+                seen++;
+            }
+        }
+    }
+    for (k = 0; k < NTRK; k++) {
+        uint32_t idx = (parts_rr_cursor + 1u + k) & 3u;
+        if ((pool >> idx) & 1u) {
+            parts_rr_cursor = (uint8_t)idx;
+            parts_rr_last_trk = (uint8_t)idx;
+            return idx;
+        }
+    }
+    return 0u;
+}
+
+static void parts_clear_note_map(uint32_t ti)
+{
+    uint32_t s, n;
+    uint8_t keep = (uint8_t)~(1u << (ti & 3u));
+    ti &= 3u;
+    for (n = 0; n < 128u; n++)
+        parts_note_mask[ti][n] = 0u;
+    for (s = 0; s < NTRK; s++)
+        for (n = 0; n < 128u; n++)
+            parts_note_mask[s][n] &= keep;
+}
+
 /* Toggle PART OFF for track ti (0..3). Returns 1 on success, 0 if rejected (min 1 part ON). */
 static int parts_set_off(uint32_t ti, int off_flag)
 {
@@ -295,7 +358,9 @@ static int parts_set_off(uint32_t ti, int off_flag)
     if (next_off == off)
         return 1;
     parts_write(next_off, lyr, slo, shi);
-    if (off_flag)
+    if (off_flag) {
+        parts_clear_note_map(ti & 3u);
         part_silence_track(ti & 3u);
+    }
     return 1;
 }

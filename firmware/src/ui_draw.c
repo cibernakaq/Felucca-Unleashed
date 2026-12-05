@@ -162,9 +162,15 @@ static int32_t roll_text(uint32_t k, int32_t x, int32_t y, const char *s, uint16
  * test_head_centres): icons by cv_icon_mid, text by its capitals' band (CAP_IN; the odd row left over above it, as
  * everywhere): M (BPM, the song row, the octave, a message: capitals rows 6..16) from y 2, S (OCT, a key hint: rows 7..15)
  * from y 4 */
+#if FELUCCA_UNLEASHED
+#define UI_W      (ul_lay.scr_w ? ul_lay.scr_w : 480u)
+#define UI_H      (ul_lay.scr_h ? ul_lay.scr_h : 360u)
+#define UI_FOOT_Y (ul_lay.foot_y ? ul_lay.foot_y : (360u - H_FOOT))
+#else
 #define UI_W      (ul_lay.scr_w ? ul_lay.scr_w : 240u)
 #define UI_H      (ul_lay.scr_h ? ul_lay.scr_h : 240u)
 #define UI_FOOT_Y (ul_lay.foot_y ? ul_lay.foot_y : Y_FOOT)
+#endif
 #define HEAD_SY CAP_IN(S, H_HEAD)
 #define HEAD_MY CAP_IN(M, H_HEAD)
 #define HEAD_TRK_X 4                                   /* the track cushion's cell */
@@ -346,7 +352,7 @@ static void draw_head(void)
                    (uint32_t)batt_shown() * 7777u + (chain.running ? (chain.row + 1u) * 104729u : 0u) +
                    (slot ? str_hash(11u, sl) : 0u) + (uint32_t)midi_lit(song.sel) * 15485863u
 #if FELUCCA_UNLEASHED
-                   + (uint32_t)part_off(song.sel) * 99991u + (uint32_t)UI_W * 65537u
+                   + (uint32_t)part_off(song.sel) * 99991u + (uint32_t)UI_W * 65537u + play_src_sig() * 19997u
 #endif
                    ;   /* (1.5.5) */
     int msg = ui.msg_t || ui.layer;
@@ -424,8 +430,14 @@ static void draw_head(void)
         head_msg(-1, (int32_t)UI_W - 74);
     }
 #if FELUCCA_UNLEASHED
-    if (ul_view_wide() && !msg)
-        cv_text(52, HEAD_SY, &AF_S, "WIDE", T_DIM);
+    if (!msg) {
+        uint32_t ps = play_src_active();
+        const char *pnm = play_src_name(ps);
+        uint16_t pc = song.playing ? T_ACCENT : (ui.play_src ? T_THEME : T_MID);
+        int32_t pw = text_w(&AF_S, pnm) + 8;
+        cv_rrect(58, 4, pw, 16, 3, T_SURF, T_BG);
+        cv_text_on(62, HEAD_SY, &AF_S, pnm, pc, T_SURF);
+    }
 #endif
     if (!msg && (chain.running || song.octave))
         head_group();
@@ -491,11 +503,17 @@ static void draw_frame(void)
             lcd_rule(RULE_X0, (H_HEAD + cy) / 2u, UI_W - RULE_X0 * 2u, 1);
             if (gy > cy + ch + 2u)
                 lcd_rule(RULE_X0, (cy + ch + gy) / 2u, UI_W - RULE_X0 * 2u, 1);
+            if (fy > gy + gh + 1u)
+                lcd_rule(RULE_X0, (gy + gh + fy) / 2u, UI_W - RULE_X0 * 2u, 1);
         }
         draw_gaps_at(ul_lay.card_x, cy, ch);
         if (c2h)
             draw_gaps_at(ul_lay.card2_x, ul_lay.card2_y, c2h);
-        lcd_fill(239, H_HEAD + 2u, 1, fy - H_HEAD - 4u, ux.style ? T_RULE : T_LINE);
+        if (ui.layer != LAYER_EDIT) {
+            uint32_t div_h = (ul_view_full_panel_graph() && gy > H_HEAD + 4u)
+                             ? (gy - H_HEAD - 4u) : (fy - H_HEAD - 4u);
+            lcd_fill(239, H_HEAD + 2u, 1, div_h, ux.style ? T_RULE : T_LINE);
+        }
         return;
     }
 #endif
@@ -968,7 +986,11 @@ static void draw_foot(void)
         uint32_t ph = song.playing && t->seq_idx / 16u == ui.bank ? t->seq_idx : 0xFFFFu;
         sig = str_hash(0x9E3779B9u, s) + ph * 97u + (song.seq_mode ? ui.cursor : 0xFFFFu) * 3001u + steps_hash(t) +
               (ui.home ? 0u : page_icon(pg)) * 7121u +
-              ui.bank * 7u + (uint32_t)t->p[P_SLEN] * 13u + (uint32_t)UI_W * 131u;
+              ui.bank * 7u + (uint32_t)t->p[P_SLEN] * 13u + (uint32_t)UI_W * 131u
+#if FELUCCA_UNLEASHED
+              + play_src_sig() * 19997u + (uint32_t)song.playing * 4099u
+#endif
+              ;
     }
     if (act_cols()) {                                  /* the hint, and whether OCT+ would act */
         char ha[16], hb[16];
@@ -1064,18 +1086,33 @@ static void draw_foot(void)
             }
             x = cv_text_fit(x, 19, &AF_S, ename, T_THEME, T_BG, 80);
             {
-                int32_t pn_lim = sw >= 480u ? (int32_t)(sw / 2u - 70u) - (x + 10) : tx - 12 - (x + 10);
+                int32_t pn_lim = sw >= 480u ? (int32_t)(sw / 2u - 74u) - (x + 10) : tx - 12 - (x + 10);
                 if (pn_lim > 0)
                     cv_free_text(x + 10, 19, &AF_S, pn, T_TEXT, T_BG, pn_lim);
             }
             if (sw >= 480u) {
                 char mid_s[32];
-                str_cpy(mid_s, "TRK ", sizeof mid_s);
-                mid_s[4] = (char)('1' + (song.sel % NTRK));
-                mid_s[5] = ' ';
-                mid_s[6] = (char)('A' + ((uint32_t)song.g[G_SLOT] % PROJ_SLOTS));
-                str_cpy(mid_s + 7, song.playing ? " / PLAY" : " / WIDE", sizeof mid_s - 7);
-                cv_text_in((int32_t)(sw / 2u - 64u), 19, 128, &AF_S, mid_s, T_MID, T_BG);
+#if FELUCCA_UNLEASHED
+                if (!ui.home && pg->fam == FAM_SEQ) {
+                    str_cpy(mid_s, ul_seq_is_tessera(pg->graph) ? "TESSERA GENERATIVE" : "STEP SEQUENCER", sizeof mid_s);
+                } else {
+                    str_cpy(mid_s, "T", sizeof mid_s);
+                    mid_s[1] = (char)('1' + (song.sel % NTRK));
+                    mid_s[2] = ' ';
+                    mid_s[3] = (char)('A' + ((uint32_t)song.g[G_SLOT] % PROJ_SLOTS));
+                    str_cpy(mid_s + 4, " / ", sizeof mid_s - 4);
+                    str_cpy(mid_s + 7, play_src_name(play_src_active()), sizeof mid_s - 7);
+                }
+#else
+                str_cpy(mid_s, "T", sizeof mid_s);
+                mid_s[1] = (char)('1' + (song.sel % NTRK));
+                mid_s[2] = ' ';
+                mid_s[3] = (char)('A' + ((uint32_t)song.g[G_SLOT] % PROJ_SLOTS));
+                str_cpy(mid_s + 4, " / ", sizeof mid_s - 4);
+                str_cpy(mid_s + 7, song.playing ? "PLAY" : "SEQ", sizeof mid_s - 7);
+#endif
+                cv_text_in((int32_t)(sw / 2u - 70u), 19, 140, &AF_S, mid_s,
+                           (!ui.home && pg->fam == FAM_SEQ) ? T_THEME : (song.playing ? T_ACCENT : T_MID), T_BG);
             }
             if (pi != ICON_NONE) {
                 GFX_HOOK_ALIGN(0, 19 + AF_S_CAP_Y, 0, 19 + AF_S_CAP_Y + AF_S_CAP_H, AL_V,
@@ -1111,7 +1148,19 @@ static void engine_columns(void)
                 engine_icon(ENGINES[e]->name));
     draw_column(1, "No.", val, u, VAL(1u), total > 1u ? (int32_t)(cur * 1000u / (total - 1u)) : 0, ICON_NONE);
     draw_column(2, "FAV", preset_favorite() ? "ON" : "OFF", "", VAL(2u), -1, ICON_X_STAR);
+#if FELUCCA_UNLEASHED
+    {
+        uint32_t fam = ui.edit_fam % UL_EFAM_N;
+        char fu[8];
+        fu[0] = (char)('1' + fam);
+        fu[1] = '/';
+        fu[2] = (char)('0' + UL_EFAM_N);
+        fu[3] = 0;
+        draw_column(3, "FAM", UL_ENG_FAM[fam].short_name, fu, VAL(3u), (int32_t)(fam * 1000u / (UL_EFAM_N - 1u)), ICON_X_FOLDER);
+    }
+#else
     draw_column(3, "", "", "", T_THEME, -1, ICON_NONE);
+#endif
 }
 static void draw_columns_row(void)
 {
@@ -1414,6 +1463,16 @@ static void draw_columns_row(void)
         }
         return;
     }
+    if (mi_pro_ui_page(cur_page()->graph)) {             /* EDIT > PLAITS+ / BRAIDS+ (ui_mi_pro.c) */
+        for (c = 0; c < 4u; c++) {
+            const char *lb, *u;
+            int32_t r;
+            char val[8];
+            int on = mi_pro_ui_card(cur_page()->graph, c, &lb, val, &u, &r);
+            draw_column(c, lb, val, u, on ? VAL(c) : T_DIM, r, ICON_NONE);
+        }
+        return;
+    }
     if (cur_page()->graph == GR_INS2 || cur_page()->graph == GR_INS2M ||
         cur_page()->graph == GR_INS3 || cur_page()->graph == GR_INS3M) {   /* FX > INSERT 2/3 & 2M/3M */
         uint32_t g = cur_page()->graph;
@@ -1504,8 +1563,10 @@ static void draw_columns_row(void)
     if (cur_page()->graph == GR_MORPH) {
         uint32_t eng = TSEL->eng_req % NENGINES, lim = mph_b_limit(eng), amt = ui.mph_amt ? ui.mph_amt : 40u;
         uint32_t b = mph_b_norm(eng, ui.mph_b);
-        mph_label(val, mph_a_code());
-        draw_column(0, "A", val, "", VAL(0u), lim > 1u ? (int32_t)(mph_a_code() * 1000u / (lim - 1u)) : 0, ICON_AUTO);
+        uint32_t acode = (ui.mph_trk == song.sel + 1u && TSEL->eng_req == ui.mph_aeng) ? (uint32_t)mph_a_sel : mph_a_code();
+        mph_a_label(val);
+        draw_column(0, "A", val, "", mph_a_locked ? T_ACCENT : VAL(0u),
+                    lim > 1u ? (int32_t)(acode * 1000u / (lim - 1u)) : 0, ICON_AUTO);
         mph_label(val, b);
         draw_column(1, "B", val, "", VAL(1u), lim > 1u ? (int32_t)(b * 1000u / (lim - 1u)) : 0, ICON_AUTO);
         fmt_int(val, (int32_t)ui.mph_pos);
@@ -1726,6 +1787,71 @@ static void draw_columns(void)
         col_dest_x = 0u;
         col_dest_y = ul_lay.card_y;
         col_dest_h = 0u;
+    } else if (ul_view_wide() && !ui.home && cur_page()->graph == GR_MORPH) {
+        uint32_t ti = song.sel % NTRK;
+        int undo_ok = ul_mut_undo_avail(ti);
+        draw_gaps_at(240u, ul_lay.card_y ? ul_lay.card_y : Y_LABEL, card_h());
+        col_dest_base = 4u;
+        col_dest_x = 240u;
+        col_dest_y = ul_lay.card_y ? ul_lay.card_y : Y_LABEL;
+        col_dest_h = ul_lay.card_h ? ul_lay.card_h : 0u;
+        draw_column(0u, "SECT", UL_MUT_NAMES[ul_mut_sect % UL_MUT_SECT_N], "",
+                    T_ACCENT, (int32_t)(ul_mut_sect % UL_MUT_SECT_N) * 1000 / (UL_MUT_SECT_N - 1), ICON_AUTO);
+        draw_column(1u, "MODE", ul_ext.mph_wild ? "WILD" : "SMART", "",
+                    ul_ext.mph_wild ? T_ACCENT : VAL(1u), ul_ext.mph_wild ? 1000 : 250, ICON_AUTO);
+        draw_column(2u, "EXPLR", "FX+EV", "", VAL(2u), -1, ICON_AUTO);
+        draw_column(3u, "UNDO", undo_ok ? "READY" : "--", "",
+                    undo_ok ? T_ACCENT : T_DIM, undo_ok ? 1000 : 0, ICON_AUTO);
+        col_dest_base = 0u;
+        col_dest_x = 0u;
+        col_dest_h = 0u;
+    } else if (ul_view_full_panel_graph()) {
+        static uint32_t prev_top_sig;
+        uint32_t cy = ul_lay.card_y ? ul_lay.card_y : Y_LABEL, ch = card_h(), ti = song.sel % NTRK;
+        const page_t *pg = cur_page();
+        const track_t *t = &trk[ti];
+        const char *en = ENGINES[t->eng_req % NENGINES]->name;
+        uint32_t top_sig = cy * 17u + ch * 31u + ti * 997u + (uint32_t)ui.page * 509u +
+                           (uint32_t)t->eng_req * 131u + (uint32_t)t->preset * 73u +
+                           (uint32_t)t->p[P_SLEN] * 19u + (uint32_t)ui.cursor * 61u +
+                           (uint32_t)ui.bank * 43u;
+        char l1[36], l2[36];
+        if (!ui.force && top_sig == prev_top_sig) {
+            col_dest_x = 0u;
+            return;
+        }
+        prev_top_sig = top_sig;
+        draw_gaps_at(240u, cy, ch);
+        cv_begin(234, ch, T_BG);
+        cv_rrect(0, 0, 234, (int32_t)ch, 4, T_SURF, T_BG);
+        if (pg->fam == FAM_SEQ) {
+            int is_ts = ul_seq_is_tessera(pg->graph);
+            cv_rrect(6, 5, 114, 15, 3, is_ts ? T_THEME : T_ACCENT, T_SURF);
+            cv_text_in(6, 7, 114, &AF_S, is_ts ? "TESSERA GENERATIVE" : "STEP SEQUENCER", T_INK, is_ts ? T_THEME : T_ACCENT);
+            str_cpy(l1, "T", sizeof l1);
+            l1[1] = (char)('1' + ti);
+            l1[2] = ' ';
+            str_cpy(l1 + 3, en, sizeof l1 - 3);
+            cv_text_r(228, 7, &AF_S, l1, T_TEXT, T_SURF);
+            str_cpy(l2, "LEN ", sizeof l2);
+            fmt_int(l2 + 4, t->p[P_SLEN]);
+            str_cpy(l2 + str_len(l2), "  STEP ", sizeof l2 - str_len(l2));
+            fmt_int(l2 + str_len(l2), (int32_t)ui.cursor + 1);
+            cv_text_on(8, 25, &AF_S, l2, T_MID, T_SURF);
+            cv_text_r(228, 25, &AF_S, "[ARP]+K1..4", T_DIM, T_SURF);
+        } else {
+            str_cpy(l1, "T", sizeof l1);
+            l1[1] = (char)('1' + ti);
+            l1[2] = ' ';
+            str_cpy(l1 + 3, en, sizeof l1 - 3);
+            cv_text_on(8, 6, &AF_S, l1, T_THEME, T_SURF);
+            cv_text_r(228, 6, &AF_S, pg->title, T_ACCENT, T_SURF);
+            sound_name(t, l2);
+            cv_free_text(8, 24, &AF_S, l2[0] ? l2 : "INIT", T_TEXT, T_SURF, 140);
+            cv_text_r(228, 24, &AF_S, "[GLO+EDIT] HELP", T_DIM, T_SURF);
+        }
+        cv_blit(243u, cy);
+        col_dest_x = 0u;
     } else {
         col_dest_x = 0u;
     }
@@ -1747,7 +1873,7 @@ static void draw_columns(void)
  * two text bands drawn on it as canvases, the top one from the square's top edge, the bottom one to its bottom edge.
  * In the saved palette (settings_init before it) */
 #define SPL_SQ 176                                  /* the square (even: centred exactly) */
-#define SPL_X0 ((240u - SPL_SQ) / 2u)               /* its top-left on the screen (x and y) */
+#define SPL_X0 ((UI_W - SPL_SQ) / 2u)               /* its top-left on the screen (x and y) */
 #define SPL_PAD 16                                  /* the text's inset: left (its ink), top and bottom (the capitals) */
 #define SPL_PITCH 20                                /* line to line */
 static const char *const SPLASH_LINES[] = {"Felucca", FELUCCA_VERSION, "H\xFCgelton Instruments", "with community"};
@@ -2004,14 +2130,16 @@ static void draw_wide_aux(void)
     h = UI_FOOT_Y - y0 - 4u;
     sig = y0 * 131u + h * 17u + (uint32_t)song.sel * 997u + (uint32_t)ul_lay.comp_page * 7919u +
           (uint32_t)ui.home * 313u + (uint32_t)ui.page * 509u + (uint32_t)(ul_lay.card2_h > 0u) * 173u +
-          (uint32_t)song.g[G_BPM] * 61u + ((uint32_t)(song.octave + 8) << 20) + ((uint32_t)song.playing << 24);
+          (uint32_t)song.g[G_BPM] * 61u + ((uint32_t)(song.octave + 8) << 20) + ((uint32_t)song.playing << 24) +
+          play_src_sig() * 131u + (uint32_t)TSEL->p[P_ROOT] * 19u + (uint32_t)TSEL->p[P_SCALE] * 37u +
+          (uint32_t)song.g[G_CLOCK] * 83u;
     for (c = 0; c < NTRK; c++) {
         int32_t m = (trk[c].p[P_MUTE] || part_off(c)) ? 0 : trk[c].peak * 52 / 32768;
         if (m > 52) m = 52;
         if (m < (int32_t)meters[c] - 2) m = (int32_t)meters[c] - 2;
         meters[c] = (uint8_t)(m < 0 ? 0 : m);
         sig = (sig * 33u) ^ (uint32_t)(trk[c].p[P_LEVEL] + (trk[c].eng_req << 8) + (trk[c].p[P_MUTE] << 16) +
-              (part_off(c) << 17) + (meters[c] << 18));
+              (part_off(c) << 17) + (meters[c] << 18) + (trk[c].preset << 24) + ((uint32_t)trk[c].p[P_PAN] & 0x7Fu));
     }
     if (!ui.force && sig == prev_sig)
         return;
@@ -2059,9 +2187,9 @@ static void draw_wide_aux(void)
     }
     cv_rect(6, 20, 222, 1, T_RAISE);
     {
-        uint32_t footer_sp = h >= 140u ? 28u : 4u;
+        uint32_t footer_sp = h >= 180u ? 64u : (h >= 140u ? 28u : 4u);
         uint32_t row_h = (h - 24u - footer_sp) / NTRK;
-        if (row_h > 25u) row_h = 25u;
+        if (row_h > 34u) row_h = 34u;
         for (c = 0; c < NTRK; c++) {
             int32_t ry = 24 + (int32_t)(c * row_h);
             int sel = c == song.sel, muted = trk[c].p[P_MUTE] || part_off(c);
@@ -2083,6 +2211,39 @@ static void draw_wide_aux(void)
             cv_rrect(176, ry + 5, 50, 6, 2, T_BG, T_SURF);
             if (meters[c] > 0)
                 cv_rrect(176, ry + 5, meters[c] < 3 ? 3 : (int32_t)meters[c], 6, 2, T_ACCENT, T_BG);
+            if (row_h >= 30u) {
+                char sname[16], info[16];
+                int32_t pan = clamp(trk[c].p[P_PAN], -64, 63);
+                sound_name(&trk[c], sname);
+                cv_free_text(30, ry + 17, &AF_S, sname[0] ? sname : "--", muted ? T_DIM : T_MID, T_SURF, 118);
+                if (muted)
+                    str_cpy(info, part_off(c) ? "OFF" : "MUTE", sizeof info);
+                else if (pan == 0)
+                    str_cpy(info, "C", sizeof info);
+                else {
+                    info[0] = pan < 0 ? 'L' : 'R';
+                    fmt_int(info + 1, pan < 0 ? -pan : pan);
+                }
+                cv_text_r(226, ry + 17, &AF_S, info, muted ? T_DIM : T_MID, T_SURF);
+            }
+        }
+        if (h >= 180u) {
+            static const char *const ROOT_NM[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+            char ps_s[24], sc_s[24];
+            uint32_t ps = play_src_active();
+            uint32_t sc_idx = (uint32_t)clamp(TSEL->p[P_SCALE], 0, TP[P_SCALE].max);
+            const char *sc_nm = TP[P_SCALE].names ? TP[P_SCALE].names[sc_idx] : "";
+            const char *clk_nm = GP[G_CLOCK].names ? GP[G_CLOCK].names[song.g[G_CLOCK] % 3] : "";
+            cv_rect(6, (int32_t)h - 62, 222, 1, T_RAISE);
+            str_cpy(ps_s, "PLAY: ", sizeof ps_s);
+            str_cpy(ps_s + 6, play_src_name(ps), sizeof ps_s - 6);
+            cv_text_on(8, (int32_t)h - 56, &AF_S, ps_s, song.playing ? T_ACCENT : T_THEME, T_SURF);
+            cv_text_r(226, (int32_t)h - 56, &AF_S, "HOLD [PLAY] SRC", T_DIM, T_SURF);
+            str_cpy(sc_s, ROOT_NM[(uint32_t)clamp(TSEL->p[P_ROOT], 0, 11) % 12u], sizeof sc_s);
+            str_cpy(sc_s + str_len(sc_s), " ", sizeof sc_s - str_len(sc_s));
+            str_cpy(sc_s + str_len(sc_s), sc_nm, sizeof sc_s - str_len(sc_s));
+            cv_free_text(8, (int32_t)h - 42, &AF_S, sc_s, T_MID, T_SURF, 130);
+            cv_text_r(226, (int32_t)h - 42, &AF_S, clk_nm, T_MID, T_SURF);
         }
         if (h >= 140u) {
             char st[24];
@@ -2090,11 +2251,12 @@ static void draw_wide_aux(void)
             str_cpy(st, "OCT ", sizeof st);
             fmt_int(st + 4, song.octave);
             cv_text_on(8, (int32_t)h - 19, &AF_S, st, T_MID, T_SURF);
-            cv_text_r(226, (int32_t)h - 19, &AF_S, "WIDE 480x272", T_MID, T_SURF);
+            cv_text_r(226, (int32_t)h - 19, &AF_S, "480x360", T_MID, T_SURF);
         }
     }
     cv_blit(243, (uint32_t)y0);
 }
+#include "unleashed/lote16/ul_help.c"
 #endif
 
 /* the stored STYLE (ui_style: the menu, a settings import, a restore) into gfx.c's copy: the tokens again, all redrawn */
@@ -2156,6 +2318,20 @@ static void ui_draw_page(uint32_t counting)
         name_draw();
         return;
     }
+#if FELUCCA_UNLEASHED
+    if (ul_help_on()) {
+        static uint32_t prev_hsig;
+        uint32_t hsig = (uint32_t)ul_help_tab * 131u + (uint32_t)song.sel * 997u +
+                        (uint32_t)TSEL->eng_req * 7919u + (uint32_t)ui.page * 313u +
+                        (uint32_t)ui.home * 17u + (uint32_t)UI_W * 65537u + (uint32_t)UI_H * 257u;
+        if (ui.force || hsig != prev_hsig) {
+            prev_hsig = hsig;
+            ul_help_draw();
+        }
+        ui.force = 0;
+        return;
+    }
+#endif
     if (ui.layer) {                                     /* a layer's map over the page (ui_layer.c) */
         if (ui.force)
             draw_frame();
@@ -2188,9 +2364,13 @@ static void ui_draw_page(uint32_t counting)
     felucca_dbg.stage = 5;
     draw_graph();
 #if FELUCCA_UNLEASHED
-    draw_wide_aux();
-    if (ul_view_wide())
-        lcd_fill(239, H_HEAD + 2u, 1, UI_FOOT_Y - H_HEAD - 4u, ux.style ? T_RULE : T_LINE);
+    if (!ul_view_full_panel_graph())
+        draw_wide_aux();
+    if (ul_view_wide()) {
+        uint32_t div_h = (ul_view_full_panel_graph() && graph_y() > H_HEAD + 4u)
+                         ? (graph_y() - H_HEAD - 4u) : (UI_FOOT_Y - H_HEAD - 4u);
+        lcd_fill(239, H_HEAD + 2u, 1, div_h, ux.style ? T_RULE : T_LINE);
+    }
 #endif
     if (ui.msg_t && !--ui.msg_t && ui.msg2[0]) {     /* the second message (ui_notices) */
         str_cpy(ui.msg, ui.msg2, sizeof ui.msg);

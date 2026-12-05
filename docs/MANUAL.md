@@ -1,10 +1,10 @@
-# Felucca Unleashed — User Manual (`v0.39`)
+# Felucca Unleashed — User Manual (`v0.40`)
 
-> **Target Platform:** Felucca Unleashed (`v0.39`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak / MiniFreak 49**, **ASM Leviasynth**, and similar flagships using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 (`v0.3.0+` / [`RemoteFM1Android v0.3.3-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.3-fb1)) on powerful Android tablets and smartphones** (with `fs1` storage, `fb1` widescreen display support, `touch1` direct canvas control, and optional host `ain1` audio-in support).
+> **Target Platform:** Felucca Unleashed (`v0.40`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak / MiniFreak 49**, **Waldorf Iridium MK2**, and **ASM Leviasynth** using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 (`v0.4.0+` / [`RemoteFM1Android v0.4.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.4.0)) on powerful Android tablets and smartphones** (with `fs1` storage, native `480×360` `fb1` 4:3 widescreen display support, `touch1` direct canvas control, and optional host `ain1` audio-in support).
 
 > **Step-by-Step Tutorials (`docs/tutorials/`):**
 > 1. [Tutorial 01 — Getting Started, General Controls & Navigation](tutorials/01_getting_started_controls.md)
-> 2. [Tutorial 02 — Master Guide to All 55 Synthesis Engines](tutorials/02_synthesis_engines_guide.md)
+> 2. [Tutorial 02 — Master Guide to All 56 Synthesis Engines](tutorials/02_synthesis_engines_guide.md)
 > 3. [Tutorial 03 — Sound Sculpting: ZDF Filters, Envelopes, LFOs & Super-Matrix](tutorials/03_sound_sculpting_filters_mod.md)
 > 4. [Tutorial 04 — Effects Chain (`FX`): Triple Inserts 1→2→3, Reverbs, Delays & Master](tutorials/04_effects_audio_chain.md)
 > 5. [Tutorial 05 — Hybrid `Skiff + Tessera` Sequencer, Modern Arpeggiator & Live](tutorials/05_hybrid_sequencer_arp_live.md)
@@ -48,13 +48,14 @@
 32. [Lote L6 & UI-3: Scala `.scl`, `8P-48`, `SCMP`, `8` Macros, `ARP TAP/DRIFT` & Deep `480×272` Visualizers (`v0.38`)](#32-lote-l6--ui-3-scala-scl-8p-48-scmp-8-macros-arp-tapdrift--deep-480272-visualizers-v038)
 33. [v0.38.1 Patch: Balanced `480×272` Layout, Bidirectional `GLO + HOME` ↔ `fb1` Sync & 3D `Q10` Scaling](#33-v0381-patch-balanced-480272-layout-bidirectional-glo--home--fb1-sync--3d-q10-scaling)
 34. [Punto 3 (`v0.39`): Direct Touchscreen (`touch1`) & Scala `.kbm` Keyboard Mapping](#34-punto-3-v039-direct-touchscreen-touch1--scala-kbm-keyboard-mapping)
+35. [Waves 1–4 (`v0.40`): `480×360` Native UI, `#56 VA PRO` WDF, Super-`WAVE` PPG+, `WAYPNTS`, `H8 MACRO` & `SMAT 40`](#35-waves-14-v040-480360-native-ui-56-va-pro-wdf-super-wave-ppg-waypnts-h8-macro--smat-40)
 
 ---
 
 ## 1. Getting Started on Remote FM-1
 
-1. Download the latest `felucca_unleashed-0.39.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **Remote FM-1 (`v0.3.0+` / [`RemoteFM1Android v0.3.3-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.3-fb1))** and import `felucca_unleashed-0.39.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`; touch cards/curves directly on the display or double-tap / press **`GLO + HOME`** on `fb1` hosts to toggle `240×240 ↔ 480×272`).
+1. Download the latest `felucca_unleashed-0.40.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **Remote FM-1 (`v0.4.0+` / [`RemoteFM1Android v0.4.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.4.0))** and import `felucca_unleashed-0.40.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`; Felucca Unleashed boots directly into its **`480×360` (4:3)** dual-pane widescreen canvas with full `touch1` interaction).
 3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)**, **one-handed `SELECT` page navigation**, **`GLO + SELECT` global `BPM` adjustment**, and **family-color footer indicators**:
    - **`SELECT` & `GLO + SELECT` (`v0.25`):** Turning **`SELECT`** steps smoothly across pages inside the active button group without changing tempo; hold **`GLO` + turn `SELECT`** anywhere to adjust global **`BPM`** (`40..240`).
    - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `PARTS 2` → `HOME`**.
@@ -907,10 +908,24 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 
 ---
 
+## 35. Waves 1–4 (`v0.40`): `480×360` Native UI, `#56 VA PRO` WDF, Super-`WAVE` PPG+, `WAYPNTS`, `H8 MACRO` & `SMAT 40`
+
+- **Native `480×360` (4:3) Dual-Zone Architecture & Help Overlay (Waves 1–2):**
+  - Replaced legacy `240×240` sizing with **`480×360` native 4:3** layouts tailored for Android tablets (such as OnePlus Pad) and SBC displays (`5"`+), featuring expanded dual-pane visualizers across `EDIT` (`VA PRO+`, `WAVE+`, `H8 MACRO`, `PLAITS+`, `BRAIDS+`, `TWIN FLT`, `DIGI FRM`), `LFO` (`MOD 40`, `KOMPLEX`, `NOTE LOCK`, `LFO STEP`), `FX` (`FFT SPEC` 128-pt analyzer, `#46 ORBIT360` binaural panner, `SLICER` `USER` 16-bar draw), `SAVE` (`WAYPNTS`, `MORPH` Mutator sections + 1-slot Undo), and **`GLO + EDIT` Contextual Help Overlay** (`ENG`, `FX`, `KEYS`).
+- **`SMAT 40`, `KOMPLEX`, `FLAVOUR` & `NOTE LOCK` (Wave 3):**
+  - Expanded Super-Matrix to **40 slots (`SMAT 40`)** with per-slot bypass/offset/VCA & fast-assign, **`KOMPLEX` 4D chaotic/quantized LFO**, **`FLAVOUR`** analog micro-variance, **`LFO > NOTE LOCK`** per-note pitch-class parameter locks, and deep modular pages **`PLAITS+`** & **`BRAIDS+`**.
+- **Wave 4 Synthesizers, Morphing & Calibration:**
+  - **`#56 VA PRO` (`ul_vapro_wdf.h` / `eng_vapro.c`):** 16-voice nonlinear analog synthesizer with **5 WDF/RK2/ZDF filter models** (`WDF-LAD`, `DIODE`, `K35-SK`, `OB-OTA`, `WDF-LP12`), self-oscillation, thermal drift, drive/bias, `24` open-source presets, **`EDIT > VA PRO+`**, and `ED_CRV 106`.
+  - **`#29 WAVE` Super-`WAVE` PPG+ (`eng_wave.c` + `ul_wave_pro.*`):** Upgraded strictly with **100% open-source** procedural PPG & Surge XT (`GPL-3.0`) wavetables (`32` tables = `8` legacy + `8` procedural PPG + `16` Surge XT, `61` presets keeping `0..34` bit-exact legacy defaults), `SMOOTH`/`PPG STEP`/`ZC-MORPH`/`UPPER+SUB` scan modes, 5 spectral warps (`FORMANT`, `PD-KNEE`, `PWM-WRP`, `FOLD`, `SYNC`), sub-to-pos FM, `PPG-24dB`/`DIODE` filters, **`EDIT > WAVE+`** (`3D` waterfall + 16-bar harmonics + touch scrub & `PAGE 1/2`), and `ED_CRV 107`.
+  - **`SAVE > WAYPNTS`, `EDIT > H8 MACRO` & `Mutator Smart Explorer` (`ul_waypoints.c`):** 4-corner A/B/C/D bilinear morphing + Orbit LFO (`ED_CRV 108`), `8` non-destructive curated `HYPER8` templates × `5` pots + calibrated `HYPER8` presets (`ED_CRV 109`), and bounded `FX`/`ENV` Smart Explorer styles (`ED_CRV 110`).
+  - **Engine Family Re-Balancing & Preset Audit:** Re-balanced the 6 `HOLD+EDIT` engine families (`14 + 7 + 13 + 8 + 11 + 3 = 56` selectable engines so `INIT`/`CLEAN` never overlap on the 16 white keys) and calibrated `#5 VOICE`, `#54 VOX SING`, and `#13 SLICE`.
+
+---
+
 ## Tutorials (`docs/tutorials/`)
 
 1. [01 — Getting Started, General Controls & Navigation](tutorials/01_getting_started_controls.md)
-2. [02 — Master Guide to All 55 Synthesis Engines](tutorials/02_synthesis_engines_guide.md)
+2. [02 — Master Guide to All 56 Synthesis Engines](tutorials/02_synthesis_engines_guide.md)
 3. [03 — Sound Sculpting: ZDF Filters, Envelopes, LFOs & Super-Matrix](tutorials/03_sound_sculpting_filters_mod.md)
 4. [04 — Effects Chain (`FX`): Triple Inserts 1→2→3, Reverbs, Delays & Master](tutorials/04_effects_audio_chain.md)
 5. [05 — Hybrid `Skiff + Tessera` Sequencer, Modern Arpeggiator & Live](tutorials/05_hybrid_sequencer_arp_live.md)

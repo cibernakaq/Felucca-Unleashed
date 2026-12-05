@@ -81,6 +81,7 @@ typedef struct {
     uint32_t pos_q12;
     uint32_t ph_q12;
     uint32_t len_q12;
+    uint32_t t_step_q16;
     int32_t  step_q12;
     int16_t  rev;
     uint8_t  active;
@@ -152,18 +153,18 @@ static void grn_ensure_bank(uint32_t b)
     grn_bank_rate[b]   = 65536u;
 }
 
-static inline int32_t grn_hann_q15(uint32_t ph_q12, uint32_t len_q12)
+static inline int32_t grn_hann_q15(uint32_t ph_q12, uint32_t t_step_q16)
 {
-    if (!len_q12) return 32767;
-    uint32_t t = (uint32_t)(((uint64_t)ph_q12 * 256u) / len_q12);
+    uint32_t t = ((ph_q12 >> 12) * t_step_q16) >> 16;
     if (t >= 256u) return 0;
     return GR_HANN[t];
 }
 
-static inline int32_t grn_read_pcm(const int16_t *pcm, uint32_t len, uint32_t pos_q12)
+static inline int32_t grn_read_pcm_nowrap(const int16_t *pcm, uint32_t len, uint32_t pos_q12)
 {
-    uint32_t i0 = (pos_q12 >> 12) % len;
-    uint32_t i1 = (i0 + 1u) % len;
+    uint32_t i0 = pos_q12 >> 12;
+    uint32_t i1 = i0 + 1u;
+    if (i1 >= len) i1 = 0u;
     int32_t f = (int32_t)(pos_q12 & 4095u);
     int32_t a = pcm[i0];
     return a + (((pcm[i1] - a) * f) >> 12);
@@ -204,12 +205,14 @@ static void grn_spawn(uint32_t ti, uint32_t vi, uint32_t len, uint32_t center_s,
     if (ratio < 256) ratio = 256;
     if (ratio > 16384) ratio = 16384;
 
-    g->pos_q12  = (uint32_t)st << 12;
-    g->ph_q12   = 0u;
-    g->len_q12  = (glen_s < 128u ? 128u : glen_s) << 12;
-    g->step_q12 = ratio;
-    g->rev      = rev;
-    g->active   = 1u;
+    uint32_t glen = glen_s < 128u ? 128u : glen_s;
+    g->pos_q12    = (uint32_t)st << 12;
+    g->ph_q12     = 0u;
+    g->len_q12    = glen << 12;
+    g->t_step_q16 = (256u << 16) / glen;
+    g->step_q12   = ratio;
+    g->rev        = rev;
+    g->active     = 1u;
 }
 
 static void grnsm_block(track_t *t)
@@ -257,6 +260,27 @@ static void grnsm_note_on(track_t *t, voice_t *v)
     grn_scan_q12[ti][vi] = start_s << 12;
     v->ph[0] = start_s << 12;
     v->s[0] = 0;
+}
+
+static inline void grn_post_sample(int32_t dry, int32_t fb_q15, const tsvf_t *fc,
+                                   const vmod_t *m, uint32_t i,
+                                   int32_t *ic1, int32_t *ic2, int32_t *fbs,
+                                   int32_t *pk, int32_t *out)
+{
+    if (fb_q15) {
+        dry = clamp(dry + mulq15(*fbs, fb_q15), -32767, 32767);
+        *fbs = softclip(dry);
+    }
+    int32_t smp = voice_amp(dry, m, i);
+    int32_t v3 = smp - *ic2;
+    int32_t v1 = (int32_t)(((int64_t)fc->a1 * *ic1 + (int64_t)fc->a2 * v3) >> 14);
+    int32_t v2 = *ic2 + (int32_t)(((int64_t)fc->a2 * *ic1 + (int64_t)fc->a3 * v3) >> 14);
+    *ic1 = clamp(v1 + v1 - *ic1, -131072, 131072);
+    *ic2 = clamp(v2 + v2 - *ic2, -131072, 131072);
+    int32_t y = clamp(v2, -65535, 65535);
+    int32_t ay = y < 0 ? -y : y;
+    if (ay > *pk) *pk = ay;
+    out[i] += y;
 }
 
 static void grnsm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
@@ -314,99 +338,105 @@ static void grnsm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     uint32_t sl_s = usr_smpl_loop ? ul_usr_meta[uslot].loop_s : 0u;
     uint32_t sl_e = usr_smpl_loop ? ul_usr_meta[uslot].loop_e : len;
     uint32_t sl_len = sl_e - sl_s;
-    uint32_t xf = 0u;
+    uint32_t xf = 0u, xf_inv_q16 = 0u;
     if (usr_smpl_loop) {
         xf = sl_len >> 2;
         if (xf > 32u) xf = 32u;
         if (sl_s < xf) xf = sl_s;
+        if (xf > 0u) xf_inv_q16 = (256u << 16) / (xf << 12);
     }
 
-    for (i = 0u; i < n; i++) {
-        int32_t dry = 0;
-        if (mode == GRM_SAMPLE) {
+    uint32_t len_q12 = len << 12;
+    grn_grain_t *gr = grn_grains[ti][vi];
+    uint32_t spawn_cd = grn_spawn_cd[ti][vi];
+    uint32_t scan_q12 = grn_scan_q12[ti][vi];
+    uint32_t adv = (uint32_t)(dens * 64);
+
+    if (mode == GRM_SAMPLE) {
+        uint32_t pos = v->ph[0];
+        uint32_t l_start = center_s;
+        uint32_t l_len = size_s < 64u ? 64u : size_s;
+        uint32_t end_q12 = (l_start + l_len) << 12;
+        uint32_t sl_s_q12 = sl_s << 12, sl_e_q12 = sl_e << 12, sl_len_q12 = sl_len << 12;
+        for (i = 0u; i < n; i++) {
+            int32_t dry;
             if (usr_smpl_loop) {
-                uint32_t pos = v->ph[0];
                 uint32_t rel = pos >> 12;
                 if (rel >= sl_e)
                     rel = sl_s + ((rel - sl_s) % sl_len);
                 uint32_t pq = (rel << 12) | (pos & 4095u);
-                dry = grn_read_pcm(pcm, len, pq);
+                if (pq >= len_q12) pq %= len_q12;
+                dry = grn_read_pcm_nowrap(pcm, len, pq);
                 if (xf > 0u && rel >= sl_e - xf) {
-                    uint32_t alt_rel = rel - sl_len; /* valid since sl_s >= xf => sl_e - sl_len - xf >= 0 */
-                    int32_t dry2 = grn_read_pcm(pcm, len, (alt_rel << 12) | (pos & 4095u));
-                    int32_t a = (int32_t)(((pos - ((sl_e - xf) << 12)) * 256u) / (xf << 12));
+                    uint32_t alt_pq = pq - sl_len_q12;
+                    int32_t dry2 = grn_read_pcm_nowrap(pcm, len, alt_pq);
+                    int32_t a = (int32_t)(((pos - ((sl_e - xf) << 12)) * xf_inv_q16) >> 16);
                     if (a < 0) a = 0; else if (a > 256) a = 256;
                     dry = dry + (((dry2 - dry) * a) >> 8);
                 }
                 pos += (uint32_t)step_q12;
-                if ((pos >> 12) >= sl_e)
-                    pos = (sl_s << 12) + (pos - (sl_e << 12));
-                v->ph[0] = pos;
+                if (pos >= sl_e_q12)
+                    pos = sl_s_q12 + (pos - sl_e_q12);
             } else {
-                uint32_t l_start = center_s;
-                uint32_t l_len = size_s < 64u ? 64u : size_s;
-                uint32_t pos = v->ph[0];
-                uint32_t rel = (pos >> 12);
+                uint32_t rel = pos >> 12;
                 if (rel >= l_start + l_len || rel < l_start)
                     rel = l_start + ((rel - l_start) % l_len);
-                dry = grn_read_pcm(pcm, len, (rel << 12) | (pos & 4095u));
+                uint32_t pq = (rel << 12) | (pos & 4095u);
+                if (pq >= len_q12) pq %= len_q12;
+                dry = grn_read_pcm_nowrap(pcm, len, pq);
                 pos += (uint32_t)step_q12;
-                uint32_t end_q12 = ((l_start + l_len) << 12);
                 if (pos >= end_q12)
                     pos = (l_start << 12) + (pos - end_q12);
-                v->ph[0] = pos;
             }
-        } else {
+            grn_post_sample(dry, fb_q15, &fc, m, i, &ic1, &ic2, &fbs, &pk, out);
+        }
+        v->ph[0] = pos;
+    } else {
+        for (i = 0u; i < n; i++) {
+            int32_t acc = 0;
             if (mode == GRM_STRETCH) {
-                /* WSOLA decoupled time advance proportional to DENS */
-                uint32_t adv = (uint32_t)(dens * 64); /* 0x .. 2.0x Q12 */
-                grn_scan_q12[ti][vi] = (grn_scan_q12[ti][vi] + adv) % (len << 12);
-                center_s = grn_scan_q12[ti][vi] >> 12;
+                scan_q12 += adv;
+                if (scan_q12 >= len_q12) scan_q12 -= len_q12;
+                center_s = scan_q12 >> 12;
             }
-            if (grn_spawn_cd[ti][vi] == 0u) {
+            if (spawn_cd == 0u) {
                 if (mode != GRM_HIT || v->s[0] < 1 + (dens >> 4)) {
                     grn_spawn(ti, vi, len, center_s, size_s, step_q12, mode, dens);
                     v->s[0]++;
                 }
-                grn_spawn_cd[ti][vi] = interval_s;
+                spawn_cd = interval_s;
             } else {
-                grn_spawn_cd[ti][vi]--;
+                spawn_cd--;
             }
-
-            int32_t acc = 0;
             for (k = 0u; k < GRN_POLY_GR; k++) {
-                grn_grain_t *g = &grn_grains[ti][vi][k];
+                grn_grain_t *g = &gr[k];
                 if (!g->active) continue;
-                int32_t w = grn_hann_q15(g->ph_q12, g->len_q12);
-                int32_t sp = grn_read_pcm(pcm, len, g->pos_q12);
+                int32_t w = grn_hann_q15(g->ph_q12, g->t_step_q16);
+                uint32_t gp = g->pos_q12;
+                if (gp >= len_q12) gp %= len_q12;
+                int32_t sp = grn_read_pcm_nowrap(pcm, len, gp);
                 acc += (sp * w) >> 15;
                 if (g->rev) {
-                    int32_t np = (int32_t)g->pos_q12 - g->step_q12;
-                    while (np < 0) np += (int32_t)(len << 12);
-                    g->pos_q12 = (uint32_t)np;
+                    uint32_t stp = (uint32_t)g->step_q12;
+                    if (gp >= stp) {
+                        gp -= stp;
+                    } else {
+                        int32_t np = (int32_t)gp - (int32_t)stp;
+                        while (np < 0) np += (int32_t)len_q12;
+                        gp = (uint32_t)np;
+                    }
                 } else {
-                    g->pos_q12 = (g->pos_q12 + (uint32_t)g->step_q12) % (len << 12);
+                    gp += (uint32_t)g->step_q12;
+                    while (gp >= len_q12) gp -= len_q12;
                 }
+                g->pos_q12 = gp;
                 g->ph_q12 += 4096u;
                 if (g->ph_q12 >= g->len_q12) g->active = 0u;
             }
-            dry = acc;
+            grn_post_sample(acc, fb_q15, &fc, m, i, &ic1, &ic2, &fbs, &pk, out);
         }
-
-        if (fb_q15) {
-            dry = clamp(dry + mulq15(fbs, fb_q15), -32767, 32767);
-            fbs = softclip(dry);
-        }
-        int32_t smp = voice_amp(dry, m, i);
-        int32_t v3 = smp - ic2;
-        int32_t v1 = (int32_t)(((int64_t)fc.a1 * ic1 + (int64_t)fc.a2 * v3) >> 14);
-        int32_t v2 = ic2 + (int32_t)(((int64_t)fc.a2 * ic1 + (int64_t)fc.a3 * v3) >> 14);
-        ic1 = clamp(v1 + v1 - ic1, -131072, 131072);
-        ic2 = clamp(v2 + v2 - ic2, -131072, 131072);
-        int32_t y = clamp(v2, -65535, 65535);
-        int32_t ay = y < 0 ? -y : y;
-        if (ay > pk) pk = ay;
-        out[i] += y;
+        grn_spawn_cd[ti][vi] = spawn_cd;
+        grn_scan_q12[ti][vi] = scan_q12;
     }
     grn_ic1[ti][vi] = ic1;
     grn_ic2[ti][vi] = ic2;

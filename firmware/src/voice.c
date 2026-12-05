@@ -54,6 +54,7 @@ static inline void st_lfo_chao_step(int16_t *y, uint16_t *cx)
 #if FELUCCA_UNLEASHED
 #include "unleashed/lote03/ul_modseq.c"
 #include "unleashed/lote12/ul_l45_dsp.c"
+#include "unleashed/lote17/ul_modpro.c"
 #endif
 
 static int32_t lfo_wave(track_t *t, uint32_t ph)
@@ -554,7 +555,7 @@ static void mono_remove(track_t *t, uint32_t note)
     t->nmono = (uint8_t)k;
 }
 
-static void trk_note_on(track_t *t, uint32_t note, uint32_t vel)
+static void trk_note_on_direct(track_t *t, uint32_t note, uint32_t vel)
 {
     uint32_t any = 0, i, mode = trk_vmode(t);
     if (t->p[P_MUTE])
@@ -621,7 +622,7 @@ static void trk_note_on(track_t *t, uint32_t note, uint32_t vel)
     }
 }
 
-static void trk_note_off(track_t *t, uint32_t note)
+static void trk_note_off_direct(track_t *t, uint32_t note)
 {
     uint32_t i, k = 0, mode = trk_vmode(t);
     for (i = 0; i < t->xp_n; i++)                       /* not sounding yet (engine switch): forget it */
@@ -683,6 +684,47 @@ static void trk_all_off(track_t *t)
     t->nmono = 0;
     t->mono_note = 0;
     t->xp_n = 0;
+#if FELUCCA_UNLEASHED
+    parts_clear_note_map((uint32_t)(t - trk));
+#endif
+}
+
+static void trk_note_on(track_t *t, uint32_t note, uint32_t vel)
+{
+#if FELUCCA_UNLEASHED
+    uint32_t src_ti = (uint32_t)(t - trk);
+    int32_t pm = parts_mode();
+    if ((pm == PT_RR || pm == PT_RND) && src_ti < NTRK) {
+        uint32_t pool = parts_rr_pool();
+        if (pool && (src_ti == (song.sel % NTRK) || ((pool >> src_ti) & 1u))) {
+            uint32_t dst_ti = parts_rr_pick(pm == PT_RND);
+            parts_note_mask[src_ti][note & 127u] |= (uint8_t)(1u << dst_ti);
+            trk_note_on_direct(&trk[dst_ti], note, vel);
+            return;
+        }
+    }
+#endif
+    trk_note_on_direct(t, note, vel);
+}
+
+static void trk_note_off(track_t *t, uint32_t note)
+{
+#if FELUCCA_UNLEASHED
+    uint32_t src_ti = (uint32_t)(t - trk);
+    if (src_ti < NTRK) {
+        uint32_t pm = parts_note_mask[src_ti][note & 127u];
+        if (pm) {
+            uint32_t ti;
+            parts_note_mask[src_ti][note & 127u] = 0u;
+            for (ti = 0; ti < NTRK; ti++)
+                if ((pm >> ti) & 1u)
+                    trk_note_off_direct(&trk[ti], note);
+            if ((pm >> src_ti) & 1u)
+                return;
+        }
+    }
+#endif
+    trk_note_off_direct(t, note);
 }
 
 /* engine switch, at each block start (events_block), before any note of the block. The UI writes
@@ -722,7 +764,7 @@ static void engine_block(track_t *t)
             uint32_t n = t->xp_n;
             t->xp_n = 0;
             for (i = 0; i < n; i++)
-                trk_note_on(t, t->xp_note[i], t->xp_vel[i]);
+                trk_note_on_direct(t, t->xp_note[i], t->xp_vel[i]);
         }
     }
     eng_mem_claim(t);                                   /* (an engine set directly: power-on, a test) */
@@ -1122,10 +1164,11 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
             const ul_dual_trk_t *du = &ul_dual_cfg[ti % NTRK];
             int32_t *vdst = T_SPREAD(t) > v->side ? SPREAD_BUF(t) : out;
             int8_t vpan = ul_lv_cfg[ti % NTRK].pan_map ? ul_lv_rt[ti % NTRK].v_pan[i] : 0;
+            ul_modpro_voice_hook(t, v, &m, &vpan);
             int dual_on = du->eng != DU_OFF;
             int ar_fm = (ar->fm_src != AR_FMS_OFF && ar->fm_amt != 0) || (dual_on && du->topo == DTOPO_FLTFM);
             int ar_ring = (ar->fm_src != AR_FMS_OFF && ar->ring_amt > 0);
-            if (dual_on || (d->sub_lvl > 0 && !e->oneshot) || d->f2_type != F2_OFF || ar->fold_amt > 0 || ar_ring || (d->f2_type != F2_OFF && ar_fm)) {
+            if (dual_on || (d->sub_lvl > 0 && !e->oneshot) || d->f2_type != F2_OFF || ar->fold_amt > 0 || ar->bit_crush > 0 || ar_ring || (d->f2_type != F2_OFF && ar_fm)) {
                 int32_t chain_tmp[CTL], mod_sig[CTL];
                 uint32_t ci;
                 memset(chain_tmp, 0, sizeof(int32_t) * n);
@@ -1140,6 +1183,8 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
                     duell_sub_mix(t, v, chain_tmp, n, &m, e->ownenv);
                 if (ar->fold_amt > 0)
                     ul_adaa_fold_block(&ul_zdf_v[ti % NTRK][i], chain_tmp, n, ar->fold_amt, ar->fold_type);
+                if (ar->bit_crush > 0u)
+                    ul_bitcrush_block(&ul_zdf_v[ti % NTRK][i], chain_tmp, n, ar->bit_crush);
                 if (ar_ring)
                     ul_ring_mod_block(chain_tmp, mod_sig, n, ar->ring_amt);
                 if (d->f2_type != F2_OFF)

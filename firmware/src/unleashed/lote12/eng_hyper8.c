@@ -127,6 +127,166 @@ static const h8_preset_def_t H8_PRESETS[] = {
       {120,114,96,92,84,72,68,58}, {0,0,0,0,0,0,0,0}, {40,40,40,40,40,40,40,22},
       {124,124,124,124,124,124,124,0}, {22,22,22,22,22,22,22,16}, {100,90,75,70,65,55,48,40},
       0, 54, 0, 64, 0 },
+    /* 10: DYNO TINE — Classic DX/FM8 electric piano: warm body + sparkling 14:1 tine chime */
+    { "DYNO TINE", {2,6,14,0,3,7,1,5},
+      {H8W_SINE,H8W_SINE,H8W_SINE,H8W_SINE,H8W_TRI,H8W_SINE,H8W_SINE,H8W_SINE},
+      {0,0,0,0,0,H8M_PD1,0,0},
+      {1,1,1,14,2,1,4,7}, {0,2,4,0,6,3,0,5},
+      {126,90,122,86,100,68,88,62}, {0,0,0,0,0,0,0,0}, {84,62,80,34,76,46,56,30},
+      {38,8,32,0,22,0,16,0}, {50,42,48,26,44,28,36,22}, {108,0,98,0,52,0,34,0},
+      0, 74, 8, 64, 0 },
+    /* 11: CLAVINET8 — Spiky funk clavinet using PW + PD1 + PULSE */
+    { "CLAVINET8", {2,10,3,17,4,1,0,5},
+      {H8W_PULSE,H8W_SINE,H8W_SAW,H8W_TRI,H8W_SINE,H8W_SINE,H8W_ABS,H8W_SINE},
+      {H8M_PW,0,H8M_PD1,0,0,0,H8M_PD2,0},
+      {1,3,1,2,2,5,1,4}, {0,0,5,0,3,0,7,0},
+      {124,96,112,84,96,74,88,68}, {0,0,0,0,0,0,0,0}, {60,44,54,38,48,34,42,30},
+      {22,0,14,0,8,0,0,0}, {24,18,22,16,18,14,16,14}, {110,0,84,0,50,0,28,0},
+      12, 84, 22, 46, 0 },
+    /* 12: SLAP FM 8 — Punchy mono slap bass with 4:1/7:1 percussive pop */
+    { "SLAP FM 8", {3,11,4,2,7,1,0,5},
+      {H8W_SINE,H8W_SINE,H8W_SINE,H8W_TRI,H8W_SINE,H8W_HALF,H8W_SINE,H8W_SINE},
+      {0,0,H8M_FM,0,0,0,0,0},
+      {1,1,4,7,0,2,3,1}, {0,3,0,0,0,4,0,6},
+      {126,102,94,82,114,88,72,66}, {0,0,0,0,0,0,0,0}, {68,46,34,24,74,50,36,28},
+      {64,18,0,0,88,24,0,0}, {24,18,16,14,26,18,14,12}, {116,0,0,0,76,0,0,0},
+      8, 92, 26, 64, 1 },
+    /* 13: ACID PD 8 — Resonant phase-distortion squelchy FM bass */
+    { "ACID PD 8", {4,3,10,18,2,11,5,0},
+      {H8W_SAW,H8W_SINE,H8W_SQR,H8W_SINE,H8W_SINE,H8W_SAW,H8W_TRI,H8W_SINE},
+      {H8M_PD2,H8M_PD1,H8M_PD1,0,0,0,0,0},
+      {1,1,2,3,1,4,2,1}, {0,0,4,0,2,0,6,0},
+      {126,110,104,90,94,76,68,74}, {0,0,0,0,0,0,0,0}, {52,44,40,34,46,32,28,36},
+      {42,16,10,0,28,8,0,12}, {20,18,16,14,16,14,12,14}, {118,0,20,0,30,0,0,0},
+      16, 102, 34, 88, 1 },
+    /* 14: REESE 8X — Thick detuned dual-stack supersaw + sub bass */
+    { "REESE 8X", {14,2,15,3,1,7,0,5},
+      {H8W_SUPERSW,H8W_SINE,H8W_SAW,H8W_SINE,H8W_SUPERSW,H8W_SINE,H8W_SINE,H8W_SINE},
+      {H8M_PW,0,H8M_PD2,0,0,0,0,0},
+      {1,1,1,2,0,1,1,2}, {0,6,11,0,2,14,4,8},
+      {122,88,118,84,116,78,108,72}, {4,6,4,8,2,6,4,8}, {86,74,84,68,90,70,80,66},
+      {118,88,114,80,120,76,108,72}, {34,28,32,26,36,26,30,24}, {104,0,100,0,86,0,74,0},
+      10, 76, 18, 74, 0 },
+    /* 15: TUBULAR 8 — Inharmonic cathedral tubular bells */
+    { "TUBULAR 8", {7,15,8,23,5,2,1,0},
+      {H8W_SINE,H8W_SINE,H8W_SINE,H8W_SINE,H8W_SINE,H8W_SINE,H8W_TRI,H8W_SINE},
+      {0,0,0,0,0,0,0,0},
+      {1,3,5,1,7,11,2,1}, {0,41,73,19,53,87,12,0},
+      {127,104,96,122,88,82,98,76}, {0,0,0,0,0,0,0,0}, {96,76,68,90,56,48,80,62},
+      {0,0,0,0,0,0,0,0}, {84,66,58,78,48,42,72,56}, {112,0,0,96,0,0,66,0},
+      0, 94, 10, 64, 0 },
+    /* 16: MARIMBA 8 — Woody mallet marimba with fast 4:1/10:1 strike */
+    { "MARIMBA 8", {2,7,3,6,0,1,4,5},
+      {H8W_SINE,H8W_SINE,H8W_TRI,H8W_SINE,H8W_SINE,H8W_HALF,H8W_SINE,H8W_SINE},
+      {0,0,0,0,0,0,0,0},
+      {1,4,1,10,2,7,3,1}, {0,0,3,18,0,24,0,0},
+      {127,92,114,82,96,68,74,60}, {0,0,0,0,0,0,0,0}, {64,28,54,18,44,14,30,18},
+      {0,0,0,0,0,0,0,0}, {50,24,44,16,36,14,26,18}, {116,0,88,0,44,0,0,0},
+      0, 80, 6, 64, 0 },
+    /* 17: DX BRASS8 — Lush polyphonic 8-op FM horn ensemble */
+    { "DX BRASS8", {14,2,3,17,11,1,0,5},
+      {H8W_SINE,H8W_SINE,H8W_SINE,H8W_SINE,H8W_SAW,H8W_SINE,H8W_SINE,H8W_SINE},
+      {0,0,0,0,H8M_PD2,0,0,0},
+      {1,1,1,1,1,2,1,3}, {0,4,9,13,3,7,15,5},
+      {126,102,122,96,116,88,108,78}, {18,28,22,30,20,32,16,26}, {84,78,82,74,80,70,76,68},
+      {120,96,116,90,112,82,102,74}, {38,34,36,30,34,28,32,26}, {104,0,98,0,80,0,70,0},
+      14, 82, 16, 68, 0 },
+    /* 18: FM8 LEAD — Cutting mono sync + linear FM solo lead */
+    { "FM8 LEAD", {10,3,9,4,18,2,1,0},
+      {H8W_SAW,H8W_SINE,H8W_PULSE,H8W_SINE,H8W_SQR,H8W_SINE,H8W_TRI,H8W_SINE},
+      {H8M_SYNC,H8M_FM,H8M_PW,0,0,0,0,0},
+      {1,1,2,1,1,3,2,4}, {0,5,0,11,4,0,8,0},
+      {124,104,114,92,98,80,82,70}, {0,0,0,0,2,4,0,2}, {74,64,70,56,62,48,50,42},
+      {114,92,108,82,94,68,72,56}, {26,22,24,20,22,18,18,16}, {112,0,78,0,54,0,24,0},
+      12, 94, 28, 76, 1 },
+    /* 19: KOTO PLK8 — Plucked eastern string with crisp harmonic transient */
+    { "KOTO PLK8", {11,7,2,3,8,1,0,5},
+      {H8W_BENT,H8W_SINE,H8W_SAW,H8W_SINE,H8W_TRI,H8W_HALF,H8W_SINE,H8W_NOISE},
+      {H8M_PD3,0,0,0,H8M_PD1,0,0,0},
+      {1,2,1,5,3,1,4,8}, {0,3,6,11,0,4,0,0},
+      {127,98,114,86,92,116,74,64}, {0,0,0,0,0,0,0,0}, {74,42,64,28,44,68,34,14},
+      {16,0,10,0,0,12,0,0}, {48,32,40,22,30,44,24,14}, {112,0,60,0,0,92,0,0},
+      0, 88, 16, 72, 0 },
+    /* 20: CHOIR 8OP — Formant Row (alg 12) vocal choir pad */
+    { "CHOIR 8OP", {12,1,0,14,19,20,5,2},
+      {H8W_HOLLOW,H8W_SINE,H8W_TRI,H8W_SINE,H8W_SINE,H8W_SINE,H8W_SINE,H8W_NOISE},
+      {H8M_PW,H8M_PD3,H8M_PW,0,0,0,0,0},
+      {1,2,3,1,2,4,1,1}, {0,7,14,3,9,17,5,0},
+      {125,118,110,88,82,76,70,54}, {36,40,44,48,52,54,46,34}, {94,92,90,86,84,80,78,72},
+      {122,118,114,102,96,90,84,64}, {72,70,68,62,58,54,52,44}, {104,94,82,0,0,0,0,0},
+      10, 74, 8, 78, 0 },
+    /* 21: SHIMR TX8 — Evolving lattice metallic shimmer texture */
+    { "SHIMR TX8", {8,27,15,23,1,0,12,5},
+      {H8W_HOLLOW,H8W_SINE,H8W_BENT,H8W_SINE,H8W_HALF,H8W_SINE,H8W_TRI,H8W_SINE},
+      {H8M_PD3,0,H8M_PW,H8M_PD1,0,H8M_FM,0,0},
+      {1,2,4,5,8,1,12,3}, {0,9,17,23,31,4,43,13},
+      {125,92,88,84,78,120,72,76}, {44,40,48,46,56,48,58,40}, {98,92,94,88,86,96,82,84},
+      {120,96,92,84,78,116,70,80}, {82,76,74,68,64,78,60,66}, {102,28,20,0,0,94,18,0},
+      28, 86, 14, 84, 0 },
+    /* 22: POLY BRAS8 — Warm lush 8-op polyphonic analog-FM brass */
+    { "POLY BRAS8", {14,2,3,17,11,1,0,5},
+      {H8W_SAW,H8W_SINE,H8W_SAW,H8W_SINE,H8W_TRI,H8W_SINE,H8W_SINE,H8W_SINE},
+      {H8M_PD2,0,H8M_PD2,0,0,0,0,0},
+      {1,1,1,2,1,2,1,3}, {0,5,11,4,17,8,23,6},
+      {124,100,120,94,114,88,108,80}, {16,24,18,26,20,28,14,22}, {82,76,80,72,78,68,74,66},
+      {118,94,114,88,110,80,104,72}, {38,34,36,30,34,28,30,24}, {104,0,98,0,82,0,72,0},
+      20, 80, 14, 72, 0 },
+    /* 23: DX BELLS 8 — Sparkling crystalline 8-op chime bells */
+    { "DX BELLS 8", {7,15,8,23,5,2,1,0},
+      {H8W_SINE,H8W_SINE,H8W_SINE,H8W_SINE,H8W_SINE,H8W_TRI,H8W_SINE,H8W_SINE},
+      {0,0,0,H8M_PD1,0,0,0,0},
+      {1,3,7,1,11,14,2,5}, {0,11,23,4,37,19,7,13},
+      {125,98,92,121,84,78,100,76}, {0,0,0,0,0,0,0,0}, {90,72,62,86,52,44,76,58},
+      {16,8,0,12,0,0,6,0}, {78,64,54,74,46,40,68,52}, {108,0,0,94,0,0,58,0},
+      12, 90, 8, 68, 0 },
+    /* 24: ACID FM 8 — Resonant squelchy mono PD2/FM acid bass */
+    { "ACID FM 8", {4,3,10,18,2,11,5,0},
+      {H8W_SAW,H8W_SINE,H8W_SQR,H8W_SINE,H8W_SAW,H8W_SINE,H8W_TRI,H8W_SINE},
+      {H8M_PD2,H8M_FM,H8M_PD1,0,0,0,0,0},
+      {1,1,2,3,1,4,2,1}, {0,2,5,0,3,0,7,0},
+      {126,112,106,92,98,80,72,76}, {0,0,0,0,0,0,0,0}, {50,42,38,32,44,30,28,34},
+      {44,18,12,0,30,10,0,14}, {20,18,16,14,16,14,12,14}, {118,0,36,0,34,0,0,0},
+      18, 100, 32, 88, 1 },
+    /* 25: GLASS PAD8 — Airy shimmering glass vector-like pad */
+    { "GLASS PAD8", {0,1,12,20,25,31,14,5},
+      {H8W_SINE,H8W_TRI,H8W_HOLLOW,H8W_SINE,H8W_ABS,H8W_SINE,H8W_BENT,H8W_SINE},
+      {H8M_PW,H8M_PD1,H8M_PW,0,H8M_PD3,0,H8M_PW,0},
+      {1,2,1,3,4,1,2,6}, {0,6,13,3,19,8,25,11},
+      {122,94,118,88,112,84,108,78}, {32,38,36,44,40,48,34,42}, {94,90,92,86,88,82,84,78},
+      {118,106,114,100,110,94,106,88}, {72,68,70,64,66,60,62,56}, {96,58,92,48,84,40,72,30},
+      48, 76, 12, 86, 0 },
+    /* 26: WOOD PERC8 — Woody resonant mallet/kalimba percussive synth */
+    { "WOOD PERC8", {2,7,3,6,0,1,4,5},
+      {H8W_TRI,H8W_SINE,H8W_HALF,H8W_SINE,H8W_SINE,H8W_QUART,H8W_SINE,H8W_NOISE},
+      {0,0,H8M_PD1,0,0,0,0,0},
+      {1,3,1,7,2,5,4,9}, {0,0,4,14,0,18,0,0},
+      {126,96,116,84,98,74,78,66}, {0,0,0,0,0,0,0,0}, {56,24,48,16,38,14,26,12},
+      {0,0,0,0,0,0,0,0}, {44,22,38,14,32,12,22,12}, {114,0,86,0,42,0,0,0},
+      6, 82, 8, 64, 0 },
+    /* 27: AIR CHOIR8 — Breathy formant choir pad with airy noise exciter */
+    { "AIR CHOIR8", {12,1,0,14,19,20,5,2},
+      {H8W_HOLLOW,H8W_SINE,H8W_TRI,H8W_SINE,H8W_SINE,H8W_HALF,H8W_SINE,H8W_NOISE},
+      {H8M_PW,H8M_PD3,H8M_PW,0,0,0,0,0},
+      {1,2,3,1,2,4,1,1}, {0,8,16,4,11,19,6,0},
+      {124,118,112,92,86,80,76,62}, {28,34,38,42,46,48,40,24}, {94,92,90,86,84,80,78,70},
+      {120,116,112,100,96,90,84,68}, {68,66,64,58,54,50,48,40}, {104,94,84,0,0,0,0,0},
+      16, 76, 10, 80, 0 },
+    /* 28: METL IND 8 — Industrial metallic FM clang & cross-feedback texture */
+    { "METL IND 8", {15,13,5,28,8,1,0,4},
+      {H8W_SQR,H8W_SAW,H8W_BENT,H8W_SINE,H8W_PULSE,H8W_SINE,H8W_HOLLOW,H8W_NOISE},
+      {H8M_FM,H8M_PD3,H8M_SYNC,0,H8M_PD2,0,0,0},
+      {1,2,3,5,7,11,13,17}, {0,29,47,61,73,83,91,17},
+      {124,108,114,96,102,88,84,74}, {0,0,0,2,0,4,0,0}, {78,66,70,58,62,50,46,38},
+      {72,48,54,32,40,22,18,12}, {52,44,48,36,40,30,26,22}, {108,68,0,0,48,0,0,0},
+      24, 108, 40, 84, 0 },
+    /* 29: WARM KEYS8 — Rich vintage 8-op hybrid electric keyboard */
+    { "WARM KEYS8", {2,19,14,0,3,7,1,5},
+      {H8W_SINE,H8W_TRI,H8W_SINE,H8W_SINE,H8W_HALF,H8W_SINE,H8W_SINE,H8W_SINE},
+      {H8M_PD1,0,0,0,H8M_PD2,0,0,0},
+      {1,1,1,6,2,3,1,8}, {0,3,6,2,9,5,12,4},
+      {125,94,120,86,104,76,92,68}, {0,0,0,0,0,0,0,0}, {82,64,78,42,72,48,58,36},
+      {54,22,46,0,32,0,24,0}, {48,40,46,28,42,30,36,24}, {108,0,98,0,60,0,38,0},
+      8, 72, 10, 66, 0 },
 };
 #define H8_NPRESET (sizeof(H8_PRESETS) / sizeof(H8_PRESETS[0]))
 
@@ -158,10 +318,23 @@ typedef struct {
     uint8_t  adsr[H8_NOP][4];
     int32_t  elvl_bias;
     int32_t  pw_bias;
+    uint16_t gain_q8;
     uint8_t  carriers;
     uint8_t  ok;
     int16_t  e_cache[8];
 } h8_eff_t;
+
+static uint32_t h8_isqrt(uint32_t v)
+{
+    uint32_t r = 0u, b = 1u << 30;
+    while (b > v) b >>= 2;
+    while (b) {
+        if (v >= r + b) { v -= r + b; r = (r >> 1) + b; }
+        else r >>= 1;
+        b >>= 2;
+    }
+    return r;
+}
 
 static h8_eff_t h8_eff[NPART];
 static int16_t  h8_preset_seen[NPART];
@@ -257,6 +430,25 @@ static void h8_compile(uint32_t tr, const int16_t *e)
     f->carriers = cars ? cars : 1u;
     f->elvl_bias = elvl;
     f->pw_bias = pw_p;
+    {
+        uint32_t car_e2 = 0u, ncar = 0u;
+        for (d = 0; d < H8_NOP; d++) {
+            if (f->outg[d] > 0) {
+                int32_t lv = clamp((int32_t)c->op[d].level, 0, 127);
+                int32_t cg = (FMX_LVL[lv] * f->outg[d]) >> 15;
+                if (cg > 256) {
+                    uint32_t cg8 = (uint32_t)(cg >> 7);
+                    car_e2 += cg8 * cg8;
+                    ncar++;
+                }
+            }
+        }
+        uint32_t rms_q8 = h8_isqrt(car_e2);
+        if (rms_q8 < 48u) rms_q8 = 48u;
+        /* Calibrate carrier sum to healthy musical RMS (~0.08..0.22) with soft-knee headroom */
+        uint32_t tgt_q8 = (ncar <= 1u) ? 152u : (ncar == 2u ? 138u : (ncar <= 4u ? 124u : 136u));
+        f->gain_q8 = (uint16_t)clamp((int32_t)((tgt_q8 * 256u) / rms_q8), 124, 340);
+    }
     for (k = 0; k < 8u; k++) f->e_cache[k] = e[k];
     f->ok = 1u;
 }
@@ -465,14 +657,16 @@ static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                 x->y1[k] = (int16_t)clamp(y[k], -32767, 32767);
             }
         }
-        s = (s * 110) >> 8;
-        if (s > 20000 || s < -20000) s = soft_knee(s, 20000);
-        out[i] += mulq15(mulq15(s << 1, amp_at(m, i)), VOICE_FS) << 1;
+        s = (s * (int32_t)f->gain_q8) >> 8;
+        if (s > 16000 || s < -16000) s = soft_knee(s, 16000);
+        out[i] += voice_amp(s, m, i) << 1;
     }
 }
 
 #define H8P(nm, idx, mrp, mod, fb, pw, elv, etm, dtn, mono) \
     {nm, {idx, mrp, mod, fb, pw, elv, etm, dtn}, {0, 0, 127, 24}, 0, mono, FX(0, 18, 20, 42)}
+#define H8PFX(nm, idx, mrp, mod, fb, pw, elv, etm, dtn, mono, fx_, pt) \
+    {nm, {idx, mrp, mod, fb, pw, elv, etm, dtn}, {0, 0, 127, 24}, 0, mono, fx_, PAT(pt)}
 
 static const preset_t HYPER8_PRESETS[] = {
     H8P("H8 INIT",   0,   0, 68, 12, 64,   0,   0,  0, 0),
@@ -487,11 +681,36 @@ static const preset_t HYPER8_PRESETS[] = {
     H8P("DRAWBARS",  9,   0, 54,  0, 64,   0,   0,  4, 0),
     H8P("MORPH PAD", 1,  96, 76, 12, 96,  -6,  22, 28, 0),
     H8P("SYNC BASS", 2,  48, 98, 30, 84,  12, -16,  8, 1),
+    H8PFX("DYNO TINE", 10,  0, 74,  8, 64,   0,   4, 10, 0, FX(0, 32, 20, 38), 6),
+    H8PFX("CLAVINET8", 11, 12, 84, 22, 46,   4,  -6,  4, 0, FX(10, 0, 12, 18), 6),
+    H8PFX("SLAP FM 8", 12,  8, 92, 26, 64,   8,  -8,  6, 1, FX(8,  0,  8, 12), 2),
+    H8PFX("ACID PD 8", 13, 16,102, 34, 88,  10, -12,  4, 1, FX(16, 0, 14, 16), 1),
+    H8PFX("REESE 8X",  14, 10, 76, 18, 74,   4,   6, 26, 0, FX(10, 24, 16, 28), 8),
+    H8PFX("TUBULAR 8", 15,  0, 94, 10, 64,   0,  12,  8, 0, FX(0, 18, 28, 56), 7),
+    H8PFX("MARIMBA 8", 16,  0, 80,  6, 64,   0,  -4,  4, 0, FX(0, 12, 22, 34), 7),
+    H8PFX("DX BRASS8", 17, 14, 82, 16, 68,   2,   4, 18, 0, FX(0, 26, 18, 36), 6),
+    H8PFX("FM8 LEAD",  18, 12, 94, 28, 76,   6,   0, 12, 1, FX(8, 16, 28, 34), 4),
+    H8PFX("KOTO PLK8", 19,  0, 88, 16, 72,   2,  -4,  6, 0, FX(0, 14, 26, 38), 3),
+    H8PFX("CHOIR 8OP", 20, 10, 74,  8, 78,  -4,  16, 22, 0, FX(0, 36, 24, 62), 5),
+    H8PFX("SHIMR TX8", 21, 28, 86, 14, 84,   0,  20, 24, 0, FX(0, 34, 42, 68), 5),
+    /* 24..31: Wave 4 Track 4C calibrated presets matching Curated Macro Templates */
+    H8PFX("POLY BRAS8",22, 20, 80, 14, 72,   2,   4, 18, 0, FX(0, 28, 18, 38), 6),
+    H8PFX("DX BELLS 8",23, 12, 90,  8, 68,   0,  10, 10, 0, FX(0, 20, 30, 54), 7),
+    H8PFX("ACID FM 8", 24, 18,100, 32, 88,   8, -10,  4, 1, FX(18, 0, 16, 16), 1),
+    H8PFX("GLASS PAD8",25, 48, 76, 12, 86,  -2,  16, 22, 0, FX(0, 36, 30, 60), 5),
+    H8PFX("WOOD PERC8",26,  6, 82,  8, 64,   2,  -6,  6, 0, FX(0, 12, 22, 32), 7),
+    H8PFX("AIR CHOIR8",27, 16, 76, 10, 80,  -2,  14, 20, 0, FX(0, 38, 26, 64), 5),
+    H8PFX("METL IND 8",28, 24,108, 40, 84,   6,   0, 22, 0, FX(16, 18, 28, 44), 8),
+    H8PFX("WARM KEYS8",29,  8, 72, 10, 66,   0,   2, 12, 0, FX(0, 26, 20, 36), 6),
 };
+#undef H8PFX
 #undef H8P
 
 static const char *const N_H8_PRST[H8_NPRESET] = {
-    "INIT", "PW MRP", "SYNC", "PD BRS", "CRYSTL", "NEBULA", "SUB MN", "STAR", "EP 8", "DRAWBR"
+    "INIT",   "PW MRP", "SYNC",   "PD BRS", "CRYSTL", "NEBULA", "SUB MN", "STAR",
+    "EP 8",   "DRAWBR", "DYNOTN", "CLAV 8", "SLAP 8", "ACID 8", "REESE8", "TUBULR",
+    "MARIMB", "DX BRS", "FM8 LD", "KOTO 8", "CHOIR8", "SHIMR8",
+    "POLYBR", "DXBELL", "ACIDF8", "GLASPD", "WDPERC", "AIRCHR", "METLIN", "WRMKEY"
 };
 
 static const engine_t ENG_HYPER8 = {

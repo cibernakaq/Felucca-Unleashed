@@ -30,7 +30,7 @@ Under the Remote FM-1 (`fs1`) virtual storage specification (`VIRTUAL-CARTS.md`)
 
 ## 2. Step-by-Step Installation on Android
 
-1. **Boot Felucca Unleashed once inside Remote FM-1 (`v0.3.0+` / [`v0.3.3-fb1`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.3.3-fb1)):**
+1. **Boot Felucca Unleashed once inside Remote FM-1 (`v0.4.0+` / [`v0.4.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.4.0)):**
    - Make sure you have granted Remote FM-1 your shared folder.
    - On first boot, Felucca Unleashed **automatically creates** all 9 folders (`presets`, `wavetables`, `tunings`, `text`, `projects`, `patterns`, `songs`, `p600`, `samples`) inside `RemoteFM1/data/felucca_unleashed/`.
 2. **Extract `felucca_unleashed-surge_data_pack.zip`** from the latest Release onto your tablet, phone, or PC.

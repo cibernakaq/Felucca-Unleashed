@@ -31,7 +31,7 @@ static int partsu_card(int p2, uint32_t c, const char **lb, char *val, const cha
     if (c == 0u) {
         *lb = "MODE";
         str_cpy(val, N_PMODE[mode % PT_N], 7);
-        *ratio = mode * 500;
+        *ratio = mode * 1000 / (PT_N - 1);
         return 1;
     }
     if (mode == PT_MONO) {
@@ -58,7 +58,7 @@ static int partsu_card(int p2, uint32_t c, const char **lb, char *val, const cha
         val[0] = 0;
         return 0;
     }
-    if (mode == PT_LAYER) {
+    if (mode == PT_LAYER || mode == PT_RR || mode == PT_RND) {
         if (c == 1u) {
             uint8_t list[11];
             uint32_t n = parts_valid_stacks(list), cur = parts_lyr_mask(), idx = 0;
@@ -89,7 +89,7 @@ static int partsu_card(int p2, uint32_t c, const char **lb, char *val, const cha
             uint32_t pi = parts_ui_part & 3u;
             int off = part_off(pi);
             int inl = !off && (((parts_lyr_mask() >> pi) & 1u) != 0u);
-            *lb = "IN LYR";
+            *lb = (mode == PT_LAYER) ? "IN LYR" : "IN RR";
             str_cpy(val, off ? "OFF" : inl ? "ON" : "---", 7);
             *ratio = inl ? 1000 : 0;
             return !off && inl;
@@ -153,7 +153,7 @@ static void partsu_knob(int p2, uint32_t c, int32_t s)
         ui.force = 1;
         return;
     }
-    if (mode == PT_LAYER) {
+    if (mode == PT_LAYER || mode == PT_RR || mode == PT_RND) {
         if (c == 1u) {
             parts_step_stack(s);
         } else if (c == 2u) {
@@ -241,7 +241,7 @@ static void graph_parts(uint16_t c)
     shi = parts_spl_hi();
     if (mode == PT_MONO)
         active_m = (1u << (song.sel % NTRK)) & on_mask;
-    else if (mode == PT_LAYER)
+    else if (mode == PT_LAYER || mode == PT_RR || mode == PT_RND)
         active_m = lyr & on_mask;
     else
         active_m = (slo | shi) & on_mask;
@@ -294,21 +294,24 @@ static void graph_parts(uint16_t c)
         return;
     }
 
-    if (mode == PT_LAYER) {
-        /* Stacked layers diagram: KBD box on left feeding parallel track lanes */
-        cv_rrect(8, 34, 34, 78, 4, T_RAISE, T_SURF);
-        cv_text_in(8, 66, 34, &AF_S, "KBD", T_TEXT, T_RAISE);
+    if (mode == PT_LAYER || mode == PT_RR || mode == PT_RND) {
+        const char *in_box = mode == PT_RR ? "RR" : mode == PT_RND ? "RND" : "KBD";
+        const char *tag_on = mode == PT_RR ? "RR" : mode == PT_RND ? "RND" : "LAYER";
+        /* Stacked / cycling layers diagram: KBD/RR/RND box on left feeding parallel track lanes */
+        cv_rrect(8, 34, 34, 78, 4, (mode != PT_LAYER) ? T_THEME : T_RAISE, T_SURF);
+        cv_text_in(8, 66, 34, &AF_S, in_box, (mode != PT_LAYER) ? T_INK : T_TEXT, (mode != PT_LAYER) ? T_THEME : T_RAISE);
         for (i = 0; i < NTRK; i++) {
             int32_t y = 34 + (int32_t)i * 20;
             int off = part_off(i);
             int inl = !off && (((lyr >> i) & 1u) != 0u);
+            int hit = (mode != PT_LAYER) && inl && (i == parts_rr_last_trk);
             int cur = (i == (parts_ui_part & 3u));
             uint16_t tc = T_TRK(i);
-            uint16_t bar = off ? T_BG : inl ? (cur ? T_ACCENT : tc) : T_RAISE;
+            uint16_t bar = off ? T_BG : inl ? ((hit || cur) ? T_ACCENT : tc) : T_RAISE;
             uint16_t txt = off ? T_DIM : inl ? T_INK : T_MID;
             char nm[16];
             if (inl)
-                cv_rect(42, y + 8, 12, 2, cur ? T_ACCENT : tc);
+                cv_rect(42, y + 8, 12, 2, (hit || cur) ? T_ACCENT : tc);
             else
                 cv_rect(42, y + 8, 12, 1, T_DIM);
             cv_rrect(54, y, 178, 17, 3, bar, T_SURF);
@@ -321,7 +324,7 @@ static void graph_parts(uint16_t c)
                 str_cpy(nm + 3, ENGINES[trk[i].eng_req % NENGINES]->name, 12);
             }
             cv_text_on(60, y + 3, &AF_S, nm, txt, bar);
-            cv_text_r(226, y + 3, &AF_S, off ? "OFF" : inl ? "LAYER" : "SEQ", txt, bar);
+            cv_text_r(226, y + 3, &AF_S, off ? "OFF" : hit ? "HIT" : inl ? tag_on : "SEQ", txt, bar);
         }
         return;
     }

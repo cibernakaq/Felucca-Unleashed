@@ -2,11 +2,12 @@
  * Copyright (C) 2026 Felucca Unleashed Contributors
  * Engine #51 PHYS 2 (WGUIDE) — Lote C (v0.27):
  *   Polyphonic Extended Physical Modeling Waveguide + Modal + Acoustic Body Synthesizer
- *   4 Physical Topologies:
+ *   5 Physical Topologies:
  *     0 STR BOW - Nonlinear McIntyre-Smith stick-slip bowed string (continuous sustain)
  *     1 AIR JET - Breath + delayed tanh edge-tone jet flute / bamboo pipe
  *     2 PLUCK+  - Dispersion-allpass stiff plucked string + bridge pickup comb
  *     3 BAR/BEL - Mallet-excited waveguide + 4-mode inharmonic bar/bell bank
+ *     4 OCARNA  - Helmholtz vessel flute cavity + edge-tone chiff + dual chamber
  *   Plus shared Acoustic Body Resonator (.post) & Sympathetic String Coupling */
 #ifndef UNLEASHED_ENG_WGUIDE_C
 #define UNLEASHED_ENG_WGUIDE_C
@@ -15,8 +16,8 @@
 #define WG_DLEN  1536u
 #define WG_SYM_N 512u
 
-enum { WG_BOW = 0, WG_JET, WG_PLK, WG_BAR, WG_MOD_N };
-static const char *const N_WG_MODEL[WG_MOD_N] = { "STRBOW", "AIRJET", "PLUCK+", "BARBEL" };
+enum { WG_BOW = 0, WG_JET, WG_PLK, WG_BAR, WG_OCARINA, WG_MOD_N };
+static const char *const N_WG_MODEL[WG_MOD_N] = { "STRBOW", "AIRJET", "PLUCK+", "BARBEL", "OCARNA" };
 
 typedef struct {
     int32_t ap_x, ap_y;
@@ -25,6 +26,8 @@ typedef struct {
     int32_t bar_s1[4], bar_s2[4];
     int32_t bow_vel;
     uint32_t wp, ex_rem, rng;
+    uint32_t oca_age, oca_vib_ph;
+    int32_t oca_scoop;
 } wg_vst_t;
 
 typedef struct {
@@ -69,6 +72,32 @@ static void wg_note_on(track_t *t, voice_t *v)
     uint32_t i;
 
     st->rng = (v->age * 2654435761u) ^ ((uint32_t)v->note * 40503u) ^ 0xA55A1234u;
+    if (model == WG_OCARINA) {
+        int32_t exct = clamp(t->p[P_E1], 0, 127);
+        int32_t vel = clamp((int32_t)v->vel, 1, 127);
+        int32_t mag_c = 8 + ((exct * 10 + vel * 4) / 127);
+        int32_t jit = (int32_t)(wg_rng(&st->rng) & 7u) - 3;
+        int32_t sign = (vel >= 84) ? 1 : -1;
+        st->ap_x = st->ap_y = 0;
+        st->lp_z = st->dc_x = st->dc_y = st->jet_lp = 0;
+        for (i = 0; i < 4u; i++) st->bar_s1[i] = st->bar_s2[i] = 0;
+        /* Seed warm initial Helmholtz cavity energy so speech starts on sample 0 */
+        int32_t seed = 650000 + exct * 3000 + vel * 2000;
+        st->bar_s1[0] = ((vi ^ v->age) & 1u) ? -seed : seed;
+        st->bar_s2[0] = 0;
+        st->lp_z = (3800 * 3800);
+        if (t->p[P_E7] > 0) {
+            int32_t symp = clamp(t->p[P_E7], 0, 127);
+            st->bar_s1[1] = (seed * symp) >> 9;
+        }
+        st->bow_vel = 0;
+        st->ex_rem = 0u;
+        st->oca_age = 0u;
+        st->oca_vib_ph = wg_rng(&st->rng);
+        st->oca_scoop = sign * clamp(mag_c + jit, 8, 22) * 256;
+        v->s[0] = 1;
+        return;
+    }
     int32_t d_q8 = (int32_t)((1ULL << 40) / (pitch_inc(v->pitch16) ? pitch_inc(v->pitch16) : 65536u));
     uint32_t ex_len = (uint32_t)clamp(d_q8 >> 8, 24, 1200);
 
@@ -91,6 +120,9 @@ static void wg_note_on(track_t *t, voice_t *v)
 
     st->ex_rem = (model == WG_PLK) ? ex_len : (model == WG_BAR ? clamp(128 - t->p[P_E1], 16, 160) : 64u);
     st->bow_vel = 0;
+    st->oca_age = 0u;
+    st->oca_vib_ph = 0u;
+    st->oca_scoop = 0;
 
     /* Pre-seed KS/Mallet burst right into the delay line for instant snappy transient */
     if (model == WG_PLK || model == WG_BAR) {
@@ -111,6 +143,197 @@ static void wg_note_on(track_t *t, voice_t *v)
     v->s[0] = 1;
 }
 
+static inline int32_t wg_oca_tan_q20(uint32_t inc)
+{
+    /* g = tan(pi * inc / 2^32) in Q20, exact to <0.15 cents across the full musical range */
+    uint64_t x = ((uint64_t)inc * 52707179ULL) >> 32;
+    if (x > 13421772ULL) x = 13421772ULL; /* cap ~0.80 rad (~0.255 * FS) for unconditional stability */
+    uint64_t x2 = (x * x) >> 24;
+    uint64_t x3 = (x2 * x) >> 24;
+    uint64_t x5 = (x3 * x2) >> 24;
+    uint64_t tq24 = x + (x3 / 3ULL) + ((x5 * 2ULL) / 15ULL);
+    int32_t g = (int32_t)(tq24 >> 4);
+    return g > 16 ? g : 16;
+}
+
+static void wg_ocarina_render(track_t *t, voice_t *v, wg_vst_t *st, int32_t *out, uint32_t n, const vmod_t *m)
+{
+    uint32_t vi = (uint32_t)(v - t->v);
+    int32_t exct = clamp(t->p[P_E1], 0, 127);
+    int32_t disp = clamp(t->p[P_E2], 0, 127);
+    int32_t pos_p = clamp(t->p[P_E3], 0, 127);
+    int32_t bright = clamp(t->p[P_E4] + (m->cutoff >> 9), 0, 127);
+    int32_t timb = clamp(t->p[P_E5] + ((m->shape >> 8) - 64), 0, 127);
+    int32_t symp = clamp(t->p[P_E7], 0, 127);
+
+    uint32_t inc_base = m->inc ? m->inc : 65536u;
+    uint32_t scoop_len = (uint32_t)FE_T(1984); /* ~45 ms attack pitch inflection */
+    uint32_t chiff_len = (uint32_t)FE_T(660 + exct * 7); /* ~15..35 ms tongue chiff */
+    uint32_t chiff_atk = (uint32_t)FE_T(132); /* ~3 ms chiff rise */
+    uint32_t vib_dly = (uint32_t)FE_T(2205);  /* ~50 ms onset before breath vibrato */
+    uint32_t vib_ramp = (uint32_t)FE_T(8820); /* ~200 ms bloom to full vibrato */
+
+    /* Breath-pressure attack scoop + slow organic breath vibrato (DISP / TIMB controlled) */
+    int32_t scoop_c_q8 = 0;
+    if (st->oca_age < scoop_len) {
+        uint32_t rem = scoop_len - st->oca_age;
+        scoop_c_q8 = (int32_t)(((int64_t)st->oca_scoop * (int64_t)rem * (int64_t)rem) /
+                               ((int64_t)scoop_len * (int64_t)scoop_len));
+    }
+    uint32_t vib_step = (uint32_t)(((220000000ULL + (uint64_t)(vi & 3u) * 9000000ULL) * n) / (uint32_t)FS);
+    st->oca_vib_ph += vib_step;
+    int32_t vib_env_q15 = 0;
+    if (st->oca_age > vib_dly) {
+        uint32_t el = st->oca_age - vib_dly;
+        vib_env_q15 = (el >= vib_ramp) ? 32767 : (int32_t)((el * 32767u) / (vib_ramp ? vib_ramp : 1u));
+    }
+    int32_t vib_max_q8 = disp ? ((disp * 60) + (timb * 12)) : 0;
+    int32_t vib_c_q8 = (int32_t)((((int64_t)sine_i(st->oca_vib_ph) * vib_env_q15) >> 15) * vib_max_q8 >> 15);
+    int32_t total_c_q8 = scoop_c_q8 + vib_c_q8;
+
+    int32_t ratio_q24 = total_c_q8 * 38;
+    uint32_t inc_mod = (uint32_t)clamp((int32_t)((int64_t)inc_base + (((int64_t)inc_base * ratio_q24) >> 24)),
+                                       65536, 0x60000000);
+
+    /* Main Helmholtz cavity coefficients (Q20) */
+    int32_t g_q20 = wg_oca_tan_q20(inc_mod);
+    int32_t k_q12 = clamp(660 - (bright * 3) + (timb * 2), 240, 880);
+    int32_t tgt_amp = 10800 + exct * 26;
+    int32_t tgt_sq = tgt_amp * tgt_amp;
+    int32_t k_eff_q12;
+    if (v->gate) {
+        int32_t err_q12 = (int32_t)(((int64_t)(st->lp_z - tgt_sq) << 12) / (tgt_sq > 1 ? tgt_sq : 1));
+        err_q12 = clamp(err_q12, -3200, 6400);
+        k_eff_q12 = clamp((k_q12 * err_q12) >> 11, -560, 1800);
+    } else {
+        k_eff_q12 = clamp(k_q12 >> 2, 70, 260); /* natural vessel cavity ring-down */
+    }
+    int64_t den1 = (1LL << 20) + (((int64_t)g_q20 * (int64_t)(g_q20 + (k_eff_q12 << 8))) >> 20);
+    if (den1 < (1LL << 18)) den1 = (1LL << 18);
+    int32_t a1_q20 = (int32_t)((1ULL << 40) / (uint64_t)den1);
+
+    /* Coupled second Helmholtz chamber (dual-chamber ocarina fifth 3:2 when SYMP > 0) */
+    int32_t g5_q20 = 0, a5_q20 = 0;
+    if (symp > 0) {
+        uint32_t inc5 = inc_mod + (inc_mod >> 1);
+        if (inc5 > 0x54000000u) inc5 = inc_mod - (inc_mod >> 2); /* keep well under Nyquist on extreme top notes */
+        g5_q20 = wg_oca_tan_q20(inc5);
+        int32_t c5s1 = st->bar_s1[1] >> 8, c5s2 = st->bar_s2[1] >> 8;
+        int32_t e5_sq = c5s1 * c5s1 + c5s2 * c5s2;
+        int32_t tgt5_amp = (tgt_amp * symp) >> 9; /* ~0..25% of main chamber */
+        int32_t tgt5_sq = tgt5_amp * tgt5_amp + 1;
+        int32_t k5_eff_q12;
+        if (v->gate) {
+            int32_t err5 = (int32_t)(((int64_t)(e5_sq - tgt5_sq) << 12) / tgt5_sq);
+            err5 = clamp(err5, -3200, 6400);
+            k5_eff_q12 = clamp((240 * err5) >> 11, -360, 1200);
+        } else {
+            k5_eff_q12 = 160;
+        }
+        int64_t den5 = (1LL << 20) + (((int64_t)g5_q20 * (int64_t)(g5_q20 + (k5_eff_q12 << 8))) >> 20);
+        if (den5 < (1LL << 18)) den5 = (1LL << 18);
+        a5_q20 = (int32_t)((1ULL << 40) / (uint64_t)den5);
+    }
+
+    /* Labium breath-turbulence bandpass filter coefficients (Q20), shaped by POS & note pitch */
+    int32_t g_nz_q20 = clamp((g_q20 * (5 + (pos_p >> 4))) >> 1, 32000, 340000);
+    int32_t k_nz_q20 = (2600 << 8);
+    int64_t den_nz = (1LL << 20) + (((int64_t)g_nz_q20 * (int64_t)(g_nz_q20 + k_nz_q20)) >> 20);
+    int32_t a_nz_q20 = (int32_t)((1ULL << 40) / (uint64_t)den_nz);
+
+    /* Cavity harmonic lowpass corner (~2.6x f0, brighter with DAMP/TIMB) */
+    int32_t harm_lp_q14 = clamp((g_q20 >> 5) + 1400 + (bright * 24) + (timb * 18), 1800, 13200);
+
+    int32_t s1 = st->bar_s1[0], s2 = st->bar_s2[0];
+    int32_t c5_1 = st->bar_s1[1], c5_2 = st->bar_s2[1];
+    int32_t nz_1 = st->bar_s1[2], nz_2 = st->bar_s2[2];
+    int32_t edge_drive = 7600 + exct * 24 + timb * 96;
+    int32_t even_mix = (pos_p * 28) / 127; /* subtle 2nd-harmonic fipple asymmetry */
+    int32_t harm_mix = 2200 + timb * 62;
+    int32_t nz_sustain_g = 260 + exct * 3 + timb * 4;
+    int32_t out_gain = 10400 + exct * 6 - (symp * 6); /* calibrated cleanly to [0.12, 0.25] RMS */
+    uint32_t i;
+
+    for (i = 0; i < n; i++) {
+        uint32_t age = st->oca_age++;
+        int32_t chiff_env = 0;
+        if (age < chiff_len) {
+            if (age < chiff_atk) {
+                chiff_env = (int32_t)((age * 4096u) / (chiff_atk ? chiff_atk : 1u));
+            } else {
+                uint32_t rem = chiff_len - age;
+                uint32_t span = chiff_len - chiff_atk;
+                chiff_env = (int32_t)(((uint64_t)rem * rem * 4096ULL) / ((uint64_t)span * span + 1ULL));
+            }
+        }
+
+        /* Filtered turbulent air jet noise at the labium */
+        int32_t nz_w = (int32_t)(wg_rng(&st->rng) & 0xFFFFu) - 32768;
+        int32_t nz_v3 = (nz_w >> 1) - nz_2;
+        int32_t nz_v1 = (int32_t)(((int64_t)(nz_1 + (int32_t)(((int64_t)g_nz_q20 * nz_v3) >> 20)) * a_nz_q20) >> 20);
+        int32_t nz_v2 = nz_2 + (int32_t)(((int64_t)g_nz_q20 * nz_v1) >> 20);
+        nz_1 = clamp(2 * nz_v1 - nz_1, -32000, 32000);
+        nz_2 = clamp(2 * nz_v2 - nz_2, -32000, 32000);
+        int32_t nz_bp = nz_v1;
+
+        /* Primary Helmholtz resonator cavity (Q22 internal state) */
+        int32_t flow_abs = (s1 < 0 ? -s1 : s1) >> 10;
+        int32_t nz_mod = (nz_bp * (2048 + (flow_abs >> 2))) >> 11;
+        int32_t chiff_imp = ((nz_bp + (nz_w >> 2)) * chiff_env) >> 11;
+        int32_t u_cav = v->gate
+            ? ((nz_mod * (28 + (timb >> 2))) + (chiff_imp * (90 + exct)))
+            : (nz_mod * 6);
+        int64_t v3 = (int64_t)u_cav - (int64_t)s2;
+        int64_t num = (int64_t)s1 + (((int64_t)g_q20 * v3) >> 20);
+        int32_t v1 = (int32_t)((num * (int64_t)a1_q20) >> 20);
+        int32_t v2 = s2 + (int32_t)(((int64_t)g_q20 * (int64_t)v1) >> 20);
+        s1 = clamp(2 * v1 - s1, -16000000, 16000000);
+        s2 = clamp(2 * v2 - s2, -16000000, 16000000);
+
+        /* Smooth cavity energy tracking for limit-cycle stabilization */
+        int32_t v1s = v1 >> 8;
+        int32_t v2s = v2 >> 8;
+        int32_t esq = v1s * v1s + v2s * v2s;
+        st->lp_z += (esq - st->lp_z) >> 4;
+
+        /* Pure nonlinear edge-tone harmonics (x - tanh(x) gives odd 3rd/5th without linear fundamental!) */
+        int32_t drv_in = clamp((v1s * edge_drive) >> 13, -30000, 30000);
+        int32_t odd_edge = drv_in - softclip(drv_in);
+        int32_t even_edge = (((v1s * v1s) >> 15) * even_mix) >> 5;
+        int32_t edge_raw = (odd_edge << 1) + even_edge;
+        st->jet_lp += ((edge_raw - st->jet_lp) * harm_lp_q14) >> 14;
+
+        /* Pure Helmholtz fundamental pressure + cavity-filtered edge-tone + breath/chiff air */
+        int32_t air = (v->gate ? ((nz_mod * nz_sustain_g) >> 12) : ((nz_mod * 64) >> 12)) +
+                      ((chiff_imp * (110 + exct)) >> 8);
+        int32_t sig = v2s + ((st->jet_lp * harm_mix) >> 14) + air;
+
+        /* Coupled second chamber (harmonic fifth resonance when SYMP > 0, driven by breath + edge-tone) */
+        if (symp > 0) {
+            int32_t drv5 = ((nz_bp >> 2) + (st->jet_lp >> 3)) << 4;
+            int64_t v3_5 = (int64_t)drv5 - (int64_t)c5_2;
+            int64_t num5 = (int64_t)c5_1 + (((int64_t)g5_q20 * v3_5) >> 20);
+            int32_t v1_5 = (int32_t)((num5 * (int64_t)a5_q20) >> 20);
+            int32_t v2_5 = c5_2 + (int32_t)(((int64_t)g5_q20 * (int64_t)v1_5) >> 20);
+            c5_1 = clamp(2 * v1_5 - c5_1, -16000000, 16000000);
+            c5_2 = clamp(2 * v2_5 - c5_2, -16000000, 16000000);
+            sig += (v2_5 >> 8);
+        }
+
+        /* DC blocker + calibrated linear-headroom output via soft_knee */
+        int32_t dc = sig - st->dc_x + ((st->dc_y * 16300) >> 14);
+        st->dc_x = sig;
+        st->dc_y = clamp(dc, -32000, 32000);
+
+        int32_t dry = (int32_t)(((int64_t)st->dc_y * out_gain) >> 13);
+        out[i] += voice_amp(soft_knee(dry, 16500), m, i);
+    }
+
+    st->bar_s1[0] = s1; st->bar_s2[0] = s2;
+    st->bar_s1[1] = c5_1; st->bar_s2[1] = c5_2;
+    st->bar_s1[2] = nz_1; st->bar_s2[2] = nz_2;
+}
+
 static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
     uint32_t p = (uint32_t)(t - trk);
@@ -121,6 +344,10 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     int16_t *dl = wm->dl[vi];
 
     int model = clamp(t->p[P_E0], 0, WG_MOD_N - 1);
+    if (model == WG_OCARINA) {
+        wg_ocarina_render(t, v, st, out, n, m);
+        return;
+    }
     int32_t exct = clamp(t->p[P_E1], 0, 127);
     int32_t disp = clamp(t->p[P_E2], 0, 127);
     int32_t pos_p = clamp(t->p[P_E3], 0, 127);
@@ -244,12 +471,51 @@ static uint32_t wg_post(track_t *t, int32_t *out, uint32_t n)
 {
     uint32_t p = (uint32_t)(t - trk);
     wg_mem_t *wm = (wg_mem_t *)ENG_MEM(p);
+    int model = clamp(t->p[P_E0], 0, WG_MOD_N - 1);
     int32_t body = clamp(t->p[P_E6], 0, 127);
     int32_t symp = clamp(t->p[P_E7], 0, 127);
     uint32_t i;
     int active = 0;
 
     if (!body && !symp) return 0u;
+    if (model == WG_OCARINA) {
+        /* Earthen ceramic/clay chamber triad (~223 Hz, ~621 Hz, ~1800 Hz inside 180 Hz-2.2 kHz) */
+        static const int32_t OC_BG[3] = { 520, 1450, 4200 };
+        static const int32_t OC_BQ[3] = { 16180, 16080, 15800 };
+        int32_t sym_g = (symp * 8200) / 127;
+        int32_t sym_tap = 180 + (clamp(t->p[P_E3], 0, 127) * 2);
+
+        for (i = 0; i < n; i++) {
+            int32_t x = clamp(out[i], -65535, 65535);
+            int32_t acc = x;
+
+            if (symp) {
+                uint32_t r = (wm->sym_wp + WG_SYM_N - (uint32_t)sym_tap) % WG_SYM_N;
+                int32_t sy = wm->sym[r];
+                wm->sym_lp += ((sy - wm->sym_lp) * 4800) >> 14;
+                int32_t nw = clamp((x >> 3) + ((wm->sym_lp * sym_g) >> 14), -30000, 30000);
+                wm->sym[wm->sym_wp] = (int16_t)nw;
+                wm->sym_wp = (wm->sym_wp + 1u) % WG_SYM_N;
+                acc += (wm->sym_lp * symp) >> 9;
+            }
+            if (body) {
+                int32_t b_sum = 0, k;
+                for (k = 0; k < 3; k++) {
+                    int32_t b1 = wm->body_b1[k] + ((((acc >> 2) - wm->body_b2[k]) * OC_BG[k]) >> 14);
+                    int32_t b2 = wm->body_b2[k] + ((b1 * OC_BG[k]) >> 14);
+                    wm->body_b1[k] = clamp((b1 * OC_BQ[k]) >> 14, -32000, 32000);
+                    wm->body_b2[k] = clamp((b2 * OC_BQ[k]) >> 14, -32000, 32000);
+                    b_sum += wm->body_b1[k];
+                }
+                acc = acc + ((b_sum * body) >> 9);
+            }
+            out[i] = clamp(acc, -65535, 65535);
+            int32_t ax = out[i] < 0 ? -out[i] : out[i];
+            if (ax > 24) active = 1;
+        }
+        wm->tail_env = active ? 1u : 0u;
+        return active ? 1u : 0u;
+    }
     /* 3-mode wooden/metallic body frequencies + sympathetic tail */
     static const int32_t B_G[3] = { 1600, 3700, 8100 };
     static const int32_t B_Q[3] = { 15400, 15100, 14600 };
@@ -316,6 +582,12 @@ static const preset_t PHYS2_PRESETS[] = {
     {"ICE CELST", {WG_BAR, 88,  42, 26, 108, 92,  32, 48}, { 0, 74,  14, 64}, 22, 0, FX(0, 22, 34, 60), PAT(7)},
     {"UL HELMHZ", {WG_BOW, 96,  28, 22, 94,  68,  96, 68}, {24, 88, 118, 56}, 20, 0, FX(0, 26, 30, 62), PAT(5)},
     {"UL SHKCLD", {WG_JET, 94,  38, 42, 88,  72,  76, 48}, {20, 86, 116, 54}, 18, 0, FX(0, 24, 32, 64), PAT(4)},
+    {"ALTO C OC", {WG_OCARINA, 82, 24, 52,  92, 42,  68,  0}, {10, 74, 114, 34}, 14, 0, FX(0,  8, 18, 42), PAT(3)},
+    {"SOPRNO OC", {WG_OCARINA, 88, 20, 74, 108, 30,  44,  0}, { 6, 70, 116, 28}, 16, 0, FX(0,  6, 16, 38), PAT(3)},
+    {"BASS C OC", {WG_OCARINA, 76, 28, 30,  68, 78,  96, 12}, {18, 82, 112, 44}, 12, 1, FX(0, 10, 20, 46), PAT(4)},
+    {"PRECOLUMB", {WG_OCARINA, 96, 52, 22,  64, 98, 104, 18}, {14, 80, 110, 46}, 18, 1, FX(2, 14, 28, 54), PAT(4)},
+    {"DBL OCARN", {WG_OCARINA, 84, 26, 56,  94, 48,  72, 82}, {12, 78, 116, 48}, 16, 0, FX(0, 14, 26, 52), PAT(5)},
+    {"FAIRYWIND", {WG_OCARINA, 78, 34, 62, 102, 24,  58, 28}, {16, 84, 118, 58}, 14, 0, FX(0, 24, 38, 74), PAT(5)},
 };
 
 static const engine_t ENG_PHYS2 = {

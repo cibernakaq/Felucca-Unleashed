@@ -148,8 +148,10 @@ if (typeof registerProcessor === "function") {
     process(inputs, outputs) {
       const ex = this.ex;
       if (!ex) return true;
+      const out = outputs[0];
+      if (!out || !out[0]) return true;
       if (this.queue.length) this.input();
-      const out = outputs[0], n = out[0].length;
+      const n = out[0].length;
       const t0 = clock();
       ex.web_render(n);
       this.busy += clock() - t0;

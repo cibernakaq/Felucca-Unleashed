@@ -1,0 +1,9 @@
+// Chamber Violin Section (CC0 1.0 - VSCO-2-CE)
+<control>
+default_path=chamberstrings/
+<global>
+<region> lokey=0 hikey=45 pitch_keycenter=43 lovel=0 hivel=127 loop_mode=loop_continuous loop_start=7389 loop_end=25303 sample=z00_043.wav
+<region> lokey=46 hikey=52 pitch_keycenter=47 lovel=0 hivel=127 loop_mode=loop_continuous loop_start=6889 loop_end=25525 sample=z01_047.wav
+<region> lokey=53 hikey=62 pitch_keycenter=57 lovel=0 hivel=127 loop_mode=loop_continuous loop_start=7197 loop_end=25749 sample=z02_057.wav
+<region> lokey=63 hikey=70 pitch_keycenter=67 lovel=0 hivel=127 loop_mode=loop_continuous loop_start=7337 loop_end=25869 sample=z03_067.wav
+<region> lokey=71 hikey=127 pitch_keycenter=74 lovel=0 hivel=127 loop_mode=loop_continuous loop_start=7782 loop_end=25764 sample=z04_074.wav

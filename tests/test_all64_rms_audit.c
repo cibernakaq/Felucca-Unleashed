@@ -368,7 +368,7 @@ int main(void)
 
     int fail = 0;
     if (engines_audited != 64u) { printf("FAIL: engines_audited=%u != 64\n", engines_audited); fail = 1; }
-    if (total_presets != 1929u) { printf("FAIL: total_presets=%u != 1929\n", total_presets); fail = 1; }
+    if (total_presets != 1989u) { printf("FAIL: total_presets=%u != 1989\n", total_presets); fail = 1; }
     if (silent_engines != 0u)   { printf("FAIL: silent_engines=%u != 0\n", silent_engines); fail = 1; }
     if (nan_total != 0u)        { printf("FAIL: nan_total=%u != 0\n", nan_total); fail = 1; }
     if (clip_total != 0u)       { printf("FAIL: clip_total=%u != 0\n", clip_total); fail = 1; }

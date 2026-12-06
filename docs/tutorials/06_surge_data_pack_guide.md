@@ -1,31 +1,37 @@
-# Tutorial 06 — Loading & Using the Surge XT Data Pack on FrankenLucca Studio (Android)
+# Tutorial 06 — Loading & Using the Surge XT & SoundFont `CC0 1.0` Data Packs on Android
 
 Prev: [05 — Hybrid Sequencer & Arp](05_hybrid_sequencer_arp_live.md) | [Manual Hub](../MANUAL.md) | Next: [07 — Flagship Sound Design](07_spectral_wavetables_physical_dark_engines.md)
 
-**FrankenLucca Unleashed** ships with a complete external **`Surge Data Pack`** (`felucca_unleashed-surge_data_pack.zip` attached to Releases, or [`data_pack/`](../../data_pack/README.md) in this repository) containing:
-- **611 compatible Surge XT Factory presets** organized into **`15` category `.u1p` (`ULB1`) banks** (`SX_BASSES`, `SX_BRASS`, `SX_CHORDS`, `SX_FX`, `SX_KEYS`, `SX_LEADS`, `SX_MPE`, `SX_PADS`, `SX_PERCUSSI`, `SX_PLUCKS`, `SX_POLYSYNT`, `SX_SEQUENCE`, `SX_SPLITS`, `SX_VOCODER`, `SX_WINDS`).
-- **177 Surge XT `.wt` (`"vawt"`) multi-frame wavetables** compatible with `#49 DWAVE`.
-- **4 starter Scala `.scl` + 2 `.kbm` microtunings** (`tunings/*.scl` + `432hz_a4.kbm`, `white_keys_7.kbm`) loaded automatically into `SCL > MICRO 61` (`K1` scale + `K4 KBM`).
+**FrankenLucca Unleashed** ships with **two external open-source companion Data Packs** attached to Releases (and mirrored in [`data_pack/`](../../data_pack/README.md) and [`data_pack_sf2/`](../../data_pack_sf2/README.md)):
 
-> **Important Distinction:** **`120` curated Surge XT presets** are **already embedded** inside the firmware under **`#53 SURGE`**. Installing the Data Pack expands your **FrankenLucca Studio** shared storage with the **full 611-patch library + all 177 `.wt` wavetables**!
+1. **Data Pack 1 — Surge XT Pack (`felucca_unleashed-surge_data_pack.zip`):**
+   - **611 Surge XT Factory presets** across **`15` `.u1p` (`ULB1`) banks** (`SX_BASSES`..`SX_WINDS`).
+   - **177 Surge XT `.wt` (`"vawt"`) multi-frame wavetables** for `#49 DWAVE`.
+   - **4 Scala `.scl` + 2 `.kbm` microtunings** (`tunings/`) loaded into `SCL > MICRO 61`.
+2. **Data Pack 2 — SoundFont `CC0 1.0` Pack (`felucca_unleashed-soundfont_pack.zip`):**
+   - **19 SoundFont 2.04 (`.sf2`) instruments** + **3 flagship `.sfz` + `.wav` banks** (`GrandPiano`, `ChamberStrings`, `Ocarina`) curated from Versilian Studios' **VCSL** and **VSCO-2-CE** under **CC0 1.0 Universal** (`ATTRIBUTION.txt`).
+   - Powers **`#12 SAMPLE` (`SAMPLE PRO`)** presets `12..63` (`CNCRT GRND`, `OCARINA`, `CHMBR STGS`, `FRNCH HORN`, `PIPE ORGAN`, `VIBRAPHONE`, etc.) and manual `.sf2`/`.sfz` loading in `#12 SAMPLE` and `#50 GRNSM`.
+
+> **Important Distinction:** **`120` Surge XT presets** are built into `#53 SURGE`, and `#12 SAMPLE` falls back gracefully to matched built-in CC0 waveforms when Data Pack 2 is absent. Installing both packs unlocks the full **611-preset Surge library + 177 `.wt` wavetables + 19 CC0 `.sf2` acoustic & electric instruments**.
 
 ---
 
 ## 1. Where FrankenLucca Studio Maps `/data/` on Android (`fs1` Virtual Cart)
 
-Under **FrankenLucca Studio** (`org.frankenlucca.studio`) `fs1` virtual storage, the Storage Access Framework (SAF) folder you pick on Android maps `/data/` to `RemoteFM1/data/frankenlucca_unleashed/` (and migrates legacy `/data/felucca_unleashed/` libraries):
+Under **FrankenLucca Studio** (`org.frankenlucca.studio`) `fs1` virtual storage, granting your shared Storage Access Framework (SAF) folder maps `/data/` to `RemoteFM1/data/frankenlucca_unleashed/` (also commonly mirrored at `/sdcard/Documents/felucca_unleashed/`):
 
 ```text
 <Your_Selected_Android_Folder>/RemoteFM1/data/frankenlucca_unleashed/
-  ├── presets/      <-- Copy all 15 SX_*.u1p banks here
-  ├── wavetables/   <-- Copy all 177 .wt files here
-  ├── tunings/      <-- Copy the 4 starter Scala .scl + 2 .kbm tunings here
-  ├── text/         <-- User .txt singing phrases for #54 VOX SING
+  ├── presets/      <-- Data Pack 1: 15 SX_*.u1p banks
+  ├── wavetables/   <-- Data Pack 1: 177 .wt files (#49 DWAVE)
+  ├── tunings/      <-- Data Pack 1: 4 Scala .scl + 2 .kbm files
+  ├── soundfonts/   <-- Data Pack 2: 19 CC0 .sf2 SoundFont 2.04 banks (#12 SAMPLE)
+  ├── samples/      <-- Data Pack 2: .sfz + .wav banks + user .wav samples (#12 SAMPLE & #50 GRNSM)
+  ├── text/         <-- EN/ES .txt singing phrases for #54 VOX SING
   ├── projects/     <-- Saved .f11 projects
   ├── patterns/     <-- Saved .fpt patterns
   ├── songs/        <-- Saved .fsg song chains
-  ├── p600/         <-- Prophet-600 .syx patches
-  └── samples/      <-- User .wav samples & .sfz instruments for #50 GRNSM (USR1..USR4 / SFZ1)
+  └── p600/         <-- Prophet-600 .syx patches
 ```
 
 ---
@@ -33,37 +39,30 @@ Under **FrankenLucca Studio** (`org.frankenlucca.studio`) `fs1` virtual storage,
 ## 2. Step-by-Step Installation on Android
 
 1. **Boot FrankenLucca Unleashed once inside FrankenLucca Studio (`org.frankenlucca.studio`):**
-   - Grant FrankenLucca Studio access to your shared folder (`Documents/felucca_unleashed` or your chosen SAF root).
-   - On first boot, FrankenLucca Unleashed **automatically creates** all 9 directories (`presets`, `wavetables`, `tunings`, `text`, `projects`, `patterns`, `songs`, `p600`, `samples`) inside `RemoteFM1/data/frankenlucca_unleashed/`.
-2. **Extract `felucca_unleashed-surge_data_pack.zip`** onto your tablet, phone, or PC.
-3. **Copy all files into your FrankenLucca Studio folders:**
-   - Copy **`presets/*.u1p`** (`15` files) into `RemoteFM1/data/frankenlucca_unleashed/presets/`
-   - Copy **`wavetables/*.wt`** (`177` files; up to `192` extended `.wt` slots fit in RAM) into `RemoteFM1/data/frankenlucca_unleashed/wavetables/`
-   - Copy **`tunings/*.scl`** and **`tunings/*.kbm`** (`4` starter Scala tunings + `2` keyboard maps) into `RemoteFM1/data/frankenlucca_unleashed/tunings/`
+   - Grant FrankenLucca Studio access to your shared folder (`Documents/felucca_unleashed` or your chosen SAF root) so the core initializes the `/data/` folders automatically.
+2. **Install Data Pack 1 (`felucca_unleashed-surge_data_pack.zip`):**
+   - Extract and copy **`presets/*.u1p`** (`15` files) → `/data/presets/`
+   - Copy **`wavetables/*.wt`** (`177` files) → `/data/wavetables/`
+   - Copy **`tunings/*.scl`** and **`tunings/*.kbm`** (`4` + `2` files) → `/data/tunings/`
+3. **Install Data Pack 2 (`felucca_unleashed-soundfont_pack.zip`):**
+   - Extract and copy **`soundfonts/*.sf2`** (`19` files) → **`/data/soundfonts/`** (inside `RemoteFM1/data/frankenlucca_unleashed/soundfonts/` or `/sdcard/Documents/felucca_unleashed/soundfonts/`).
+   - Optionally copy **`samples/*`** (`GrandPiano.sfz`, `ChamberStrings.sfz`, `Ocarina.sfz` + `.wav` folders) → **`/data/samples/`** for `.sfz` loading in `#12 SAMPLE` and `#50 GRNSM`.
 
 ---
 
-## 3. Automatic Bulk Loading & Strict Deduplication (`fs1_sync`)
+## 3. Automatic Sync & Using Both Packs
 
-1. **Auto-Sync at Startup & Folder Changes:** As soon as FrankenLucca Unleashed boots (or detects new files in `/data/frankenlucca_unleashed/`), a **non-blocking background task** scans `wavetables/`, `presets/`, and `tunings/`.
-2. **Zero Duplicates Guaranteed:**
-   - Every `.wt` file is verified by **filename hash** and **waveform content hash** (`dwv_ext_import_dedup`) before loading into `#49 DWAVE` extended slots (`29..220`).
-   - Every `.u1p` (`ULB1`) preset is checked by **preset signature** against both already-synced presets and the `120` presets built into `#53 SURGE`.
-3. **Manual Rescan (`[SYNC ALL]`):** Go to **`SAVE > FILES`**, choose **`PRST`** or **`WTAB`**, highlight **`* [SYNC ALL]`**, and trigger **`LOAD`** (`ALREADY SYNCED` confirms everything is up to date).
+### Data Pack 1: Automatic Bulk Loading & Strict Deduplication (`fs1_sync`)
+- On boot or foreground resume, a non-blocking background scan imports new `.wt` wavetables (verified by filename and content hash into `#49 DWAVE` slots `>= 29`), `.u1p` banks (deduplicated against `#53 SURGE`), and `.scl`/`.kbm` tunings (`SCL > MICRO 61`).
+- **Browse Presets:** Open **`SAVE > FILES`**, turn **`K2` (`TYPE`)** to **`PRST`**, select **`* [ALL: N PRST]`** + **`LOAD`** (or trigger **`* [SYNC ALL]`** to rescan).
+- **Browse Wavetables:** Select **`#49 DWAVE`** and turn **`K1` (`TBL`)** past `29` to sweep all 177 `.wt` tables.
 
----
+### Data Pack 2: Auto-Loading SoundFont 2.04 (`.sf2`) in `#12 SAMPLE` (`SAMPLE PRO`)
+1. **Instant Preset Auto-Load:** Select **`#12 SAMPLE`** and choose any preset in **`12..63`** (`CNCRT GRND`, `FELT UPRGT`, `WARM RHODS`, `PIPE ORGAN`, `CHMBR STGS`, `FRNCH HORN`, `OCARINA`, `CONCRT FLT`, `CLARINET`, `TENOR SAX`, `CNCRT HARP`, `MARIMBA`, `VIBRAPHONE`, `GLOCKENSPL`, `TUBLR BELL`, `UPRGT ACOU`, etc.). When `SET = SF2/Z`, the core automatically streams the matching `.sf2` from **`/data/soundfonts/`** into the `8 MiB` sample pool.
+2. **Manual `.sf2` / `.sfz` Loading:** Open **`SAVE > FILES`**, set **`K2` (`TYPE`)** to **`SAMP`**, highlight any `.sf2` (from `/data/soundfonts/`) or `.sfz` (from `/data/samples/`), and press **`LOAD`** to audition it immediately on `#12 SAMPLE` (`SET = SF2/Z`) or `#50 GRNSM` (`SFZ1`).
+3. **Zero-Config Fallback:** If Data Pack 2 is not yet installed on a device, presets `12..63` automatically fall back to matched internal CC0 sample sets (`PIANO`, `FLUTE`, `SAX`, `UP BASS`, `VIBES`, `HORN STAB`, `STRING STB`) with zero silence.
 
-## 4. Browsing All 611 Presets & 177 `.wt` Wavetables
-
-### Playing Any of the 611 Synced Presets (`SAVE > FILES > PRST`)
-1. Open **`SAVE > FILES`**, turn **`K2` (`TYPE`)** to **`PRST`**, and select **`* [ALL: N PRST]`** + **`LOAD`** (or pick a single `SX_*.u1p` bank).
-2. Scroll with **`K1`** and press **`LOAD`** to apply engine, `E1..E8`, envelope, FX sends, `Twin Filter`, `FolderADAA`, `ENG B`, and `INSERT 1..3`. Save custom patches as `ULP1` `.u1p` files with **`SAVE`**.
-
-### Playing All 177 Synced `.wt` Wavetables (`#49 DWAVE`)
-1. Select **`#49 DWAVE`** on any track (`SAVE > PRESETS` or `< ENG | ENGINE | ENG >`).
-2. Turn **`K1` (`TBL`)** on **`EDIT 1`** past the 26 factory tables (`0..25`) and 3 `USR1..USR3` slots (`26..28`): starting at **`29`**, all **177** synced `.wt` wavetables appear ready to sweep (`POS`), warp (`BEND`), and hard-sync (`SYNC`)!
-
-> **Quick Check:** Open `SAVE > FILES > PRST` (`[ALL: N PRST]`), `EDIT 1 > TBL` on `#49 DWAVE` (`>= 29`), and `SCL > MICRO 61` to confirm all presets, wavetables, and tunings loaded cleanly.
+> **19 Included CC0 `.sf2` Instruments (`data_pack_sf2`):** `GrandPiano.sf2`, `UprightPiano.sf2`, `FMPiano.sf2`, `PipeOrgan.sf2`, `ChamberStrings.sf2`, `Pizzicato.sf2`, `CelloSection.sf2`, `FrenchHorn.sf2`, `Trumpet.sf2`, `Ocarina.sf2`, `ConcertFlute.sf2`, `Clarinet.sf2`, `TenorSax.sf2`, `ConcertHarp.sf2`, `Marimba.sf2`, `Vibraphone.sf2`, `Glockenspiel.sf2`, `TubularBells.sf2`, `DoubleBass.sf2`.
 
 ---
 

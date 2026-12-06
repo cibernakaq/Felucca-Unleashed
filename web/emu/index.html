@@ -92,7 +92,10 @@ a:hover { text-decoration: underline; }
                 border: 0; border-radius: 10px; cursor: pointer; box-shadow: 0 8px 24px rgba(255, 122, 51, .35); }
 .start button:hover { background: var(--accent-hi); }
 .start button:disabled { opacity: .4; cursor: progress; }
-.start p { margin: 0; max-width: 32em; text-align: center; color: var(--fg); }
+.start p { margin: 0; max-width: 34em; text-align: center; color: #ffd7d4;
+           background: rgba(140, 32, 26, 0.78); border: 1px solid rgba(255, 105, 97, 0.55);
+           border-radius: 10px; padding: 8px 14px; font-size: 13px; line-height: 1.45; }
+.start p[hidden] { display: none; }
 .keys { margin: 12px 0 0; color: var(--dim); text-align: center; }
 .keys select { font: inherit; font-size: 12px; background: var(--part); color: var(--fg); border: 1px solid var(--edge); border-radius: 6px; padding: 2px 6px; }
 .keys:not(:has(span:not([hidden]))) { display: none; }
@@ -135,7 +138,7 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--rul
 <div class="device" id="device">
   <svg id="panel" viewBox="0 0 1080 640" aria-hidden="true"></svg>
   <canvas id="screen" width="480" height="360" role="img" aria-label="The 480x360 touchscreen"></canvas>
-  <div class="start" id="start"><button id="go" type="button">Switch on</button><p id="status" hidden></p></div>
+  <div class="start" id="start"><button id="go" type="button">Switch on</button><p id="status" role="alert" hidden></p></div>
 </div>
 
 <p class="keys">
@@ -257,6 +260,8 @@ function build(name) {
   svg.innerHTML = "";
   svg.setAttribute("viewBox", `0 0 ${L.w} ${L.h}`);
   device.style.aspectRatio = `${L.w} / ${L.h}`;
+  for (const id of [...btnBy.keys()]) if (id[0] === "p") btnBy.delete(id);
+  for (const id of [...keyBy.keys()]) if (id[0] === "p") keyBy.delete(id);
   for (const d of device.querySelectorAll(".hit")) d.remove();
   knobs.length = buttons.length = keys.length = 0;
   el("rect", { x: 4, y: 4, width: L.w - 8, height: L.h - 8, rx: 40, fill: "var(--body)", stroke: "var(--edge)", "stroke-width": 2 });
@@ -291,11 +296,11 @@ function build(name) {
   const [x0, y0, w, h] = L.keybed;
   el("rect", { x: x0, y: y0, width: w, height: h, rx: 18, fill: "var(--tray)" });
   // the keys: two rows of the same black keys, each with a slit down its middle that lights
-  const pitch = (w - 24) / 16, kw = pitch * 0.78, kh = h * 0.3825, sw = Math.max(3, kw * 0.14);
+  const pitch = (w - 24) / 16, kw = pitch * 0.78, kh = h * 0.3825, slitW = Math.max(3, kw * 0.14);
   const key = (cx, cy, k) => {
     const g = el("g", {}), y = cy - kh / 2;
     el("rect", { x: cx - kw / 2, y, width: kw, height: kh, rx: kw / 2, class: "face key" }, g);
-    el("rect", { x: cx - sw / 2, y: y + kw * 0.4, width: sw, height: kh - kw * 0.8, rx: sw / 2, class: "slit" }, g);
+    el("rect", { x: cx - slitW / 2, y: y + kw * 0.4, width: slitW, height: kh - kw * 0.8, rx: slitW / 2, class: "slit" }, g);
     el("rect", { x: cx - pitch / 2, y: cy - h * 0.215, width: pitch, height: h * 0.43, fill: "transparent" }, g);   // its target
     keys[k] = { g, name: keyName(k) };
   };
@@ -623,27 +628,54 @@ async function midiOn() {
 // ------------------------------------------------------------------ switching on
 const status = document.getElementById("status");
 const say = (t) => { status.textContent = t; status.hidden = !t; };
+let starting = false;
 async function switchOn() {
+  if (node || starting) return;
+  starting = true;
   const go = document.getElementById("go");
   go.disabled = true;
   go.textContent = "Starting…";
+  say("");
+  let ac = null;
   try {
-    const ac = new AudioContext({ sampleRate: 44100, latencyHint: "interactive" });
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) throw new Error("Web Audio API is not supported in this browser");
+    try {
+      ac = new AC({ sampleRate: 44100, latencyHint: "interactive" });
+    } catch {
+      ac = new AC({ latencyHint: "interactive" });
+    }
+    if (!ac.audioWorklet) {
+      throw new Error(window.isSecureContext
+        ? "AudioWorklet is not supported in this browser"
+        : "AudioWorklet requires HTTPS or http://localhost");
+    }
+    const resumeP = ac.resume().catch(() => {});
     const [wasm] = await Promise.all([
-      fetch("felucca.wasm").then((r) => { if (!r.ok) throw new Error(`felucca.wasm: ${r.status}`); return r.arrayBuffer(); }),
-      ac.audioWorklet.addModule("worklet.js")]);
-    node = new AudioWorkletNode(ac, "felucca", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
-    node.connect(ac.destination);
-    let warned = false;
+      fetch("felucca.wasm", { credentials: "same-origin" }).then((r) => {
+        if (!r.ok) throw new Error(`felucca.wasm: HTTP ${r.status}`);
+        return r.arrayBuffer();
+      }),
+      ac.audioWorklet.addModule("worklet.js"),
+    ]);
+    const workletNode = new AudioWorkletNode(ac, "felucca", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+    workletNode.connect(ac.destination);
+    let warned = false, settled = false;
     await new Promise((res, rej) => {
-      node.port.onmessage = (e) => {
+      workletNode.onprocessorerror = (ev) => {
+        const msg = (ev && ev.message) || "AudioWorklet processor error";
+        if (!settled) { settled = true; rej(new Error(msg)); }
+        else console.error("Felucca AudioWorklet error:", ev);
+      };
+      workletNode.port.onmessage = (e) => {
         const m = e.data;
         if (m.type === "ready") {
           if (m.w && m.h) resizeScreen(m.w, m.h);
-          res();
-        }
-        else if (m.type === "error") rej(new Error(m.message));
-        else if (m.type === "frame") {
+          if (!settled) { settled = true; res(); }
+        } else if (m.type === "error") {
+          if (!settled) { settled = true; rej(new Error(m.message || "Wasm init failed")); }
+          else say("Audio engine error: " + (m.message || "unknown error"));
+        } else if (m.type === "frame") {
           if (m.fb) drawScreen(m.fb, m.w || screenW, m.h || screenH);
           if (m.leds) drawLights(lastLeds = m.leds, m.anim);
           if (m.sectors && !saveFlash(m.sectors) && !warned) {
@@ -652,9 +684,11 @@ async function switchOn() {
           }
         }
       };
-      node.port.postMessage({ type: "load", wasm, sectors: loadFlash(), master: masterValue }, [wasm]);
+      workletNode.port.postMessage({ type: "load", wasm, sectors: loadFlash(), master: masterValue }, [wasm]);
     });
-    await ac.resume();
+    await resumeP;
+    if (ac.state === "suspended") await ac.resume();
+    node = workletNode;
     document.getElementById("start").hidden = true;
     go.textContent = "On";
     if (ac.sampleRate !== 44100) console.warn(`Felucca: the browser plays at ${ac.sampleRate} Hz, the pitch is off by ${(1200 * Math.log2(ac.sampleRate / 44100)).toFixed(0)} cents.`);
@@ -664,14 +698,18 @@ async function switchOn() {
     if (pendingEngine !== null) {
       const eng = pendingEngine;
       pendingEngine = null;
-      setTimeout(() => selectDemoEngine(eng), 500);
+      setTimeout(() => { if (node) selectDemoEngine(eng); }, 500);
     }
     midiOn();
   } catch (err) {
     node = null;
+    if (ac) { try { await ac.close(); } catch {} }
     go.disabled = false;
     go.textContent = "Switch on";
-    say("Could not start: " + (err && err.message || err) + ". A current Chrome, Edge, Firefox or Safari should work.");
+    const hint = location.protocol === "file:" ? " (serve over http://localhost instead of file://)" : "";
+    say("Could not start: " + (err && err.message || err) + hint + ". A current Chrome, Edge, Firefox or Safari should work.");
+  } finally {
+    starting = false;
   }
 }
 document.getElementById("go").addEventListener("click", switchOn);

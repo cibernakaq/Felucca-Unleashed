@@ -171,6 +171,8 @@ static void ul_sfz_zone_init_defaults(ul_sfz_zone_t *z)
     z->loop_mode       = UL_SFZ_LOOP_NONE;
     z->rate_q16        = 65536u;
     z->sr_hz           = FS;
+    z->seq_length      = 1u;
+    z->seq_position    = 1u;
 }
 
 static int ul_sfz_load_wav_memory(uint32_t zone_idx, const uint8_t *wav_buf, uint32_t wav_len)
@@ -339,6 +341,10 @@ static void ul_sfz_apply_opcode(ul_sfz_zone_t *z, const char *key, const char *v
         if (ul_sfz_parse_u32(val, &uv)) z->offset = uv;
     } else if (ul_sfz_streq_ci(key, "tune")) {
         if (ul_sfz_parse_i32(val, &iv)) z->tune_cents = (int16_t)ul_sfz_clamp_i32(iv, -2400, 2400);
+    } else if (ul_sfz_streq_ci(key, "seq_length")) {
+        if (ul_sfz_parse_i32(val, &iv)) z->seq_length = (uint8_t)ul_sfz_clamp_i32(iv, 1, 16);
+    } else if (ul_sfz_streq_ci(key, "seq_position")) {
+        if (ul_sfz_parse_i32(val, &iv)) z->seq_position = (uint8_t)ul_sfz_clamp_i32(iv, 1, 16);
     }
 }
 
@@ -545,6 +551,460 @@ static const ul_sfz_zone_t *ul_sfz_find_zone(uint8_t note, uint8_t vel)
             return z;
     }
     return 0;
+}
+
+static const ul_sfz_zone_t *ul_sfz_find_zone_rr(uint8_t note, uint8_t vel, uint32_t rr_seq)
+{
+    uint16_t matches[UL_SFZ_MAX_ZONES];
+    uint32_t n_match = 0u, i;
+    uint8_t  max_seq = 1u;
+    if (note > 127u) note = 127u;
+    if (vel > 127u) vel = 127u;
+    for (i = 0u; i < ul_sfz_bank.zone_count; i++) {
+        const ul_sfz_zone_t *z = &ul_sfz_bank.zones[i];
+        if (!z->loaded || z->len == 0u) continue;
+        if (note >= z->lokey && note <= z->hikey &&
+            vel >= z->lovel && vel <= z->hivel) {
+            matches[n_match++] = (uint16_t)i;
+            if (z->seq_length > max_seq)
+                max_seq = z->seq_length;
+        }
+    }
+    if (n_match == 0u)
+        return 0;
+    if (max_seq > 1u) {
+        uint8_t want_pos = (uint8_t)((rr_seq % (uint32_t)max_seq) + 1u);
+        for (i = 0u; i < n_match; i++) {
+            const ul_sfz_zone_t *z = &ul_sfz_bank.zones[matches[i]];
+            if (z->seq_length > 1u && z->seq_position == want_pos)
+                return z;
+        }
+    }
+    return &ul_sfz_bank.zones[matches[rr_seq % n_match]];
+}
+
+/* ---------------- SoundFont 2.04 (.sf2) RIFF 'sfbk' Loader ---------------- */
+
+enum {
+    SF2_GEN_START_OFF        = 0,
+    SF2_GEN_END_OFF          = 1,
+    SF2_GEN_STARTLOOP_OFF    = 2,
+    SF2_GEN_ENDLOOP_OFF      = 3,
+    SF2_GEN_START_COARSE     = 4,
+    SF2_GEN_END_COARSE       = 12,
+    SF2_GEN_PAN              = 17,
+    SF2_GEN_INSTRUMENT       = 41,
+    SF2_GEN_KEY_RANGE        = 43,
+    SF2_GEN_VEL_RANGE        = 44,
+    SF2_GEN_STARTLOOP_COARSE = 45,
+    SF2_GEN_ENDLOOP_COARSE   = 50,
+    SF2_GEN_COARSE_TUNE      = 51,
+    SF2_GEN_FINE_TUNE        = 52,
+    SF2_GEN_SAMPLE_ID        = 53,
+    SF2_GEN_SAMPLE_MODES     = 54,
+    SF2_GEN_EXCLUSIVE_CLASS  = 57,
+    SF2_GEN_OVERRIDING_ROOT  = 58
+};
+
+typedef struct {
+    int32_t  start_off;
+    int32_t  end_off;
+    int32_t  startloop_off;
+    int32_t  endloop_off;
+    int32_t  coarse_tune;
+    int32_t  fine_tune;
+    int32_t  pan;
+    uint16_t instrument;
+    uint16_t sample_id;
+    uint16_t excl_class;
+    uint8_t  lokey, hikey;
+    uint8_t  lovel, hivel;
+    uint8_t  sample_mode;
+    uint8_t  overriding_root;
+    uint8_t  root_set;
+    uint8_t  has_inst;
+    uint8_t  has_sample;
+} ul_sf2_gen_t;
+
+static void ul_sf2_gen_init(ul_sf2_gen_t *g, int is_preset)
+{
+    memset(g, 0, sizeof(*g));
+    g->lokey = 0u;
+    g->hikey = 127u;
+    g->lovel = 0u;
+    g->hivel = 127u;
+    (void)is_preset;
+}
+
+static void ul_sf2_copy_zstr(char *dst, uint32_t cap, const uint8_t *src, uint32_t src_len)
+{
+    uint32_t i = 0u, last_nb = 0u;
+    if (!cap) return;
+    while (i < src_len && i + 1u < cap && src[i] != 0u) {
+        char c = (char)src[i];
+        dst[i] = c;
+        if (c != ' ')
+            last_nb = i + 1u;
+        i++;
+    }
+    dst[last_nb] = 0;
+}
+
+static void ul_sf2_apply_gen_list(ul_sf2_gen_t *g, const uint8_t *gen_base, uint32_t g0, uint32_t g1)
+{
+    uint32_t idx;
+    for (idx = g0; idx < g1; idx++) {
+        const uint8_t *gp = gen_base + idx * 4u;
+        uint16_t oper = ul_sfz_rd16(gp);
+        uint16_t raw  = ul_sfz_rd16(gp + 2u);
+        int16_t  sval = (int16_t)raw;
+        switch (oper) {
+        case SF2_GEN_START_OFF:        g->start_off += (int32_t)sval; break;
+        case SF2_GEN_END_OFF:          g->end_off += (int32_t)sval; break;
+        case SF2_GEN_STARTLOOP_OFF:    g->startloop_off += (int32_t)sval; break;
+        case SF2_GEN_ENDLOOP_OFF:      g->endloop_off += (int32_t)sval; break;
+        case SF2_GEN_START_COARSE:     g->start_off += (int32_t)sval * 32768; break;
+        case SF2_GEN_END_COARSE:       g->end_off += (int32_t)sval * 32768; break;
+        case SF2_GEN_STARTLOOP_COARSE: g->startloop_off += (int32_t)sval * 32768; break;
+        case SF2_GEN_ENDLOOP_COARSE:   g->endloop_off += (int32_t)sval * 32768; break;
+        case SF2_GEN_PAN:              g->pan = (int32_t)sval; break;
+        case SF2_GEN_KEY_RANGE: {
+            uint8_t lo = (uint8_t)(raw & 0xFFu);
+            uint8_t hi = (uint8_t)((raw >> 8) & 0xFFu);
+            g->lokey = lo <= 127u ? lo : 127u;
+            g->hikey = hi <= 127u ? hi : 127u;
+            break;
+        }
+        case SF2_GEN_VEL_RANGE: {
+            uint8_t lo = (uint8_t)(raw & 0xFFu);
+            uint8_t hi = (uint8_t)((raw >> 8) & 0xFFu);
+            g->lovel = lo <= 127u ? lo : 127u;
+            g->hivel = hi <= 127u ? hi : 127u;
+            break;
+        }
+        case SF2_GEN_COARSE_TUNE:     g->coarse_tune = (int32_t)sval; break;
+        case SF2_GEN_FINE_TUNE:       g->fine_tune = (int32_t)sval; break;
+        case SF2_GEN_SAMPLE_MODES:    g->sample_mode = (uint8_t)(raw & 3u); break;
+        case SF2_GEN_EXCLUSIVE_CLASS: g->excl_class = raw; break;
+        case SF2_GEN_OVERRIDING_ROOT:
+            if (raw <= 127u) {
+                g->overriding_root = (uint8_t)raw;
+                g->root_set = 1u;
+            }
+            break;
+        case SF2_GEN_INSTRUMENT:
+            g->instrument = raw;
+            g->has_inst = 1u;
+            break;
+        case SF2_GEN_SAMPLE_ID:
+            g->sample_id = raw;
+            g->has_sample = 1u;
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+static int ul_sf2_load_from_memory(const uint8_t *sf2, uint32_t len, int preset_idx, uint32_t *out_n_presets)
+{
+    uint32_t riff_sz, end, pos = 12u;
+    uint32_t smpl_off = 0u, smpl_sz = 0u;
+    uint32_t phdr_off = 0u, phdr_sz = 0u;
+    uint32_t pbag_off = 0u, pbag_sz = 0u;
+    uint32_t pgen_off = 0u, pgen_sz = 0u;
+    uint32_t inst_off = 0u, inst_sz = 0u;
+    uint32_t ibag_off = 0u, ibag_sz = 0u;
+    uint32_t igen_off = 0u, igen_sz = 0u;
+    uint32_t shdr_off = 0u, shdr_sz = 0u;
+    uint32_t inam_off = 0u, inam_sz = 0u;
+    uint16_t zone_shdr[UL_SFZ_MAX_ZONES];
+    uint32_t zone_sstart[UL_SFZ_MAX_ZONES];
+    uint32_t zone_send[UL_SFZ_MAX_ZONES];
+
+    if (out_n_presets) *out_n_presets = 0u;
+    ul_sfz_clear();
+    if (!sf2 || len < 24u)
+        return 0;
+    if (memcmp(sf2, "RIFF", 4) != 0 || memcmp(sf2 + 8, "sfbk", 4) != 0)
+        return 0;
+
+    riff_sz = ul_sfz_rd32(sf2 + 4u);
+    end = (riff_sz <= len - 8u) ? (riff_sz + 8u) : len;
+
+    while (pos + 8u <= end) {
+        uint32_t csz = ul_sfz_rd32(sf2 + pos + 4u);
+        uint32_t avail = end - (pos + 8u);
+        uint32_t cuse = csz <= avail ? csz : avail;
+        if (memcmp(sf2 + pos, "LIST", 4) == 0 && cuse >= 4u) {
+            const uint8_t *ltype = sf2 + pos + 8u;
+            uint32_t sub = pos + 12u;
+            uint32_t lend = pos + 8u + cuse;
+            int is_info = (memcmp(ltype, "INFO", 4) == 0);
+            int is_sdta = (memcmp(ltype, "sdta", 4) == 0);
+            int is_pdta = (memcmp(ltype, "pdta", 4) == 0);
+            while (sub + 8u <= lend) {
+                uint32_t scsz = ul_sfz_rd32(sf2 + sub + 4u);
+                uint32_t savail = lend - (sub + 8u);
+                uint32_t scuse = scsz <= savail ? scsz : savail;
+                uint32_t soff = sub + 8u;
+                if (is_info && memcmp(sf2 + sub, "INAM", 4) == 0) {
+                    inam_off = soff; inam_sz = scuse;
+                } else if (is_sdta && memcmp(sf2 + sub, "smpl", 4) == 0) {
+                    smpl_off = soff; smpl_sz = scuse;
+                } else if (is_pdta) {
+                    if (memcmp(sf2 + sub, "phdr", 4) == 0)      { phdr_off = soff; phdr_sz = scuse; }
+                    else if (memcmp(sf2 + sub, "pbag", 4) == 0) { pbag_off = soff; pbag_sz = scuse; }
+                    else if (memcmp(sf2 + sub, "pgen", 4) == 0) { pgen_off = soff; pgen_sz = scuse; }
+                    else if (memcmp(sf2 + sub, "inst", 4) == 0) { inst_off = soff; inst_sz = scuse; }
+                    else if (memcmp(sf2 + sub, "ibag", 4) == 0) { ibag_off = soff; ibag_sz = scuse; }
+                    else if (memcmp(sf2 + sub, "igen", 4) == 0) { igen_off = soff; igen_sz = scuse; }
+                    else if (memcmp(sf2 + sub, "shdr", 4) == 0) { shdr_off = soff; shdr_sz = scuse; }
+                }
+                if (scsz > savail) break;
+                uint32_t step = 8u + ((scsz + 1u) & ~1u);
+                if (step < 8u || sub + step > lend) break;
+                sub += step;
+            }
+        }
+        if (csz > avail) break;
+        uint32_t step = 8u + ((csz + 1u) & ~1u);
+        if (step < 8u || pos + step > end) break;
+        pos += step;
+    }
+
+    if (!smpl_off || smpl_sz < 16u ||
+        phdr_sz < 76u || pbag_sz < 8u || pgen_sz < 4u ||
+        inst_sz < 44u || ibag_sz < 8u || igen_sz < 4u || shdr_sz < 92u)
+        return 0;
+
+    uint32_t n_presets = (phdr_sz / 38u) - 1u;
+    uint32_t n_pbag    = pbag_sz / 4u;
+    uint32_t n_pgen    = pgen_sz / 4u;
+    uint32_t n_inst    = (inst_sz / 22u) - 1u;
+    uint32_t n_ibag    = ibag_sz / 4u;
+    uint32_t n_igen    = igen_sz / 4u;
+    uint32_t n_shdr    = (shdr_sz / 46u) - 1u;
+    uint32_t smpl_frames_tot = smpl_sz / 2u;
+
+    if (out_n_presets)
+        *out_n_presets = n_presets;
+
+    uint32_t target_p = (preset_idx < 0) ? 0u : (uint32_t)preset_idx;
+    if (target_p >= n_presets)
+        return 0;
+
+    const uint8_t *phdr = sf2 + phdr_off;
+    const uint8_t *pbag = sf2 + pbag_off;
+    const uint8_t *pgen = sf2 + pgen_off;
+    const uint8_t *inst = sf2 + inst_off;
+    const uint8_t *ibag = sf2 + ibag_off;
+    const uint8_t *igen = sf2 + igen_off;
+    const uint8_t *shdr = sf2 + shdr_off;
+
+    ul_sfz_bank.is_sf2 = 1u;
+    ul_sfz_bank.sf2_n_presets = n_presets;
+    ul_sfz_bank.sf2_cur_preset = (int32_t)target_p;
+    if (inam_off && inam_sz)
+        ul_sf2_copy_zstr(ul_sfz_bank.bank_name, sizeof(ul_sfz_bank.bank_name), sf2 + inam_off, inam_sz);
+    ul_sf2_copy_zstr(ul_sfz_bank.preset_name, sizeof(ul_sfz_bank.preset_name), phdr + target_p * 38u, 20u);
+
+    uint32_t pb0 = ul_sfz_rd16(phdr + target_p * 38u + 24u);
+    uint32_t pb1 = ul_sfz_rd16(phdr + (target_p + 1u) * 38u + 24u);
+    if (pb1 >= n_pbag) pb1 = n_pbag - 1u;
+    if (pb0 >= pb1) return 0;
+
+    ul_sf2_gen_t p_glob;
+    ul_sf2_gen_init(&p_glob, 1);
+    uint32_t pb_start = pb0;
+    {
+        uint32_t pg0 = ul_sfz_rd16(pbag + pb0 * 4u);
+        uint32_t pg1 = ul_sfz_rd16(pbag + (pb0 + 1u) * 4u);
+        if (pg1 > n_pgen) pg1 = n_pgen;
+        if (pg0 < pg1) {
+            ul_sf2_gen_t probe;
+            ul_sf2_gen_init(&probe, 1);
+            ul_sf2_apply_gen_list(&probe, pgen, pg0, pg1);
+            if (!probe.has_inst) {
+                p_glob = probe;
+                pb_start = pb0 + 1u;
+            }
+        }
+    }
+
+    uint32_t pb;
+    for (pb = pb_start; pb < pb1 && ul_sfz_bank.zone_count < UL_SFZ_MAX_ZONES; pb++) {
+        uint32_t pg0 = ul_sfz_rd16(pbag + pb * 4u);
+        uint32_t pg1 = ul_sfz_rd16(pbag + (pb + 1u) * 4u);
+        if (pg1 > n_pgen) pg1 = n_pgen;
+        if (pg0 >= pg1) continue;
+
+        ul_sf2_gen_t pz = p_glob;
+        pz.has_inst = 0u;
+        ul_sf2_apply_gen_list(&pz, pgen, pg0, pg1);
+        if (!pz.has_inst || pz.instrument >= n_inst) continue;
+
+        uint32_t ii = pz.instrument;
+        uint32_t ib0 = ul_sfz_rd16(inst + ii * 22u + 20u);
+        uint32_t ib1 = ul_sfz_rd16(inst + (ii + 1u) * 22u + 20u);
+        if (ib1 >= n_ibag) ib1 = n_ibag - 1u;
+        if (ib0 >= ib1) continue;
+
+        ul_sf2_gen_t i_glob;
+        ul_sf2_gen_init(&i_glob, 0);
+        uint32_t ib_start = ib0;
+        {
+            uint32_t ig0 = ul_sfz_rd16(ibag + ib0 * 4u);
+            uint32_t ig1 = ul_sfz_rd16(ibag + (ib0 + 1u) * 4u);
+            if (ig1 > n_igen) ig1 = n_igen;
+            if (ig0 < ig1) {
+                ul_sf2_gen_t probe;
+                ul_sf2_gen_init(&probe, 0);
+                ul_sf2_apply_gen_list(&probe, igen, ig0, ig1);
+                if (!probe.has_sample) {
+                    i_glob = probe;
+                    ib_start = ib0 + 1u;
+                }
+            }
+        }
+
+        uint32_t ib;
+        for (ib = ib_start; ib < ib1 && ul_sfz_bank.zone_count < UL_SFZ_MAX_ZONES; ib++) {
+            uint32_t ig0 = ul_sfz_rd16(ibag + ib * 4u);
+            uint32_t ig1 = ul_sfz_rd16(ibag + (ib + 1u) * 4u);
+            if (ig1 > n_igen) ig1 = n_igen;
+            if (ig0 >= ig1) continue;
+
+            ul_sf2_gen_t iz = i_glob;
+            iz.has_sample = 0u;
+            ul_sf2_apply_gen_list(&iz, igen, ig0, ig1);
+            if (!iz.has_sample || iz.sample_id >= n_shdr) continue;
+
+            uint8_t lokey = iz.lokey > pz.lokey ? iz.lokey : pz.lokey;
+            uint8_t hikey = iz.hikey < pz.hikey ? iz.hikey : pz.hikey;
+            uint8_t lovel = iz.lovel > pz.lovel ? iz.lovel : pz.lovel;
+            uint8_t hivel = iz.hivel < pz.hivel ? iz.hivel : pz.hivel;
+            if (lokey > hikey || lovel > hivel) continue;
+
+            const uint8_t *sp = shdr + (uint32_t)iz.sample_id * 46u;
+            uint32_t dw_start     = ul_sfz_rd32(sp + 20u);
+            uint32_t dw_end       = ul_sfz_rd32(sp + 24u);
+            uint32_t dw_loop_s    = ul_sfz_rd32(sp + 28u);
+            uint32_t dw_loop_e    = ul_sfz_rd32(sp + 32u);
+            uint32_t sr           = ul_sfz_rd32(sp + 36u);
+            uint8_t  orig_pitch   = sp[40];
+            int8_t   pitch_corr   = (int8_t)sp[41];
+            uint16_t sample_link  = ul_sfz_rd16(sp + 42u);
+            uint16_t sample_type  = ul_sfz_rd16(sp + 44u);
+
+            if (sample_type & 0x8000u) continue; /* ROM sample not in smpl */
+            if (sr < 4000u || sr > 192000u) continue;
+
+            /* Skip redundant stereo rightSample when linked leftSample already covers the same split */
+            if (sample_type == 2u) {
+                uint32_t k;
+                int dup_lr = 0;
+                for (k = 0u; k < ul_sfz_bank.zone_count; k++) {
+                    const ul_sfz_zone_t *ez = &ul_sfz_bank.zones[k];
+                    if (zone_shdr[k] == sample_link &&
+                        ez->lokey == lokey && ez->hikey == hikey &&
+                        ez->lovel == lovel && ez->hivel == hivel) {
+                        dup_lr = 1;
+                        break;
+                    }
+                }
+                if (dup_lr) continue;
+            }
+
+            int64_t s_start = (int64_t)dw_start + (int64_t)iz.start_off;
+            int64_t s_end   = (int64_t)dw_end + (int64_t)iz.end_off;
+            if (s_start < 0 || s_end <= s_start + 7 || (uint64_t)s_end > (uint64_t)smpl_frames_tot)
+                continue;
+
+            uint32_t us_start = (uint32_t)s_start;
+            uint32_t us_end   = (uint32_t)s_end;
+            uint32_t frames   = us_end - us_start;
+            uint32_t pcm_off  = 0u;
+            int      reused   = 0;
+
+            {
+                uint32_t k;
+                for (k = 0u; k < ul_sfz_bank.zone_count; k++) {
+                    if (ul_sfz_bank.zones[k].loaded &&
+                        zone_shdr[k] == iz.sample_id &&
+                        zone_sstart[k] == us_start &&
+                        zone_send[k] == us_end) {
+                        pcm_off = ul_sfz_bank.zones[k].pcm_off;
+                        frames  = ul_sfz_bank.zones[k].len;
+                        reused  = 1;
+                        break;
+                    }
+                }
+            }
+
+            if (!reused) {
+                uint32_t pool_rem = (UL_SFZ_POOL_SAMPLES > ul_sfz_bank.pool_used)
+                                  ? (UL_SFZ_POOL_SAMPLES - ul_sfz_bank.pool_used) : 0u;
+                if (frames > pool_rem)
+                    frames = pool_rem;
+                if (frames < 8u)
+                    continue;
+                pcm_off = ul_sfz_bank.pool_used;
+                const uint8_t *src = sf2 + smpl_off + us_start * 2u;
+                int16_t       *dst = &ul_sfz_pool[pcm_off];
+                uint32_t       i;
+                for (i = 0u; i < frames; i++)
+                    dst[i] = (int16_t)ul_sfz_rd16(src + i * 2u);
+                ul_sfz_bank.pool_used += frames;
+            }
+
+            uint32_t zi = ul_sfz_bank.zone_count++;
+            ul_sfz_zone_t *z = &ul_sfz_bank.zones[zi];
+            ul_sfz_zone_init_defaults(z);
+            ul_sf2_copy_zstr(z->sample, UL_SFZ_PATH_LEN, sp, 20u);
+            z->pcm_off         = pcm_off;
+            z->len             = frames;
+            z->sr_hz           = sr;
+            z->rate_q16        = (uint32_t)(((uint64_t)sr << 16) / FS);
+            z->lokey           = lokey;
+            z->hikey           = hikey;
+            z->lovel           = lovel;
+            z->hivel           = hivel;
+            z->pitch_keycenter = iz.root_set ? iz.overriding_root : (orig_pitch <= 127u ? orig_pitch : 60u);
+            z->root_set        = iz.root_set;
+
+            int32_t tot_cents = (iz.coarse_tune + pz.coarse_tune) * 100 +
+                                iz.fine_tune + pz.fine_tune + (int32_t)pitch_corr;
+            z->tune_cents      = (int16_t)ul_sfz_clamp_i32(tot_cents, -2400, 2400);
+            z->exclusive_class = (uint8_t)(iz.excl_class & 0xFFu);
+            z->pan             = (int8_t)ul_sfz_clamp_i32(((iz.pan + pz.pan) * 63) / 500, -63, 63);
+
+            int64_t ls = (int64_t)dw_loop_s + (int64_t)iz.startloop_off - (int64_t)us_start;
+            int64_t le = (int64_t)dw_loop_e + (int64_t)iz.endloop_off   - (int64_t)us_start;
+            if (ls < 0) ls = 0;
+            if (le > (int64_t)frames) le = (int64_t)frames;
+
+            if ((iz.sample_mode == 1u || iz.sample_mode == 3u) && le > ls + 4) {
+                z->loop_mode    = (iz.sample_mode == 3u) ? UL_SFZ_LOOP_SUSTAIN : UL_SFZ_LOOP_CONTINUOUS;
+                z->loop_start   = (uint32_t)ls;
+                z->loop_end     = (uint32_t)le;
+                z->has_loop_end = 1u;
+            } else {
+                z->loop_mode    = UL_SFZ_LOOP_NONE;
+                z->loop_start   = 0u;
+                z->loop_end     = frames;
+                z->has_loop_end = 0u;
+            }
+            z->loaded = 1u;
+
+            zone_shdr[zi]   = iz.sample_id;
+            zone_sstart[zi] = us_start;
+            zone_send[zi]   = us_end;
+            ul_sfz_bank.loaded = 1u;
+        }
+    }
+
+    return (int)ul_sfz_loaded_count();
 }
 
 static const ul_sfz_zone_t *ul_sfz_first_loaded_zone(void)

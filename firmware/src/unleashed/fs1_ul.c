@@ -50,6 +50,7 @@ enum {
 #define FS1_NAME_LEN  24u
 #define FS1_BUF_CAP   (2048u * 1024u)
 #define FS1_CHUNK_CAP (512u * 1024u)
+#define FS1_SOUNDFONTS_DIR "/data/soundfonts"
 
 static const char *const FS1_DIRS[FS1_KIND_N] = {
     "/data/projects",
@@ -183,6 +184,8 @@ static struct {
     uint16_t count[FS1_KIND_N];
     uint8_t scanned[FS1_KIND_N];
     char names[FS1_KIND_N][FS1_MAX_FILES][FS1_NAME_LEN];
+    uint8_t smp_list_sf2;
+    uint8_t smp_in_sf2[FS1_MAX_FILES];
     int32_t last_changed;
     uint32_t ui_ver;
     uint8_t bank_open;      /* 0=files, 1=single ULB1 bank_recs, 2=unified lib_recs */
@@ -253,6 +256,10 @@ static void fs1_build_path(char *out, uint32_t cap, uint32_t kind, const char *n
         has_ext = 1;
     } else if (kind == FS1_KIND_SMP && fs1_is_ext_ci(name, ".sfz")) {
         has_ext = 1;
+    } else if (kind == FS1_KIND_SMP && fs1_is_ext_ci(name, ".sf2")) {
+        dir = FS1_SOUNDFONTS_DIR;
+        dl = fs1_str_len(dir);
+        has_ext = 1;
     } else if (kind == FS1_KIND_TUN && fs1_is_ext_ci(name, ".kbm")) {
         has_ext = 1;
     } else if (has_ext && nl >= el && ext[2] != name[nl - 1]) {
@@ -313,7 +320,7 @@ static void fs1_sync_start(int manual);
 
 static int fs1_start_mkdir(uint32_t step)
 {
-    if (step >= FS1_KIND_N) {
+    if (step >= FS1_KIND_N + 1u) {
         uint8_t pop = fs1.pend_op, pk = fs1.pend_kind;
         fs1.job = FS1_JOB_NONE;
         fs1.ready = 1;
@@ -329,9 +336,10 @@ static int fs1_start_mkdir(uint32_t step)
             fs1_sync_start(0);
         return 0;
     }
+    const char *dir = (step < FS1_KIND_N) ? FS1_DIRS[step] : FS1_SOUNDFONTS_DIR;
     fs1.job = FS1_JOB_MKDIR;
     fs1.mkdir_step = (uint8_t)step;
-    fs1.req_id = rfm1_fs_request(FS1_OP_MKDIR, FS1_DIRS[step], (int32_t)fs1_str_len(FS1_DIRS[step]), 0, 0, 0);
+    fs1.req_id = rfm1_fs_request(FS1_OP_MKDIR, dir, (int32_t)fs1_str_len(dir), 0, 0, 0);
     if (fs1.req_id <= 0) {
         if (fs1.req_id == FS1_ENOFOLDER)
             fs1.available = 0;
@@ -357,6 +365,10 @@ static int fs1_start_list(uint32_t kind)
     fs1.list_off = 0;
     fs1.count[fs1.job_kind] = 0;
     fs1.scanned[fs1.job_kind] = 0;
+    if (fs1.job_kind == FS1_KIND_SMP) {
+        fs1.smp_list_sf2 = 0u;
+        memset(fs1.smp_in_sf2, 0, sizeof fs1.smp_in_sf2);
+    }
     fs1.req_id = rfm1_fs_request(FS1_OP_LIST, dir, (int32_t)fs1_str_len(dir),
                                  0, fs1.list_buf, (int32_t)sizeof fs1.list_buf);
     if (fs1.req_id <= 0) {
@@ -403,6 +415,15 @@ static int fs1_start_read(uint32_t kind, const char *name, fs1_done_fn cb)
     }
     if (fs1_busy()) return FS1_EBUSY;
     fs1_build_path(fs1.job_path, sizeof fs1.job_path, kind, name);
+    if (kind == FS1_KIND_SMP && fs1_is_ext_ci(name, ".sf2")) {
+        uint32_t si;
+        for (si = 0u; si < fs1.count[FS1_KIND_SMP]; si++) {
+            if (strcmp(fs1.names[FS1_KIND_SMP][si], name) == 0 && !fs1.smp_in_sf2[si]) {
+                snprintf(fs1.job_path, sizeof fs1.job_path, "%s/%s", FS1_DIRS[FS1_KIND_SMP], name);
+                break;
+            }
+        }
+    }
     fs1.job = FS1_JOB_READ;
     fs1.job_kind = (uint8_t)(kind % FS1_KIND_N);
     fs1.job_len = 0;
@@ -453,6 +474,8 @@ static void fs1_parse_list_chunk(uint32_t kind, uint32_t entries)
             for (k = 0; k < cp; k++)
                 fs1.names[kind][c][k] = (char)fs1.list_buf[pos + k];
             fs1.names[kind][c][cp] = 0;
+            if (kind == FS1_KIND_SMP)
+                fs1.smp_in_sf2[c] = fs1.smp_list_sf2;
         }
         pos += nlen;
     }
@@ -488,11 +511,51 @@ static void fs1_on_auto_smp_done(int rc, uint32_t bytes)
     }
 }
 
-static void fs1_sync_tick(void);
-
 #ifdef UNLEASHED_UL_MULTISAMPLE_H
 static uint8_t  fs1_sfz_pump_active __attribute__((section(".pool")));
 static uint16_t fs1_sfz_pump_idx __attribute__((section(".pool")));
+static int8_t   fs1_auto_sf2_preset __attribute__((section(".pool")));
+static char     fs1_auto_sf2_name[UL_SFZ_PATH_LEN] __attribute__((section(".pool")));
+static uint8_t  fs1_auto_sf2_retry __attribute__((section(".pool")));
+
+static void fs1_on_auto_sf2_done(int rc, uint32_t bytes)
+{
+    if (rc == FS1_OK && bytes > 0u) {
+        uint32_t npres = 0u, j;
+        if (ul_sf2_load_from_memory(fs1.buf, bytes, (int)fs1_auto_sf2_preset, &npres) > 0) {
+            ul_sfz_bank.manual_load = 0u;
+            for (j = 0u; j + 1u < UL_SFZ_PATH_LEN && fs1_auto_sf2_name[j]; j++)
+                ul_sfz_bank.source_file[j] = fs1_auto_sf2_name[j];
+            ul_sfz_bank.source_file[j] = 0;
+            fs1_sfz_pump_active = 0u;
+            fs1.ui_ver++;
+            ui.force = 1;
+        }
+    } else if (rc == FS1_ENOENT && !fs1_auto_sf2_retry && fs1_auto_sf2_name[0]) {
+        /* Fallback: try /data/samples/<file>.sf2 if not found in /data/soundfonts */
+        fs1_auto_sf2_retry = 1u;
+        if (!fs1_busy()) {
+            snprintf(fs1.job_path, sizeof fs1.job_path, "%s/%s", FS1_DIRS[FS1_KIND_SMP], fs1_auto_sf2_name);
+            fs1.job = FS1_JOB_READ;
+            fs1.job_kind = FS1_KIND_SMP;
+            fs1.job_len = 0u;
+            fs1.job_off = 0u;
+            fs1.cb = fs1_on_auto_sf2_done;
+            uint32_t chunk = FS1_BUF_CAP > FS1_CHUNK_CAP ? FS1_CHUNK_CAP : FS1_BUF_CAP;
+            fs1.req_id = rfm1_fs_request(FS1_OP_READ, fs1.job_path, (int32_t)fs1_str_len(fs1.job_path),
+                                         0, fs1.buf, (int32_t)chunk);
+            if (fs1.req_id <= 0) {
+                fs1.job = FS1_JOB_NONE;
+                fs1.cb = 0;
+            }
+        }
+    }
+}
+#endif
+
+static void fs1_sync_tick(void);
+
+#ifdef UNLEASHED_UL_MULTISAMPLE_H
 
 static int fs1_sfz_start_wav_read(const char *rel_path, fs1_done_fn cb)
 {
@@ -592,6 +655,16 @@ static void fs1_poll_tick(void)
             if (!fs1_busy() && fs1.sync_active)
                 fs1_sync_tick();
 #ifdef UNLEASHED_UL_MULTISAMPLE_H
+            if (!fs1_busy() && ul_sf2_auto_req.active && ul_sf2_auto_req.file[0]) {
+                uint32_t j;
+                ul_sf2_auto_req.active = 0u;
+                fs1_auto_sf2_preset = ul_sf2_auto_req.preset_idx;
+                fs1_auto_sf2_retry = 0u;
+                for (j = 0u; j + 1u < UL_SFZ_PATH_LEN && ul_sf2_auto_req.file[j]; j++)
+                    fs1_auto_sf2_name[j] = ul_sf2_auto_req.file[j];
+                fs1_auto_sf2_name[j] = 0;
+                (void)fs1_start_read(FS1_KIND_SMP, fs1_auto_sf2_name, fs1_on_auto_sf2_done);
+            }
             if (!fs1_busy() && fs1_sfz_pump_active)
                 fs1_sfz_pump_tick();
 #endif
@@ -619,6 +692,15 @@ static void fs1_poll_tick(void)
     }
     if (fs1.job == FS1_JOB_LIST) {
         if (r <= 0) {
+            if (fs1.job_kind == FS1_KIND_SMP && !fs1.smp_list_sf2 && fs1.count[FS1_KIND_SMP] < FS1_MAX_FILES) {
+                fs1.smp_list_sf2 = 1u;
+                fs1.list_off = 0u;
+                fs1.req_id = rfm1_fs_request(FS1_OP_LIST, FS1_SOUNDFONTS_DIR,
+                                             (int32_t)fs1_str_len(FS1_SOUNDFONTS_DIR),
+                                             0, fs1.list_buf, (int32_t)sizeof fs1.list_buf);
+                if (fs1.req_id > 0)
+                    return;
+            }
             fs1.scanned[fs1.job_kind] = 1;
             fs1.job = FS1_JOB_NONE;
             if (fs1.cursor[fs1.job_kind] >= fs1.count[fs1.job_kind] && fs1.count[fs1.job_kind] > 0)
@@ -630,7 +712,8 @@ static void fs1_poll_tick(void)
                 fs1.scanned[fs1.job_kind] = 1;
                 fs1.job = FS1_JOB_NONE;
             } else {
-                const char *dir = FS1_DIRS[fs1.job_kind];
+                const char *dir = (fs1.job_kind == FS1_KIND_SMP && fs1.smp_list_sf2)
+                                ? FS1_SOUNDFONTS_DIR : FS1_DIRS[fs1.job_kind];
                 fs1.req_id = rfm1_fs_request(FS1_OP_LIST, dir, (int32_t)fs1_str_len(dir),
                                              (int64_t)fs1.list_off, fs1.list_buf, (int32_t)sizeof fs1.list_buf);
                 if (fs1.req_id <= 0) {
@@ -1309,15 +1392,42 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
             const char *base = fs1.job_path, *q = fs1.job_path;
             while (*q) { if (*q == '/') base = q + 1; q++; }
 #ifdef UNLEASHED_UL_MULTISAMPLE_H
-            if (fs1_is_ext_ci(base, ".sfz")) {
+            if (fs1_is_ext_ci(base, ".sf2")) {
+                uint32_t npres = 0u, j;
+                if (ul_sf2_load_from_memory(fs1.buf, bytes, -1, &npres) > 0) {
+                    ul_sfz_bank.manual_load = 1u;
+                    for (j = 0u; j + 1u < UL_SFZ_PATH_LEN && base[j]; j++)
+                        ul_sfz_bank.source_file[j] = base[j];
+                    ul_sfz_bank.source_file[j] = 0;
+                    fs1_sfz_pump_active = 0u;
+                    if (TSEL->eng_req % NENGINES == ENGI_GRNSM) {
+                        TSEL->p[P_E1] = 12; /* SFZ1 */
+                    } else {
+                        if (TSEL->eng_req % NENGINES != ENGI_SAMPLE)
+                            set_engine(ENGI_SAMPLE);
+                        TSEL->p[P_E0] = SMP_NALL; /* SF2/Z slot */
+                    }
+                    ok = 1;
+                    ui_message("SF2 LOADED");
+                }
+            } else if (fs1_is_ext_ci(base, ".sfz")) {
                 if (ul_sfz_load_from_memory((const char *)fs1.buf, bytes, 0, 0) > 0) {
+                    uint32_t j;
+                    ul_sfz_bank.manual_load = 1u;
+                    for (j = 0u; j + 1u < UL_SFZ_PATH_LEN && base[j]; j++)
+                        ul_sfz_bank.source_file[j] = base[j];
+                    ul_sfz_bank.source_file[j] = 0;
                     fs1_sfz_pump_idx = 0u;
                     fs1_sfz_pump_active = 1u;
-                    if (TSEL->eng_req % NENGINES != ENGI_GRNSM) {
-                        set_engine(ENGI_GRNSM);
-                        TSEL->p[P_E0] = 0; /* SAMPLE mode */
+                    if (TSEL->eng_req % NENGINES == ENGI_SAMPLE) {
+                        TSEL->p[P_E0] = SMP_NALL; /* SF2/Z slot */
+                    } else {
+                        if (TSEL->eng_req % NENGINES != ENGI_GRNSM) {
+                            set_engine(ENGI_GRNSM);
+                            TSEL->p[P_E0] = 0; /* SAMPLE mode */
+                        }
+                        TSEL->p[P_E1] = 12; /* SFZ1 */
                     }
-                    TSEL->p[P_E1] = 12; /* SFZ1 */
                     ok = 1;
                     ui_message("SFZ LOADED");
                 }

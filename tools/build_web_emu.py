@@ -9,11 +9,13 @@ Builds build/emu/{felucca.wasm, index.html, worklet.js, fonts/} using Emscripten
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from html.parser import HTMLParser
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -190,6 +192,81 @@ def read_firmware_version(root: Path) -> str:
     return m.group(1)
 
 
+class _ScriptExtractor(HTMLParser):
+    """Collect inline <script> blocks and whether each is an ES module."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.scripts: List[Tuple[bool, str]] = []
+        self._in_script = False
+        self._is_module = False
+        self._skip_src = False
+        self._buf: List[str] = []
+
+    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
+        if tag.lower() == "script":
+            attr_map = {k.lower(): (v or "") for k, v in attrs}
+            self._in_script = True
+            self._is_module = attr_map.get("type", "").strip().lower() == "module"
+            self._skip_src = "src" in attr_map
+            self._buf = []
+
+    def handle_data(self, data: str) -> None:
+        if self._in_script and not self._skip_src:
+            self._buf.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "script" and self._in_script:
+            body = "".join(self._buf)
+            if not self._skip_src and body.strip():
+                self.scripts.append((self._is_module, body))
+            self._in_script = False
+            self._buf = []
+
+
+def check_js_syntax(node: Optional[str], env: Dict[str, str], out_dir: Path) -> None:
+    if not node:
+        raise SystemExit("build_web_emu: node not found (required for JS syntax check)")
+    index_html = out_dir / "index.html"
+    worklet_js = out_dir / "worklet.js"
+
+    parser = _ScriptExtractor()
+    parser.feed(index_html.read_text(encoding="utf-8"))
+    parser.close()
+    if not parser.scripts:
+        raise SystemExit(f"build_web_emu: no inline <script> blocks found in {index_html}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        for idx, (is_module, body) in enumerate(parser.scripts):
+            ext = ".mjs" if is_module else ".js"
+            script_path = tmp_dir / f"index_script_{idx}{ext}"
+            script_path.write_text(body, encoding="utf-8")
+            res = subprocess.run(
+                [node, "--check", str(script_path)],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            if res.returncode != 0:
+                raise SystemExit(
+                    f"build_web_emu: JS syntax error in {index_html} <script> #{idx} ({'module' if is_module else 'classic'}):\n"
+                    f"{res.stderr or res.stdout}"
+                )
+
+    res = subprocess.run(
+        [node, "--check", str(worklet_js)],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0:
+        raise SystemExit(
+            f"build_web_emu: JS syntax error in {worklet_js}:\n{res.stderr or res.stdout}"
+        )
+    print(f"emu: JS syntax ok ({len(parser.scripts)} <script> blocks in index.html + worklet.js)")
+
+
 def compile_mi_sources(
     emxx: str,
     env: Dict[str, str],
@@ -339,6 +416,8 @@ def main() -> int:
     shutil.copy2(root / "web" / "emu" / "worklet.js", out_dir / "worklet.js")
     shutil.copy2(root / "web" / "emu" / "fonts" / "DotGothic16-subset.woff", fonts_dir / "DotGothic16-subset.woff")
     shutil.copy2(root / "web" / "emu" / "fonts" / "OFL.txt", fonts_dir / "OFL.txt")
+
+    check_js_syntax(node, env, out_dir)
 
     wasm_size = wasm_out.stat().st_size
     print(f"emu: built {out_dir} ({wasm_size} B wasm, {version})")

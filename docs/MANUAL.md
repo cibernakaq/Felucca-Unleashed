@@ -1,9 +1,9 @@
-# FrankenLucca Unleashed `v1.12` — Complete User & Workstation Manual
+# FrankenLucca Unleashed `v1.13` — Complete User & Workstation Manual
 
-> **Accessible Open-Source Flagship:** **FrankenLucca Unleashed** (`v1.12`) is an open-source multi-engine workstation synthesizer forked from **Felucca 1.8.4**, designed to bring flagship multi-engine synthesis, deep per-voice modulation, integrated studio effects, and hybrid generative sequencing to anyone pairing a capable **Android tablet** with a **value 3+ octave MIDI controller** (or running in a modern browser at **[`480×360` Live Wasm Demo](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** or natively inside desktop/SBC DAWs). It is **not compatible with physical M-VAVE FM-1 hardware** — it runs inside **FrankenLucca Studio `1.1.2+`** (`org.frankenlucca.studio`) via **Hybrid Native ARM64 Multi-Core (`libfm1core_frankenlucca.so`)** and portable **`.rfm1` WebAssembly** cores, and compiles natively as **`VST3` / `CLAP` / `LV2` DAW plugins** (`daw/` for Windows 11 & Linux `x86_64`/`aarch64` Raspberry Pi 5).
+> **Accessible Open-Source Flagship:** **FrankenLucca Unleashed** (`v1.13`) is an open-source multi-engine workstation synthesizer forked from **Felucca 1.8.4**, designed to bring flagship multi-engine synthesis, deep per-voice modulation, integrated studio effects, and hybrid generative sequencing to anyone pairing a capable **Android tablet** with a **value 3+ octave MIDI controller** (or running in a modern browser at **[`480×360` Live Wasm Demo](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** or natively inside desktop/SBC DAWs). It is **not compatible with physical M-VAVE FM-1 hardware** — it runs inside **FrankenLucca Studio `1.1.3+`** (`org.frankenlucca.studio`) via **Hybrid Native ARM64 Multi-Core (`libfm1core_frankenlucca.so`)** and portable **`.rfm1` WebAssembly** cores, and compiles natively as **`VST3` / `CLAP` / `LV2` DAW plugins** (`daw/` for Windows 11 & Linux `x86_64`/`aarch64` Raspberry Pi 5).
 
 > **Step-by-Step Tutorials & Cookbook (`docs/tutorials/`):**
-> - **[Live Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** | **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)** | **[Sound Design Cookbook Hub (`64` Engines × `3` Levels)](tutorials/cookbook/00_sound_design_cookbook_hub.md)** | **[`v1.12` Release Notes](RELEASE-NOTES-v1.12.md)**
+> - **[Live Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** | **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)** | **[Sound Design Cookbook Hub (`64` Engines × `3` Levels)](tutorials/cookbook/00_sound_design_cookbook_hub.md)** | **[`v1.13` Release Notes](RELEASE-NOTES-v1.13.md)**
 > 1. [Tutorial 01 — Getting Started, General Controls, Navigation & DAW Plugins](tutorials/01_getting_started_controls.md)
 > 2. [Tutorial 02 — Synthesis Engines (Part 1): Classic Analog, FM/Organ & Wavetable](tutorials/02_synthesis_engines_guide.md)
 > 2b. [Tutorial 02b — Synthesis Engines (Part 2): Physical, Bioacoustic, Sample/Vocal & Drums](tutorials/02b_synthesis_engines_physical_vocal_drums.md)
@@ -45,7 +45,8 @@
      - `presets/` (`*.u1p` single `ULP1` & multi-preset `ULB1` banks, auto-synced with strict dedup)
      - `wavetables/` (`*.wt` `"vawt"` & `*.wav` wavetables, up to 192 extended `#49 DWAVE` slots)
      - `tunings/` (Scala `*.scl` & `*.kbm` microtunings)
-     - `samples/` (`*.wav` user samples for `USR1..USR4` + clean-room `*.sfz` multi-sample instruments for `#50 GRNSM` `SFZ1`)
+     - `samples/` (`*.wav` user samples for `USR1..USR4` + clean-room `*.sfz` multi-sample instruments for `#12 SAMPLE` & `#50 GRNSM` `SFZ1`)
+     - `soundfonts/` (`*.sf2` SoundFont 2.04 banks for `#12 SAMPLE` `SAMPLE PRO` Data Pack 2 `felucca_unleashed-soundfont_pack.zip`)
      - `text/` (`*.txt` bilingual singing lyrics for `#54 VOX SING`, incl. `14` EN/ES lyric presets in `data_pack/text/`)
      - `projects/` (`*.f11` 4-part projects), `patterns/` (`*.fpt`), `songs/` (`*.fsg`), and `p600/` (`*.syx` Prophet-600 dumps)
 3. **Standalone SBC Roadmap:** The C/C++ core also builds cleanly on Linux `aarch64` (**Raspberry Pi 5** + USB/I2S DAC + USB/UART DIN MIDI) toward an open-hardware **DIY MIDI Hardware Synthesizer**.
@@ -110,8 +111,8 @@ Inside **FrankenLucca Studio**, the faceplate adapts cleanly to studio sound des
 - **4 Selectable Playing Surfaces (`KEYS | 2ROW | PADS | SKIFF`):**
   - **`KEYS`:** Responsive single-row synthesizer keyboard (`<= 40%` height) paired with a tactile `RibbonStrip` (Pitch Bend, Mod Wheel, assignable expression).
   - **`2ROW`:** Dual-row 8-octave (`C0..C8`) keybed (`8..28` keys/row zoom) for two-handed chords and wide splits.
-  - **`PADS` (`4×4 RGB Pads`):** 16 velocity-sensitive RGB pads operating either as scale-locked note/drum pads or as **16 Punch-In FX Pads** synchronized with `ED_CRV op 117`.
-  - **`SKIFF`:** Hardware-style 27-key FM-1/Skiff faceplate with tactile step keys, octave buttons, and family navigation.
+  - **`PADS` (`4×4 RGB Pads`):** 16 velocity-sensitive RGB pads operating across `SCALE`, `DRUM`, `SMPL`, `FX` (16 Punch-In FX synchronized with `ED_CRV op 117`), `ARP`, and `WP` modes. In Studio `1.1.3+`, `PADS` hides the horizontal `RibbonStrip` by default to expand vertically while keeping Pitch/Mod wheels active (or enable **Settings › Keys › `Always show touch strip`** to keep the ribbon visible).
+  - **`SKIFF` (`16-Step Skiff`):** 16 illuminated sequencer step pads across 4 pages (`PG 1..4`, steps `1..64`) that likewise expand vertically when `RibbonStrip` is hidden.
 - **8 Plug-and-Play External MIDI Controller Profiles:** Automatic zero-config transport, encoder, pot, fader, and pad mapping for **Novation Launchkey MK4** (with bidirectional DAW RGB pad & OLED display SysEx feedback in Studio `1.1.2+`), **Arturia MiniLab 37**, **Arturia KeyLab Essential**, **Akai MPK**, **M-Audio Oxygen Pro**, **Nektar Impact**, **Novation Launchpad X**, and **Generic MIDI**.
 - **Built-in Tablet Stress Benchmark:** Measures sustained multi-core audio buffer headroom, DSP frame time, and zero-dropout polyphony across heavy 32-voice layered patches so you can verify your tablet's real-time performance margin.
 
@@ -130,10 +131,10 @@ All 4 parts share a **32-voice dynamic pool** backed by a 34 KiB per-part engine
 | **32 voices** | `ANALOG`, `PHASE`, `LOFI`, `SAMPLE`, `TRIO`, `WHEEL`, `NOISE`, `SLICE`, `ADPCM`, `VPS`, `STRINGS`, `WSEQ`, `SUPER`, `TERRAIN`, `VECTOR`, `CZ`, `WAVE`, `TONE`, `ADDTV`, `SEM`, `HADES`, `RODEO`, `DWAVE`, `GRNSM`, **`USER DSP`**, **`NOISE PRO`** |
 | **16 voices** | `FM6`, `VOICE`, `CS80`, `JUNO`, `PROPHET`, `P5 REV4`, `ENSEMB`, `MARE`, `FMX`, `HYBRID`, `SURGE`, `HYPER8`, `VA PRO`, `SEEDS`, **`FRODHES`**, **`VITALIS`**, **`FAUNA`** |
 | **12 voices** | `PLAITS`, `SID`, `PRISM` (8–12v), `MACRO`, `VOX PRO`, `VOX SING`, **`GRIMM`** |
-| **8 voices** | `GRAIN` (24 grains), `STRETCH`, `ELEM`, `BEADS`, `P600` (8v / 8v Unison), **`BS-MONO`** (8v mono/paraphonic), `DRUM`, `DRUM-X`, `HEX` |
+| **8 voices** | `GRAIN` (24 grains), `STRETCH`, `ELEM`, `BEADS`, `P600` (8v / 8v Unison), **`BS-MONO`** (8v mono/paraphonic), **`DRONE`** (`8`-voice per-voice coupled/`CELL`), `DRUM`, `DRUM-X`, `HEX` |
 | **6 voices** | `PHYS`, `PHYS 2` (`8v` waveguide) |
 | **4 voices** | `RINGS` |
-| **1 voice** | `ACID`, `DRONE` |
+| **1 voice** | `ACID` |
 
 ### 4.2 Multitimbral `PARTS` & `PARTS 2` (`HOME → MIXER → CLOCK → PARTS → PARTS 2`)
 - **`PARTS` (`MODE`):** Select **`MONO`** (single active track), **`LAYER`** (all 11 combinations of 2/3/4 layers: `1+2`, `1+3`, `1+4`, `2+3`, `2+4`, `3+4`, `123`, `124`, `134`, `234`, `ALL`), **`SPLIT`** (interactive `C1..C7` split point, default `C4`, with per-part `---`/`LOW`/`HI`/`FULL` zones), **`R-RBN`** (round-robin cycling across active tracks), or **`RND-R`** (random-robin). `MACROS 2` also supports **`XFADE`** (velocity crossfade) and **`DUEL`** (hard L/R dual-mono).
@@ -234,7 +235,7 @@ Select any engine via `SAVE > PRESETS`, `HOLD + EDIT`, or the host `< ENG | ENGI
 | **39** | **`BEADS`** | 8 | `BANK`, `WAVE`, `GRN`, `DENS` / `SIZE`, `QUAL`, `CUT`, `VERB` | **MI Beads** 12-bank wavetable granular synth across 4 bit qualities + stereo reverb. |
 | **25** | **`PLAITS`** | 12 | `MODEL`, `HARM`, `TIMB`, `MORPH` / `AUX`, `TONE`, `LPG`, `VEL` | Fast 4-model fixed-point Plaits (`PL:LIT`). |
 | **9** | **`PHYS`** | 6 | `MODL`, `DAMP`, `POS`, `BRIG` / `SYMP`, `BODY`, `TONE`, `VEL` | DaisySP / Rings modal, plucked string, membrane & sympathetic strings. |
-| **51** | **`PHYS 2`** | 8 | `MODL`, `EXCT`, `DAMP`, `POS` / `SYMP`, `BODY`, `BRIG`, `VEL` | Continuous waveguide engine (`STRBOW`, `AIRJET`, `PLUCK+`, `BARBEL`) + acoustic `BODY` & `SYMP`, 26 presets. |
+| **51** | **`PHYS 2`** | 8 | `MODEL`, `EXCT`, `DISP`, `POS` / `DAMP`, `TIMB`, `BODY`, `SYMP` | 5 waveguide & physical models (`STRBOW`, `AIRJET`, `PLUCK+`, `BARBEL`, Helmholtz **`OCARNA`** vessel flute w/ edge-tone chiff & dual chamber) + acoustic `BODY` & `SYMP`, **32 presets** (incl. `6` Ocarina presets: `ALTO C OC`, `SOPRNO OC`, `BASS C OC`, `PRECOLUMB`, `DBL OCARN`, `FAIRYWIND`). |
 | **58** | **`FRODHES`** | 16 | `MODEL`, `HARD`, `BELL`, `DECAY` / `TRM RT`, `TRM DP`, `TONE`, `DRIVE` | ![Engine #58 FRODHES](images/fw_frodhes.png) Clean-room **Physical-Modeling Electric Piano & Tuned Mallet** (`MK1 TINE`, `DYNO`, `WURLI`, `VIBES`, `MARIMBA`): velocity-dependent Hertzian hammer exciter, asymmetric 4-mode complex-phasor modal resonator, magnetic/electrostatic pickup bark, key-tracked ZDF tone filter, and stereo suitcase tremolo/autopan, 24 presets. |
 | **62** | **`FAUNA`** | 16 | `SPECIES`, `PLAY`, `EXCIT`, `TENSION` / `TRACHEA`, `RATE`, `SPREAD`, `DAMP` | ![Engine #62 FAUNA Bioacoustic Physical Modeling](images/fw_fauna.png) Clean-room **Bioacoustic Animal Physical Modeling** across **16 species** (`SONGBIRD`, `CICADA`, `CRICKET`, `TREEFROG`, `BULLFROG`, `WOLF HWL`, `GROWL`, `CETACEAN`, `AYAYMAMA`, `OWL HOOT`, `BARN OWL`, `LION ROAR`, `BELLOW`, `BOVINE MOO`, `CANID BARK`, `BEE BUZZ`) with `TUNED` / `BIO-CALL` modes, tracheal waveguide, dual formant resonator & **32 curated presets**. |
 
@@ -242,7 +243,7 @@ Select any engine via `SAVE > PRESETS`, `HOLD + EDIT`, or the host `< ENG | ENGI
 
 | # | Engine | Poly | `EDIT 1` / `EDIT 2` Highlights | Architecture & Character |
 | --- | --- | --- | --- | --- |
-| **4** | **`SAMPLE`** | 32 | `SET`, `TUNE`, `STRT`, `LOOP` / `CUT`, `RES`, `ENV`, `DRV` | Multi-zone CC0 sample player (`PIANO`, `FLUTE`, `SAX`, `BASS`, `VIBES`, `HORNS`, `STRGS`, `SCRCH`) + `USR1..3`. |
+| **4** | **`SAMPLE`** | 32 | `SET`, `TUNE`, `BITS`, `LOOP` / `CUT`, `RES`, `DRV`, `WID` | **`SAMPLE PRO`:** 4-pt Cubic Hermite (Catmull-Rom) interpolation, TSVF multimode filter (`LP`/`BP`/`HP`), 64-sample raised-cosine loop crossfade, stereo `WID`, `USR1..3` + `SF2/Z` slot, native SoundFont 2.04 (`.sf2` `RIFF 'sfbk'`) & `.sfz` parser, **`64` curated presets** (`0..11` built-in + `12..63` acoustic/orchestral/sound-design), and 2nd Open-Source `CC0 1.0` SoundFont Data Pack (`felucca_unleashed-soundfont_pack.zip`: `19` `.sf2` + `3` `.sfz` banks under `/data/soundfonts/` & `/data/samples/`) w/ graceful built-in CC0 fallback. |
 | **14** | **`ADPCM`** | 32 | `WAVE`, `NOIS`, `SR`, `ECHO` / `EDL`, `EFB`, `FIR`, `EVOL` | SNES SPC700-style 32 kHz 4-bit BRR Gaussian interpolator + 8-tap FIR echo. |
 | **13** | **`SLICE`** | 32 | `SRC`, `MODE`, `STRT`, `TRNS` / `CUT`, `RES`, `LOOP`, `REV` | Beat/transient slicer (`BREAK`, `PIANO`, `USR1..3`) with `AUTO`/`MAN`/`REV`/`LOOP` & `EDIT > SLICES`. |
 | **8** | **`GRAIN`** | 8 | `SRC`, `POS`, `SIZE`, `DENS` / `SPRY`, `TONE`, `SHIM`, `BLUR` | 24-grain sample cloud synthesizer. |
@@ -251,7 +252,7 @@ Select any engine via `SAVE > PRESETS`, `HOLD + EDIT`, or the host `< ENG | ENGI
 | **5** | **`VOICE`** | 16 | `VOWL`, `FRMT`, `GLOT`, `BRTH` / `CUT`, `RES`, `VIB`, `DRV` | Calibrated 3-formant vocal synthesizer. |
 | **52** | **`VOX PRO`** | 12 | `TRCT`, `VOWL`, `GLDE`, `CONS` / `NASL`, `GRWL`, `CHOR`, `BRTH` | Pitch-synchronous FOF wavelets + 5-formant resonator across **11 vocal tracts** (`SOPRAN..SPECTR`), 26 presets. |
 | **54** | **`VOX SING`** | 12 | `MODE`, `TRCT`, `RATE`, `CHOR` / `CONS`, `NASL`, `BRTH`, `GLDE` | 12-voice Bilingual ES/EN Text-to-Singing synthesizer (`<= 60` chars, `14` EN/ES `data_pack/text/*.txt` presets + in-device editor). |
-| **19** | **`DRONE`** | 1 | `SPREAD`, `COUPLE`, `TOPO`, `CHAR` / `DRIFT`, `TONE`, `BEAT`, `HOLD` | Self-evolving coupled oscillator network + Caravel `CELL` modes & binaural beat, 20 presets. |
+| **19** | **`DRONE`** | 8 | `SPREAD`, `COUPLE`, `TOPO`, `CHAR` / `DRIFT`, `TONE`, `BEAT`, `HOLD` | **`8`-voice polyphonic** per-voice coupled 4-oscillator network (`drone_pt_t` per voice) + Caravel `CELL` modes (`PAIRS`, `CHAIN`, `RING`, `CELLPR`, `CELLCH`, `CELLRG`), binaural `BEAT`, dynamic polyphony gain scaling & `HOLD`, 20 presets. |
 | **60** | **`GRIMM`** | 12 | `DARKNS`, `DETUNE`, `GHOST`, `DUST` / `TONE`, `WOW/FL`, `CAVERN`, `MODE` | ![Engine #60 GRIMM](images/fw_grimm.png) Clean-room **Dark Ambient, Dungeon Synth & Deathdream** engine (`ABYSS`, `CRYPT`, `DREAM`, `CHOIR`): twin detuned dark oscillators + sub-octave shadow + thermal drift, 3-band spectral ghost-choir formants (`OO -> OH -> AH -> AE -> EE`), tape hiss/vinyl dust generator, slow wow/flutter tape saturator, and 4-line cavernous Hadamard FDN stereo tail, 24 presets. |
 | **11** | **`NOISE`** | 32 | `TYPE`, `COLR`, `SWP`, `RES` / `CUT`, `MOD`, `ENV`, `DRV` | Filtered pink/white/metallic noise & sweep generator. |
 | **63** | **`USER DSP`** | 32 | `ALGO`, `SHAPE`, `MOD`, `SUB` / `CUT`, `RES`, `DRIVE`, `TONE` | ![Engine #63 USER DSP](images/userdsp_480.png) Clean-room **Programmable Micro-DSP Synthesizer**: 8 built-in topologies (`VA-FOLD`, `PM-BELL`, `SUPR-WT`, `PHAS-PD`, `FORMNT`, `ADD-TLT`, `RING-FM`, `NOISRES`), ZDF SVF + `tanh` drive, `ED_CRV op 124`, 16 presets, and standalone `.wasm` module pipeline for **Faust (`.dsp`)**, **Plugdata (`.pd` via `hvcc`)**, and C via `tools/dsp2felucca.py`. |
@@ -274,8 +275,8 @@ Pair *any* of the 64 selectable engines (`ENG A`) with a polyphonic secondary en
 
 ![SAVE PRESETS 13-Row Browser](images/fw_save_presets.png)
 
-- **1,929 Built-In Browsable Presets + 611 External Surge XT Presets + 177 `.wt` Wavetables:** `SAVE > PRESETS` renders **13 visible rows** on `480×360` with `K1` scroll, `K2` engine selector, `K3` Favorite (`FAV`) toggle, `K4` category filter (`ALL`, `FAV`, `BASS`, `LEAD`, `PAD`, `PLUCK`, `KEYS`, `DRUM`, `FX`, `INIT`), and `OCT+` **`SORT: A-Z`** toggle.
-- **All-64-Engine (`1,929`-Preset) RMS Balance Calibration (`tests/test_all64_rms_audit.c`):** All `64` selectable engines and `1,929` built-in presets are gain-audited to a **`0.2073` grand average RMS** (`0` silent engines, `0` NaNs, `0` clipping), including normalized `#21 TERRAIN` (`0.2472` avg RMS) and `#60 GRIMM` (`0.1866` avg RMS).
+- **1,989 Audited Preset Slots + 611 External Surge XT Presets + 19 CC0 `.sf2` SoundFont Banks + 177 `.wt` Wavetables:** `SAVE > PRESETS` renders **13 visible rows** on `480×360` with `K1` scroll, `K2` engine selector, `K3` Favorite (`FAV`) toggle, `K4` category filter (`ALL`, `FAV`, `BASS`, `LEAD`, `PAD`, `PLUCK`, `KEYS`, `DRUM`, `FX`, `INIT`), and `OCT+` **`SORT: A-Z`** toggle.
+- **All-64-Engine (`1,989` Audit Slots) RMS Balance (`tests/test_all64_rms_audit.c`):** All `64` selectable engines and `1,989` preset audit slots are gain-calibrated for consistent headroom (`0` silent engines, `0` NaNs, `0` clipping).
 - **Zero Default `"INIT"` Policy (`first_showcase_preset()`):** Clean boot and every engine switch (`set_engine_of`) always load a musical, clip-free showcase preset (`RMS >= 0.04`, peak `< 0.90`). Neutral `"INIT"` slots (`PRESET_INIT_SLOT`) reside strictly in `CAT_INIT` (`LIST = INIT`) or explicit `SAVE > TOOLS > INIT` / `CLEAN INIT`.
 - **`SAVE > PRST FIND`:** Dial up to 4 characters (`K1..K4`, `A-Z` / `0-9` / space — try **`U L`** for the `"UL ..."` showcases or **`S X`** for Surge XT showcases) and clear with `OCT-`.
 - **Glitch-Free `Compare A/B` (`ED_CRV op 114`), `MANUAL` & `Quick Recall 1–4` (`op 118`):** `Compare A/B` snapshots the current track into slot `A` and toggles seamlessly against `B` edits. **`MANUAL`** snaps the active patch to your live physical/UI knob deck (`param_manual_snapshot`), while **`Quick Recall 1–4`** stores and recalls instant performance snapshots from `Sound Lab` or hardware.

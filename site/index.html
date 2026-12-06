@@ -38,22 +38,22 @@
       <div class="container hero-grid">
         <div class="hero-copy">
           <div class="pill-row">
-            <span class="pill pill-accent">v1.12 Flagship &bull; 64 Engines &bull; 1,929 Presets</span>
+            <span class="pill pill-accent">v1.13 Flagship &bull; 64 Engines &bull; 1,989 Presets</span>
             <span class="pill">GPL-3.0-only</span>
-            <span class="pill">Android &bull; Win11 &bull; Linux &bull; RPi 5</span>
+            <span class="pill">Android 1.1.3 &bull; Win11 &bull; Linux &bull; RPi 5</span>
           </div>
           <h1>Flagship Multi-Engine Workstation.<br /><span>Zero Gatekeeping.</span></h1>
           <p class="lead">
-            Open Source (<code>GPL-3.0-only</code>) <strong>64-engine</strong>, <strong>1,929-preset</strong>, <strong>32-voice</strong>, <strong>4-part</strong> synthesizer workstation.
-            Runs natively on Android Tablets via <strong>FrankenLucca Studio</strong> (<code>NATIVE MC</code> ARM64 + <code>.rfm1</code>),
-            Windows &amp; Linux DAWs (<code>VST3</code> / <code>CLAP</code> / <code>LV2</code>), and ARM64 SBCs.
+            Open Source (<code>GPL-3.0-only</code>) <strong>64-engine</strong>, <strong>1,989-preset</strong>, <strong>32-voice</strong>, <strong>4-part</strong> synthesizer workstation.
+            Runs natively on Android Tablets via <strong>FrankenLucca Studio 1.1.3</strong> (<code>NATIVE MC</code> ARM64 + <code>.rfm1</code>),
+            in any browser at <a href="demo/"><strong><code>/demo/</code></strong></a>, on Windows &amp; Linux DAWs (<code>VST3</code> / <code>CLAP</code> / <code>LV2</code>), and on ARM64 SBCs.
           </p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="demo/">
               Try Live Browser Synth (Wasm)
             </a>
             <a class="btn btn-secondary" href="https://github.com/cibernakaq/Felucca-Unleashed/releases" target="_blank" rel="noopener">
-              Download Firmware &amp; Surge Pack
+              Download Firmware &amp; Data Packs
             </a>
             <a class="btn btn-ghost" href="https://github.com/cibernakaq/RemoteFM1Android/releases" target="_blank" rel="noopener">
               Get Android Studio APK
@@ -118,17 +118,17 @@
         <div class="pillars-grid">
           <article class="card">
             <div class="card-tag">Synthesis Core</div>
-            <h3>64 Selectable Engines + <code>#56 VA PRO</code> Tri-VCO</h3>
+            <h3>64 Engines, Helmholtz <code>OCARNA</code> &amp; <code>SAMPLE PRO</code> <code>.sf2</code></h3>
             <p>
-              Six complete synthesis families: <strong><code>#56 VA PRO</code> Tri-VCO</strong> (<code>3 VCO + Pink/White Noise + FM/Ring X-Mod + 8 WDF Filters</code>),
-              <code>NOISE PRO</code> (8 procedural noise algos), <code>FAUNA</code> (16 bioacoustic species / 32 presets),
-              <code>VITALIS</code> (256-pt IFFT + Dual-Warp), <code>SEEDS</code>, <code>VOX PRO</code> (11 vocal tracts),
-              <code>VOX SING</code> (12v + EN/ES <code>text/*.txt</code>), <code>FRODHES</code>, <code>BS-MONO</code>, <code>GRIMM</code>,
-              <code>MI PRISM/MACRO/ELEM/RINGS/BEADS</code>, plus programmable <code>#63 USER DSP</code> Faust &amp; Plugdata <code>.wasm</code>.
+              Six complete families: <strong><code>#56 VA PRO</code> Tri-VCO</strong> (<code>3 VCO + Noise + FM/Ring X-Mod + 8 WDF Filters</code>),
+              <strong><code>#51 PHYS 2</code></strong> (incl. Helmholtz <strong><code>OCARNA</code></strong> + 6 Ocarina presets),
+              <strong><code>#12 SAMPLE</code> (<code>SAMPLE PRO</code>)</strong> (4-pt Cubic Hermite + TSVF + loop crossfade + native <code>.sf2</code> SoundFont 2.04 parser),
+              <strong><code>#19 DRONE</code></strong> (8-voice polyphonic coupled/<code>CELL</code> network),
+              <code>FAUNA</code> (16 bioacoustic species), <code>VITALIS</code> (256-pt IFFT + Dual-Warp), <code>NOISE PRO</code>, <code>FRODHES</code>, <code>BS-MONO</code>, <code>GRIMM</code>, <code>MI</code>, and <code>#63 USER DSP</code> <code>.wasm</code>.
             </p>
             <ul class="mini-list">
-              <li>1,929 built-in presets (36 <code>VA PRO</code> Tri-VCO presets) + 611 Surge XT <code>.u1p</code> banks</li>
-              <li>177 <code>.wt</code> wavetables + 14 EN/ES <code>text/*.txt</code> + Universal <code>INIT</code></li>
+              <li>1,989 audited preset slots (64 <code>SAMPLE</code>, 32 <code>PHYS 2</code>, 36 <code>VA PRO</code>) + 611 Surge XT <code>.u1p</code> banks</li>
+              <li>Data Pack 2: 19 <code>CC0 1.0</code> <code>.sf2</code> + 3 <code>.sfz</code> SoundFont banks + 177 <code>.wt</code> wavetables + Universal <code>INIT</code></li>
             </ul>
           </article>
 
@@ -163,16 +163,16 @@
 
           <article class="card">
             <div class="card-tag">Hybrid Multi-Core &amp; Host</div>
-            <h3><code>NATIVE MC</code>, Hexagon NPU &amp; Native DAWs</h3>
+            <h3><code>NATIVE MC</code>, Taller <code>PADS/SKIFF</code> &amp; Native DAWs</h3>
             <p>
-              <strong>FrankenLucca Studio</strong> (Android) unlocks adaptive ARM64 <code>NATIVE MC</code> (up to 6
-              Big/Prime futex workers + ADPF), <code>DisplayScale</code> tablet UI, <code>4&times;4 RGB Pads</code>,
-              8 plug-and-play MIDI controller profiles, and Hexagon NPU AI companion. On desktop &amp; SBC, compile
+              <strong>FrankenLucca Studio 1.1.3</strong> (Android) unlocks adaptive ARM64 <code>NATIVE MC</code> (up to 6
+              Big/Prime futex workers + ADPF), taller <strong><code>4&times;4 RGB Pads</code></strong> &amp; <strong><code>16-Step Skiff</code></strong> surfaces when <code>RibbonStrip</code> is hidden (<code>Always show touch strip</code> in Settings),
+              8 plug-and-play MIDI profiles (incl. Launchkey MK4 RGB/OLED sync), and Hexagon NPU AI. On desktop &amp; SBC, compile
               zero-SDK <code>VST3</code> / <code>CLAP</code> / <code>LV2</code> plugins.
             </p>
             <ul class="mini-list">
               <li>3 Studio &amp; Firmware hardware palettes: <code>Stellar Freak</code> (<code>FREAK</code> default), <code>Leviathan Teal</code> (<code>LEVIA</code>) &amp; <code>Titanium MK2</code> (<code>TITAN</code>)</li>
-              <li>Bi-directional 14-bit NRPN, MPE &amp; Poly-Aftertouch</li>
+              <li>Live <code>480&times;360</code> Browser Wasm <code>/demo/</code> + Bi-directional 14-bit NRPN, MPE &amp; Poly-AT</li>
               <li>100% open source: no subscriptions, no iLok, no cloud lock-in</li>
             </ul>
           </article>
@@ -291,12 +291,12 @@
               <tr>
                 <td><strong>Synthesis Engines</strong></td>
                 <td>15–22 fixed oscillator modes</td>
-                <td><strong>64 selectable engines</strong> (<code>#56 VA PRO</code> Tri-VCO, <code>FAUNA</code>, <code>NOISE PRO</code>, <code>VITALIS</code>, <code>MI</code>, <code>#63 USER DSP</code>)</td>
+                <td><strong>64 selectable engines</strong> (<code>VA PRO</code> Tri-VCO, Helmholtz <code>OCARNA</code>, <code>SAMPLE PRO</code> <code>.sf2</code>, 8v <code>DRONE</code>, <code>FAUNA</code>, <code>NOISE PRO</code>, <code>VITALIS</code>, <code>MI</code>, <code>USER DSP</code>)</td>
               </tr>
               <tr>
                 <td><strong>Factory &amp; Expansion</strong></td>
                 <td>256–512 closed presets</td>
-                <td><strong>1,929 built-in</strong> (incl. <strong>36 <code>VA PRO</code> Tri-VCO</strong>) + <strong>611 Surge XT</strong> presets + <strong>177 <code>.wt</code></strong> wavetables + <code>text/*.txt</code> + Scala <code>.scl</code>/<code>.kbm</code></td>
+                <td><strong>1,989 audited slots</strong> + <strong>19 CC0 <code>.sf2</code> SoundFont</strong> banks + <strong>611 Surge XT</strong> presets + <strong>177 <code>.wt</code></strong> wavetables + <code>text/*.txt</code> + Scala <code>.scl</code>/<code>.kbm</code></td>
               </tr>
               <tr>
                 <td><strong>Modulation &amp; Seq</strong></td>
@@ -376,24 +376,24 @@
             <span class="doc-link-hint">RemoteFM1Android/README.md &nearr;</span>
           </a>
 
-          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/RELEASE-NOTES-v1.11.md" target="_blank" rel="noopener">
+          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/RELEASE-NOTES-v1.13.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--manual">Release Notes</span>
-              <span class="doc-meta">v1.11</span>
+              <span class="doc-meta">v1.13</span>
             </div>
-            <h3>Firmware Release Notes (v1.11)</h3>
-            <p>What&rsquo;s new in v1.11: <code>#56 VA PRO</code> Tri-VCO (36 presets), 1,929 factory presets, <code>FREAK</code>/<code>LEVIA</code>/<code>TITAN</code> palettes &amp; DSP updates.</p>
-            <span class="doc-link-hint">docs/RELEASE-NOTES-v1.11.md &nearr;</span>
+            <h3>Firmware Release Notes (v1.13)</h3>
+            <p>What&rsquo;s new in v1.13: <code>#12 SAMPLE PRO</code> <code>.sf2</code> + CC0 SoundFont Pack 2, Helmholtz <code>OCARNA</code>, 8v <code>DRONE</code> &amp; Wasm <code>/demo/</code>.</p>
+            <span class="doc-link-hint">docs/RELEASE-NOTES-v1.13.md &nearr;</span>
           </a>
 
-          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/RemoteFM1Android/blob/main/docs/RELEASE-NOTES-v1.1.1.md" target="_blank" rel="noopener">
+          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/RemoteFM1Android/blob/main/docs/RELEASE-NOTES-v1.1.3.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--manual">Release Notes</span>
-              <span class="doc-meta">v1.1.1</span>
+              <span class="doc-meta">v1.1.3</span>
             </div>
-            <h3>Android Host Release Notes (v1.1.1)</h3>
-            <p>FrankenLucca Studio v1.1.1 updates: Stellar Freak, Leviathan Teal &amp; Titanium MK2 themes, plus NATIVE MC polish.</p>
-            <span class="doc-link-hint">RemoteFM1Android/docs/RELEASE-NOTES-v1.1.1.md &nearr;</span>
+            <h3>Android Host Release Notes (v1.1.3)</h3>
+            <p>FrankenLucca Studio 1.1.3 updates: taller <code>PADS</code>/<code>SKIFF</code> layout, <code>Always show touch strip</code>, and paired v1.13 core.</p>
+            <span class="doc-link-hint">RemoteFM1Android/docs/RELEASE-NOTES-v1.1.3.md &nearr;</span>
           </a>
 
           <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/DESIGN_GUIDELINES.md" target="_blank" rel="noopener">
@@ -482,8 +482,8 @@
               <span class="doc-badge doc-badge--tutorial">Tutorial 06</span>
               <span class="doc-meta">Android Pack</span>
             </div>
-            <h3>Surge XT Presets, <code>.wt</code>, <code>.scl</code> &amp; Text Pack</h3>
-            <p>Loading 611 Surge XT <code>.u1p</code> banks, 177 <code>.wt</code> wavetables, Scala microtunings, and 14 EN/ES singing lyric packs.</p>
+            <h3>Surge XT &amp; SoundFont <code>CC0 1.0</code> Data Packs</h3>
+            <p>Loading 611 Surge XT <code>.u1p</code> banks, 19 CC0 <code>.sf2</code> SoundFonts (<code>/data/soundfonts/</code>), 177 <code>.wt</code> wavetables, and Scala tunings.</p>
             <span class="doc-link-hint">06_surge_data_pack_guide.md &nearr;</span>
           </a>
 
@@ -492,8 +492,8 @@
               <span class="doc-badge doc-badge--tutorial">Tutorial 07</span>
               <span class="doc-meta">Flagship</span>
             </div>
-            <h3>VITALIS, SEEDS, FRODHES, GRIMM &amp; FAUNA</h3>
-            <p>Deep sound design for spectral IFFT wavetables, physical electric pianos, acid bass, dark ambient, and bioacoustics.</p>
+            <h3>VITALIS, OCARNA, SAMPLE PRO, DRONE &amp; FAUNA</h3>
+            <p>Deep sound design for spectral wavetables, Helmholtz Ocarina, <code>.sf2</code> sampling, 8v Drone, Frodhes, Grimm, and Fauna.</p>
             <span class="doc-link-hint">07_spectral_wavetables_physical_dark_engines.md &nearr;</span>
           </a>
 
@@ -633,7 +633,7 @@
           <div class="wasm-banner-copy">
             <span class="card-tag">Instant WebAudio + WebAssembly</span>
             <h3>Audition the 64-Engine DSP Core Right in Your Browser</h3>
-            <p>No install required: launch the interactive WebAssembly synthesizer powered by the exact C/C++ firmware engine.</p>
+            <p>No install required: launch the interactive 480&times;360 WebAssembly synthesizer powered by the exact C/C++ firmware + MI DSP engine.</p>
           </div>
           <a class="btn btn-primary" href="demo/">
             Try Live Browser Synth (Wasm)
@@ -643,13 +643,13 @@
         <div class="deploy-grid">
           <div class="card deploy-card">
             <h3>1. Android Tablet Workstation</h3>
-            <p>Install <strong>FrankenLucca Studio</strong> on any modern Android tablet or phone, then load the latest firmware package &amp; Surge Data Pack.</p>
+            <p>Install <strong>FrankenLucca Studio 1.1.3</strong> on any modern Android tablet or phone, then load the <code>v1.13</code> firmware package, Surge Data Pack 1 &amp; SoundFont CC0 Data Pack 2.</p>
             <div class="link-stack">
               <a class="btn btn-primary" href="https://github.com/cibernakaq/RemoteFM1Android/releases" target="_blank" rel="noopener">
                 FrankenLucca Studio APK Releases
               </a>
               <a class="btn btn-secondary" href="https://github.com/cibernakaq/Felucca-Unleashed/releases" target="_blank" rel="noopener">
-                Firmware (.rfm1) &amp; Surge Data Pack
+                Firmware (.rfm1) &amp; Data Packs
               </a>
             </div>
           </div>

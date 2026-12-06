@@ -14,7 +14,7 @@ Part 2 completes all **64 selectable synthesis engines (`65` total incl. `#1 DIG
 | --- | --- | --- | --- |
 | **62** | **`FAUNA`** | 16 | **Bioacoustic Animal Physical Modeling:** Dynamical syrinx (`Mindlin-Laje` ODE) + tracheal waveguide + dual vocal-tract formants across **16 species** (`SONGBIRD`, `CICADA`, `CRICKET`, `TREEFROG`, `BULLFROG`, `WOLF HWL`, `GROWL`, `CETACEAN`, `AYAYMAMA`, `OWL HOOT`, `BARN OWL`, `LION ROAR`, `BELLOW`, `BOVINE MOO`, `CANID BARK`, `BEE BUZZ`) with **`TUNED`** vs **`BIO-CALL`** modes & **32 presets** (`DAWN WREN`). |
 | **58** | **`FRODHES`** | 16 | **Physical Electric Piano & Mallet:** Velocity-dependent Hertzian hammer, asymmetric 4-mode complex-phasor resonator, magnetic/electrostatic pickup bark, ZDF tone filter & suitcase tremolo/autopan across **5 models** (`MK1 TINE`, `DYNO`, `WURLI`, `VIBES`, `MARIMBA`), 24 presets. |
-| **51 / 9** | **`PHYS 2` / `PHYS`** | 8 / 6 | Continuous stick-slip `STRBOW`, `AIRJET`, `PLUCK+`, `BARBEL` + acoustic `BODY` & `SYMP` (`PHYS 2`, 26 presets); DaisySP/Rings modal & sympathetic strings (`PHYS`). |
+| **51 / 9** | **`PHYS 2` / `PHYS`** | 8 / 6 | Continuous `STRBOW`, `AIRJET`, `PLUCK+`, `BARBEL`, and Helmholtz **`OCARNA`** vessel flute (w/ edge-tone chiff & dual chamber) + acoustic `BODY` & `SYMP` (`PHYS 2`, **32 presets** incl. 6 Ocarinas); DaisySP/Rings modal & sympathetic strings (`PHYS`). |
 | **35 / 38** | **`PRISM` / `MACRO`** | 8–12 | Complete **24-model MI Plaits** (`EDIT > PLAITS+`) and **48-shape MI Braids** at 2× OS (`EDIT > BRAIDS+`). |
 | **36 / 37 / 39 / 25** | **`ELEM` / `RINGS` / `BEADS` / `PLAITS`** | 4–12 | MI Elements exciters + Ominous Voice, 6-mode Rings + Dattorro reverb, 12-bank Beads wavetable granular synth, and fast 4-model Plaits (`PL:LIT`). |
 
@@ -38,8 +38,8 @@ Part 2 completes all **64 selectable synthesis engines (`65` total incl. `#1 DIG
 | **60** | **`GRIMM`** | 12 | **Dark Ambient, Dungeon Synth & Deathdream** (`ABYSS`, `CRYPT`, `DREAM`, `CHOIR`): twin detuned dark oscillators + sub-octave shadow + thermal drift, **3-band ghost-choir formants** (`OO -> OH -> AH -> AE -> EE`), tape hiss/dust, wow/flutter saturation & **4-line Hadamard FDN tail**, 24 presets. |
 | **50** | **`GRNSM`** | 32 | 8-mode Sampler/Granular/WSOLA (`SAMPLE`, `SCAN`, `CLOUD`, `HIT`, `FREEZE`, `SPLAT`, `STRTCH`, `LIVEIN` `ain1`) across 7 ROM banks, `USR1..USR4` `.wav`, and **clean-room `.sfz` (`SFZ1`) multi-sampling** up to 32 zones (`4 MiB` `.pool`). |
 | **52 / 54 / 5** | **`VOX PRO` / `VOX SING` / `VOICE`** | 12–16 | 5-formant FOF across **11 vocal tracts** (`SOPRAN..SPECTR`, `VOX PRO`), 12-voice bilingual ES/EN `<= 60`-char Text-to-Singing with `14` `data_pack/text/*.txt` presets (`VOX SING`), and 3-formant vocal synth (`VOICE`). |
-| **4 / 14 / 13** | **`SAMPLE` / `ADPCM` / `SLICE`** | 32 | CC0 multi-zone sampler, SNES 32 kHz 4-bit BRR + 8-tap FIR echo (`ADPCM`), and transient beat slicer (`EDIT > SLICES`). |
-| **8 / 30 / 19 / 11** | **`GRAIN` / `STRETCH` / `DRONE` / `NOISE`** | 1–32 | 24-grain cloud (`GRAIN`), 4096-pt PaulStretch FFT (`STRETCH`), Caravel `CELL` coupled drone (`DRONE`), and filtered noise (`NOISE`). |
+| **4 / 14 / 13** | **`SAMPLE` / `ADPCM` / `SLICE`** | 32 | **`SAMPLE PRO`** (`4`-pt Cubic Hermite, TSVF filter, 64-sample loop crossfade, stereo `WID`, native `.sf2` SoundFont 2.04 + `.sfz` parser, **64 presets** & CC0 Data Pack 2); SNES 32 kHz 4-bit BRR + 8-tap FIR echo (`ADPCM`), and transient beat slicer (`EDIT > SLICES`). |
+| **8 / 30 / 19 / 11** | **`GRAIN` / `STRETCH` / `DRONE` / `NOISE`** | 8–32 | 24-grain cloud (`GRAIN`), 4096-pt PaulStretch FFT (`STRETCH`), **`8`-voice polyphonic** Caravel `CELL` coupled drone (`DRONE`), and filtered noise (`NOISE`). |
 
 ---
 

@@ -11,6 +11,9 @@
 // Then the cost: 1 s of a heavy song (FM6, PHYS, GRAIN chords, DRUM) against real time (BENCH_MAX, default 0.5:
 // fails above half of real time on this machine).
 import fs from "fs";
+import os from "os";
+import path from "path";
+import { execFileSync } from "child_process";
 import { storeSectors, restoreSectors, midiKnob, KNOB_CC, MASTER_CC } from "./worklet.js";
 
 const wasmPath = process.argv[2] || "build/emu/felucca.wasm", nativePath = process.argv[3];
@@ -51,6 +54,32 @@ async function device(saved) {
   return d;
 }
 const colours = (fb) => new Set(fb).size;
+
+// ---- HTML/JS static & quick-demo engine integrity checks
+{
+  const htmlPath = new URL("./index.html", import.meta.url);
+  const workletPath = new URL("./worklet.js", import.meta.url);
+  const htmlText = fs.readFileSync(htmlPath, "utf8");
+  const scripts = [...htmlText.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+    .filter((m) => !/\bsrc\s*=/i.test(m[1]) && m[2].trim().length > 0);
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "felucca-emu-check-"));
+  let syntaxOk = scripts.length > 0;
+  try {
+    scripts.forEach((m, idx) => {
+      const isMod = /\btype\s*=\s*["']?module["']?/i.test(m[1]);
+      const p = path.join(tmpDir, `script_${idx}.${isMod ? "mjs" : "js"}`);
+      fs.writeFileSync(p, m[2], "utf8");
+      execFileSync(process.execPath, ["--check", p], { stdio: "pipe" });
+    });
+    execFileSync(process.execPath, ["--check", fs.realpathSync(workletPath)], { stdio: "pipe" });
+  } catch (err) {
+    syntaxOk = false;
+    console.error(err.stderr ? err.stderr.toString() : err);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+  check(`index.html (${scripts.length} <script> blocks) & worklet.js pass node --check`, syntaxOk);
+}
 
 // ---- boot, keys, screen, LEDs
 const a = await device(null);

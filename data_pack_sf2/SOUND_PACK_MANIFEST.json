@@ -1,0 +1,203 @@
+{
+  "pack_id": "felucca_unleashed-soundfont_pack",
+  "format": "SoundFont 2.04 (.sf2) + SFZ (.sfz/.wav)",
+  "license": "CC0-1.0",
+  "generated": "2026-01-01",
+  "sample_rate_hz": 22050,
+  "target_dirs": [
+    "/data/soundfonts/",
+    "/data/samples/"
+  ],
+  "banks": [
+    {
+      "file": "soundfonts/GrandPiano.sf2",
+      "name": "Steinway Concert Grand",
+      "source_repo": "VCSL",
+      "zones": 10,
+      "looped": false,
+      "sample_rate": 22050,
+      "size_bytes": 619494,
+      "sfz": "samples/GrandPiano.sfz"
+    },
+    {
+      "file": "soundfonts/UprightPiano.sf2",
+      "name": "Knight Felt Upright",
+      "source_repo": "VCSL",
+      "zones": 5,
+      "looped": false,
+      "sample_rate": 22050,
+      "size_bytes": 287950,
+      "sfz": null
+    },
+    {
+      "file": "soundfonts/FMPiano.sf2",
+      "name": "TX81Z FM Electric Piano",
+      "source_repo": "VCSL",
+      "zones": 10,
+      "looped": false,
+      "sample_rate": 22050,
+      "size_bytes": 531314,
+      "sfz": null
+    },
+    {
+      "file": "soundfonts/PipeOrgan.sf2",
+      "name": "Pipe Organ Full",
+      "source_repo": "VCSL",
+      "zones": 5,
+      "looped": true,
+      "sample_rate": 22050,
+      "size_bytes": 256580,
+      "sfz": null
+    },
+    {
+      "file": "soundfonts/ChamberStrings.sf2",
+      "name": "Chamber Violin Section",
+      "source_repo": "VSCO-2-CE",
+      "zones": 5,
+      "looped": true,
+      "sample_rate": 22050,
+      "size_bytes": 260284,
+      "sfz": "samples/ChamberStrings.sfz"
+    },
+    {
+      "file": "soundfonts/Pizzicato.sf2",
+      "name": "Violin Section Pizzicato",
+      "source_repo": "VSCO-2-CE",
+      "zones": 5,
+      "looped": false,
+      "sample_rate": 22050,
+      "size_bytes": 179782,
+      "sfz": null
+    },
+    {
+      "file": "soundfonts/CelloSection.sf2",
+      "name": "Cello Section Sustain",
+      "source_repo": "VSCO-2-CE",
+      "zones": 5,
+      "looped": true,
+      "sample_rate": 22050,
+      "size_bytes": 258570,
+      "sfz": null
+    },
+    {
+      "file": "soundfonts/FrenchHorn.sf2",
+      "name": "French Horn Sustain",
+      "source_repo": "VSCO-2-CE",
+      "zones": 8,
+      "looped": true,
+      "sample_rate": 22050,
+      "size_bytes": 413332,
+      "sfz": null
+    },
+    {
+      "file": "soundfonts/Trumpet.sf2",
+      "name": "Solo Trumpet Sustain",
+      "source_repo": "VSCO-2-CE",
+      "zones": 8,
+      "looped": true,
+      "sample_rate": 22050,
+      "size_bytes": 410062,
+      "sfz": null
+    },
+    {
+      "file": "soundfonts/Ocarina.sf2",
+      "name": "Ceramic Ocarina",
+      "source_repo": "VCSL",
+      "zones": 5,
+      "looped": true,
+      "sample_rate": 22050,
+      "size_bytes": 261070,
+      "sfz": "samples/Ocarina.sfz"
+    },
+    {
+      "file": "soundfonts/ConcertFlute.sf2",
+      "name": "Concert Flute SusVib",
+      "source_repo": "VSCO-2-CE",
+      "zones": 4,
+      "looped": true,
+      "sample_rate": 22050,
+      "size_bytes": 206824,
+      "sfz": null
+    },
+    {
+      "file": "soundfonts/Clarinet.sf2",
+      "name": "Concert Clarinet Sustain",
+      "source_repo": "VSCO-2-CE",
+      "zones": 5,
+      "looped": true,
+      "sample_rate": 22050,
+      "size_bytes": 258800,
+      "sfz": null
+    },
+    {
+      "file": "soundfonts/TenorSax.sf2",
+      "name": "Tenor Saxophone",
+      "source_repo": "VCSL",
+      "zones": 4,
+      "looped": true,
+      "sample_rate": 22050,
+      "size_bytes": 205766,
+      "sfz": null
+    },
+    {
+      "file": "soundfonts/ConcertHarp.sf2",
+      "name": "Concert Harp",
+      "source_repo": "VCSL",
+      "zones": 5,
+      "looped": false,
+      "sample_rate": 22050,
+      "size_bytes": 332044,
+      "sfz": null
+    },
+    {
+      "file": "soundfonts/Marimba.sf2",
+      "name": "Concert Marimba",
+      "source_repo": "VCSL",
+      "zones": 5,
+      "looped": false,
+      "sample_rate": 22050,
+      "size_bytes": 243846,
+      "sfz": null
+    },
+    {
+      "file": "soundfonts/Vibraphone.sf2",
+      "name": "Vibraphone Soft Mallets",
+      "source_repo": "VCSL",
+      "zones": 4,
+      "looped": false,
+      "sample_rate": 22050,
+      "size_bytes": 248094,
+      "sfz": null
+    },
+    {
+      "file": "soundfonts/Glockenspiel.sf2",
+      "name": "Orchestral Glockenspiel",
+      "source_repo": "VCSL",
+      "zones": 4,
+      "looped": false,
+      "sample_rate": 22050,
+      "size_bytes": 248094,
+      "sfz": null
+    },
+    {
+      "file": "soundfonts/TubularBells.sf2",
+      "name": "Tubular Bells Chimes",
+      "source_repo": "VCSL",
+      "zones": 4,
+      "looped": false,
+      "sample_rate": 22050,
+      "size_bytes": 318660,
+      "sfz": null
+    },
+    {
+      "file": "soundfonts/DoubleBass.sf2",
+      "name": "Contrabass Pizzicato",
+      "source_repo": "VSCO-2-CE",
+      "zones": 5,
+      "looped": false,
+      "sample_rate": 22050,
+      "size_bytes": 243852,
+      "sfz": null
+    }
+  ]
+}

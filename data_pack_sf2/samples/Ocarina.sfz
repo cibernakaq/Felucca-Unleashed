@@ -1,0 +1,9 @@
+// Ceramic Ocarina (CC0 1.0 - VCSL)
+<control>
+default_path=ocarina/
+<global>
+<region> lokey=0 hikey=59 pitch_keycenter=57 lovel=0 hivel=127 loop_mode=loop_continuous loop_start=6606 loop_end=25144 sample=z00_057.wav
+<region> lokey=60 hikey=63 pitch_keycenter=61 lovel=0 hivel=127 loop_mode=loop_continuous loop_start=6274 loop_end=26014 sample=z01_061.wav
+<region> lokey=64 hikey=68 pitch_keycenter=66 lovel=0 hivel=127 loop_mode=loop_continuous loop_start=7047 loop_end=26044 sample=z02_066.wav
+<region> lokey=69 hikey=71 pitch_keycenter=70 lovel=0 hivel=127 loop_mode=loop_continuous loop_start=7745 loop_end=25281 sample=z03_070.wav
+<region> lokey=72 hikey=127 pitch_keycenter=73 lovel=0 hivel=127 loop_mode=loop_continuous loop_start=6948 loop_end=26124 sample=z04_073.wav

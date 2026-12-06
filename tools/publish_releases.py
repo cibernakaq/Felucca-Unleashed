@@ -182,17 +182,24 @@ def write_checksums(
     if target in ("firmware", "all"):
         rfm1 = fw_dir / "build" / f"frankenlucca_unleashed-{fw_ver}.rfm1"
         pack = fw_dir / "build" / "felucca_unleashed-surge_data_pack.zip"
+        sf_pack = fw_dir / "build" / "felucca_unleashed-soundfont_pack.zip"
         wasm = fw_dir / "build" / "demo_sine.wasm"
         sums = fw_dir / "build" / "SHA256SUMS.txt"
-        for req in (rfm1, pack, wasm, fw_notes):
+        req_list = [rfm1, pack, wasm, fw_notes]
+        pkg_list = [rfm1, pack]
+        if sf_pack.is_file():
+            req_list.append(sf_pack)
+            pkg_list.append(sf_pack)
+        pkg_list.append(wasm)
+        for req in req_list:
             if not req.is_file():
                 raise FileNotFoundError(f"Missing firmware release artifact: {req}")
-        lines = [f"{sha256_file(p)}  {p.name}\n" for p in (rfm1, pack, wasm)]
+        lines = [f"{sha256_file(p)}  {p.name}\n" for p in pkg_list]
         if not dry_run:
             sums.write_text("".join(lines), encoding="utf-8")
         else:
             print(f"  [dry-run] Would write {sums}")
-        fw_assets = [rfm1, pack, wasm, sums]
+        fw_assets = [*pkg_list, sums]
 
     host_assets: list[pathlib.Path] = []
     if target in ("host", "all"):

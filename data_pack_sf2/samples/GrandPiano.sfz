@@ -1,0 +1,14 @@
+// Steinway Concert Grand (CC0 1.0 - VCSL)
+<control>
+default_path=grandpiano/
+<global>
+<region> lokey=0 hikey=32 pitch_keycenter=22 lovel=0 hivel=79 loop_mode=one_shot sample=z00_022.wav
+<region> lokey=33 hikey=52 pitch_keycenter=42 lovel=0 hivel=79 loop_mode=one_shot sample=z01_042.wav
+<region> lokey=53 hikey=73 pitch_keycenter=62 lovel=0 hivel=79 loop_mode=one_shot sample=z02_062.wav
+<region> lokey=74 hikey=94 pitch_keycenter=84 lovel=0 hivel=79 loop_mode=one_shot sample=z03_084.wav
+<region> lokey=95 hikey=127 pitch_keycenter=104 lovel=0 hivel=79 loop_mode=one_shot sample=z04_104.wav
+<region> lokey=0 hikey=32 pitch_keycenter=22 lovel=80 hivel=127 loop_mode=one_shot sample=z05_022.wav
+<region> lokey=33 hikey=52 pitch_keycenter=42 lovel=80 hivel=127 loop_mode=one_shot sample=z06_042.wav
+<region> lokey=53 hikey=73 pitch_keycenter=62 lovel=80 hivel=127 loop_mode=one_shot sample=z07_062.wav
+<region> lokey=74 hikey=94 pitch_keycenter=84 lovel=80 hivel=127 loop_mode=one_shot sample=z08_084.wav
+<region> lokey=95 hikey=127 pitch_keycenter=104 lovel=80 hivel=127 loop_mode=one_shot sample=z09_104.wav

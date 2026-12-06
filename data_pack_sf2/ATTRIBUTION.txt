@@ -1,0 +1,153 @@
+Felucca Unleashed - 2nd Open-Source Data Pack (SoundFont 2.04 + SFZ Pack)
+License: CC0 1.0 Universal (Public Domain Dedication)
+  https://creativecommons.org/publicdomain/zero/1.0/
+
+Source Repositories (Sam Gossner / Versilian Studios):
+  - VCSL (Versilian Community Sample Library): https://github.com/sgossner/VCSL (CC0-1.0)
+  - VSCO-2-CE (Versilian Studios Chamber Orchestra 2 Community Edition): https://github.com/sgossner/VSCO-2-CE (CC0-1.0)
+
+Included SoundFont 2.04 (.sf2) & SFZ Banks:
+
+[GrandPiano.sf2] Steinway Concert Grand (10 zones, 604 KiB)
+  midi= 22 (  0.. 32) vel=  0.. 79 <- sgossner/VCSL: Chordophones/Zithers/Grand Piano, Steinway B/Sus/JHPiano_Sus_Close_A#0_vl2_rr1.wav
+  midi= 42 ( 33.. 52) vel=  0.. 79 <- sgossner/VCSL: Chordophones/Zithers/Grand Piano, Steinway B/Sus/JHPiano_Sus_Close_F#2_vl2_rr1.wav
+  midi= 62 ( 53.. 73) vel=  0.. 79 <- sgossner/VCSL: Chordophones/Zithers/Grand Piano, Steinway B/Sus/JHPiano_Sus_Close_D4_vl2_rr1.wav
+  midi= 84 ( 74.. 94) vel=  0.. 79 <- sgossner/VCSL: Chordophones/Zithers/Grand Piano, Steinway B/Sus/JHPiano_Sus_Close_C6_vl2_rr1.wav
+  midi=104 ( 95..127) vel=  0.. 79 <- sgossner/VCSL: Chordophones/Zithers/Grand Piano, Steinway B/Sus/JHPiano_Sus_Close_G#7_vl2_rr1.wav
+  midi= 22 (  0.. 32) vel= 80..127 <- sgossner/VCSL: Chordophones/Zithers/Grand Piano, Steinway B/Sus/JHPiano_Sus_Close_A#0_vl4_rr1.wav
+  midi= 42 ( 33.. 52) vel= 80..127 <- sgossner/VCSL: Chordophones/Zithers/Grand Piano, Steinway B/Sus/JHPiano_Sus_Close_F#2_vl4_rr1.wav
+  midi= 62 ( 53.. 73) vel= 80..127 <- sgossner/VCSL: Chordophones/Zithers/Grand Piano, Steinway B/Sus/JHPiano_Sus_Close_D4_vl4_rr1.wav
+  midi= 84 ( 74.. 94) vel= 80..127 <- sgossner/VCSL: Chordophones/Zithers/Grand Piano, Steinway B/Sus/JHPiano_Sus_Close_C6_vl4_rr1.wav
+  midi=104 ( 95..127) vel= 80..127 <- sgossner/VCSL: Chordophones/Zithers/Grand Piano, Steinway B/Sus/JHPiano_Sus_Close_G#7_vl4_rr1.wav
+
+[UprightPiano.sf2] Knight Felt Upright (5 zones, 281 KiB)
+  midi=  9 (  0.. 20) vel=  0..127 <- sgossner/VCSL: Chordophones/Zithers/Upright Piano, Knight/Sustains/Player_vl1_rr1_A-1.wav
+  midi= 31 ( 21.. 42) vel=  0..127 <- sgossner/VCSL: Chordophones/Zithers/Upright Piano, Knight/Sustains/Player_vl1_rr1_G1.wav
+  midi= 53 ( 43.. 64) vel=  0..127 <- sgossner/VCSL: Chordophones/Zithers/Upright Piano, Knight/Sustains/Player_vl1_rr1_F3.wav
+  midi= 75 ( 65.. 85) vel=  0..127 <- sgossner/VCSL: Chordophones/Zithers/Upright Piano, Knight/Sustains/Player_vl1_rr1_D#5.wav
+  midi= 96 ( 86..127) vel=  0..127 <- sgossner/VCSL: Chordophones/Zithers/Upright Piano, Knight/Sustains/Player_vl1_rr1_C7.wav
+
+[FMPiano.sf2] TX81Z FM Electric Piano (10 zones, 518 KiB)
+  midi= 12 (  0.. 22) vel=  0.. 79 <- sgossner/VCSL: Electrophones/TX81Z/FM Piano/FMPiano_C0_vl1.wav
+  midi= 32 ( 23.. 42) vel=  0.. 79 <- sgossner/VCSL: Electrophones/TX81Z/FM Piano/FMPiano_G#1_vl1.wav
+  midi= 52 ( 43.. 64) vel=  0.. 79 <- sgossner/VCSL: Electrophones/TX81Z/FM Piano/FMPiano_E3_vl1.wav
+  midi= 76 ( 65.. 86) vel=  0.. 79 <- sgossner/VCSL: Electrophones/TX81Z/FM Piano/FMPiano_E5_vl1.wav
+  midi= 96 ( 87..127) vel=  0.. 79 <- sgossner/VCSL: Electrophones/TX81Z/FM Piano/FMPiano_C7_vl1.wav
+  midi= 12 (  0.. 22) vel= 80..127 <- sgossner/VCSL: Electrophones/TX81Z/FM Piano/FMPiano_C0_vl3.wav
+  midi= 32 ( 23.. 42) vel= 80..127 <- sgossner/VCSL: Electrophones/TX81Z/FM Piano/FMPiano_G#1_vl3.wav
+  midi= 52 ( 43.. 64) vel= 80..127 <- sgossner/VCSL: Electrophones/TX81Z/FM Piano/FMPiano_E3_vl3.wav
+  midi= 76 ( 65.. 86) vel= 80..127 <- sgossner/VCSL: Electrophones/TX81Z/FM Piano/FMPiano_E5_vl3.wav
+  midi= 96 ( 87..127) vel= 80..127 <- sgossner/VCSL: Electrophones/TX81Z/FM Piano/FMPiano_C7_vl3.wav
+
+[PipeOrgan.sf2] Pipe Organ Full (5 zones, 250 KiB)
+  midi= 24 (  0.. 31) vel=  0..127 <- sgossner/VCSL: Aerophones/Edge-blown Aerophones/Pipe Organ/Loud/Rode_Man3Open_C1.wav
+  midi= 39 ( 32.. 46) vel=  0..127 <- sgossner/VCSL: Aerophones/Edge-blown Aerophones/Pipe Organ/Loud/Rode_Man3Open_D#2.wav
+  midi= 54 ( 47.. 61) vel=  0..127 <- sgossner/VCSL: Aerophones/Edge-blown Aerophones/Pipe Organ/Loud/Rode_Man3Open_F#3.wav
+  midi= 69 ( 62.. 76) vel=  0..127 <- sgossner/VCSL: Aerophones/Edge-blown Aerophones/Pipe Organ/Loud/Rode_Man3Open_A4.wav
+  midi= 84 ( 77..127) vel=  0..127 <- sgossner/VCSL: Aerophones/Edge-blown Aerophones/Pipe Organ/Loud/Rode_Man3Open_C6.wav
+
+[ChamberStrings.sf2] Chamber Violin Section (5 zones, 254 KiB)
+  midi= 43 (  0.. 45) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Violin Section/susVib/VlnEns_susVib_G2_v1.wav
+  midi= 47 ( 46.. 52) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Violin Section/susVib/VlnEns_susVib_B2_v1.wav
+  midi= 57 ( 53.. 62) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Violin Section/susVib/VlnEns_susVib_A3_v1.wav
+  midi= 67 ( 63.. 70) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Violin Section/susVib/VlnEns_susVib_G4_v1.wav
+  midi= 74 ( 71..127) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Violin Section/susVib/VlnEns_susVib_D5_v1.wav
+
+[Pizzicato.sf2] Violin Section Pizzicato (5 zones, 175 KiB)
+  midi= 43 (  0.. 45) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Violin Section/Pizz/VlnEns_Pizz_G2_v1_rr1.wav
+  midi= 47 ( 46.. 52) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Violin Section/Pizz/VlnEns_Pizz_B2_v1_rr1.wav
+  midi= 57 ( 53.. 62) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Violin Section/Pizz/VlnEns_Pizz_A3_v1_rr1.wav
+  midi= 67 ( 63.. 70) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Violin Section/Pizz/VlnEns_Pizz_G4_v1_rr1.wav
+  midi= 74 ( 71..127) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Violin Section/Pizz/VlnEns_Pizz_D5_v1_rr1.wav
+
+[CelloSection.sf2] Cello Section Sustain (5 zones, 252 KiB)
+  midi= 24 (  0.. 29) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Cello Section/susvib/susvib_C1_v1_1.wav
+  midi= 35 ( 30.. 40) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Cello Section/susvib/susvib_B1_v1_1.wav
+  midi= 45 ( 41.. 50) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Cello Section/susvib/susvib_A2_v1_1.wav
+  midi= 55 ( 51.. 60) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Cello Section/susvib/susvib_G3_v1_1.wav
+  midi= 65 ( 61..127) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Cello Section/susvib/susvib_F4_v1_1.wav
+
+[FrenchHorn.sf2] French Horn Sustain (8 zones, 403 KiB)
+  midi= 21 (  0.. 26) vel=  0.. 79 <- sgossner/VSCO-2-CE: Brass/F Horn/sus/MOHorn_sus_A0_v1_1.wav
+  midi= 31 ( 27.. 38) vel=  0.. 79 <- sgossner/VSCO-2-CE: Brass/F Horn/sus/MOHorn_sus_G1_v1_1.wav
+  midi= 45 ( 39.. 55) vel=  0.. 79 <- sgossner/VSCO-2-CE: Brass/F Horn/sus/MOHorn_sus_A2_v1_1.wav
+  midi= 65 ( 56..127) vel=  0.. 79 <- sgossner/VSCO-2-CE: Brass/F Horn/sus/MOHorn_sus_F4_v1_1.wav
+  midi= 24 (  0.. 27) vel= 80..127 <- sgossner/VSCO-2-CE: Brass/F Horn/sus/MOHorn_sus_C1_v3_1.wav
+  midi= 31 ( 28.. 36) vel= 80..127 <- sgossner/VSCO-2-CE: Brass/F Horn/sus/MOHorn_sus_G1_v3_1.wav
+  midi= 41 ( 37.. 44) vel= 80..127 <- sgossner/VSCO-2-CE: Brass/F Horn/sus/MOHorn_sus_F2_v3_1.wav
+  midi= 48 ( 45..127) vel= 80..127 <- sgossner/VSCO-2-CE: Brass/F Horn/sus/MOHorn_sus_C3_v3_1.wav
+
+[Trumpet.sf2] Solo Trumpet Sustain (8 zones, 400 KiB)
+  midi= 41 (  0.. 46) vel=  0.. 79 <- sgossner/VSCO-2-CE: Brass/Trumpet/sus/Sum_SHTrumpet_sus_F2_v1_rr1.wav
+  midi= 51 ( 47.. 56) vel=  0.. 79 <- sgossner/VSCO-2-CE: Brass/Trumpet/sus/Sum_SHTrumpet_sus_D#3_v1_rr1.wav
+  midi= 62 ( 57.. 67) vel=  0.. 79 <- sgossner/VSCO-2-CE: Brass/Trumpet/sus/Sum_SHTrumpet_sus_D4_v1_rr1.wav
+  midi= 72 ( 68..127) vel=  0.. 79 <- sgossner/VSCO-2-CE: Brass/Trumpet/sus/Sum_SHTrumpet_sus_C5_v1_rr1.wav
+  midi= 41 (  0.. 46) vel= 80..127 <- sgossner/VSCO-2-CE: Brass/Trumpet/sus/Sum_SHTrumpet_sus_F2_v3_rr1.wav
+  midi= 51 ( 47.. 56) vel= 80..127 <- sgossner/VSCO-2-CE: Brass/Trumpet/sus/Sum_SHTrumpet_sus_D#3_v3_rr1.wav
+  midi= 62 ( 57.. 67) vel= 80..127 <- sgossner/VSCO-2-CE: Brass/Trumpet/sus/Sum_SHTrumpet_sus_D4_v3_rr1.wav
+  midi= 72 ( 68..127) vel= 80..127 <- sgossner/VSCO-2-CE: Brass/Trumpet/sus/Sum_SHTrumpet_sus_C5_v3_rr1.wav
+
+[Ocarina.sf2] Ceramic Ocarina (5 zones, 254 KiB)
+  midi= 57 (  0.. 59) vel=  0..127 <- sgossner/VCSL: Aerophones/Edge-blown Aerophones/Ocarina, Typical/Sustains/Sus/StdOcarina_Sus_A3.wav
+  midi= 61 ( 60.. 63) vel=  0..127 <- sgossner/VCSL: Aerophones/Edge-blown Aerophones/Ocarina, Typical/Sustains/Sus/StdOcarina_Sus_C#4.wav
+  midi= 66 ( 64.. 68) vel=  0..127 <- sgossner/VCSL: Aerophones/Edge-blown Aerophones/Ocarina, Typical/Sustains/Sus/StdOcarina_Sus_F#4.wav
+  midi= 70 ( 69.. 71) vel=  0..127 <- sgossner/VCSL: Aerophones/Edge-blown Aerophones/Ocarina, Typical/Sustains/Sus/StdOcarina_Sus_A#4.wav
+  midi= 73 ( 72..127) vel=  0..127 <- sgossner/VCSL: Aerophones/Edge-blown Aerophones/Ocarina, Typical/Sustains/Sus/StdOcarina_Sus_C#5.wav
+
+[ConcertFlute.sf2] Concert Flute SusVib (4 zones, 201 KiB)
+  midi= 48 (  0.. 54) vel=  0..127 <- sgossner/VSCO-2-CE: Woodwinds/Flute/susvib/LDFlute_susvib_C3_v1_1.wav
+  midi= 60 ( 55.. 66) vel=  0..127 <- sgossner/VSCO-2-CE: Woodwinds/Flute/susvib/LDFlute_susvib_C4_v1_1.wav
+  midi= 72 ( 67.. 78) vel=  0..127 <- sgossner/VSCO-2-CE: Woodwinds/Flute/susvib/LDFlute_susvib_C5_v1_1.wav
+  midi= 84 ( 79..127) vel=  0..127 <- sgossner/VSCO-2-CE: Woodwinds/Flute/susvib/LDFlute_susvib_C6_v1_1.wav
+
+[Clarinet.sf2] Concert Clarinet Sustain (5 zones, 252 KiB)
+  midi= 38 (  0.. 42) vel=  0..127 <- sgossner/VSCO-2-CE: Woodwinds/Clarinet/susLong/DCClar_susLong_D2_v1_rr1_sum.wav
+  midi= 46 ( 43.. 52) vel=  0..127 <- sgossner/VSCO-2-CE: Woodwinds/Clarinet/susLong/DCClar_susLong_A#2_v1_rr1_sum.wav
+  midi= 58 ( 53.. 64) vel=  0..127 <- sgossner/VSCO-2-CE: Woodwinds/Clarinet/susLong/DCClar_susLong_A#3_v1_rr1_sum.wav
+  midi= 70 ( 65.. 74) vel=  0..127 <- sgossner/VSCO-2-CE: Woodwinds/Clarinet/susLong/DCClar_susLong_A#4_v1_rr1_sum.wav
+  midi= 78 ( 75..127) vel=  0..127 <- sgossner/VSCO-2-CE: Woodwinds/Clarinet/susLong/DCClar_susLong_F#5_v1_rr1_sum.wav
+
+[TenorSax.sf2] Tenor Saxophone (4 zones, 200 KiB)
+  midi= 32 (  0.. 39) vel=  0..127 <- sgossner/VCSL: Aerophones/Reed Aerophones/Tenor Saxophone/Non-Vibrato/BrettTenor_NV_Main_G#1_vl2_rr1.wav
+  midi= 46 ( 40.. 54) vel=  0..127 <- sgossner/VCSL: Aerophones/Reed Aerophones/Tenor Saxophone/Non-Vibrato/BrettTenor_NV_Main_A#2_vl2_rr1.wav
+  midi= 62 ( 55.. 69) vel=  0..127 <- sgossner/VCSL: Aerophones/Reed Aerophones/Tenor Saxophone/Non-Vibrato/BrettTenor_NV_Main_D4_vl2_rr1.wav
+  midi= 76 ( 70..127) vel=  0..127 <- sgossner/VCSL: Aerophones/Reed Aerophones/Tenor Saxophone/Non-Vibrato/BrettTenor_NV_Main_E5_vl2_rr1.wav
+
+[ConcertHarp.sf2] Concert Harp (5 zones, 324 KiB)
+  midi= 35 (  0.. 43) vel=  0..127 <- sgossner/VCSL: Chordophones/Composite Chordophones/Concert Harp/KSHarp_B1_mf1.wav
+  midi= 52 ( 44.. 58) vel=  0..127 <- sgossner/VCSL: Chordophones/Composite Chordophones/Concert Harp/KSHarp_E3_mf1.wav
+  midi= 65 ( 59.. 74) vel=  0..127 <- sgossner/VCSL: Chordophones/Composite Chordophones/Concert Harp/KSHarp_F4_mf1.wav
+  midi= 83 ( 75.. 89) vel=  0..127 <- sgossner/VCSL: Chordophones/Composite Chordophones/Concert Harp/KSHarp_B5_mf1.wav
+  midi= 95 ( 90..127) vel=  0..127 <- sgossner/VCSL: Chordophones/Composite Chordophones/Concert Harp/KSHarp_B6_mf1.wav
+
+[Marimba.sf2] Concert Marimba (5 zones, 238 KiB)
+  midi= 29 (  0.. 36) vel=  0..127 <- sgossner/VCSL: Idiophones/Struck Idiophones/Marimba/Marimba_hit_Outrigger_F1_med_01.wav
+  midi= 43 ( 37.. 48) vel=  0..127 <- sgossner/VCSL: Idiophones/Struck Idiophones/Marimba/Marimba_hit_Outrigger_G2_med_01.wav
+  midi= 53 ( 49.. 62) vel=  0..127 <- sgossner/VCSL: Idiophones/Struck Idiophones/Marimba/Marimba_hit_Outrigger_F3_med_01.wav
+  midi= 71 ( 63.. 77) vel=  0..127 <- sgossner/VCSL: Idiophones/Struck Idiophones/Marimba/Marimba_hit_Outrigger_B4_med_01.wav
+  midi= 84 ( 78..127) vel=  0..127 <- sgossner/VCSL: Idiophones/Struck Idiophones/Marimba/Marimba_hit_Outrigger_C6_med_01.wav
+
+[Vibraphone.sf2] Vibraphone Soft Mallets (4 zones, 242 KiB)
+  midi= 41 (  0.. 50) vel=  0..127 <- sgossner/VCSL: Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/Vibes_soft_F2_v1_rr1_Main.wav
+  midi= 59 ( 51.. 62) vel=  0..127 <- sgossner/VCSL: Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/Vibes_soft_B3_v1_rr1_Main.wav
+  midi= 65 ( 63.. 70) vel=  0..127 <- sgossner/VCSL: Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/Vibes_soft_F4_v1_rr1_Main.wav
+  midi= 76 ( 71..127) vel=  0..127 <- sgossner/VCSL: Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/Vibes_soft_E5_v1_rr1_Main.wav
+
+[Glockenspiel.sf2] Orchestral Glockenspiel (4 zones, 242 KiB)
+  midi= 67 (  0.. 73) vel=  0..127 <- sgossner/VCSL: Idiophones/Struck Idiophones/Glockenspiel/glock_medium_G4_01.wav
+  midi= 79 ( 74.. 81) vel=  0..127 <- sgossner/VCSL: Idiophones/Struck Idiophones/Glockenspiel/glock_medium_G5_01.wav
+  midi= 84 ( 82.. 90) vel=  0..127 <- sgossner/VCSL: Idiophones/Struck Idiophones/Glockenspiel/glock_medium_C6_01.wav
+  midi= 96 ( 91..127) vel=  0..127 <- sgossner/VCSL: Idiophones/Struck Idiophones/Glockenspiel/glock_medium_C7_01.wav
+
+[TubularBells.sf2] Tubular Bells Chimes (4 zones, 311 KiB)
+  midi= 48 (  0.. 50) vel=  0..127 <- sgossner/VCSL: Idiophones/Struck Idiophones/Tubular Bells 1/chimes_C3_f_rr1.wav
+  midi= 52 ( 51.. 55) vel=  0..127 <- sgossner/VCSL: Idiophones/Struck Idiophones/Tubular Bells 1/chimes_E3_pp_rr1.wav
+  midi= 58 ( 56.. 60) vel=  0..127 <- sgossner/VCSL: Idiophones/Struck Idiophones/Tubular Bells 1/chimes_A#3_ff_rr1.wav
+  midi= 62 ( 61..127) vel=  0..127 <- sgossner/VCSL: Idiophones/Struck Idiophones/Tubular Bells 1/chimes_D4_p_rr1.wav
+
+[DoubleBass.sf2] Contrabass Pizzicato (5 zones, 238 KiB)
+  midi= 16 (  0.. 19) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Solo Contrabass/Pizz/BKCtbss_Pizz_E0_v1_rr1.wav
+  midi= 22 ( 20.. 25) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Solo Contrabass/Pizz/BKCtbss_Pizz_A#0_v1_rr1.wav
+  midi= 28 ( 26.. 32) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Solo Contrabass/Pizz/BKCtbss_Pizz_E1_v1_rr1.wav
+  midi= 37 ( 33.. 42) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Solo Contrabass/Pizz/BKCtbss_Pizz_C#2_v1_rr1.wav
+  midi= 47 ( 43..127) vel=  0..127 <- sgossner/VSCO-2-CE: Strings/Solo Contrabass/Pizz/BKCtbss_Pizz_B2_v1_rr1.wav

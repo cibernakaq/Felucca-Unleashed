@@ -238,7 +238,7 @@ static void ul_sing_ensure_default(uint32_t ti)
     ti %= NTRK;
     ul_sing_cfg_t *cfg = &ul_sing_cfg[ti];
     if (!cfg->text[0]) {
-        str_cpy(cfg->text, "FELUCCA UNLEASHED CANTANDO EN CORO", sizeof cfg->text);
+        str_cpy(cfg->text, "FRANKENLUCCA UNLEASHED CANTANDO EN CORO", sizeof cfg->text);
         cfg->speed = 64u;
         ul_sing_reparse(ti);
     } else if (cfg->unit_cnt == 0u) {

@@ -75,7 +75,7 @@ static const ul_ptrim_t UL_PRESET_TRIMS[] = {
     { 0x0B00u,   63 }, /* eng=11 p=  0 rms=0.0127 pk=0.066 */
     { 0x0B02u,   30 }, /* eng=11 p=  2 rms=0.0356 pk=0.118 */
     { 0x0B03u,   32 }, /* eng=11 p=  3 rms=0.0334 pk=0.166 */
-    { 0x0C04u,   63 }, /* eng=12 p=  4 rms=0.0086 pk=0.027 */
+    { 0x0C04u,   18 }, /* eng=12 p=  4 FM6 PAD calibrated headroom */
     { 0x0C05u,   59 }, /* eng=12 p=  5 rms=0.0186 pk=0.083 */
     { 0x0C07u,   30 }, /* eng=12 p=  7 rms=0.0351 pk=0.116 */
     { 0x0C08u,   41 }, /* eng=12 p=  8 rms=0.0278 pk=0.120 */

@@ -1,12 +1,12 @@
 # Tutorial 05 — Hybrid `Skiff + Tessera` Sequencer, Modern Arpeggiator & Live Performance
 
-Since `v0.26`, **Felucca Unleashed** pairs **Skiff's deterministic step engine** with **Tessera's generative intelligence** in a clear two-layer architecture designed for both precision composition and live accompaniment on stage.
+Since `v0.26`, **FrankenLucca Unleashed** (`v0.60` on **FrankenLucca Studio `0.6.0+`**, `org.frankenlucca.studio`) pairs **Skiff's deterministic step engine** with **Tessera's generative intelligence** in a clear two-layer architecture designed for both precision composition and live accompaniment on stage.
 
 ---
 
 ## 1. Hybrid Sequencer: `Skiff` Base + `Tessera` Generative Layer (`SEQ MIX`)
 
-In **Felucca Unleashed (`v0.50`)**, `Skiff` is always your solid rhythmic/melodic foundation (now rendered with a dedicated `VEL / RATCHET` lane on `STEP` in native **`480×360`** widescreen mode), while `Tessera` layers on top through 4 selectable blend modes in **`SEQ > SEQ MIX`** (located right between `SPICE` and `LIVE GEN`):
+In **FrankenLucca Unleashed (`v0.60`)**, `Skiff` is always your solid rhythmic/melodic foundation (now rendered with a dedicated `VEL / RATCHET` lane on `STEP` in native **`480×360`** widescreen mode, paired with **8 under-LCD knobs `KN1..K8`**, direct **`T1..T4`** part switching, **`LATCH`**, and **`TAP`** tempo via `ED_CRV op 112`), while `Tessera` layers on top through 4 selectable blend modes in **`SEQ > SEQ MIX`** (located right between `SPICE` and `LIVE GEN`):
 
 ### Step 1: Build Your Base Track (`Skiff`)
 - **`STEP` / `DETAIL`:** Edit up to **`512` steps** (`32` bars) per track, with **independent per-note ties**, step conditions (`1:4`, `FILL`, `CHANCE`), **ratchets `x1..x8`**, and micro-timing **`NUDGE` (`-32..+31`)**.
@@ -48,7 +48,7 @@ Joining the existing `25` modes (`OFF..CHORD`, `TURING`, `INCL`, `TRILL`, `OROSH
 - **`23 HOLLOW`:** Pedal/extreme-voice emphasis skipping middle voicings for wide spacious textures.
 
 ### `SEQARP` (`24` in `ARP > MODE`) & `ARP SEQ` (*Lote L1* — Transposable Sequence Arpeggiator)
-- **`SEQARP` (`AM_SEQARP`):** Loops an entire pitch + velocity + ratchet pattern (`TRK SEQ`, Factory Pattern `0..31`, or User Preset sequence from `/data/presets/*.u1p`) and **live-transposes every step in real time** relative to the key pressed on the keyboard (`LOWEST`, `FIRST`, or `C4 FIXED` root reference), with optional **`SYNC`** (`KEY` / `CONT`), **`S.LOCK`** scale quantization, **`OFFSET` (`-16..+15`)**, and **`ENTROPY`** probabilistic groove humanization on `ARP PRO`.
+- **`SEQARP` (`AM_SEQARP`):** Loops an entire pitch + velocity + ratchet pattern (`TRK SEQ`, Factory Pattern `0..31`, or User Preset sequence from `/data/frankenlucca_unleashed/presets/*.u1p`) and **live-transposes every step in real time** relative to the key pressed on the keyboard (`LOWEST`, `FIRST`, or `C4 FIXED` root reference), with optional **`SYNC`** (`KEY` / `CONT`), **`S.LOCK`** scale quantization, **`OFFSET` (`-16..+15`)**, and **`ENTROPY`** probabilistic groove humanization on `ARP PRO` (toggle **`LATCH`** anytime from the `ED_CRV 112` workstation strip).
 - **`ARP SEQ` (`ARP` Page 5):** Direct 4-knob control over `SRC` (`TRK SEQ` / Factory / User Preset), `ROOT`, `SYNC`/`S.LOCK`, and `STEP OFFSET`.
 
 ### `ARP PRO` (`ARP` Page 4): Controlled Variation & `ARP -> SEQ` Capture
@@ -67,6 +67,6 @@ Joining the existing `25` modes (`OFF..CHORD`, `TURING`, `INCL`, `TRILL`, `OROSH
 
 ## 3. Live Stage Checklist
 
-1. Load sounds fast: type **`U L`** or **`S X`** in `SAVE > PRST FIND`, browse **120 presets** in **`#53 SURGE`**, open **`SAVE > FILES > PRST`** (`[ALL:... PRST]`) for all **611 Surge XT** presets, or load your **`USER`** bank.
-2. Build splits or multi-track layers in **`HOME > PARTS`** and silently toggle layers on/off with **`PARTS 2`**.
+1. Load sounds fast: type **`U L`** or **`S X`** in `SAVE > PRST FIND`, step engines with **`< ENG | ENGINE | ENG >`** + the **56-engine picker**, browse **120 presets** in **`#53 SURGE`**, open **`SAVE > FILES > PRST`** (`[ALL:... PRST]`) for all **611 Surge XT** presets, or load your **`USER`** bank.
+2. Switch parts instantly with **`T1..T4`**, lock rhythms with **`TAP`** tempo and **`LATCH`**, build splits or multi-track layers in **`HOME > PARTS`**, and silently toggle layers on/off with **`PARTS 2`**.
 3. Lock your groove on `SEQ > STEP`, set an **`ACMP` / `HARM`** companion track on Track 2/3, solo live on Track 1, and drop instant punch-in transitions with **`FX` Hold** or **`MI FX` `FREZ`**!

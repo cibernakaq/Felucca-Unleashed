@@ -406,10 +406,30 @@ static void glide_set(track_t *t, voice_t *v, int glide)
     }
 }
 
+static int32_t steal_buf[NTRK][CTL], steal_side[NTRK][CTL];
+static uint8_t steal_on[NTRK], steal_sd_on[NTRK], steal_retrim[NTRK];
+static int16_t steal_old_lvl[NTRK];
+static int8_t steal_old_trim[NTRK];
+typedef struct {
+    int16_t p[sizeof(trk[0].p) / sizeof(trk[0].p[0])];
+#if FELUCCA_UNLEASHED
+    int8_t trim_off;
+    uint8_t du_eng;
+#endif
+    uint8_t valid;
+} xf_snap_t;
+static xf_snap_t xf_snap[NTRK];
+static void voice_steal_fade(track_t *t, voice_t *v, uint32_t n);
+
 static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int glide)
 {
     const engine_t *e = ENGINES[t->engine];
     int sounding = v->active && v->stage != 0;
+    if (sounding && !e->oneshot && !glide && v->env_out > 0 &&
+        (v->note != note || t->p[P_VOICE] == V_POLY)) {
+        voice_steal_fade(t, v, CTL);
+        sounding = 0;
+    }
 #if FELUCCA_UNLEASHED
     int fresh_note = (!sounding || v->stage == 3u);
 #endif
@@ -772,6 +792,19 @@ static void engine_block(track_t *t)
         fm6_eff_drop(t);
     for (i = 0; i < 8u; i++)                            /* the engine's own values, for a later fade */
         t->pe_old[i] = t->p[P_E0 + i];
+    {
+        uint32_t ti = (uint32_t)(t - trk);
+        if (ti < NTRK && !t->xf_on && t->eng_req == t->engine) {
+            uint32_t k, np = sizeof(t->p) / sizeof(t->p[0]);
+            for (k = 0; k < np; k++)
+                xf_snap[ti].p[k] = t->p[k];
+#if FELUCCA_UNLEASHED
+            xf_snap[ti].trim_off = ul_ext.duell[ti].trim_off;
+            xf_snap[ti].du_eng = ul_dual_cfg[ti].eng;
+#endif
+            xf_snap[ti].valid = 1u;
+        }
+    }
 }
 
 /* ENV SYNC (1.5, #175; P_ESYNC, params.c ESYNC_NAMES): ATK DEC REL as note values of the tempo (BPM, or the external
@@ -968,6 +1001,105 @@ static __attribute__((noinline)) void spread_sum(int32_t *out)
         out[i] += spread_buf[i];
 }
 #endif
+
+static void voice_steal_fade(track_t *t, voice_t *v, uint32_t n)
+{
+    uint32_t ti = (uint32_t)(t - trk);
+    const engine_t *e = ENGINES[t->engine];
+    vmod_t m;
+    int32_t pitch;
+    if (ti >= NTRK || n == 0u || n > CTL || v->env_out <= 0 || e->oneshot)
+        return;
+    memset(&m, 0, sizeof(m));
+    m.amp0 = v->env_out;
+    m.amp1 = 0;
+    m.envq15 = e->ownenv ? 0 : v->env_out;
+    pitch = clamp(v->pitch_cur, 0, 2047);
+    m.pitch16 = pitch;
+    m.inc = pitch_inc(pitch);
+    m.fine = v->fine;
+    if (m.fine)
+        m.inc += (uint32_t)((int32_t)(m.inc >> 12) * m.fine);
+    m.shape = 64 << 8;
+    if (e->render) {
+        if (T_SPREAD(t) > v->side) {
+            if (!steal_sd_on[ti]) {
+                memset(steal_side[ti], 0, sizeof(int32_t) * n);
+                steal_sd_on[ti] = 1u;
+            }
+            e->render(t, v, steal_side[ti], n, &m);
+        } else {
+            if (!steal_on[ti]) {
+                memset(steal_buf[ti], 0, sizeof(int32_t) * n);
+                steal_on[ti] = 1u;
+            }
+            e->render(t, v, steal_buf[ti], n, &m);
+        }
+    }
+    v->env = 0;
+    v->env_out = 0;
+}
+
+/* Flush active voices cleanly when panic_req accompanies a same-engine preset switch */
+static void track_preset_flush(track_t *t, uint32_t n)
+{
+    uint32_t ti = (uint32_t)(t - trk), i, k, np = sizeof(t->p) / sizeof(t->p[0]);
+    int changed = 0, any = 0;
+    xf_snap_t cur;
+    if (ti >= NTRK || n == 0u || n > CTL || t->eng_req != t->engine || t->xf_on || !xf_snap[ti].valid)
+        return;
+    if (ENGINES[t->engine]->oneshot)
+        return;
+    if (t->engine == ENGI_FM6 && fm6_eff[ti].ok && fm6_eff[ti].gen != fm6_pgen[ti])
+        changed = 1;
+#if FELUCCA_UNLEASHED
+    if (ul_ext.duell[ti].trim_off != xf_snap[ti].trim_off)
+        changed = 1;
+#endif
+    if (t->p[P_LEVEL] != xf_snap[ti].p[P_LEVEL])
+        changed = 1;
+    if (!changed)
+        return;
+    for (i = 0; i < NVOICE; i++) {
+        if (t->v[i].active && t->v[i].env_out > 0) {
+            any = 1;
+            break;
+        }
+    }
+    if (!any)
+        return;
+    for (k = 0; k < np; k++) {
+        cur.p[k] = t->p[k];
+        t->p[k] = xf_snap[ti].p[k];
+    }
+#if FELUCCA_UNLEASHED
+    cur.trim_off = ul_ext.duell[ti].trim_off;
+    ul_ext.duell[ti].trim_off = xf_snap[ti].trim_off;
+    cur.du_eng = ul_dual_cfg[ti].eng;
+    ul_dual_cfg[ti].eng = xf_snap[ti].du_eng;
+#endif
+    steal_old_lvl[ti] = t->p[P_LEVEL];
+#if FELUCCA_UNLEASHED
+    steal_old_trim[ti] = ul_ext.duell[ti].trim_off;
+#else
+    steal_old_trim[ti] = 0;
+#endif
+    steal_retrim[ti] = 1u;
+    for (i = 0; i < NVOICE; i++) {
+        voice_t *v = &t->v[i];
+        if (v->active && v->env_out > 0)
+            voice_steal_fade(t, v, n);
+        v->active = v->gate = 0;
+        v->stage = 0;
+        v->env = v->env_out = 0;
+    }
+    for (k = 0; k < np; k++)
+        t->p[k] = cur.p[k];
+#if FELUCCA_UNLEASHED
+    ul_ext.duell[ti].trim_off = cur.trim_off;
+    ul_dual_cfg[ti].eng = cur.du_eng;
+#endif
+}
 
 /* render one block of a part into out (cleared here); returns the voices rendered */
 /* Channel bend is live performance state, outside projects/presets. Q8 semitones. */
@@ -1212,6 +1344,19 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
 #else
         e->render(t, v, T_SPREAD(t) > v->side ? SPREAD_BUF(t) : out, n, &m);   /* (SPREAD: the left ones) */
 #endif
+        nr++;
+    }
+    if (steal_on[ti]) {
+        for (i = 0; i < n; i++)
+            out[i] += steal_buf[ti][i];
+        steal_on[ti] = 0u;
+        nr++;
+    }
+    if (steal_sd_on[ti]) {
+        int32_t *sb = T_SPREAD(t) ? SPREAD_BUF(t) : out;
+        for (i = 0; i < n; i++)
+            sb[i] += steal_side[ti][i];
+        steal_sd_on[ti] = 0u;
         nr++;
     }
     if (T_SPREAD(t))

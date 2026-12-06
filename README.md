@@ -1,28 +1,30 @@
-# Felucca Unleashed
+<img src="docs/assets/frankenlucca-icon.svg" width="96" align="right" alt="FrankenLucca Unleashed icon" />
 
-[![Version: v0.50](https://img.shields.io/badge/version-v0.50-brightgreen.svg)](#development-status)
+# FrankenLucca Unleashed
+
+[![Version: v0.60](https://img.shields.io/badge/version-v0.60-brightgreen.svg)](#development-status)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
-[![Target: Remote FM-1 v0.5.0+ (Android)](https://img.shields.io/badge/target-Remote%20FM--1%20v0.5.0%2B%20(Android)-brightgreen.svg)](#target-platform--requirements)
+[![Target: Remote FM-1 v0.6.0+ / FrankenLucca Studio (Android)](https://img.shields.io/badge/target-FrankenLucca%20Studio%20v0.6.0%2B%20(Android)-brightgreen.svg)](#target-platform--requirements)
 
-**Felucca Unleashed** (`v0.50`) is an **Open Source fantasy custom firmware** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments), running as a `.rfm1` WebAssembly core inside **Remote FM-1 (`v0.5.0+` / [`RemoteFM1Android v0.5.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.5.0))**!
+**FrankenLucca Unleashed** (`v0.60`) is an **Open Source fantasy custom firmware** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments), running as a `.rfm1` WebAssembly core inside **FrankenLucca Studio** (`v0.6.0+`, `org.frankenlucca.studio`, formerly Remote FM-1 — [`RemoteFM1Android v0.6.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.6.0))!
 
 > **Project Goal:** Create a modern, deeply expressive open-source workstation synthesizer capable of matching and surpassing flagship commercial hardware synthesizers such as the **Arturia MiniFreak / MiniFreak 49**, **Waldorf Iridium MK2**, and **ASM Leviasynth** in synthesis diversity, sound sculpting, per-voice modulation, integrated studio effects, hybrid generative sequencing, and live control — built **100% on Open Source technologies** (GPL-3.0 / MIT / MPL-2.0 / Apache-2.0).
 
 > **Documentation & Tutorials:**
-> - Read the full **[Felucca Unleashed User Manual (`v0.50`)](docs/MANUAL.md)**
+> - Read the full **[FrankenLucca Unleashed User Manual (`v0.60`)](docs/MANUAL.md)**
 > - Step-by-step **Tutorials (English)**:
 >   - [Tutorial 01 — Getting Started, General Controls & Navigation](docs/tutorials/01_getting_started_controls.md)
 >   - [Tutorial 02 — Master Guide to All 56 Synthesis Engines](docs/tutorials/02_synthesis_engines_guide.md)
 >   - [Tutorial 03 — Sound Sculpting: ZDF Filters, Envelopes, LFOs & Super-Matrix](docs/tutorials/03_sound_sculpting_filters_mod.md)
 >   - [Tutorial 04 — Effects Chain (`FX`): Triple Inserts 1→2→3, Reverbs, Delays & Master](docs/tutorials/04_effects_audio_chain.md)
 >   - [Tutorial 05 — Hybrid `Skiff + Tessera` Sequencer, Modern Arpeggiator & Live](docs/tutorials/05_hybrid_sequencer_arp_live.md)
->   - [Tutorial 06 — Loading & Using the Surge XT Data Pack on Remote FM-1 (Android)](docs/tutorials/06_surge_data_pack_guide.md)
+>   - [Tutorial 06 — Loading & Using the Surge XT Data Pack on FrankenLucca Studio (Android)](docs/tutorials/06_surge_data_pack_guide.md)
 
 ## Open Source Vision vs. Hardware Flagships (MiniFreak 49, ASM Leviasynth & Beyond)
 
-Instead of shrinking features to fit the physical M-VAVE FM-1's microcontroller limits, Felucca Unleashed unleashes its DSP engine inside Remote FM-1 on Android:
+Instead of shrinking features to fit the physical M-VAVE FM-1's microcontroller limits, FrankenLucca Unleashed unleashes its DSP engine inside **FrankenLucca Studio** (`org.frankenlucca.studio`) on Android and charts a direct roadmap to native Linux ARM64 SBC hardware:
 
-| Capability | Commercial Flagships (MiniFreak 49 / ASM Leviasynth / Iridium MK2) | Felucca Unleashed (`v0.50`, Open Source) |
+| Capability | Commercial Flagships (MiniFreak 49 / ASM Leviasynth / Iridium MK2) | FrankenLucca Unleashed (`v0.60`, Open Source) |
 | --- | --- | --- |
 | **Polyphony & Multitimbrality** | 6–12 voices, bi-timbral | **32 shared voices**, **4 independent parts** (`MONO` / 11-combo `LAYER` / `SPLIT` / `XFADE` / `DUEL`) |
 | **Sound Engines** | ~22 oscillator types (VA, FM, Karplus, MicroFreak speech, granular) | **56 selectable engines (`57` total)** incl. **`#56 VA PRO`** (5 nonlinear WDF/RK2 filter models), **Super-`WAVE` (`#29`, PPG+ & Surge XT GPL-3.0, 32 tables / 61 presets)**, **`#55 HYPER8`** (`8-Op`, `H8 MACRO` rigs), **`#54 VOX SING`** (ES/EN Singing), **`#53 SURGE`** (`120` presets), **`#51 PHYS 2`**, **`#52 VOX PRO`**, **`#50 GRNSM`**, **`P600`**, **`P5 REV4`**, **`RODEO`**, **`MARE`**, **`FMX`**, **`HYBRID`**, **`DWAVE`**, **MI `PRISM+`/`MACRO+`/`ELEM`/`RINGS`/`BEADS`**, **`HEX`**, + **Dual-Engine `ENG A+ENG B`** |
@@ -34,7 +36,7 @@ Instead of shrinking features to fit the physical M-VAVE FM-1's microcontroller 
 
 ## Custom Firmware Lineage & Open Source Debt
 
-Felucca Unleashed exists thanks to an extraordinary open-source M-VAVE FM-1 custom-firmware community. Rather than reinventing everything in isolation, it curates, harmonizes, and builds atop breakthroughs pioneered by these CFWs (all source attributions and licences are preserved in [CREDITS.md](CREDITS.md) and [`LICENSES/`](LICENSES/)):
+FrankenLucca Unleashed (originally launched as Felucca Unleashed) exists thanks to an extraordinary open-source M-VAVE FM-1 custom-firmware community. Rather than reinventing everything in isolation, it curates, harmonizes, and builds atop breakthroughs pioneered by these CFWs (all source attributions and licences are preserved in [CREDITS.md](CREDITS.md) and [`LICENSES/`](LICENSES/)):
 
 - **Core Architecture & Hardware-Unchained Base:** **[Felucca 1.8.4](https://github.com/hugelton/Felucca)** (Leo Kuroshita / Hügelton Instruments) forms the 4-track OS, audio/UI framework, and original 13+1 engines; **Fune** & **FMini-1** explored the FM-1 community toolchain and alternative voice packs.
 - **Deep Sequencer, Visual Identity & Workflow (`Skiff` & `NanoFreak`):** **Skiff (`v2.7.2`, `illuminus5`)** contributed the `512`-step deep sequencer (`NOTES`, `FEEL`, `FLAM`, `NUDGE`, `REC FEEL`, `FREE TAKE`), overlapping chord ties, `CHORD STRUM/FOLLOW`, drum `LANE MIX`, `SONG SND`, `T_TRK` multicolor identity, and themes; **NanoFreak** (plus Arturia MiniFreak workflow principles) inspired the **`v0.25`** coherent signal-flow page layout, dedicated `FILTER` live Bode graph, shaded ADSR visualization, and page-family visual color bars.
@@ -43,6 +45,12 @@ Felucca Unleashed exists thanks to an extraordinary open-source M-VAVE FM-1 cust
 - **Cultural Expressivity, Microtuning & Specialty Engines (`FuMi-1`, `Quantum GammaWave`, `Mutable Instruments`, `Erica Synths`, `OPQuencer`, `mvave-fm1-mpe`):** **FuMi-1 (`cartesive`)** inspired authentic Japanese `FM6` timbres, `SUIKO`/`KOTO` microtonal temperaments, `Yoin`/`Hikiiro`/`Atooshi`/`Oshide` articulations, and `ARP TRILL`/`OROSHI`; **Quantum GammaWave** added `ADDTV`, `DRUM-X`, spectral reverbs (`SHIMR`/`RESO`/`CLOUD`), and `HRTH..APAN` FX; **Mutable Instruments** (MIT/GPL, Émilie Gillet) powers `PRISM`, `ELEM`, `RINGS`, `MACRO`, `BEADS`, `Clouds`, `Warps`/`Vocoder`, `Tides2`, `Grids`, and `Marbles`; **Erica Synths** open-source `LXR-02` DSP powers `#40 HEX`; and **OPQuencer** / MPE community work shaped per-step probability, per-track TX routing, and MPE/Poly-AT tracking.
 
 ---
+
+> **v0.60 (`FrankenLucca Unleashed` — Rebrand, Anti-Click DSP, `ED_CRV op 112` Workstation Protocol & SBC Roadmap):**
+> - **Rebrand & Minimalist Open-Flagship Icon:** Rebranded firmware to **FrankenLucca Unleashed** (`v0.60`, `frankenlucca_unleashed-0.60.rfm1`) and host to **FrankenLucca Studio (`0.6.0+`, `org.frankenlucca.studio`)**, introducing the minimalist open-core waveform mark ([`frankenlucca-icon.svg`](docs/assets/frankenlucca-icon.svg)).
+> - **DSP Anti-Click & `FM6 PAD` / `PHYS 2` Calibration:** Added `voice_steal_fade` micro-fade-out on stolen voices, audio-side `xf_snap` crossfade parameter snapshotting on track/preset changes (`track_preset_flush` & `mix_part_`), `soft_knee` saturation in Chorus/Delay/`BBD` paths, `FM6 PAD` (`TRK_DEF`) & `#51 PHYS 2` calibration, and automated DSP chirp/click stress verification ([`tests/test_stress_chirps.c`](tests/test_stress_chirps.c)).
+> - **`ED_CRV op 112` Workstation Protocol:** Added unified bidirectional host controls for **8 under-LCD knobs** (Row-2 knobs `K5..K8` via shared `ul_edit_row2_knob`), quick 56-engine step & direct `eng_id` switching (`< ENG | ENGINE | ENG >` + 56-engine picker), direct `T1..T4` part switching, `ARP LATCH` (`P_AHOLD`), bounded Smart `MUTATE` + `UNDO`, and direct `TAP TEMPO` ([`tests/test_lote2_workstation_crv.c`](tests/test_lote2_workstation_crv.c)).
+> - **GitHub `About` Sync Automation:** Added [`tools/sync_github_about.py`](tools/sync_github_about.py) to derive live capability telemetry directly from firmware sources and `versions.lock.json` into a `<= 350`-character repository About summary.
 
 > **v0.50 (`Lotes 3 & 5` — `48` ANALOG Presets, `26` ARP Modes, `WaveDraw`/`SpecDraw`, `7` VA PRO Filters, `TAPE MOT`, `FAVS 1-8` & `HYPER8 Kernel`):**
 > - **Lote 3 (Parity, Presets & Vocal Calibration):** Expanded **`#0 ANALOG`** to **`48` OSS presets** (`12` stock + `36` level-matched presets), calibrated **`#5 VOICE`** & **`#52 VOX PRO`** (`7` vocal tracts), expanded **`GR_BROWSE`** to **`13` rows** on `480×360`, and expanded the Arpeggiator to **`26` modes** including **`STRUM`** (via MW `CC1`/Aftertouch), **`ROAM`**, and **`8 Arp Snapshots`** (`CC89`/`CC90` + `ARP PRO`).
@@ -77,13 +85,18 @@ Felucca Unleashed exists thanks to an extraordinary open-source M-VAVE FM-1 cust
 > [!IMPORTANT]
 > **Fantasy Custom Firmware — NOT for physical M-VAVE FM-1 hardware.**
 >
-> Felucca Unleashed **cannot** be flashed onto a physical M-VAVE FM-1 unit. Its `32 MiB` WebAssembly linear memory footprint (`virtual: true`), 32-voice allocator, 512-step expanded sequencer RAM, 4096-point FFT time-stretcher, and dual-insert stereo DSP chains far exceed the physical FM-1 hardware.
+> FrankenLucca Unleashed **cannot** be flashed onto a physical M-VAVE FM-1 unit. Its `32 MiB` WebAssembly linear memory footprint (`virtual: true`), 32-voice allocator, 512-step expanded sequencer RAM, 4096-point FFT time-stretcher, and dual-insert stereo DSP chains far exceed the physical FM-1 hardware.
 
-Felucca Unleashed runs **exclusively** as a `.rfm1` WebAssembly core inside **Remote FM-1** on **powerful Android tablets and smartphones**.
+FrankenLucca Unleashed currently runs as a `.rfm1` WebAssembly core inside **FrankenLucca Studio** on **powerful Android tablets and smartphones**, with a clear hardware roadmap toward native SBC workstation hardware:
 
-- **Required host:** **Remote FM-1 `v0.5.0+`** for Android (supports `.rfm1` `virtual: true` fantasy cores, `32 MiB` linear memory, ABI `fm1core` 6, native `480×360` `fb1` 4:3 widescreen canvas, `touch1` direct canvas interaction, and `fs1` `/data/` persistent file storage).
+- **Required host:** **FrankenLucca Studio `v0.6.0+`** (`org.frankenlucca.studio`, formerly Remote FM-1) for Android (supports `.rfm1` `virtual: true` fantasy cores, `32 MiB` linear memory, ABI `fm1core` 6, native `480×360` `fb1` 4:3 widescreen canvas, `touch1` direct canvas interaction, `ED_CRV op 112` workstation controls, and `fs1` `/data/frankenlucca_unleashed/` persistent file storage with automatic legacy `/data/felucca_unleashed/` migration).
 - **Recommended hardware:** High-performance Android tablets or flagship smartphones (e.g., Snapdragon 8 Elite / Snapdragon 8-series or equivalent flagship SoC with ample RAM) to sustain heavy 16–32 voice layered patches, 4-part splits, and stereo reverbs smoothly in real time under `wasm3`.
 - **Upstream FM-1 hardware:** If you are looking for firmware for a physical M-VAVE FM-1, use upstream [Felucca](https://github.com/hugelton/Felucca) or [Fune](https://github.com/hugelton/Fune).
+
+### Medium-Term & Long-Term Hardware SBC Objectives
+
+- **Medium Term (`Raspberry Pi 5` Native Target):** Port FrankenLucca Unleashed's real-time C/DSP engine directly to native Linux ARM64 on **Raspberry Pi 5** paired with a dedicated I2S/USB **DAC audio module** and **USB/UART DIN MIDI** interface.
+- **Long Term (`DIY Community MIDI Hardware Synthesizer`):** Turn the firmware into the core OS/firmware of an open-hardware **DIY MIDI Hardware Synthesizer** built around Raspberry Pi or another powerful community-supported SBC (physical encoders, high-res 4:3 screen, tactile keybed/pads, studio DAC, DIN MIDI I/O) democratizing flagship workstation synthesis at a fraction of commercial hardware cost.
 
 ---
 
@@ -256,21 +269,22 @@ Ported and adapted from [FuMi-1](https://github.com/cartesive/fumi-1) (`v1.1.1`,
 
 ## Development Status
 
-**Current version: `v0.50` (`felucca_unleashed-0.50.rfm1`)**
+**Current version: `v0.60` (`frankenlucca_unleashed-0.60.rfm1`)**
 
-- Core audio, **32-voice polyphony**, **4-timbral `PARTS` / `PARTS 2`** (`XFADE` & `DUEL`) + `PRO` curves, **Native `480×360` (4:3) Dual-Pane Widescreen UI (`13`-row `GR_BROWSE`) + `touch1` Direct Touchscreen Control**, **`#56 VA PRO`** (`7` filters incl. `COMB`/`FORMNT`), **`#0 ANALOG` (`48` OSS presets)**, **Calibrated `#5 VOICE` & `#52 VOX PRO` (`7` tracts)**, **Super-`WAVE` (`#29 WAVE` PPG+ & Surge XT GPL-3.0 + `WaveDraw`/`SpecDraw`)**, **`26` ARP modes (`STRUM`, `ROAM`, `8 Arp Snapshots`)**, **`SAVE > TAPE MOT`** (`4`-track A22 motion), **`WAYPNTS` (`FAVS 1-8` + Orbit LFO)**, **`#55 HYPER8` Kernel (`K-FOLD`/`K-HYPR` + `H8 MACRO`)**, **`Mutator Smart Explorer`**, **`SMAT 40` + `KOMPLEX` + `FLAVOUR` + `NOTE LOCK`**, **`PLAITS+`/`BRAIDS+`**, **`ORBIT360` (`#46`)**, **`FFT SPEC` (`128`-pt)**, **`SLICER` `USER` draw**, **`GLO+EDIT` Contextual Help**, and automated host/`wasm3` regression suites (`TOTAL_FAILED = 0`) are implemented and verified.
-- Complete documentation in **[MANUAL.md](docs/MANUAL.md)** and **6 step-by-step English tutorials** under [`docs/tutorials/`](docs/tutorials/).
-- Real-device testing targets **[Remote FM-1 `v0.5.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.5.0) (`480×360` `fb1` + `touch1` Android fork)** on flagship tablets and smartphones (including OnePlus Pad / Snapdragon 8-series).
+- **`v0.60` Workstation & DSP Polish:** Rebranded **FrankenLucca Unleashed** (`v0.60`) + open-core icon (`docs/assets/frankenlucca-icon.svg`), DSP anti-click engine (`voice_steal_fade`, audio-side `xf_snap`, soft-knee Chorus/Delay/`BBD`, `FM6 PAD` / `#51 PHYS 2` calibration, `tests/test_stress_chirps.c`), **`ED_CRV op 112`** bidirectional workstation controls (`K5..K8`, 56-engine step/set, `T1..T4` switch, `ARP LATCH`, `MUTATE`/`UNDO`, `TAP TEMPO`, `tests/test_lote2_workstation_crv.c`), and GitHub `About` sync automation (`tools/sync_github_about.py`).
+- **Complete Synthesis & Workstation Core:** **32-voice polyphony**, **4-timbral `PARTS` / `PARTS 2`** (`XFADE` & `DUEL`) + `PRO` curves, **Native `480×360` (4:3) Dual-Pane Widescreen UI (`13`-row `GR_BROWSE`) + `touch1` Direct Touchscreen Control**, **`#56 VA PRO`** (`7` filters incl. `COMB`/`FORMNT`), **`#0 ANALOG` (`48` OSS presets)**, **Calibrated `#5 VOICE` & `#52 VOX PRO` (`7` tracts)**, **Super-`WAVE` (`#29 WAVE` PPG+ & Surge XT GPL-3.0 + `WaveDraw`/`SpecDraw`)**, **`26` ARP modes (`STRUM`, `ROAM`, `8 Arp Snapshots`)**, **`SAVE > TAPE MOT`** (`4`-track A22 motion), **`WAYPNTS` (`FAVS 1-8` + Orbit LFO)**, **`#55 HYPER8` Kernel (`K-FOLD`/`K-HYPR` + `H8 MACRO`)**, **`Mutator Smart Explorer`**, **`SMAT 40` + `KOMPLEX` + `FLAVOUR` + `NOTE LOCK`**, **`PLAITS+`/`BRAIDS+`**, **`ORBIT360` (`#46`)**, **`FFT SPEC` (`128`-pt)**, **`SLICER` `USER` draw**, **`GLO+EDIT` Contextual Help**, and automated host/`wasm3` regression suites (`TOTAL_FAILED = 0`) are implemented and verified.
+- Complete documentation in **[MANUAL.md](docs/MANUAL.md)** (`v0.60`) and **6 step-by-step English tutorials** under [`docs/tutorials/`](docs/tutorials/).
+- Real-device testing targets **[FrankenLucca Studio `v0.6.0+`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.6.0)** (`org.frankenlucca.studio`, `480×360` `fb1` + `touch1` + `ED_CRV 112` Android host) on flagship tablets and smartphones (including OnePlus Pad / Snapdragon 8-series), paving the way toward native **Raspberry Pi 5** and **DIY MIDI Hardware Synthesizer** SBC builds.
 
 ---
 
 ## Credits & Licence
 
-Felucca Unleashed is free software licensed under **[GPL-3.0-only](LICENSE)**.
+FrankenLucca Unleashed is free software licensed under **[GPL-3.0-only](LICENSE)**.
 
 - **Upstream & Ecosystem Debt:** Forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (`@kurogedelic`, Hügelton Instruments), alongside foundational open-source community firmwares **Fune** & **FMini-1** and UI inspiration from **NanoFreak**.
 - **Submodules:** Uses [Felucca-Engines](https://github.com/hugelton/Felucca-Engines) (MIT) and [felucca-bsp](https://github.com/hugelton/felucca-bsp) (MPL-2.0).
 - **Ported engines, kits, samples, generative sequencers, and DSP FX:** Built upon the work of Skiff (`illuminus5`, `v2.7.2`, GPL-3.0-only — 512-step per-note ties, `NOTES`/`FEEL`/`FLAM`/`NUDGE`/`REC FEEL`/`FREE TAKE` phase-vector BPM tracker, `FWD`/`REV`/`PING`/`RAND`, `CHORD STRUM` & `FOLLOW`, drum `LANE MIX` + `KIT USR`, `ENV 2`, `PF_GATE`/`PF_DUB` + elastic `THROW`, `SONG SND`, `T_TRK` multicolor UI, `FM6` heatmap, and `SKIFF`/`CRYPT`/`NEON`/`QUARK` palettes), FuMi-1 (`cartesive`, `v1.1.1`, GPL-3.0-only — 21 curated `FM6` Japanese/shigin voices w/ Tim Conrardy / Tim Garrett / Aminet `patches.fm` attributions, `IN`/`YO`/`MINYO` scales, `SUIKO`/`KOTO`/`USER` temperaments, `Yoin`/`Hikiiro`/`Atooshi`/`Oshide`/Hermite S-curve bend, and `ARP TRILL`/`OROSHI`), DUELL (`OSCILL/R`, `v1.5.1`, GPL-3.0-only — `DWAVE` #49 + 26 wavetables, Universal Per-Voice `SUB OSC`/`TWIN FILTER`/`CYCLE`/`DRIFT`/`TRIM`, `#35 VINYL`, `BBD CHORUS`, `ANALOG WARMTH`, `BASS MONO`, `REVERB LOW CUT`, Delay `RAND`/`OCT+`, MIDI/`PUMP` `DUCK`, `STOP ALL` FX flush, 5 Macros, Smart `MORPH`/`ROLL CHAINED`, `PARTS` `XFADE`/`DUEL`), Guru-600 (`Marc Massé` / `@MarcGoudy`, `v1.4.2`, GPL-3.0-only — `P600` engine + Sequential/GliGli `.syx` import/export, 255 factory slots, dual serial inserts, `EFFECTS ON/OFF`, universal `MORPH`/`MUTATE`, `CHORD MEM`, `MIDI KNOBS`, `ENV` shortcuts, and 11-mode 3D visualizer), Stallion (`Eberon Limited` / `John Gorman`, `zvenson` / OberVave, `anonymousacademe` / TripDeck, GPL-3.0-only — `RODEO`, `MARE`, `FMX`, `HYBRID`, +369 level-matched presets, `PITCH`/`PIT2`/`PHAS6`/`DELAY`/`LOCMP` inserts, LFO `CHAO`, ms Delay, `ARP INCL`, `POLY2`, Ratchet `x8`), Mutable Instruments (`Émilie Gillet`, MIT / GPL-3.0-or-later — `PRISM` 24-model Plaits, `ELEM` Elements+Ominous, `RINGS` 6-mode, `MACRO` 48-shape Braids, `BEADS` 12-bank Wavetable Granular Synth & 4-media processor, Clouds 4-mode incl. Spectral Madness, Warps 6×-OS Xmod/20-band Vocoder/Bode Freq Shifter, Grids 5×5 drum map & Marbles Deja Vu), Erica Synths (`LXR-02` open-source drum DSP for `#40 HEX`, GPL-3.0-only, see [LICENSES/LXR-NOTICE.md](LICENSES/LXR-NOTICE.md)), KARMA (`Ariel Muchnik`, GPL-3.0-only), Quantum GammaWave / GW-1 / JIANT FM (`Guillermo Lauria`, `Frederic Valente`, `Juan Ignacio Antonucci`, GPL-3.0-only), Saadet (`Kerem Kilic` / Ellic Studio, MPL-2.0 — `P5 REV4`), Optimist (`w0ts`), Clipper (`3dSam`), CS-1 (`twochannels`), Caravel (`bonszaimusic`), Jangada (`Thiago Goncalves`), Mini-Tone (`Stephane Schmitz` / reSID 0.16 data by `Dag Lem`), Melodee (`Kerem Kilic` / uPD933 model by `Devin Acker`), Hortator (`DEADACTIVE`), fm-106 / KR-106 (`PatttF` / Kayrock Screenprinting), Kawa Tracker (`Guizmoh`), Airwindows VerbTiny & Pop3 (`Chris Johnson`, MIT), X0X / TB-3PO / Open303 / 9W9 / 8W8 / ER-99 / sc808 (`Charles Vestal`, `djphazer`, `Robin Schmidt`, `athousanddetails`, `Matthew Cieplak`, `Yoshinosuke Horiuchi`), MSFA (Apache-2.0), DaisySP (MIT), Rings (MIT), and `snes_spc` (LGPL-2.1+).
 - Full notices and licence texts are included in [CREDITS.md](CREDITS.md), [LICENSING.md](LICENSING.md), and `LICENSES/`.
 
-M-VAVE and FM-1 are trademarks of their respective owners. Felucca Unleashed is an independent community fantasy custom firmware project and is not affiliated with, endorsed by, or supported by M-VAVE or Hügelton Instruments.
+M-VAVE and FM-1 are trademarks of their respective owners. FrankenLucca Unleashed is an independent community fantasy custom firmware project and is not affiliated with, endorsed by, or supported by M-VAVE or Hügelton Instruments.

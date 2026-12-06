@@ -618,7 +618,7 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
                 int32_t r;
                 uint32_t ri;
                 int32_t f, c0, c1;
-                cho_buf[fx.cho_w & (CHO_LEN - 1u)] = (int16_t)clamp(cho_in[i] >> 1, -32768, 32767);
+                cho_buf[fx.cho_w & (CHO_LEN - 1u)] = (int16_t)clamp(soft_knee(cho_in[i] >> 1, 16384), -32767, 32767);
                 fx.cho_ph += cinc;
                 r = (400 << 8) + ((osc_sine(fx.cho_ph) + 32768) * cdepth >> 8);
                 ri = (uint32_t)r >> 8;
@@ -636,7 +636,7 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
             int32_t x = dly_buf[(fx.dly_w - dl) & (DLY_LEN - 1u)];
             fx.dly_lp += mulq15(x - fx.dly_lp, col);
             dly_buf[fx.dly_w & (DLY_LEN - 1u)] =
-                (int16_t)clamp((dly_in[i] >> 1) + mulq15(fx.dly_lp, fb), -32768, 32767);
+                (int16_t)clamp(soft_knee((dly_in[i] >> 1) + mulq15(fx.dly_lp, fb), 16384), -32767, 32767);
             fx.dly_w++;
             wet[i] += mulq15(x << 1, dmix);
         }
@@ -659,7 +659,7 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
         x = dly_buf[(fx.dly_w - dl) & (DLY_LEN - 1u)];
         fx.dly_lp += mulq15(x - fx.dly_lp, col);
         dly_buf[fx.dly_w & (DLY_LEN - 1u)] =
-            (int16_t)clamp((dly_in[i] >> 1) + mulq15(fx.dly_lp, fb), -32768, 32767);
+            (int16_t)clamp(soft_knee((dly_in[i] >> 1) + mulq15(fx.dly_lp, fb), 16384), -32767, 32767);
         fx.dly_w++;
         y += mulq15(x << 1, dmix);
         wet[i] = y;
@@ -1193,7 +1193,37 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
     for (k = 0; k < 5u; k++)
         t->p[ID[k]] = kept[k];
 }
+static void mix_part_run(track_t *t, uint32_t n SM_DECL);
 static void mix_part_(track_t *t, uint32_t n SM_DECL)
+{
+    uint32_t ti = (uint32_t)(t - trk);
+    int fade = (ti < NTRK && t->xf_on && t->xf && xf_snap[ti].valid);
+    xf_snap_t cur;
+    if (fade) {
+        uint32_t k, np = sizeof(t->p) / sizeof(t->p[0]);
+        for (k = 0; k < np; k++) {
+            cur.p[k] = t->p[k];
+            t->p[k] = xf_snap[ti].p[k];
+        }
+#if FELUCCA_UNLEASHED
+        cur.trim_off = ul_ext.duell[ti].trim_off;
+        ul_ext.duell[ti].trim_off = xf_snap[ti].trim_off;
+        cur.du_eng = ul_dual_cfg[ti].eng;
+        ul_dual_cfg[ti].eng = xf_snap[ti].du_eng;
+#endif
+    }
+    mix_part_run(t, n SM_ARG(sm));
+    if (fade) {
+        uint32_t k, np = sizeof(t->p) / sizeof(t->p[0]);
+        for (k = 0; k < np; k++)
+            t->p[k] = cur.p[k];
+#if FELUCCA_UNLEASHED
+        ul_ext.duell[ti].trim_off = cur.trim_off;
+        ul_dual_cfg[ti].eng = cur.du_eng;
+#endif
+    }
+}
+static void mix_part_run(track_t *t, uint32_t n SM_DECL)
 {
     int32_t *b = SM(b);
     uint32_t i, nr;
@@ -1233,6 +1263,25 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
         if (res_slot < 8u) {
             res_saved = t->p[P_E0 + res_slot];
             t->p[P_E0 + res_slot] = (int16_t)RES_PRO[clamp(res_saved, 0, 127)];
+        }
+        {
+            uint32_t ti_s = (uint32_t)(t - trk);
+            if (ti_s < NTRK && steal_retrim[ti_s]) {
+                int32_t old_g = (ul_level_q12(steal_old_lvl[ti_s]) * duell_trim_q12(steal_old_trim[ti_s])) >> 12;
+                int32_t new_g = (ul_level_q12(t->p[P_LEVEL]) * duell_trim_q12(ul_ext.duell[ti_s].trim_off)) >> 12;
+                uint32_t si;
+                if (new_g <= 0) {
+                    steal_on[ti_s] = steal_sd_on[ti_s] = 0u;
+                } else if (old_g != new_g) {
+                    if (steal_on[ti_s])
+                        for (si = 0; si < n; si++)
+                            steal_buf[ti_s][si] = (int32_t)(((int64_t)steal_buf[ti_s][si] * old_g) / new_g);
+                    if (steal_sd_on[ti_s])
+                        for (si = 0; si < n; si++)
+                            steal_side[ti_s][si] = (int32_t)(((int64_t)steal_side[ti_s][si] * old_g) / new_g);
+                }
+                steal_retrim[ti_s] = 0u;
+            }
         }
         nr = track_render(t, b, n);
         if (res_slot < 8u)

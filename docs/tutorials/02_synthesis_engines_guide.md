@@ -1,6 +1,6 @@
 # Tutorial 02 — Master Guide to All 56 Synthesis Engines
 
-**Felucca Unleashed (`v0.50`)** includes **56 selectable engines (`57` total)** (13 stock engines + `ADPCM` + 42 Unleashed engines culminating in **`#53 SURGE`**, **`#54 VOX SING`**, **`#55 HYPER8`**, and **`#56 VA PRO`**) sharing a **32-voice dynamic pool**, plus a **True Dual-Engine (`ENG B`)** system that layers or cross-modulates a second synthesis engine per voice on top of *any* of the 56 engines.
+**FrankenLucca Unleashed (`v0.60`)** (running inside **FrankenLucca Studio `0.6.0+`**, `org.frankenlucca.studio`) includes **56 selectable engines (`57` total)** (13 stock engines + `ADPCM` + 42 Unleashed engines culminating in **`#53 SURGE`**, **`#54 VOX SING`**, **`#55 HYPER8`**, and **`#56 VA PRO`**) sharing a **32-voice dynamic pool**, plus a **True Dual-Engine (`ENG B`)** system that layers or cross-modulates a second synthesis engine per voice on top of *any* of the 56 engines. Switch engines at any time using the **`< ENG | ENGINE | ENG >`** control strip and **56-engine picker** (`ED_CRV op 112`) or `SAVE > PRESETS`!
 
 ---
 
@@ -25,7 +25,7 @@ In `SAVE > PRESETS` or when holding `EDIT`, engines are organized cleanly by son
 - **`FMX` (`#46`, Stallion):** **6-operator** multi-wave `PM`/`FM`/`RING` synthesizer with **10 waveforms** and **40 algorithms**.
 - **`HYPER8` (`#55` — *Lote L3 + v0.50 Kernel*):** 16-voice **8-operator** phase/frequency/pulse-width/hard-sync/CZ-PD synthesizer featuring **32 factory algorithms**, continuous **8-slot `Algo Morph` (`MORPH`)**, Odin/Iridium-inspired **`K-FOLD` / `K-HYPR` kernel wavefolding & cross-feedback (`BITE/FB`)**, global **Operator Env Level/Time Bias (`E.LVL` / `E.TIM`)**, a customizable **8×8 Free Matrix + Direct Out** (`ED_CRV 75`), calibrated presets, and **`EDIT > H8 MACRO`** (`8` curated macro templates × `5` pots).
 - **`HYBRID` (`#47`, Stallion):** **3 oscillators × 10 modes**, dual filter (incl. ladder), 16-slot matrix, and 4 macros.
-- **`FM6`:** DX7-compatible 6-op FM with **FuMi-1 Japanese** + **ZEN-1** packs + 32-slot `.syx` VMEM user bank.
+- **`FM6`:** DX7-compatible 6-op FM with **FuMi-1 Japanese** + **ZEN-1** packs, 32-slot `.syx` VMEM user bank, and `v0.60` calibrated default **`FM6 PAD`** on Track 2.
 - **`CZ`, `TONE`, `PHASE`, `TRIO`, `WHEEL`:** Phase distortion, 3-op FM, and drawbar organ engines.
 
 ### Family 3 — Wavetables, Additive & Retro-Digital (`13` engines)
@@ -35,7 +35,7 @@ In `SAVE > PRESETS` or when holding `EDIT`, engines are organized cleanly by son
 - **`WSEQ`, `VECTOR`, `VPS`, `TERRAIN`, `SID`, `LOFI`, `STRINGS`, `ENSEMB`:** Wave sequencing, 4-corner vector morphing, Wave Terrain, reSID 6581/8580, and ensemble string machines.
 
 ### Family 4 — Physical Modeling & Mutable Instruments Quintet
-- **`PHYS 2` (`#51 WGUIDE`):** 8-voice waveguide engine with acoustic **`BODY`** & **`SYMP`** sympathetic strings across 4 real physical models:
+- **`PHYS 2` (`#51 WGUIDE`):** 8-voice waveguide engine (calibrated in `v0.60`) with acoustic **`BODY`** & **`SYMP`** sympathetic strings across 4 real physical models:
   - **`STRBOW`:** Continuous Helmholtz stick-slip bowed string (`SOLO CELO`, `VIOLN BOW`, `ERHU SILK`).
   - **`AIRJET`:** Nonlinear blown flute/pipe (`SHAKUHACH`, `CONCRT FL`, `BAMBOO PP`).
   - **`PLUCK+`:** Stiff dispersive plucked string + pickup comb (`12-STRING`, `SITAR SYM`, `HARPSCHRD`).

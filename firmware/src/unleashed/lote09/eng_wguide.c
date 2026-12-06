@@ -95,15 +95,15 @@ static void wg_note_on(track_t *t, voice_t *v)
     /* Pre-seed KS/Mallet burst right into the delay line for instant snappy transient */
     if (model == WG_PLK || model == WG_BAR) {
         uint32_t pos = (uint32_t)clamp((t->p[P_E3] * (int32_t)ex_len) >> 8, 2, (int32_t)(ex_len - 1u));
-        int32_t b_gain = (model == WG_PLK) ? (180 + t->p[P_E1]) : (140 + t->p[P_E1]);
+        int32_t b_gain = (model == WG_PLK) ? (140 + ((t->p[P_E1] * 3) >> 2)) : (120 + ((t->p[P_E1] * 3) >> 2));
         int32_t prev = 0;
         for (i = 0; i < ex_len && i < WG_DLEN; i++) {
             int32_t nz = (int32_t)(wg_rng(&st->rng) & 0xFFFFu) - 32768;
-            prev = prev + (((nz - prev) * (1400 + t->p[P_E1] * 20)) >> 12);
+            prev = prev + (((nz - prev) * (1000 + t->p[P_E1] * 14)) >> 12);
             int32_t shaped = prev - (i >= pos ? (prev >> 1) : 0);
             int32_t idx = (int32_t)st->wp - (int32_t)i;
             while (idx < 0) idx += (int32_t)WG_DLEN;
-            wm->dl[vi][idx] = (int16_t)clamp((wm->dl[vi][idx] + ((shaped * b_gain) >> 8)), -30000, 30000);
+            wm->dl[vi][idx] = (int16_t)clamp((wm->dl[vi][idx] + ((shaped * b_gain) >> 8)), -18000, 18000);
         }
         int32_t imp = (11000 * b_gain) >> 7;
         for (i = 0; i < 4u; i++) st->bar_s1[i] += imp >> (i > 1u ? 1u : 0u);
@@ -207,10 +207,11 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                 loop_s = softclip(clamp(-((loop_s * 15400) >> 14), -32767, 32767));
             }
         } else {
-            /* PLUCK+ and BAR/BEL noise excitation during initial strike burst */
+            /* PLUCK+ and BAR/BEL smoothed tapered noise excitation during initial strike burst */
             if (st->ex_rem > 0u) {
+                int32_t taper = (int32_t)(st->ex_rem > 32u ? 32u : st->ex_rem);
                 st->ex_rem--;
-                ex = (nz * (56 + exct)) >> 10;
+                ex = (((nz * (24 + (exct >> 1))) >> 11) * taper) >> 5;
             }
             loop_s = softclip(clamp(loop_s + ex, -32767, 32767));
         }
@@ -233,7 +234,7 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
             dry = (dry * (127 - (timb >> 1)) + b_acc * (80 + (timb >> 1))) >> 7;
         }
         /* Healthy musical level normalization into host ADSR + ModMatrix ramp */
-        dry = (dry * 5) >> 1;
+        dry = (dry * 3) >> 1;
         out[i] += voice_amp(softclip(dry), m, i);
     }
     st->wp = wp;

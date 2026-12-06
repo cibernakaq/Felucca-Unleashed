@@ -37,7 +37,7 @@ enum { MC_TEXT, MC_TITLE, MC_URL };
 typedef struct { const char *text; uint8_t kind; } menu_credit_t;
 static const menu_credit_t MENU_CREDITS[] = {
 #if FELUCCA_UNLEASHED
-    {"FELUCCA UNLEASHED", MC_TITLE},
+    {"FRANKENLUCCA UNLEASHED", MC_TITLE},
     {"Fantasy Open-Source Workstation CFW", MC_TEXT},
     {"https://github.com/cibernakaq/Felucca-Unleashed", MC_URL},
     {"", MC_TEXT},
@@ -135,8 +135,8 @@ static int32_t menu_document(int32_t y, int draw)
     uint32_t i;
     if (draw) {
 #if FELUCCA_UNLEASHED
-        int32_t ux0 = cv_text(6, y + 2, &AF_L, "FELUCCA", T_THEME);
-        cv_text(ux0 + 5, y + 11, &AF_M, "Unleashed", T_ACCENT);
+        int32_t ux0 = cv_text(6, y + 10, &AF_M, "FRANKENLUCCA", T_THEME);
+        cv_text(ux0 + 5, y + 10, &AF_M, "Unleashed", T_ACCENT);
         cv_rect(6, y + 36, 228, 2, T_THEME);
         cv_rect(6, y + 36, 76, 2, T_ACCENT);
         cv_text(6, y + 43, &AF_S, "Standing on the shoulders of giants", T_TEXT);

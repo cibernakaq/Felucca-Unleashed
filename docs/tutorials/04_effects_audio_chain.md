@@ -1,6 +1,6 @@
 # Tutorial 04 — Effects Chain (`FX`): Triple Inserts 1→2→3, Reverbs, Delays & Master Bus
 
-Pressing **`FX`** in **Felucca Unleashed (`v0.50`)** steps strictly down the physical audio path with no repeated labels or awkward jumps (with enlarged curves, **`128`-pt `FFT SPEC`**, `#46 ORBIT360` spatial panner, **`SLICER` `USER` 16-bar draw**, and 4-track peak mixer docks in native **`480×360`** widescreen mode):
+Pressing **`FX`** in **FrankenLucca Unleashed (`v0.60`)** (on **FrankenLucca Studio `0.6.0+`**, `org.frankenlucca.studio`) steps strictly down the physical audio path with no repeated labels or awkward jumps (with enlarged curves, **`128`-pt `FFT SPEC`**, `#46 ORBIT360` spatial panner, **`SLICER` `USER` 16-bar draw**, `v0.60` soft-knee Chorus/Delay/`BBD` headroom & `voice_steal_fade`/`xf_snap` anti-click protection, and 4-track peak mixer docks in native **`480×360`** widescreen mode):
 
 ```text
 FX (Sends) ─▶ SLICER ─▶ INSERT 1 ─▶ INSRT 1M ─▶ INSERT 2 ─▶ INSRT 2M ─▶ INSERT 3 ─▶ INSRT 3M ─▶ DLY ─▶ DLY 2 ─▶ DLY 3 ─▶ REVERB ─▶ CHORUS ─▶ MI FX ─▶ VOCODER ─▶ MASTER ─▶ MASTER 2 ─▶ AFTER
@@ -46,14 +46,14 @@ In **`FX > REVERB`** (with built-in **`LOCUT`** filter on `K4` to keep low frequ
 ## 4. 20-Band Polyphonic Vocoder (`FX > VOCODER`)
 
 Turn *any* polyphonic track (`PROPHET`, `MARE`, `RODEO`, `SURGE`, `DWAVE`) into a live vocoder carrier using `warps::Modulator`:
-1. Select **`MOD SRC`**: route another internal track (e.g. a `DRUM` break or vocal/synth line on `T2` with `MUTE MOD` enabled) or choose **`EXT`** to vocode live host audio input (**`ain1`** on Remote FM-1!).
+1. Select **`MOD SRC`**: route another internal track (e.g. a `DRUM` break or vocal/synth line on `T2` with `MUTE MOD` enabled) or choose **`EXT`** to vocode live host audio input (**`ain1`** on FrankenLucca Studio!).
 2. Sculpt vocal character with **`FRMNT (-50..+50)`**, band decay **`REL`**, and wet **`MIX`**.
 
 ---
 
 ## 5. BBD Chorus, Punch-In FX & Master Bus (`CHORUS`, `MASTER`, `AFTER`)
 
-- **`CHORUS`:** Includes **`BBD`** emulation + subtle **`HISS`** switch for vintage stereo width.
+- **`CHORUS`:** Includes **`BBD`** emulation + subtle **`HISS`** switch for vintage stereo width, protected with `v0.60` `soft_knee` saturation across Chorus/Delay/`BBD` buffers.
 - **`MASTER` / `MASTER 2`:**
   - **`COMP`:** `GLUE`, `PUNCH`, `PUMP`, `LIMIT`, `MAX`.
   - **`WARM` & `BMONO`:** Master harmonic analog warmth and mono bass summation for club translation.

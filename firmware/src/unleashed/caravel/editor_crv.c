@@ -20,6 +20,120 @@
  *   op 15: SET CURVE        [15, pro_flag]                                -> [15, rc] */
 #define ED_CRV 99u
 
+static uint32_t ed_crv_step_engine_order(uint32_t cur_eng, int32_t dir)
+{
+    uint32_t r = eng_rank(cur_eng % NENGINES);
+    int32_t step = dir > 0 ? 1 : -1;
+    uint32_t k;
+    for (k = 1u; k <= NENG_SHOWN; k++) {
+        uint32_t cand = eng_vis((uint32_t)(((int32_t)r + step * (int32_t)k + (int32_t)NENG_SHOWN * 2) % (int32_t)NENG_SHOWN));
+        if (eng_ok(cand))
+            return cand;
+    }
+    return cur_eng % NENGINES;
+}
+
+static int ed_crv_workstation_op112(const uint8_t *a, uint32_t n)
+{
+    uint32_t sub = n >= 2u ? a[1] : 127u;
+    uint32_t rc = 0u;
+    uint32_t ti = song.sel % NTRK;
+
+    switch (sub) {
+    case 0u: { /* Row-2 companion knob: [k (0..3), delta_plus_64 (0..127)] */
+        if (n < 4u || a[2] > 3u || a[3] > 127u) {
+            rc = 1u;
+        } else {
+            int32_t s = (int32_t)a[3] - 64;
+            if (s != 0 && !ul_edit_row2_knob(a[2], s))
+                rc = 1u;
+        }
+        break;
+    }
+    case 1u: { /* Step active track's engine along ENGINE_ORDER: supports [0|63=prev, 1|65=next] */
+        int32_t dir = 0;
+        if (n >= 3u) {
+            if (a[2] == 0u || a[2] == 63u) dir = -1;
+            else if (a[2] == 1u || a[2] == 65u) dir = 1;
+        }
+        if (dir == 0) {
+            rc = 1u;
+        } else {
+            uint32_t e = ed_crv_step_engine_order(TSEL->eng_req, dir);
+            set_engine(e);
+            ui_say("ENG: ", ENGINES[TSEL->eng_req % NENGINES]->name);
+        }
+        break;
+    }
+    case 2u: { /* Set active track's engine directly: [eng_id (0..NENGINES-1)] */
+        if (n < 3u || !eng_ok(a[2])) {
+            rc = 1u;
+        } else {
+            set_engine(a[2]);
+            ui_say("ENG: ", ENGINES[TSEL->eng_req % NENGINES]->name);
+        }
+        break;
+    }
+    case 3u: { /* Switch active track: [trk (0..3)] */
+        if (n < 3u || a[2] >= NTRK) {
+            rc = 1u;
+        } else {
+            char pb[4] = {(char)('1' + a[2]), 0, 0, 0};
+            track_select(a[2]);
+            ui_say("PART ", pb);
+        }
+        break;
+    }
+    case 4u: { /* Set/toggle P_AHOLD (Arp Latch / Hold): [0=off, 1=on, 2/absent=toggle] */
+        track_t *t = TSEL;
+        if (n >= 3u && a[2] <= 1u)
+            t->p[P_AHOLD] = (int16_t)a[2];
+        else
+            t->p[P_AHOLD] = t->p[P_AHOLD] ? 0 : 1;
+        ui_message(t->p[P_AHOLD] ? "ARP LATCH ON" : "ARP LATCH OFF");
+        break;
+    }
+    case 5u: { /* Smart Mutate / Undo: [mode (0=smart mutate, 1=undo)] */
+        if (n < 3u || a[2] > 1u) {
+            rc = 1u;
+        } else if (a[2] == 0u) {
+            ui.mph_pos = 0u;
+            ul_ext.mph_wild = 0u;
+            mph_mutate();
+        } else if (!ul_mut_undo()) {
+            rc = 1u;
+        }
+        break;
+    }
+    case 6u: { /* Direct Tap Tempo hit */
+        if (song.g[G_CLOCK])
+            rc = 1u;
+        glo_tap();
+        break;
+    }
+    default:
+        rc = 1u;
+        break;
+    }
+
+    ti = song.sel % NTRK;
+    {
+        uint32_t bpm = (uint32_t)clamp(song.g[G_BPM], 40, 240);
+        ed_b(112u);
+        ed_b(sub & 127u);
+        ed_b(ti & 127u);
+        ed_b(trk[ti].eng_req & 127u);
+        ed_b(rc & 127u);
+        ed_b(trk[ti].p[P_AHOLD] ? 1u : 0u);
+        ed_b(bpm & 127u);
+        ed_b((bpm >> 7) & 127u);
+        ed_b(ul_mut_undo_avail(ti) ? 1u : 0u);
+        ed_b(ul_mut_count & 127u);
+    }
+    ui.force = 1;
+    return 1;
+}
+
 static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
 {
     uint32_t op;
@@ -59,6 +173,8 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ui.force = 1;
         return 1;
     }
+    if (op == 112u)
+        return ed_crv_workstation_op112(a, n);
 
     if (op == 0u) {
         ed_b(0u);

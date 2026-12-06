@@ -40,7 +40,7 @@ static void duell_bbd_block(const int32_t *cho_in, int32_t *wet, uint32_t n,
     int32_t bl = duell_bbd.bl, lpl = duell_bbd.lpl, lpr = duell_bbd.lpr;
     duell_bbd.has_side = 1u;
     for (i = 0; i < n; i++) {
-        int32_t x = clamp(cho_in[i] >> 1, -32768, 32767), lfo, rl, rr, cl, cr, mid, sd, ns = 0;
+        int32_t x = clamp(soft_knee(cho_in[i] >> 1, 16384), -32767, 32767), lfo, rl, rr, cl, cr, mid, sd, ns = 0;
         uint32_t ril, rir;
         int32_t fl, fr;
         bl += ((x - bl) * BBD_CHO_LPK) >> 15;

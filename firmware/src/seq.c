@@ -2111,6 +2111,7 @@ static void events_block(uint32_t n)
     for (i = 0; i < NTRK; i++) {
         track_t *t = &trk[i];
         if ((pr >> i) & 1u) {
+            track_preset_flush(t, n);
             midi_forget_track(i);
             trk_all_off(t);
 #if FELUCCA_UNLEASHED

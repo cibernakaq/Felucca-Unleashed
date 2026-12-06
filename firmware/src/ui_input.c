@@ -1061,9 +1061,13 @@ static int env_mod(void)
     return 1;
 }
 #if FELUCCA_UNLEASHED
+static int arp_mod_held(void)
+{
+    return ((fm1_in.buttons >> panel.btn[B_ARP]) & 1u) && !ui.menu && !ui.confirm && !name_on() && !ui.layer && !ui.uboot;
+}
 static int arp_mod(void)
 {
-    if (!((fm1_in.buttons >> panel.btn[B_ARP]) & 1u) || ui.menu || ui.confirm || name_on() || ui.layer || ui.uboot)
+    if (!arp_mod_held())
         return 0;
     ui.pg_down &= (uint16_t)~(1u << panel.btn[B_ARP]);
     return 1;
@@ -1929,6 +1933,171 @@ static void ui_confirm_handle(uint32_t oct)
 
 #if FELUCCA_UNLEASHED
 #include "unleashed/lote13/ul_touch.c"
+
+/* Shared Row-2 companion / sub-row knob handler (physical [ARP]+K1..4 and ED_CRV op 112 subop 0).
+ * Returns 1 if handled, 0 if the current page has no Row-2 companion target. */
+static int ul_edit_row2_knob(uint32_t k, int32_t s)
+{
+    const page_t *pg = cur_page();
+    k &= 3u;
+    if (!s)
+        return 0;
+    if (!ui.home && pg->graph == GR_MORPH) {   /* MORPH + ARP+K1..4: Mutator Section / Mode / Explorer / Undo */
+        if (k == 0u) {
+            ul_mut_step_sect(s);
+        } else if (k == 1u) {
+            ul_ext.mph_wild = (s > 0) ? 1u : 0u;
+            ui.force = 1;
+            ui_message(ul_ext.mph_wild ? "MUTATE: WILD" : "MUTATE: SMART");
+        } else if (k == 2u) {
+            if (s > 0) {
+                ul_mut_snapshot(song.sel % NTRK);
+                load_begin(TSEL, UNDO_SOUND);
+                ul_mut_apply(TSEL, TSEL->p, TSEL->p, UL_MUT_FX, 64u, 0);
+                ul_mut_apply(TSEL, TSEL->p, TSEL->p, UL_MUT_ENV, 64u, 0);
+                load_end(TSEL);
+                ui.force = 1;
+                ui_message("EXPLR FX+ENV");
+            } else {
+                ul_mut_undo();
+            }
+        } else {
+            ul_mut_undo();
+        }
+        ui.hot_col = (uint8_t)(4u + k);
+        ui.hot_t = 40;
+        return 1;
+    }
+    if (!ui.home && mi_pro_ui_page(pg->graph)) {
+        mi_pro_ui_sub_knob(pg->graph, k, s);
+        ui.hot_col = (uint8_t)(4u + k);
+        ui.hot_t = 40;
+        return 1;
+    }
+    if (!ui.home && pg->graph == GR_WAVE_PRO) {
+        ul_wave_pro_glo_knob(k, s);
+        ui.hot_col = (uint8_t)(4u + k);
+        ui.hot_t = 40;
+        return 1;
+    }
+    if (!ui.home && pg->graph == GR_VAPRO_PRO) {
+        uint32_t ti = song.sel % NTRK;
+        if (k == 0u) ul_vapro_cfg[ti].sub_pg = (uint8_t)(s > 0 ? 1u : 0u);
+        else if (k == 1u) ul_vapro_cfg[ti].bass_comp = (uint8_t)clamp((int32_t)ul_vapro_cfg[ti].bass_comp + s * 4, 0, 127);
+        else if (k == 2u) ul_vapro_cfg[ti].slope = (uint8_t)clamp((int32_t)ul_vapro_cfg[ti].slope + s * 4, 0, 127);
+        else ul_vapro_cfg[ti].wdf_bias = (uint8_t)clamp((int32_t)ul_vapro_cfg[ti].wdf_bias + s * 4, 0, 127);
+        ul_vapro_dirty = 1u;
+        ui.force = 1;
+        ui.hot_col = (uint8_t)(4u + k);
+        ui.hot_t = 40;
+        return 1;
+    }
+    if (!ui.home && pg->graph == GR_WAYPNTS) {
+        uint32_t ti = song.sel % NTRK;
+        if (k == 0u) {
+            ul_wp_ui_sub[ti] = (uint8_t)(s > 0 ? 1u : 0u);
+            ui.force = 1;
+        } else {
+            uint8_t saved = ul_wp_ui_sub[ti];
+            ul_wp_ui_sub[ti] = 1u;
+            ul_wp_ui_knob(GR_WAYPNTS, k == 1u ? 0u : (k == 2u ? 1u : 2u), s);
+            ul_wp_ui_sub[ti] = saved;
+        }
+        ui.hot_col = (uint8_t)(4u + k);
+        ui.hot_t = 40;
+        return 1;
+    }
+    if (!ui.home && pg->graph == GR_H8_TMPL) {
+        uint32_t ti = song.sel % NTRK;
+        if (k == 0u) {
+            ul_h8_tmpl_ui_bank[ti] = (uint8_t)(s > 0 ? 1u : 0u);
+            ui.force = 1;
+        } else {
+            uint8_t saved = ul_h8_tmpl_ui_bank[ti];
+            ul_h8_tmpl_ui_bank[ti] = 1u;
+            ul_h8_tmpl_ui_knob(GR_H8_TMPL, k, s);
+            ul_h8_tmpl_ui_bank[ti] = saved;
+        }
+        ui.hot_col = (uint8_t)(4u + k);
+        ui.hot_t = 40;
+        return 1;
+    }
+    if (!ui.home && pg->graph == GR_TAPE_MOT) {
+        uint32_t ti = song.sel % NTRK;
+        ul_tape_ensure_defaults();
+        if (k == 0u) {
+            uint32_t nsteps = ul_tape_nsteps(&ul_tape_cfg[ti]);
+            ul_tape_rt[ti].step = (uint8_t)((ul_tape_rt[ti].step + nsteps + (s > 0 ? 1 : -1)) % nsteps);
+            ul_tape_rt[ti].phase_q15 = (uint16_t)(((uint32_t)ul_tape_rt[ti].step * 32768u) / nsteps);
+        } else if (k == 1u) {
+            uint32_t ln = ul_tape_cfg[ti].sel_lane % UL_TAPE_LANES;
+            uint32_t st = ul_tape_rt[ti].step % ul_tape_nsteps(&ul_tape_cfg[ti]);
+            int32_t cur = ((ul_tape_cfg[ti].written[ln] >> st) & 1u) ? (int32_t)ul_tape_cfg[ti].val[ln][st] : 0;
+            ul_tape_record_step(ti, ln, st, (int8_t)clamp(cur + s * 4, -64, 63));
+            if (ul_tape_cfg[ti].mode == UL_TAPE_OFF)
+                ul_tape_cfg[ti].mode = UL_TAPE_PLAY;
+        } else if (k == 2u) {
+            if (s > 0) {
+                ul_tape_capture_snapshot(ti);
+                ui_message("TAPE SNAPSHOT");
+            }
+        } else {
+            if (s < 0) {
+                ul_tape_clear_track(ti);
+                ui_message("TAPE CLEARED");
+            } else {
+                ul_tape_clear_lane(ti, ul_tape_cfg[ti].sel_lane);
+                ui_message("LANE CLEARED");
+            }
+        }
+        ui.force = 1;
+        ui.hot_col = (uint8_t)(4u + k);
+        ui.hot_t = 40;
+        return 1;
+    }
+    if (!ui.home && (pg->graph == GR_ARP_PRO || pg->graph == GR_ARP_TAP)) {
+        uint32_t ti = song.sel % NTRK;
+        uint8_t saved = ul_arp_rt[ti].arp_sub_pg;
+        ul_arp_rt[ti].arp_sub_pg = 1u;
+        ul_lote08_ui_knob(GR_ARP_PRO, k, s);
+        ul_arp_rt[ti].arp_sub_pg = saved;
+        ui.hot_col = (uint8_t)(4u + k);
+        ui.hot_t = 40;
+        return 1;
+    }
+    ul_lay_sync();
+    if (ul_view_dense_active() && ul_lay.card2_h) {   /* DETAIL: ARP + K1..K4 edits Row 2 */
+        if (ui.home) {
+            int edit_lv = !home_levels();
+            track_t *ht = edit_lv ? &trk[k & 3u] : TSEL;
+            uint32_t pid = edit_lv ? (uint32_t)P_LEVEL : ENGINES[TSEL->eng_req % NENGINES]->knob[k & 3u];
+            int16_t *vp = &ht->p[pid];
+            const param_desc_t *d = track_desc(ht, pid);
+            if (part_off((uint32_t)(ht - trk))) {
+                ui_message("PART OFF (PARTS 2)");
+                return 1;
+            }
+            orig_note(vp, ht);
+            {
+                int16_t prev = *vp;
+                *vp = (int16_t)param_turn(d, *vp, accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
+                ul_tape_on_param_edit(ht, pid, prev, *vp);
+            }
+            motion_capture(ht, pid, *vp);
+            ml_knob(ht, pid);
+        } else if (ul_lay.comp_page < NPAGES) {
+            const page_t *prev_over = page_over;
+            page_over = &PAGES[ul_lay.comp_page];
+            edit_param(k, s);
+            page_over = prev_over;
+        }
+        ui.force = 1;
+        ui.hot_col = (uint8_t)(4u + k);
+        ui.hot_t = 40;
+        return 1;
+    }
+    return 0;
+}
 #endif
 
 static void ui_input(void)
@@ -2410,156 +2579,8 @@ static void ui_input(void)
             continue;
         }
 #if FELUCCA_UNLEASHED
-        if (!ui.home && pg->graph == GR_MORPH && arp_mod()) {   /* MORPH + ARP+K1..4: Mutator Section / Mode / Explorer / Undo */
-            if (k == 0u) {
-                ul_mut_step_sect(s);
-            } else if (k == 1u) {
-                ul_ext.mph_wild = (s > 0) ? 1u : 0u;
-                ui.force = 1;
-                ui_message(ul_ext.mph_wild ? "MUTATE: WILD" : "MUTATE: SMART");
-            } else if (k == 2u) {
-                if (s > 0) {
-                    ul_mut_snapshot(song.sel % NTRK);
-                    load_begin(TSEL, UNDO_SOUND);
-                    ul_mut_apply(TSEL, TSEL->p, TSEL->p, UL_MUT_FX, 64u, 0);
-                    ul_mut_apply(TSEL, TSEL->p, TSEL->p, UL_MUT_ENV, 64u, 0);
-                    load_end(TSEL);
-                    ui.force = 1;
-                    ui_message("EXPLR FX+ENV");
-                } else {
-                    ul_mut_undo();
-                }
-            } else {
-                ul_mut_undo();
-            }
-            ui.hot_col = (uint8_t)(4u + k);
-            ui.hot_t = 40;
-            continue;
-        }
-        if (!ui.home && mi_pro_ui_page(pg->graph) && arp_mod()) {
-            mi_pro_ui_sub_knob(pg->graph, k, s);
-            ui.hot_col = (uint8_t)(4u + k);
-            ui.hot_t = 40;
-            continue;
-        }
-        if (!ui.home && pg->graph == GR_WAVE_PRO && arp_mod()) {
-            ul_wave_pro_glo_knob(k, s);
-            ui.hot_col = (uint8_t)(4u + k);
-            ui.hot_t = 40;
-            continue;
-        }
-        if (!ui.home && pg->graph == GR_VAPRO_PRO && arp_mod()) {
-            uint32_t ti = song.sel % NTRK;
-            if (k == 0u) ul_vapro_cfg[ti].sub_pg = (uint8_t)(s > 0 ? 1u : 0u);
-            else if (k == 1u) ul_vapro_cfg[ti].bass_comp = (uint8_t)clamp((int32_t)ul_vapro_cfg[ti].bass_comp + s * 4, 0, 127);
-            else if (k == 2u) ul_vapro_cfg[ti].slope = (uint8_t)clamp((int32_t)ul_vapro_cfg[ti].slope + s * 4, 0, 127);
-            else ul_vapro_cfg[ti].wdf_bias = (uint8_t)clamp((int32_t)ul_vapro_cfg[ti].wdf_bias + s * 4, 0, 127);
-            ul_vapro_dirty = 1u;
-            ui.force = 1;
-            ui.hot_col = (uint8_t)(4u + k);
-            ui.hot_t = 40;
-            continue;
-        }
-        if (!ui.home && pg->graph == GR_WAYPNTS && arp_mod()) {
-            uint32_t ti = song.sel % NTRK;
-            if (k == 0u) {
-                ul_wp_ui_sub[ti] = (uint8_t)(s > 0 ? 1u : 0u);
-                ui.force = 1;
-            } else {
-                uint8_t saved = ul_wp_ui_sub[ti];
-                ul_wp_ui_sub[ti] = 1u;
-                ul_wp_ui_knob(GR_WAYPNTS, k == 1u ? 0u : (k == 2u ? 1u : 2u), s);
-                ul_wp_ui_sub[ti] = saved;
-            }
-            ui.hot_col = (uint8_t)(4u + k);
-            ui.hot_t = 40;
-            continue;
-        }
-        if (!ui.home && pg->graph == GR_H8_TMPL && arp_mod()) {
-            uint32_t ti = song.sel % NTRK;
-            if (k == 0u) {
-                ul_h8_tmpl_ui_bank[ti] = (uint8_t)(s > 0 ? 1u : 0u);
-                ui.force = 1;
-            } else {
-                uint8_t saved = ul_h8_tmpl_ui_bank[ti];
-                ul_h8_tmpl_ui_bank[ti] = 1u;
-                ul_h8_tmpl_ui_knob(GR_H8_TMPL, k, s);
-                ul_h8_tmpl_ui_bank[ti] = saved;
-            }
-            ui.hot_col = (uint8_t)(4u + k);
-            ui.hot_t = 40;
-            continue;
-        }
-        if (!ui.home && pg->graph == GR_TAPE_MOT && arp_mod()) {
-            uint32_t ti = song.sel % NTRK;
-            ul_tape_ensure_defaults();
-            if (k == 0u) {
-                uint32_t nsteps = ul_tape_nsteps(&ul_tape_cfg[ti]);
-                ul_tape_rt[ti].step = (uint8_t)((ul_tape_rt[ti].step + nsteps + (s > 0 ? 1 : -1)) % nsteps);
-                ul_tape_rt[ti].phase_q15 = (uint16_t)(((uint32_t)ul_tape_rt[ti].step * 32768u) / nsteps);
-            } else if (k == 1u) {
-                uint32_t ln = ul_tape_cfg[ti].sel_lane % UL_TAPE_LANES;
-                uint32_t st = ul_tape_rt[ti].step % ul_tape_nsteps(&ul_tape_cfg[ti]);
-                int32_t cur = ((ul_tape_cfg[ti].written[ln] >> st) & 1u) ? (int32_t)ul_tape_cfg[ti].val[ln][st] : 0;
-                ul_tape_record_step(ti, ln, st, (int8_t)clamp(cur + s * 4, -64, 63));
-                if (ul_tape_cfg[ti].mode == UL_TAPE_OFF)
-                    ul_tape_cfg[ti].mode = UL_TAPE_PLAY;
-            } else if (k == 2u) {
-                if (s > 0) {
-                    ul_tape_capture_snapshot(ti);
-                    ui_message("TAPE SNAPSHOT");
-                }
-            } else {
-                if (s < 0) {
-                    ul_tape_clear_track(ti);
-                    ui_message("TAPE CLEARED");
-                } else {
-                    ul_tape_clear_lane(ti, ul_tape_cfg[ti].sel_lane);
-                    ui_message("LANE CLEARED");
-                }
-            }
-            ui.force = 1;
-            ui.hot_col = (uint8_t)(4u + k);
-            ui.hot_t = 40;
-            continue;
-        }
-        if (!ui.home && (pg->graph == GR_ARP_PRO || pg->graph == GR_ARP_TAP) && arp_mod()) {
-            uint32_t ti = song.sel % NTRK;
-            uint8_t saved = ul_arp_rt[ti].arp_sub_pg;
-            ul_arp_rt[ti].arp_sub_pg = 1u;
-            ul_lote08_ui_knob(GR_ARP_PRO, k, s);
-            ul_arp_rt[ti].arp_sub_pg = saved;
-            ui.hot_col = (uint8_t)(4u + k);
-            ui.hot_t = 40;
-            continue;
-        }
-        if (ul_view_dense_active() && ul_lay.card2_h && arp_mod()) {   /* DETAIL: ARP + K1..K4 edits Row 2 */
-            if (ui.home) {
-                int edit_lv = !home_levels();
-                track_t *ht = edit_lv ? &trk[k & 3u] : TSEL;
-                uint32_t pid = edit_lv ? (uint32_t)P_LEVEL : ENGINES[TSEL->eng_req % NENGINES]->knob[k & 3u];
-                int16_t *vp = &ht->p[pid];
-                const param_desc_t *d = track_desc(ht, pid);
-                if (part_off((uint32_t)(ht - trk))) {
-                    ui_message("PART OFF (PARTS 2)");
-                    continue;
-                }
-                orig_note(vp, ht);
-                {
-                    int16_t prev = *vp;
-                    *vp = (int16_t)param_turn(d, *vp, accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
-                    ul_tape_on_param_edit(ht, pid, prev, *vp);
-                }
-                motion_capture(ht, pid, *vp);
-                ml_knob(ht, pid);
-            } else if (ul_lay.comp_page < NPAGES) {
-                const page_t *prev_over = page_over;
-                page_over = &PAGES[ul_lay.comp_page];
-                edit_param(k, s);
-                page_over = prev_over;
-            }
-            ui.hot_col = (uint8_t)(4u + k);
-            ui.hot_t = 40;
+        if (arp_mod_held() && ul_edit_row2_knob(k, s)) {
+            (void)arp_mod();
             continue;
         }
 #endif

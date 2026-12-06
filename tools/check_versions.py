@@ -139,9 +139,9 @@ def check_felucca(felucca_root: Path, lock: dict, allow_floor: bool) -> list[str
     if not allow_floor:
         _require_ge("README.md Version badge", badge_ver, cur_ver, "current")
 
-    m_lead = re.search(r"\*\*Felucca Unleashed\*\*\s*\(`?(v?\d+\.\d+)`?\)", head_lines)
+    m_lead = re.search(r"\*\*(?:Felucca|FrankenLucca) Unleashed\*\*\s*\(`?(v?\d+\.\d+)`?\)", head_lines)
     if not m_lead:
-        raise VersionCheckError(f"{readme}: top Felucca Unleashed version line not found")
+        raise VersionCheckError(f"{readme}: top Felucca/FrankenLucca Unleashed version line not found")
     lead_ver = parse_version(m_lead.group(1), expected_parts=2)
     _require_ge("README.md lead version", lead_ver, min_ver, "min_expected")
     if not allow_floor:
@@ -226,6 +226,7 @@ def _write_fixture(
     readme_badge_ver: str = "v0.41",
     readme_lead_ver: str = "v0.41",
     readme_target_ver: str = "v0.4.1+",
+    readme_brand: str = "Felucca Unleashed",
     android_lock_data: dict | None = None,
     gradle_code: int = 10,
     gradle_name: str = "0.4.1",
@@ -247,12 +248,12 @@ def _write_fixture(
     )
     (fu_root / "README.md").write_text(
         "\n".join([
-            "# Felucca Unleashed",
+            f"# {readme_brand}",
             "",
             f"[![Version: {readme_badge_ver}](https://img.shields.io/badge/version-{readme_badge_ver}-brightgreen.svg)](#development-status)",
             f"[![Target: Remote FM-1 {readme_target_ver} (Android)](https://img.shields.io/badge/target-x-brightgreen.svg)](#target)",
             "",
-            f"**Felucca Unleashed** (`{readme_lead_ver}`) is an Open Source custom firmware.",
+            f"**{readme_brand}** (`{readme_lead_ver}`) is an Open Source custom firmware.",
         ]),
         encoding="utf-8",
     )
@@ -317,18 +318,19 @@ def self_test() -> int:
         expect_ok("accept exact current versions (0.41 / 0.4.1 / 10)",
                   lambda: run_checks("all", fu, and_r, lp, allow_floor=False))
 
-        # 3. Monotonic future bumps (>= current)
+        # 3. Monotonic future bumps (>= current), including FrankenLucca Unleashed brand
         fu, and_r, lp = _write_fixture(
             root / "ok_future",
             lock_data=base_lock,
-            felucca_c_ver="v0.50",
-            readme_badge_ver="v0.50",
-            readme_lead_ver="v0.50",
-            readme_target_ver="v0.5.0+",
+            felucca_c_ver="v0.60",
+            readme_badge_ver="v0.60",
+            readme_lead_ver="v0.60",
+            readme_target_ver="v0.6.0+",
+            readme_brand="FrankenLucca Unleashed",
             gradle_code=15,
-            gradle_name="0.5.0",
+            gradle_name="0.6.0",
         )
-        expect_ok("accept monotonic > current (0.50 / 0.5.0 / 15)",
+        expect_ok("accept monotonic > current + FrankenLucca Unleashed (0.60 / 0.6.0 / 15)",
                   lambda: run_checks("all", fu, and_r, lp, allow_floor=False))
 
         # 4. Floor acceptance with --allow-floor

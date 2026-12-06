@@ -1,6 +1,6 @@
-# Felucca Unleashed — User Manual (`v0.50`)
+# FrankenLucca Unleashed — User Manual (`v0.60`)
 
-> **Target Platform:** Felucca Unleashed (`v0.50`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak / MiniFreak 49**, **Waldorf Iridium MK2**, and **ASM Leviasynth** using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 (`v0.5.0+` / [`RemoteFM1Android v0.5.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.5.0)) on powerful Android tablets and smartphones** (with `fs1` storage, native `480×360` `fb1` 4:3 widescreen display support, `touch1` direct canvas control, and optional host `ain1` audio-in support).
+> **Target Platform:** **FrankenLucca Unleashed (`v0.60`)** is an **Open Source fantasy custom firmware** forked from **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak / MiniFreak 49**, **Waldorf Iridium MK2**, and **ASM Leviasynth** using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and currently runs as a `.rfm1` core inside **FrankenLucca Studio (`0.6.0+`, `org.frankenlucca.studio`, formerly Remote FM-1 — [`RemoteFM1Android v0.6.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.6.0)) on Android tablets and smartphones** (with `/data/frankenlucca_unleashed/` `fs1` storage, native `480×360` `fb1` 4:3 widescreen display support, `touch1` direct canvas control, `ED_CRV 112` workstation controls, and optional host `ain1` audio-in support), alongside medium- and long-term hardware targets on **Raspberry Pi 5** and **DIY MIDI Hardware Synthesizer** SBC builds.
 
 > **Step-by-Step Tutorials (`docs/tutorials/`):**
 > 1. [Tutorial 01 — Getting Started, General Controls & Navigation](tutorials/01_getting_started_controls.md)
@@ -8,13 +8,13 @@
 > 3. [Tutorial 03 — Sound Sculpting: ZDF Filters, Envelopes, LFOs & Super-Matrix](tutorials/03_sound_sculpting_filters_mod.md)
 > 4. [Tutorial 04 — Effects Chain (`FX`): Triple Inserts 1→2→3, Reverbs, Delays & Master](tutorials/04_effects_audio_chain.md)
 > 5. [Tutorial 05 — Hybrid `Skiff + Tessera` Sequencer, Modern Arpeggiator & Live](tutorials/05_hybrid_sequencer_arp_live.md)
-> 6. [Tutorial 06 — Loading & Using the Surge XT Data Pack on Remote FM-1 (Android)](tutorials/06_surge_data_pack_guide.md)
+> 6. [Tutorial 06 — Loading & Using the Surge XT Data Pack on FrankenLucca Studio (Android)](tutorials/06_surge_data_pack_guide.md)
 
 ---
 
 ## Table of Contents
 
-1. [Getting Started on Remote FM-1](#1-getting-started-on-remote-fm-1)
+1. [Getting Started on FrankenLucca Studio](#1-getting-started-on-frankenlucca-studio)
 2. [32-Voice Shared Polyphony](#2-32-voice-shared-polyphony)
 3. [4-Timbral Performance Modes (`PARTS` / `PARTS 2`) & Perceptual Curves (`v0.12`)](#3-4-timbral-performance-modes-parts--parts-2--perceptual-curves-v012)
 4. [MIDI Multi-Track Routing & CC Reference](#4-midi-multi-track-routing--cc-reference)
@@ -50,13 +50,14 @@
 34. [Punto 3 (`v0.39`): Direct Touchscreen (`touch1`) & Scala `.kbm` Keyboard Mapping](#34-punto-3-v039-direct-touchscreen-touch1--scala-kbm-keyboard-mapping)
 35. [Waves 1–4 (`v0.40`): `480×360` Native UI, `#56 VA PRO` WDF, Super-`WAVE` PPG+, `WAYPNTS`, `H8 MACRO` & `SMAT 40`](#35-waves-14-v040-480360-native-ui-56-va-pro-wdf-super-wave-ppg-waypnts-h8-macro--smat-40)
 36. [Lotes 3 & 5 (`v0.50`): `48` ANALOG Presets, `26` ARP Modes, `WaveDraw`/`SpecDraw`, `7` VA PRO Filters, `TAPE MOT`, `FAVS 1-8` & `HYPER8 Kernel`](#36-lotes-3--5-v050-48-analog-presets-26-arp-modes-wavedrawspecdraw-7-va-pro-filters-tape-mot-favs-1-8--hyper8-kernel)
+37. [FrankenLucca Unleashed v0.60: Workstation ED_CRV 112, Anti-Click DSP & SBC Roadmap](#37-frankenlucca-unleashed-v060-workstation-ed_crv-112-anti-click-dsp--sbc-roadmap)
 
 ---
 
-## 1. Getting Started on Remote FM-1
+## 1. Getting Started on FrankenLucca Studio
 
-1. Download the latest `felucca_unleashed-0.50.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **Remote FM-1 (`v0.5.0+` / [`RemoteFM1Android v0.5.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.5.0))** and import `felucca_unleashed-0.50.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`; Felucca Unleashed boots directly into its **`480×360` (4:3)** dual-pane widescreen canvas with full `touch1` interaction).
+1. Download the latest `frankenlucca_unleashed-0.60.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **FrankenLucca Studio (`0.6.0+` / `org.frankenlucca.studio`, formerly Remote FM-1 — [`RemoteFM1Android v0.6.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.6.0))** and import `frankenlucca_unleashed-0.60.rfm1` (granting/attaching the `/data/frankenlucca_unleashed/` folder for `fs1` storage — existing `/data/felucca_unleashed/` libraries migrate cleanly — and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`; FrankenLucca Unleashed boots directly into its **`480×360` (4:3)** dual-pane widescreen canvas with full `touch1` interaction and `ED_CRV 112` workstation controls).
 3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)**, **one-handed `SELECT` page navigation**, **`GLO + SELECT` global `BPM` adjustment**, and **family-color footer indicators**:
    - **`SELECT` & `GLO + SELECT` (`v0.25`):** Turning **`SELECT`** steps smoothly across pages inside the active button group without changing tempo; hold **`GLO` + turn `SELECT`** anywhere to adjust global **`BPM`** (`40..240`).
    - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `PARTS 2` → `HOME`**.
@@ -69,7 +70,7 @@
    - **`SAVE` cycle:** tap `SAVE` repeatedly to step through **`USER` → `PRESETS` → `PRST FIND` (`4-char find` + `OCT+ A-Z sort`) → `PHRASES` → `PROJECT` → `TOOLS` → `FILES` (`9` `/data/` tabs, incl. `WTAB`, `SAMP`, `PRST`, `TXT`, `TUNE`) → `MORPH` → `MACROS` → `MACROS 2` → `MACROS 3` → `XYZ PAD` → `XYZ MAP` → `WAYPNTS` (`FAVS 1-8`) → `TAPE MOT`**, browsing all **56 selectable engines**, **1,655 built-in browsable presets (incl. `48` `#0 ANALOG`, `61` `#29 WAVE`, `24` `#56 VA PRO` & `120` `#53 SURGE`)** + **611 Surge XT Factory patches (`SX_*.u1p`)**, **34 `"UL ..."` + 10 `"SX ..."` Showcase patches**, and **56/56 universal `INIT`** patches (`LIST = INIT`).
    - **`EDIT` cycle (Signal-Flow Order):** tap `EDIT` to access **`EDIT 1`**, **`EDIT 2`**, engine-specific pages (e.g., **`FILTER` live Bode curve**, `LANES`, `SLICES`, `OPERATOR`, `P5` pages, `P600` pages), **`DUAL ENG` → `DUAL MOD` → `SUB OSC` → `AUDIO FM` → `TWIN FLT` → `TWIN 2/2` → `VOICE` → `VOICE 2` → `VOICE 3` → `VOICE 4` → `FUMI ART` → `FUMI BND`**.
 
-> **Performance Tip:** Because Felucca Unleashed runs inside `wasm3` with up to 32 simultaneous voices, 4-timbral layering, and stereo algorithmic reverbs, flagship Android devices (such as Snapdragon 8 Elite / 8-series tablets and phones) are strongly recommended.
+> **Performance Tip:** Because FrankenLucca Unleashed runs inside `wasm3` with up to 32 simultaneous voices, 4-timbral layering, and stereo algorithmic reverbs, flagship Android devices (such as Snapdragon 8 Elite / 8-series tablets and phones) are strongly recommended.
 
 ---
 
@@ -448,14 +449,14 @@ Version **`v0.13`** turns Felucca Unleashed into a true **Fantasy Custom Firmwar
 - **1,024 Motion Automation Events (`MOTION_MAX = 1024`):** Record dense parameter sweeps over full 512-step phrases without running out of automation slots.
 - **127-Row × 99-Repeat Song Chains (`CHAIN_ROWS = 127`, `CHAIN_REP_MAX = 99`):** Build full multi-minute arrangements directly inside `GLO > SONG`.
 - **8 Flash Project Slots (`PROJ_SLOTS = 8`, `FUN11`):** Save up to **8 complete projects** internally (`SAVE > PROJECT`), with transparent automatic migration of legacy Felucca 1.8.4 and `v0.7–v0.12` projects.
-- **Persistent `/data/` Browser (`SAVE > FILES`):** Load and save files across all 7 folders directly inside Remote FM-1's `fs1` sandboxed storage:
-  - **Projects (`PROJ`):** `/data/projects/*.f11`
-  - **Patterns (`PAT`):** `/data/patterns/*.fpt`
-  - **Songs (`SONG`):** `/data/songs/*.fsg`
-  - **Prophet-600 SysEx (`P600`):** `/data/p600/*.syx`
-  - **Wavetables (`WTAB`):** `/data/wavetables/*.wt` (`"vawt"` Surge XT int16/f32) & `.wav`
-  - **Samples (`SAMP`):** `/data/samples/*.wav` (`8/16/24/32` PCM / `f32`)
-  - **Track Presets & Surge Banks (`PRST`):** `/data/presets/*.u1p` (`ULP1` 80-byte single presets & `ULB1` multi-preset banks up to 200 presets/file)
+- **Persistent `/data/` Browser (`SAVE > FILES`):** Load and save files across all persistent folders directly inside FrankenLucca Studio's `fs1` sandboxed storage under `/data/frankenlucca_unleashed/` (preserving migration compatibility from previous `/data/felucca_unleashed/` setups):
+  - **Projects (`PROJ`):** `/data/frankenlucca_unleashed/projects/*.f11`
+  - **Patterns (`PAT`):** `/data/frankenlucca_unleashed/patterns/*.fpt`
+  - **Songs (`SONG`):** `/data/frankenlucca_unleashed/songs/*.fsg`
+  - **Prophet-600 SysEx (`P600`):** `/data/frankenlucca_unleashed/p600/*.syx`
+  - **Wavetables (`WTAB`):** `/data/frankenlucca_unleashed/wavetables/*.wt` (`"vawt"` Surge XT int16/f32) & `.wav`
+  - **Samples (`SAMP`):** `/data/frankenlucca_unleashed/samples/*.wav` (`8/16/24/32` PCM / `f32`)
+  - **Track Presets & Surge Banks (`PRST`):** `/data/frankenlucca_unleashed/presets/*.u1p` (`ULP1` 80-byte single presets & `ULB1` multi-preset banks up to 200 presets/file)
 
 ### 12.2 `#48 P600` Prophet-600 Engine & Sequential / GliGli `.syx` Import/Export
 - **Architecture:** Dual CEM3340-style oscillators (`A WAV`/`A FRQ` + `B WAV`/`B FRQ` — Saw, Triangle, variable Pulse + PW), Mixer (`MIX`), 4-pole resonant Curtis CEM3372 low-pass filter (`CUT`, `RES`, `FENV`), Filter & Amp ADSR envelopes, Poly-Mod routing, LFO, Glide, Arpeggiator, and **8-voice per-track polyphony** (`8`-voice `UNISON`) sharing the 32-voice pool (`MIDI_CC_ENG = 0x56` / `86`).
@@ -732,8 +733,8 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 
 ## 23. Lote 07: User Sample Loading (`/data/samples/*.wav`) & `USR1..USR4` (`v0.24`)
 
-### 23.1 `/data/samples/*.wav` Browser (`SAVE > FILES > SAMP`)
-- `SAVE > FILES` exposes all **7 persistent folders** (`PROJ`, `PAT`, `SONG`, `P600`, `WTAB`, **`SAMP`**, **`PRST`**) backed by `512 KiB`-chunked asynchronous `fs1` I/O (up to `2 MiB` read/write transfers).
+### 23.1 `/data/frankenlucca_unleashed/samples/*.wav` Browser (`SAVE > FILES > SAMP`)
+- `SAVE > FILES` exposes all **9 persistent folders** (`PROJ`, `PAT`, `SONG`, `P600`, `WTAB`, **`SAMP`**, **`PRST`**, `TXT`, `TUNE`) inside `/data/frankenlucca_unleashed/` (migrating seamlessly from previous `/data/felucca_unleashed/` directories) backed by `512 KiB`-chunked asynchronous `fs1` I/O (up to `2 MiB` read/write transfers).
 - **Supported Formats:** `8/16/24/32-bit` PCM, `32-bit` IEEE Float, and `WAVE_FORMAT_EXTENSIBLE` (mono or stereo downmixed cleanly), preserving source sample-rate pitch compensation (`rate_q16`) and RIFF **`smpl`** MIDI unity root note + loop bounds.
 
 ### 23.2 `USR1..USR4` Multi-Slot Storage, `LIVEIN` Capture & Crossfade Loop in `#50 GRNSM`
@@ -930,7 +931,7 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 3. [03 — Sound Sculpting: ZDF Filters, Envelopes, LFOs & Super-Matrix](tutorials/03_sound_sculpting_filters_mod.md)
 4. [04 — Effects Chain (`FX`): Triple Inserts 1→2→3, Reverbs, Delays & Master](tutorials/04_effects_audio_chain.md)
 5. [05 — Hybrid `Skiff + Tessera` Sequencer, Modern Arpeggiator & Live](tutorials/05_hybrid_sequencer_arp_live.md)
-6. [06 — Loading & Using the Surge XT Data Pack on Remote FM-1 (Android)](tutorials/06_surge_data_pack_guide.md)
+6. [06 — Loading & Using the Surge XT Data Pack on FrankenLucca Studio (Android)](tutorials/06_surge_data_pack_guide.md)
 
 ---
 
@@ -946,3 +947,23 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
   - **`#56 VA PRO` (`7` Filter Models):** Added `COMB` (damped interpolated resonator comb) and `FORMNT` (3-band parallel vocal vowel morph) alongside the `5` WDF/ZDF models (`VP_FLT_N = 7`, `ED_CRV 106`).
   - **`SAVE > TAPE MOT` (4-Track A22 Motion Recorder):** Per-track synchronized knob & macro motion recorder across `4` lanes (`FILT`, `TIMB`, `MOD`, `FX`), `32` linearly interpolated steps across `1BAR` (`16`), `2BAR` (`32`), or `4BAR` (`64` sub-sampled), and `ED_CRV 111`.
   - **`SAVE > WAYPNTS` (`FAVS 1-8`) & `#55 HYPER8` Kernel (`K-FOLD`/`K-HYPR`):** Added `FAVS 1-8` instant `4×2` snapshot pad matrix inside `WAYPNTS` (`ED_CRV 108` sub-ops `10..12`), and upgraded `#55 HYPER8` Kernel with `K-FOLD` (`H8W_KFOLD`), `K-HYPR` (`H8W_KHYPR`), and tanh cross-feedback (`BITE/FB`).
+
+---
+
+## 37. FrankenLucca Unleashed v0.60: Workstation ED_CRV 112, Anti-Click DSP & SBC Roadmap
+
+- **Rebrand & Storage Migration (`FrankenLucca Unleashed v0.60` + `FrankenLucca Studio 0.6.0+`):**
+  - Rebranded the fantasy CFW to **FrankenLucca Unleashed** (`v0.60`, `frankenlucca_unleashed-0.60.rfm1`, preserving its historical **Felucca 1.8.4** lineage) and paired it with the Android workstation host **FrankenLucca Studio (`0.6.0+`, `org.frankenlucca.studio`)** and the custom open-core mark (`docs/assets/frankenlucca-icon.svg`).
+  - Standardized persistent `fs1` storage under **`/data/frankenlucca_unleashed/`** (automatically migrating existing `/data/felucca_unleashed/` preset, wavetable, tuning, sample, text, project, pattern, song, and `.syx` folders).
+- **DSP Anti-Click, Calibration & Automated Stress Harness:**
+  - **Voice Steal Micro-Fade (`voice_steal_fade`):** Voices stolen at full polyphony render a brief fade-out ramp into an isolated steal buffer before re-allocation, eliminating hard zero-crossing discontinuities.
+  - **Audio-Side Parameter Snapshot Crossfades (`xf_snap`):** `track_preset_flush` and `mix_part_` snapshot `t->p[]`, `trim_off`, and `ul_dual_cfg[].eng` on the audio side during preset/engine crossfades (`xf_on`) so rapid switching never causes clicks or abrupt gain jumps.
+  - **Soft-Knee FX Headroom & Calibration:** Applied `soft_knee` saturation across Chorus, Delay, and `BBD` paths (`fx.c`), calibrated **`FM6 PAD`** (`TRK_DEF`) and **`#51 PHYS 2`** loudness/stability, and added the **`tests/test_stress_chirps.c`** DSP stress/chirp/click/dropout verification suite.
+- **Workstation Protocol (`ED_CRV op 112`, `tests/test_lote2_workstation_crv.c`):**
+  - **Sub-op `0` (`K5..K8` Row-2 Knobs):** Routes hardware/touchscreen Row-2 knobs directly through shared `ul_edit_row2_knob(k, s)` with full parity against physical `[ARP] + K1..K4`.
+  - **Sub-ops `1..2` (56-Engine Step & Direct Set):** Steps along `ENGINE_ORDER` (`< ENG | ENGINE | ENG >`) or sets `eng_id` directly for the 56-engine picker with `panic_req` and crossfade safety.
+  - **Sub-ops `3..6` (`T1..T4`, `ARP LATCH`, `MUTATE`/`UNDO`, `TAP TEMPO`):** Switches active track (`song.sel` `0..3`), toggles `P_AHOLD` (`ARP LATCH`), triggers bounded Smart `MUTATE` or exact 1-slot `UNDO`, and feeds direct `TAP TEMPO` (`glo_tap` parity).
+- **Hardware SBC Roadmap & GitHub Sync:**
+  - **Medium Term (`Raspberry Pi 5` Native Target):** Port FrankenLucca Unleashed's real-time C/DSP engine directly to native Linux ARM64 on **Raspberry Pi 5** paired with a dedicated I2S/USB **DAC audio module** and **USB/UART DIN MIDI** interface.
+  - **Long Term (`DIY Community MIDI Hardware Synthesizer`):** Evolve the firmware into the core OS/firmware of an open-hardware **DIY MIDI Hardware Synthesizer** built around Raspberry Pi or another community-supported SBC (physical encoders, high-res 4:3 screen, tactile keybed/pads, studio DAC, DIN MIDI I/O).
+  - **GitHub `About` Sync (`tools/sync_github_about.py`):** Automatically parses `versions.lock.json`, `core.h`, `fx.c`, `seq.c`, `ul_vapro_wdf.h`, and `ul_view.h` to keep repository capability telemetry synchronized.

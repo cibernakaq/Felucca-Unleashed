@@ -40,6 +40,9 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "eng_formant.c"
 #include "../engines/src/eng_trio.c"
 #include "../engines/src/eng_wheel.c"
+#if FELUCCA_UNLEASHED
+#include "unleashed/lote20/ul_wheel_b3.c"
+#endif
 #include "eng_grain.c"
 #include "eng_phys.c"           /* PHYS: DaisySP physical models (phys_dsp.c, MIT) */
 #include "eng_drum.c"           /* DRUM: the 8-lane kit (drum_voice.c) */
@@ -103,6 +106,10 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "unleashed/lote12/eng_hyper8.c"         /* 55 HYPER8: 8-Op PM/FM/PW-Mod/HTE-Sync/PD1-3/Algo-Morph */
 #include "unleashed/lote18/eng_vapro.c"          /* 56 VA PRO: 5-Model WDF/RK2 Nonlinear Virtual Analog */
 #include "unleashed/lote19/eng_seeds.c"          /* 57 SEEDS: 4-Seed Waypoint Morph Synthesizer */
+#include "unleashed/lote20/eng_frodhes.c"        /* 58 FRODHES: Physical-Modeling Electric Piano & Tuned Mallet */
+#include "unleashed/lote20/eng_bs2.c"            /* 59 BS-MONO: Mono/Paraphonic Bass & Acid + K-WASUB */
+#include "unleashed/lote20/eng_grimm.c"          /* 60 GRIMM: Dark Ambient / Ghost-Choir / Cavernous FDN */
+#include "unleashed/lote20/eng_vitalis.c"        /* 61 VITALIS: Spectral Warping Wavetable (256-pt IFFT) */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -122,7 +129,11 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_SAMPLE,                 /* 4 */
     &ENG_FORMANT,                /* 5 VOICE (eng_formant.c: "voice" is a sounding note in voice.c) */
     &ENG_TRIO,                   /* 6 */
+#if FELUCCA_UNLEASHED
+    &ENG_WHEEL_UL,               /* 7 (OrganVave B3 32 presets/drawbars/click/C-V/Leslie) */
+#else
     &ENG_WHEEL,                  /* 7 */
+#endif
     &ENG_GRAIN,                  /* 8 */
     &ENG_PHYS,                   /* 9 (ENGI_PHYS) */
     &ENG_DRUM,                   /* 10 (ENGI_DRUM) */
@@ -178,6 +189,10 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_HYPER8,                 /* 55 (ENGI_HYPER8) */
     &ENG_VAPRO,                  /* 56 (ENGI_VAPRO) */
     &ENG_SEEDS,                  /* 57 (ENGI_SEEDS) */
+    &ENG_FRODHES,                /* 58 (ENGI_FRODHES) */
+    &ENG_BSMONO,                 /* 59 (ENGI_BSMONO) */
+    &ENG_GRIMM,                  /* 60 (ENGI_GRIMM) */
+    &ENG_VITALIS,                /* 61 (ENGI_VITALIS) */
 #endif
 };
 
@@ -229,7 +244,7 @@ static const char *snd_missing(const track_t *t, uint32_t *code)
  * stores and the protocol hold them); only this table orders them */
 static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
 #if FELUCCA_UNLEASHED
-    /* Family 1: Classic & WDF Virtual Analog Polysynths / Bass (14) */
+    /* Family 1: Classic & WDF Virtual Analog Polysynths / Bass (15) */
     0,                           /* ANALOG */
     ENGI_VAPRO,                  /* VA PRO */
     ENGI_P5,                     /* P5 REV4 */
@@ -242,6 +257,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_HADES,                  /* HADES */
     ENGI_CS80,                   /* CS80 */
     ENGI_ACID,                   /* ACID */
+    ENGI_BSMONO,                 /* BS-MONO */
     ENGI_SUPER,                  /* SUPER */
     6,                           /* TRIO */
     /* Family 2: FM, Phase Distortion & Organ (7 + FM4) */
@@ -255,10 +271,11 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_CZ,                     /* CZ */
     2,                           /* PHASE */
     7,                           /* WHEEL */
-    /* Family 3: Wavetable, Hybrid, String Ensemble, Vector, Additive & Chiptune (14) */
+    /* Family 3: Wavetable, Hybrid, String Ensemble, Vector, Additive & Chiptune (15) */
     ENGI_WAVE,                   /* WAVE */
     ENGI_DWAVE,                  /* DWAVE */
     ENGI_SURGE,                  /* SURGE */
+    ENGI_VITALIS,                /* VITALIS */
     ENGI_HYBRID,                 /* HYBRID */
     ENGI_WSEQ,                   /* WSEQ */
     ENGI_VECTOR,                 /* VECTOR */
@@ -270,7 +287,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_ADDTV,                  /* ADDTV */
     ENGI_SID,                    /* SID */
     3,                           /* LOFI */
-    /* Family 4: Mutable Instruments & Physical Modelling (7) */
+    /* Family 4: Mutable Instruments & Physical Modelling (9) */
     ENGI_PRISM,                  /* PRISM */
     ENGI_MACRO,                  /* MACRO */
     ENGI_ELEM,                   /* ELEM */
@@ -279,7 +296,8 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_PLAITS,                 /* PLAITS */
     9,                           /* PHYS */
     ENGI_PHYS2,                  /* PHYS 2 */
-    /* Family 5: Samples, Granular, Vocal, Drone & Noise (9) */
+    ENGI_FRODHES,                /* FRODHES */
+    /* Family 5: Samples, Granular, Vocal, Drone & Noise (12) */
     4,                           /* SAMPLE */
     14,                          /* ADPCM */
     13,                          /* SLICE */
@@ -290,6 +308,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_VOXPRO,                 /* VOX PRO */
     ENGI_VOXSING,                /* VOX SING */
     ENGI_DRONE,                  /* DRONE */
+    ENGI_GRIMM,                  /* GRIMM */
     11,                          /* NOISE */
     /* Family 6: Drums & Percussion (3) */
     10,                          /* DRUM */

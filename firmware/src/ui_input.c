@@ -2241,6 +2241,14 @@ static void ui_input(void)
                 ui.force = 1;
             }
     }
+    if (!lay && ((pressed >> panel.btn[B_HOME]) & 1u) && env_mod()) {
+        ui.home_t0 |= 2u;
+        home = BT_NONE;
+#if FELUCCA_UNLEASHED
+        ul_reset_apply(song.sel % NTRK, 0u);
+        ui_message("PAGE RESET");
+#endif
+    }
     if (lay) {                                          /* a layer's button held: keys, knobs and buttons are combos */
         combo |= (pressed & ~ly_bit(ui.ly) &            /* (REC + PLAY: PLAY plays and REC let go soon is still */
                   ~(ui.ly == LAYER_REC ? 1u << panel.btn[B_PLAY] : 0u)) != 0u;   /* a tap, it arms: as before) */

@@ -83,9 +83,14 @@ static const char *const N_MIDI_INPUT[] = {"USB", "TRS"};
  * / (1.5.5, #202) TRACK: each track its own channel (song.mch, MENU > MIDI > T1..T4 CHANNEL) */
 static const char *const N_ROUTE[] = {"CH1-4", "SEL", "CH5-8", "CH9-12", "CH13-16", "TRACK"
 #if FELUCCA_UNLEASHED
-    , "MPE"
+    , "MPE", "FOLW"
 #endif
 };
+#if FELUCCA_UNLEASHED
+#ifndef ROUTE_FOLW
+#define ROUTE_FOLW 7
+#endif
+#endif
 static const char *const N_NOTE[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 static const char *const N_DASH[] = {"--"};
 #if FELUCCA_UNLEASHED
@@ -159,9 +164,13 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "PLAITS", "ELEM", "RINGS", "BRAIDS", "BEADS", "HEX",
                                              "SEM", "HADES", "ENSEMB",
                                              "RODEO", "MARE", "FMX", "HYBRID", "P600", "DWAVE", "GRNSM", "PHYS 2", "VOX PRO", "SURGE",
-                                             "VOX SING", "HYPER8", "VA PRO",
+                                             "VOX SING", "HYPER8", "VA PRO", "SEEDS",
+                                             "FRODHES", "BS-MONO", "GRIMM", "VITALIS",
 #endif
 };
+#if FELUCCA_UNLEASHED
+_Static_assert(NELEM(N_ENGNAME) == NENGINES, "N_ENGNAME matches NENGINES");
+#endif
 
 #if FELUCCA_UNLEASHED
 static const char *const N_SLOT[] = {"A", "B", "C", "D", "E", "F", "G", "H", 0};
@@ -364,7 +373,7 @@ static const param_desc_t GP[G_COUNT] = {
     [G_MIDI] = PE("MIDI", N_MIDI_INPUT, 0),
 #if FELUCCA_UNLEASHED
     [G_SYNC] = PE("MODE", N_PMODE, 0),
-    [G_ROUTE] = PE("ROUT", N_ROUTE, 0),
+    [G_ROUTE] = PE("ROUT", N_ROUTE, ROUTE_FOLW),
     [G_INFO] = PD("SPLIT", F_NOTE, -36, 36, 0),   /* offset around C4 (60): C1..C7; 0 = C4 for old projects */
 #else
     [G_SYNC] = PE("SYNC", N_DASH, 0),
@@ -425,6 +434,7 @@ static const param_desc_t P600_XDESC[P_FM4_LEVEL - P_FM1_ATK + 1] = {
     [P_FM4_LEVEL - P_FM1_ATK] = PE("POLY", N_P6_POLY, 1),
 };
 static const param_desc_t P6_WHEEL_DESC = PD("AMT4", F_INVPCT, 0, 63, 63);
+static const param_desc_t P6_SLOPE_DESC = PE("SLOPE", N_UL_GURU_SLOPE, 0);
 #endif
 
 static const param_desc_t *track_desc(const track_t *t, uint32_t id)
@@ -432,6 +442,8 @@ static const param_desc_t *track_desc(const track_t *t, uint32_t id)
 #if FELUCCA_UNLEASHED
     if (id == P_M4AMT && t->eng_req % NENGINES == ENGI_P600)
         return &P6_WHEEL_DESC;
+    if (id == P_FTYPE && t->eng_req % NENGINES == ENGI_P600)
+        return &P6_SLOPE_DESC;
     if (id >= P_FM1_ATK && id <= P_FM4_LEVEL && t->eng_req % NENGINES == ENGI_P600 && P600_XDESC[id - P_FM1_ATK].label)
         return &P600_XDESC[id - P_FM1_ATK];
 #endif
@@ -703,7 +715,7 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_TS_FORM, GR_TS_LEN, GR_TS_TIMING, GR_TS_ENERGY,
        GR_TS_MATRIX, GR_TS_KEY, GR_TS_CHAIN, GR_TS_PERF,
        GR_KOMPLEX, GR_NLOCK, GR_FFT_SPEC, GR_DIGI_FRM, GR_PLAITS_PRO, GR_BRAIDS_PRO,
-       GR_VAPRO_PRO, GR_WAVE_PRO, GR_WAYPNTS, GR_H8_TMPL, GR_TAPE_MOT, GR_ARP2
+       GR_VAPRO_PRO, GR_WAVE_PRO, GR_WAYPNTS, GR_H8_TMPL, GR_TAPE_MOT, GR_ARP2, GR_VITALIS
 }; /* (+ Skiff..Wave4) */
 
 typedef struct {
@@ -724,15 +736,17 @@ static const page_t PAGES[] = {
     {"MSEG", FAM_ENV, SC_TRACK, GR_MSEG, {0xFF, 0xFF, 0xFF, 0xFF}},         /* Loopable 8-Point MSEG */
     {"TIDES 2", FAM_ENV, SC_TRACK, GR_TIDES, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Tides2 Slope Generator (Audio-Rate kHz) */
 #endif
-    /* 2. LFOs & MODULATION MATRIX (LFO1 -> LFO2 -> Shaper -> 4-Slot Mod -> 24-Slot Super-Matrix -> Tessera Modular) */
+    /* 2. LFOs & MODULATION MATRIX (LFO1 -> LFO2/LFO B -> Shaper -> LFO Step -> Komplex -> Matrices) */
     {"LFO", FAM_LFO, SC_TRACK, GR_LFO, {P_LRATE, P_LWAVE, P_LPHASE, P_LFADE}},
     {"LFO 2", FAM_LFO, SC_TRACK, GR_LFO, {P_LSYNC, P_LTRIG, P_LPOL, 0xFF}},
     {"LFO DEST", FAM_LFO, SC_TRACK, GR_NONE, {P_LD_PIT, P_LD_FLT, P_LD_SHP, P_LD_AMP}},
 #if FELUCCA_UNLEASHED
     {"LFO 2A", FAM_LFO, SC_TRACK, GR_LFO2A, {0xFF, 0xFF, 0xFF, 0xFF}},       /* Independent LFO 2: RATE WAVE PHS FADE */
     {"LFO 2B", FAM_LFO, SC_TRACK, GR_LFO2B, {0xFF, 0xFF, 0xFF, 0xFF}},       /* Independent LFO 2: SYNC TRIG POL -- */
-    {"SHAPER", FAM_LFO, SC_TRACK, GR_SHAPER, {0xFF, 0xFF, 0xFF, 0xFF}},      /* 16-Node Custom LFO Shaper (LFO1 & LFO2) */
     {"LFO B", FAM_LFO, SC_TRACK, GR_NONE, {P_FM1_LEVEL, P_FM2_LEVEL, P_FM3_LEVEL, 0xFF}, ENGI_P600 + 1u},
+    {"SHAPER", FAM_LFO, SC_TRACK, GR_SHAPER, {0xFF, 0xFF, 0xFF, 0xFF}},      /* 16-Node Custom LFO Shaper (LFO1 & LFO2) */
+    {"LFO STEP", FAM_LFO, SC_TRACK, GR_LFO_STEP, {0xFF, 0xFF, 0xFF, 0xFF}},  /* L5 64-Step LFO + Semi + Stagger + EnvLoop */
+    {"KOMPLEX", FAM_LFO, SC_TRACK, GR_KOMPLEX, {0xFF, 0xFF, 0xFF, 0xFF}},    /* Komplex Morph LFO 3/4 + Flavour */
 #endif
     {"MOD", FAM_LFO, SC_TRACK, GR_MOD, {0xFF, P_M1SRC, P_M1DST, P_M1AMT}},
 #if FELUCCA_UNLEASHED
@@ -741,9 +755,7 @@ static const page_t PAGES[] = {
     {"CORDS", FAM_LFO, SC_TRACK, GR_TS_CORDS, {0xFF, 0xFF, 0xFF, 0xFF}},     /* Tessera Modular CORDS + MOD SCOPE */
     {"TIDE SWM", FAM_LFO, SC_TRACK, GR_TS_ORG, {0xFF, 0xFF, 0xFF, 0xFF}},    /* Tessera TIDE 1..3 + SWARM 1..8 + BUS A/B */
     {"MATRIX", FAM_LFO, SC_TRACK, GR_TS_MATRIX, {0xFF, 0xFF, 0xFF, 0xFF}},   /* Tessera 4x4 Track Mod Matrix */
-    {"KOMPLEX", FAM_LFO, SC_TRACK, GR_KOMPLEX, {0xFF, 0xFF, 0xFF, 0xFF}},    /* Komplex Morph LFO 3/4 + Flavour */
     {"NOTE LOCK", FAM_LFO, SC_TRACK, GR_NLOCK, {0xFF, 0xFF, 0xFF, 0xFF}},    /* Per-Note MIDI Parameter Locks */
-    {"LFO STEP", FAM_LFO, SC_TRACK, GR_LFO_STEP, {0xFF, 0xFF, 0xFF, 0xFF}},  /* L5 64-Step LFO + Semi + Stagger + EnvLoop */
 #endif
     /* 3. EFFECTS SIGNAL CHAIN (Track Sends -> Insert 1/2/3 -> Vocoder/Slicer -> Chorus -> MI FX -> Delays -> Reverb/After -> Master) */
     {"FX", FAM_FX, SC_TRACK, GR_FX, {P_DIST, P_CHOR, P_DLY, P_REV}},
@@ -787,41 +799,55 @@ static const page_t PAGES[] = {
 #else
     {"CHORD", FAM_SCL, SC_TRACK, GR_CHORD, {P_CHRD, P_VOIC, 0xFF, 0xFF}},
 #endif
-    /* 5. SOUND SYNTHESIS SIGNAL FLOW (Osc 1/2 -> Sub -> Dual -> Filter / Twin ZDF / Audio FM -> Engine Deep Edit -> Voice) */
+    /* 5. SOUND SYNTHESIS SIGNAL FLOW (Oscillators -> Sub/Dual Eng -> Mix -> Filter/Twin ZDF/Audio FM -> Engine Deep Edit -> Articulation/Bend/Voice -> Out) */
     {"EDIT 1", FAM_EDIT, SC_ENGINE, GR_NONE, {P_E0, P_E1, P_E2, P_E3}},
     {"EDIT 2", FAM_EDIT, SC_ENGINE, GR_NONE, {P_E4, P_E5, P_E6, P_E7}},
 #if FELUCCA_UNLEASHED
     {"OSC 2", FAM_EDIT, SC_TRACK, GR_NONE, {P_FM2_ATK, P_FM2_DEC, P_FM2_SUS, P_FM2_REL}, ENGI_P600 + 1u},
-    {"MIXER", FAM_EDIT, SC_TRACK, GR_NONE, {P_E6, P_GLIDE, P_VOICE, P_FM4_LEVEL}, ENGI_P600 + 1u},
-    {"FILTER", FAM_EDIT, SC_TRACK, GR_FILT, {P_FTYPE, P_E4, P_E5, P_E7}},
-    {"FILTER", FAM_EDIT, SC_TRACK, GR_NONE, {P_E4, P_E5, P_E7, P_FM3_REL}, ENGI_P600 + 1u},
-    {"FLT ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM1_ATK, P_FM1_DEC, P_FM1_SUS, P_FM1_REL}, ENGI_P600 + 1u},
-    {"POLY MOD", FAM_EDIT, SC_TRACK, GR_NONE, {P_FM3_ATK, P_FM3_DEC, P_FM3_SUS, 0xFF}, ENGI_P600 + 1u},
-    {"EXTRAS", FAM_EDIT, SC_TRACK, GR_NONE, {P_FM4_ATK, P_M4AMT, P_M3AMT, P_DETUNE}, ENGI_P600 + 1u},
-    {"EXTRAS 2", FAM_EDIT, SC_TRACK, GR_NONE, {P_FM4_DEC, P_FM4_SUS, P_FM4_REL, 0xFF}, ENGI_P600 + 1u},
+    {"P5 OSC", FAM_EDIT, SC_TRACK, GR_P5OSC, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"LANES", FAM_EDIT, SC_TRACK, GR_NONE, {P_LN0, P_LN1, P_LN2, P_LN3}},
+    {"LANES 2", FAM_EDIT, SC_TRACK, GR_NONE, {P_LN4, P_LN5, P_LN6, P_LN7}},
+    {"SLICES", FAM_EDIT, SC_TRACK, GR_SLICES, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"SUB OSC", FAM_EDIT, SC_TRACK, GR_SUB, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"DUAL ENG", FAM_EDIT, SC_TRACK, GR_DUAL_A, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"DUAL MOD", FAM_EDIT, SC_TRACK, GR_DUAL_B, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"MIXER", FAM_EDIT, SC_TRACK, GR_NONE, {P_E6, P_GLIDE, P_VOICE, P_FM4_LEVEL}, ENGI_P600 + 1u},
+    {"LANE MIX", FAM_EDIT, SC_TRACK, GR_SK_LANE, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"FILTER", FAM_EDIT, SC_TRACK, GR_FILT, {P_FTYPE, P_E4, P_E5, P_E7}},
+    {"FILTER", FAM_EDIT, SC_TRACK, GR_NONE, {P_E4, P_E5, P_E7, P_FM3_REL}, ENGI_P600 + 1u},
+    {"P5 FLT", FAM_EDIT, SC_TRACK, GR_P5FLT, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"FLT ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM1_ATK, P_FM1_DEC, P_FM1_SUS, P_FM1_REL}, ENGI_P600 + 1u},
     {"TWIN FLT", FAM_EDIT, SC_TRACK, GR_TWIN1, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"TWIN 2/2", FAM_EDIT, SC_TRACK, GR_TWIN2, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"AUDIO FM", FAM_EDIT, SC_TRACK, GR_AR_FM, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"LANES", FAM_EDIT, SC_TRACK, GR_NONE, {P_LN0, P_LN1, P_LN2, P_LN3}},
-    {"LANES 2", FAM_EDIT, SC_TRACK, GR_NONE, {P_LN4, P_LN5, P_LN6, P_LN7}},
-    {"LANE MIX", FAM_EDIT, SC_TRACK, GR_SK_LANE, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"SLICES", FAM_EDIT, SC_TRACK, GR_SLICES, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"DIGI FRM", FAM_EDIT, SC_TRACK, GR_DIGI_FRM, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"POLY MOD", FAM_EDIT, SC_TRACK, GR_NONE, {P_FM3_ATK, P_FM3_DEC, P_FM3_SUS, 0xFF}, ENGI_P600 + 1u},
+    {"EXTRAS", FAM_EDIT, SC_TRACK, GR_NONE, {P_FM4_ATK, P_M4AMT, P_M3AMT, P_DETUNE}, ENGI_P600 + 1u},
+    {"EXTRAS 2", FAM_EDIT, SC_TRACK, GR_NONE, {P_FM4_DEC, P_FM4_SUS, P_FM4_REL, P_FTYPE}, ENGI_P600 + 1u},
+    {"P5 ENV", FAM_EDIT, SC_TRACK, GR_P5ENV, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"P5 MOD", FAM_EDIT, SC_TRACK, GR_P5MOD, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"OPERATOR", FAM_EDIT, SC_TRACK, GR_FMOP, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"OP ENV", FAM_EDIT, SC_TRACK, GR_FMENV, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"OPERATOR 2", FAM_EDIT, SC_TRACK, GR_FMOP2, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"ALL OPS", FAM_EDIT, SC_TRACK, GR_SK_OPS, {0xFF, 0xFF, 0xFF, 0xFF}, ENGI_FM6 + 1u},
-    {"P5 OSC", FAM_EDIT, SC_TRACK, GR_P5OSC, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"P5 FLT", FAM_EDIT, SC_TRACK, GR_P5FLT, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"P5 ENV", FAM_EDIT, SC_TRACK, GR_P5ENV, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"P5 MOD", FAM_EDIT, SC_TRACK, GR_P5MOD, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"PLAITS+", FAM_EDIT, SC_TRACK, GR_PLAITS_PRO, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"BRAIDS+", FAM_EDIT, SC_TRACK, GR_BRAIDS_PRO, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"VA PRO+", FAM_EDIT, SC_TRACK, GR_VAPRO_PRO, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"WAVE+", FAM_EDIT, SC_TRACK, GR_WAVE_PRO, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"H8 MACRO", FAM_EDIT, SC_TRACK, GR_H8_TMPL, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"VITALIS", FAM_EDIT, SC_TRACK, GR_VITALIS, {P_E1, P_E2, P_E3, P_E4}, ENGI_VITALIS + 1u},
+    {"OP1 ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM1_ATK, P_FM1_DEC, P_FM1_SUS, P_FM1_REL}},
+    {"OP2 ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM2_ATK, P_FM2_DEC, P_FM2_SUS, P_FM2_REL}},
+    {"OP3 ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM3_ATK, P_FM3_DEC, P_FM3_SUS, P_FM3_REL}},
+    {"OP4 ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM4_ATK, P_FM4_DEC, P_FM4_SUS, P_FM4_REL}},
+    {"OP LEVEL", FAM_EDIT, SC_TRACK, GR_NONE, {P_FM1_LEVEL, P_FM2_LEVEL, P_FM3_LEVEL, P_FM4_LEVEL}},
+    {"FUMI ART", FAM_EDIT, SC_TRACK, GR_FUMI_ART, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"FUMI BND", FAM_EDIT, SC_TRACK, GR_FUMI_BND, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"VOICE", FAM_EDIT, SC_TRACK, GR_NONE, {P_VOICE, P_GLIDE, P_GLMODE, P_PRIO}},
+    {"VOICE 2", FAM_EDIT, SC_TRACK, GR_NONE, {P_ALLOC, P_DETUNE, P_PAN, P_MUTE}},
+    {"VOICE 3", FAM_EDIT, SC_TRACK, GR_NONE, {P_SPRD, P_ATSNS, P_ATDST, P_ATAMT}},
+    {"VOICE 4", FAM_EDIT, SC_TRACK, GR_VOICE4, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"VOICE PRO", FAM_EDIT, SC_TRACK, GR_VOICE5, {0xFF, 0xFF, 0xFF, 0xFF}},
 #else
     {"FILTER", FAM_EDIT, SC_TRACK, GR_NONE, {P_FTYPE, P_E4, P_E5, P_E7}},
     {"LANES", FAM_EDIT, SC_TRACK, GR_NONE, {P_LN0, P_LN1, P_LN2, P_LN3}},
@@ -830,7 +856,6 @@ static const page_t PAGES[] = {
     {"OPERATOR", FAM_EDIT, SC_TRACK, GR_FMOP, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"OP ENV", FAM_EDIT, SC_TRACK, GR_FMENV, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"OPERATOR 2", FAM_EDIT, SC_TRACK, GR_FMOP2, {0xFF, 0xFF, 0xFF, 0xFF}},
-#endif
     {"OP1 ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM1_ATK, P_FM1_DEC, P_FM1_SUS, P_FM1_REL}},
     {"OP2 ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM2_ATK, P_FM2_DEC, P_FM2_SUS, P_FM2_REL}},
     {"OP3 ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM3_ATK, P_FM3_DEC, P_FM3_SUS, P_FM3_REL}},
@@ -839,12 +864,6 @@ static const page_t PAGES[] = {
     {"VOICE", FAM_EDIT, SC_TRACK, GR_NONE, {P_VOICE, P_GLIDE, P_GLMODE, P_PRIO}},
     {"VOICE 2", FAM_EDIT, SC_TRACK, GR_NONE, {P_ALLOC, P_DETUNE, P_PAN, P_MUTE}},
     {"VOICE 3", FAM_EDIT, SC_TRACK, GR_NONE, {P_SPRD, P_ATSNS, P_ATDST, P_ATAMT}},
-#if FELUCCA_UNLEASHED
-    {"VOICE 4", FAM_EDIT, SC_TRACK, GR_VOICE4, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"DIGI FRM", FAM_EDIT, SC_TRACK, GR_DIGI_FRM, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"VOICE PRO", FAM_EDIT, SC_TRACK, GR_VOICE5, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"FUMI ART", FAM_EDIT, SC_TRACK, GR_FUMI_ART, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"FUMI BND", FAM_EDIT, SC_TRACK, GR_FUMI_BND, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif
     /* 6. GLOBAL SONG / ARRANGEMENT */
     {"SONG", FAM_GLO, SC_GLOBAL, GR_SONG, {0xFF, 0xFF, 0xFF, 0xFF}},

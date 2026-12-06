@@ -54,7 +54,11 @@ static const char *const PRESET_CAT[] = {
     "PLBF",                      /* 5 VOICE: CHOIR AAH, VOX LEAD, WOW BASS, WHISPER */
 #endif
     "BLLUP",                     /* 6 TRIO: FAT BASS, ARP LEAD, SYNC LEAD, RING BELL, CHIP CHOIR */
+#if FELUCCA_UNLEASHED
+    "KKKKKKKKKKKKKKKKKKKKBKKKKKKKKKKK", /* 7 WHEEL: OrganVave 32 B3 registrations */
+#else
     "KKKKK",                     /* 7 WHEEL: the organs */
+#endif
 #if FELUCCA_UNLEASHED
     "PFPP"                       /* 8 GRAIN (4 + 30 Stallion = 34) */
     "PPPPPPPKLPPPKPPPPPPPPKLPPPPPPL",
@@ -146,11 +150,20 @@ static const char *const PRESET_CAT[] = {
     "KKBBBUULLUPP",              /* 55 HYPER8 (24 presets, 0=INIT) */
     "OBBBBBLLLLPPPPKKUUFBLBKB",  /* 56 VA PRO (24 presets) */
     "PUBLKFPLUBKFPLUBKFPLUBKF",  /* 57 SEEDS (24 presets) */
+    "KKKKKKKKKKKKKKKUUUUUUUUK",  /* 58 FRODHES (24 presets) */
+    "BBBBBBBBBBBBBBBBBBBBLBLB",  /* 59 BS-MONO (24 presets) */
+    "PPPPPFPPPFBPPKPFKPPBUFPP",  /* 60 GRIMM (24 presets) */
+    "KLPLFPUBKPLUPBBFLUKLFBLP",  /* 61 VITALIS (24 presets) */
 #endif
 };
 #if FELUCCA_UNLEASHED
 _Static_assert(sizeof(PRESET_CAT) / sizeof(PRESET_CAT[0]) == NENGINES, "PRESET_CAT matches NENGINES");
 _Static_assert(sizeof("PUBLKFPLUBKFPLUBKFPLUBKF") - 1u == 24u, "SEEDS category string == 24 presets");
+_Static_assert(sizeof("KKKKKKKKKKKKKKKKKKKKBKKKKKKKKKKK") - 1u == 32u, "WHEEL B3 category string == 32 presets");
+_Static_assert(sizeof("KKKKKKKKKKKKKKKUUUUUUUUK") - 1u == 24u, "FRODHES category string == 24 presets");
+_Static_assert(sizeof("BBBBBBBBBBBBBBBBBBBBLBLB") - 1u == 24u, "BS-MONO category string == 24 presets");
+_Static_assert(sizeof("PPPPPFPPPFBPPKPFKPPBUFPP") - 1u == 24u, "GRIMM category string == 24 presets");
+_Static_assert(sizeof("KLPLFPUBKPLUPBBFLUKLFBLP") - 1u == 24u, "VITALIS category string == 24 presets");
 #endif
 static uint32_t preset_cat(uint32_t e, uint32_t k)    /* factory preset k of engine e */
 {

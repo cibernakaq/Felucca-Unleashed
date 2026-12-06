@@ -183,9 +183,9 @@ static void test_firmware_parity(void)
     uint8_t seen[NENGINES];
     memset(seen, 0, sizeof seen);
 
-    check("UNLEASHED_NENG == 43", UNLEASHED_NENG == 43);
-    check("NENGINES == 58", NENGINES == 58);
-    check("NENG_SHOWN == 57", NENG_SHOWN == 57);
+    check("UNLEASHED_NENG == 47", UNLEASHED_NENG == 47);
+    check("NENGINES == 62", NENGINES == 62);
+    check("NENG_SHOWN == 61", NENG_SHOWN == 61);
     check("ENGI_SEEDS == 57", ENGI_SEEDS == 57u);
     check("ENGINES[57] == &ENG_SEEDS", ENGINES[ENGI_SEEDS] == &ENG_SEEDS);
     check("ENG_SEEDS.name == SEEDS", strcmp(ENG_SEEDS.name, "SEEDS") == 0);

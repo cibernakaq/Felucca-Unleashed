@@ -280,14 +280,14 @@ enum { PLAY_SRC_AUTO = 0, PLAY_SRC_STEP, PLAY_SRC_GEN, PLAY_SRC_SONG, PLAY_SRC_C
 enum { UL_EFAM_VA, UL_EFAM_FM, UL_EFAM_WT, UL_EFAM_MI, UL_EFAM_SMP, UL_EFAM_DRM, UL_EFAM_N };
 typedef struct { const char *short_name, *full_name; uint8_t start, count; } ul_efam_t;
 static const ul_efam_t UL_ENG_FAM[UL_EFAM_N] = {
-    {"VA/PLY", "VA & POLYSYNTH",  0u, 14u},
-    {"FM/ORG", "FM / PD / ORGAN", 14u, (uint8_t)(7u + FELUCCA_FM4)},
-    {"WT/VEC", "WAVE & VECTOR",   (uint8_t)(21u + FELUCCA_FM4), 14u},
-    {"MI/PHY", "MI & PHYSICAL",   (uint8_t)(35u + FELUCCA_FM4), 8u},
-    {"SMP/VX", "SAMPLE & VOCAL",  (uint8_t)(43u + FELUCCA_FM4), 11u},
-    {"DRUMS",  "DRUMS & PERC",    (uint8_t)(54u + FELUCCA_FM4), 3u},
+    {"VA/PLY", "VA & POLYSYNTH",  0u, 15u},
+    {"FM/ORG", "FM / PD / ORGAN", 15u, (uint8_t)(7u + FELUCCA_FM4)},
+    {"WT/VEC", "WAVE & VECTOR",   (uint8_t)(22u + FELUCCA_FM4), 15u},
+    {"MI/PHY", "MI & PHYSICAL",   (uint8_t)(37u + FELUCCA_FM4), 9u},
+    {"SMP/VX", "SAMPLE & VOCAL",  (uint8_t)(46u + FELUCCA_FM4), 12u},
+    {"DRUMS",  "DRUMS & PERC",    (uint8_t)(58u + FELUCCA_FM4), 3u},
 };
-typedef char ul_efam_fits[(57u + FELUCCA_FM4) == NENG_SHOWN ? 1 : -1];
+typedef char ul_efam_fits[(61u + FELUCCA_FM4) == NENG_SHOWN ? 1 : -1];
 static uint32_t ul_efam_of_eng(uint32_t eng)
 {
     uint32_t rk = eng_rank(eng), f;
@@ -1184,6 +1184,74 @@ static void mom_back(const track_t *t)            /* a sound load into t (0: a p
         }
     mom.n = (uint8_t)k;
 }
+#if FELUCCA_UNLEASHED
+static struct {
+    ul_duell_trk_t duell;
+    ul_ins2_cfg_t ins2;
+    ul_p6_cfg_t p6;
+    ul_fumi_trk_t fumi;
+    ul_skiff_trk_t sk;
+    int8_t crv_filt;
+    lfo2_cfg_t lfo2;
+    uint8_t trk_init;
+} ul_undo_ext __attribute__((section(".pool")));
+
+typedef struct {
+    uint8_t valid;
+    uint8_t eng_req, preset, user, trk_init;
+    int16_t p[P_COUNT];
+    ul_duell_trk_t duell;
+    ul_ins2_cfg_t ins2;
+    ul_p6_cfg_t p6;
+    ul_fumi_trk_t fumi;
+    ul_skiff_trk_t sk;
+    int8_t crv_filt;
+    lfo2_cfg_t lfo2;
+    uint8_t fm6[FP_SIZE];
+    uint8_t fm6_slot;
+#ifdef UNLEASHED_UL_HYPER8_STATE_H
+    ul_h8_trk_t h8;
+#endif
+#ifdef UNLEASHED_VAPRO_DSP_DONE
+    ul_vapro_cfg_t vapro;
+#endif
+    int16_t g_fx[G_DRREV - G_CRATE + 1];
+} ul_preset_base_t;
+
+static ul_preset_base_t ul_preset_base[NTRK] __attribute__((section(".pool")));
+static uint8_t ul_base_skip;
+static uint8_t trk_init_flag[NTRK];
+
+static void ul_preset_base_capture(const track_t *t)
+{
+    uint32_t ti = trk_index(t) % NTRK, k;
+    ul_preset_base_t *b = &ul_preset_base[ti];
+    memcpy(b->p, t->p, sizeof b->p);
+    b->eng_req = t->eng_req;
+    b->preset = t->preset;
+    b->user = t->user;
+    b->trk_init = trk_init_flag[ti];
+    b->duell = ul_ext.duell[ti];
+    b->ins2 = ul_ext.ins2[ti];
+    b->p6 = ul_ext.p6[ti];
+    b->fumi = ul_ext.fumi[ti];
+    b->sk = ul_ext.sk[ti];
+    b->crv_filt = crv_filt[ti];
+    b->lfo2 = lfo2_cfg[ti];
+    memcpy(b->fm6, fm6_patch[ti], FP_SIZE);
+    b->fm6_slot = fm6_slot[ti];
+#ifdef UNLEASHED_UL_HYPER8_STATE_H
+    b->h8 = ul_h8_cfg[ti];
+#endif
+#ifdef UNLEASHED_VAPRO_DSP_DONE
+    b->vapro = ul_vapro_cfg[ti];
+#endif
+    for (k = G_CRATE; k <= G_DRREV; k++)
+        b->g_fx[k - G_CRATE] = song.g[k];
+    b->valid = 1u;
+}
+#endif
+
 static void load_begin(track_t *t, uint32_t what)
 {
     uint32_t i = trk_index(t);
@@ -1212,6 +1280,16 @@ static void load_begin(track_t *t, uint32_t what)
     undo.from = pat_from[i];
     undo.from_h = pat_from_h[i];
     undo.patn = pat_last[i];
+#if FELUCCA_UNLEASHED
+    ul_undo_ext.duell = ul_ext.duell[i];
+    ul_undo_ext.ins2 = ul_ext.ins2[i];
+    ul_undo_ext.p6 = ul_ext.p6[i];
+    ul_undo_ext.fumi = ul_ext.fumi[i];
+    ul_undo_ext.sk = ul_ext.sk[i];
+    ul_undo_ext.crv_filt = crv_filt[i];
+    ul_undo_ext.lfo2 = lfo2_cfg[i];
+    ul_undo_ext.trk_init = trk_init_flag[i];
+#endif
     motion_snapshot_track(t, &undo.motion_backup);
     load_motion_hold(t, what);
 }
@@ -1225,10 +1303,16 @@ static void load_end(track_t *t)
         if ((load_mo & 2u) && motion_count(t))
             motion_set_enabled(t, 1);
         load_mo = 0;
+#if FELUCCA_UNLEASHED
+        ul_duell_reset_macros(trk_index(t));
+        if (!ul_base_skip)
+            ul_preset_base_capture(t);
+#endif
     }
     motion_rebase(t);
 #if FELUCCA_UNLEASHED
-    ul_duell_reset_macros(trk_index(t));
+    if (!(load_mo & 1u))
+        ul_duell_reset_macros(trk_index(t));
 #endif
     undo.after = track_sig(t);
     undo.keep = 1;
@@ -1332,6 +1416,35 @@ static void undo_swap(void)
                 t->p[i] = undo.p[i];
                 undo.p[i] = v;
             }
+#if FELUCCA_UNLEASHED
+        {
+            uint32_t ti = trk_index(t);
+            ul_duell_trk_t d = ul_ext.duell[ti];
+            ul_ins2_cfg_t ins = ul_ext.ins2[ti];
+            ul_p6_cfg_t p6 = ul_ext.p6[ti];
+            ul_fumi_trk_t fm = ul_ext.fumi[ti];
+            ul_skiff_trk_t sk = ul_ext.sk[ti];
+            int8_t cf = crv_filt[ti];
+            lfo2_cfg_t l2 = lfo2_cfg[ti];
+            uint8_t inf = trk_init_flag[ti];
+            ul_ext.duell[ti] = ul_undo_ext.duell;
+            ul_ext.ins2[ti] = ul_undo_ext.ins2;
+            ul_ext.p6[ti] = ul_undo_ext.p6;
+            ul_ext.fumi[ti] = ul_undo_ext.fumi;
+            ul_ext.sk[ti] = ul_undo_ext.sk;
+            crv_filt[ti] = ul_undo_ext.crv_filt;
+            lfo2_cfg[ti] = ul_undo_ext.lfo2;
+            trk_init_flag[ti] = ul_undo_ext.trk_init;
+            ul_undo_ext.duell = d;
+            ul_undo_ext.ins2 = ins;
+            ul_undo_ext.p6 = p6;
+            ul_undo_ext.fumi = fm;
+            ul_undo_ext.sk = sk;
+            ul_undo_ext.crv_filt = cf;
+            ul_undo_ext.lfo2 = l2;
+            ul_undo_ext.trk_init = inf;
+        }
+#endif
     }
     if (undo.what & UNDO_PAT) {
         uint32_t ps = pat_sig[trk_index(t)];
@@ -1552,6 +1665,9 @@ static void fm4_load_preset(track_t *t, uint32_t k)
             p[i] = TP[i].def;
     fm4_preset_values(p, k);
     fm4_apply(t, p);
+#if FELUCCA_UNLEASHED
+    ul_preset_base_capture(t);
+#endif
     load_end(t);
 }
 #endif
@@ -1559,7 +1675,37 @@ static void fm4_load_preset(track_t *t, uint32_t k)
 static void set_engine_of(track_t *t, uint32_t ei);
 /* preset pi of the engine the track asked for: the sound only (not the steps, not param_kept) */
 #if FELUCCA_UNLEASHED
-static uint8_t trk_init_flag[NTRK];
+static int preset_is_init_entry(uint32_t e, uint32_t k);
+static int ul_name_is_init(const char *nm)
+{
+    uint32_t len;
+    if (!nm || !nm[0])
+        return 0;
+    if (str_eq(nm, "INIT"))
+        return 1;
+    if (nm[0] == 'I' && nm[1] == 'N' && nm[2] == 'I' && nm[3] == 'T' && nm[4] == ' ')
+        return 1;
+    len = str_len(nm);
+    return len >= 5u && nm[len - 5u] == ' ' && nm[len - 4u] == 'I' && nm[len - 3u] == 'N' &&
+           nm[len - 2u] == 'I' && nm[len - 1u] == 'T';
+}
+static uint32_t first_showcase_preset(uint32_t ei)
+{
+    uint32_t e_idx = ei % NENGINES, p;
+    const engine_t *e = ENGINES[e_idx];
+    if (!e || !e->npresets)
+        return 0u;
+    for (p = 0u; p < e->npresets; p++) {
+        if (preset_orig(e, p) != p)
+            continue;
+        if (preset_is_init_entry(e_idx, p))
+            continue;
+        if (ul_name_is_init(e->presets[p].name))
+            continue;
+        return p;
+    }
+    return 0u;
+}
 #include "unleashed/lote10/ul_showcase.c"
 #endif
 static void preset_params(uint32_t eng, uint32_t pi, int16_t *p)
@@ -1627,6 +1773,7 @@ static void apply_preset_to(track_t *t, uint32_t pi)
     if (t->eng_req % NENGINES == ENGI_P5)
         p5s_load_preset(trk_index(t), pi);
     ul_showcase_apply(t, trk_index(t), t->eng_req % NENGINES, pi);
+    ul_preset_base_capture(t);
 #endif
     load_end(t);
 }
@@ -1648,7 +1795,12 @@ static void set_engine_of(track_t *t, uint32_t ei)
     t->eng_req = (uint8_t)(ei % NENGINES);
     for (i = 0; i < 8u; i++)
         t->p[P_E0 + i] = e->edit[i].def;
+#if FELUCCA_UNLEASHED
+    apply_preset_to(t, first_showcase_preset(ei));
+    ul_preset_base_capture(t);
+#else
     apply_preset_to(t, 0);
+#endif
     fm1_irq_on();
     load_end(t);
 }
@@ -1722,6 +1874,203 @@ static void clean_engine_of(track_t *t)
 static void clean_engine(void) { clean_engine_of(TSEL); }
 #if FELUCCA_UNLEASHED
 #include "unleashed/stallion/init_presets.c"
+
+static void ul_reset_page_fields(track_t *t, uint32_t pg_idx, const ul_preset_base_t *b)
+{
+    uint32_t ti = trk_index(t) % NTRK, slot;
+    if (pg_idx == 0xFFu) {
+        if (home_levels()) {
+            t->p[P_LEVEL] = (b && b->valid) ? b->p[P_LEVEL] : TP[P_LEVEL].def;
+        } else {
+            uint32_t eng = t->eng_req % NENGINES;
+            for (slot = 0u; slot < 4u; slot++) {
+                uint32_t id = ENGINES[eng]->knob[slot];
+                if (id < P_COUNT)
+                    t->p[id] = (b && b->valid) ? b->p[id] : track_desc(t, id)->def;
+            }
+        }
+        return;
+    }
+    if (pg_idx >= NPAGES)
+        return;
+    {
+        const page_t *pg = &PAGES[pg_idx];
+        for (slot = 0u; slot < 4u; slot++) {
+            uint32_t id = pg->id[slot];
+            if (id == 0xFFu)
+                continue;
+            if (pg->scope == SC_GLOBAL) {
+                if ((id >= G_DTIME && id <= G_CDEPTH) || id == G_RTYPE || id == G_DRLVL || id == G_DRREV) {
+                    if (id >= G_CRATE && id <= G_DRREV && b && b->valid)
+                        song.g[id] = b->g_fx[id - G_CRATE];
+                    else
+                        song.g[id] = GP[id].def;
+                }
+            } else if (pg->scope == SC_TRACK || pg->scope == SC_ENGINE) {
+                uint32_t pid = (pg->graph == GR_MOD) ? (id + 3u * mod_ui_slot) : id;
+                if (pid < P_COUNT)
+                    t->p[pid] = (b && b->valid) ? b->p[pid] : track_desc(t, pid)->def;
+            }
+        }
+        if (pg->scope == SC_TRK) {
+            static const uint8_t MIX_ID[4] = {P_LEVEL, P_PAN, P_REV, P_MUTE};
+            for (slot = 0u; slot < 4u; slot++) {
+                uint32_t pid = MIX_ID[slot];
+                t->p[pid] = (b && b->valid) ? b->p[pid] : TP[pid].def;
+            }
+        }
+        switch (pg->graph) {
+        case GR_INS:
+            crv_filt[ti] = (b && b->valid) ? b->crv_filt : 0;
+            break;
+        case GR_INS2:
+        case GR_INS2M:
+            if (b && b->valid) ul_ext.ins2[ti] = b->ins2;
+            else memset(&ul_ext.ins2[ti], 0, sizeof ul_ext.ins2[ti]);
+            break;
+        case GR_LFO2A:
+        case GR_LFO2B:
+            if (b && b->valid) {
+                lfo2_cfg[ti] = b->lfo2;
+            } else {
+                memset(&lfo2_cfg[ti], 0, sizeof lfo2_cfg[ti]);
+                lfo2_cfg[ti].p[L2_RATE] = 48u;
+            }
+            break;
+        case GR_SUB:
+            ul_ext.duell[ti].sub_lvl = (b && b->valid) ? b->duell.sub_lvl : 0u;
+            ul_ext.duell[ti].sub_wave = (b && b->valid) ? b->duell.sub_wave : 0u;
+            ul_ext.duell[ti].sub_oct = (b && b->valid) ? b->duell.sub_oct : 0u;
+            ul_ext.duell[ti].sub_harm = (b && b->valid) ? b->duell.sub_harm : 0u;
+            break;
+        case GR_TWIN1:
+            ul_ext.duell[ti].f2_type = (b && b->valid) ? b->duell.f2_type : 0u;
+            ul_ext.duell[ti].f2_cut_off = (b && b->valid) ? b->duell.f2_cut_off : 0;
+            ul_ext.duell[ti].f2_res = (b && b->valid) ? b->duell.f2_res : 0u;
+            ul_ext.duell[ti].f2_drv = (b && b->valid) ? b->duell.f2_drv : 0u;
+            break;
+        case GR_TWIN2:
+            ul_ext.duell[ti].f2_route = (b && b->valid) ? b->duell.f2_route : 0u;
+            ul_ext.duell[ti].f2_blend = (b && b->valid) ? b->duell.f2_blend : 0;
+            ul_ext.duell[ti].f2_env = (b && b->valid) ? b->duell.f2_env : 0;
+            ul_ext.duell[ti].f2_ktrk = (b && b->valid) ? b->duell.f2_ktrk : 0u;
+            ul_ext.duell[ti].f2_link = (b && b->valid) ? b->duell.f2_link : 0u;
+            break;
+        case GR_CYC1:
+            ul_ext.duell[ti].cyc_mode = (b && b->valid) ? b->duell.cyc_mode : 0u;
+            ul_ext.duell[ti].cyc_rise_off = (b && b->valid) ? b->duell.cyc_rise_off : 0;
+            ul_ext.duell[ti].cyc_fall_off = (b && b->valid) ? b->duell.cyc_fall_off : 0;
+            ul_ext.duell[ti].cyc_curve = (b && b->valid) ? b->duell.cyc_curve : 0;
+            break;
+        case GR_CYC2:
+            ul_ext.duell[ti].cyc_sync = (b && b->valid) ? b->duell.cyc_sync : 0u;
+            break;
+        case GR_VOICE4:
+            ul_ext.duell[ti].drift = (b && b->valid) ? b->duell.drift : 0u;
+            ul_ext.duell[ti].trim_off = (b && b->valid) ? b->duell.trim_off : 0;
+            break;
+        case GR_FUMI_ART:
+            if (b && b->valid) ul_ext.fumi[ti] = b->fumi;
+            else memset(&ul_ext.fumi[ti], 0, sizeof ul_ext.fumi[ti]);
+            break;
+        case GR_SK_ENV2:
+            ul_ext.sk[ti].eg2_atk = (b && b->valid) ? b->sk.eg2_atk : 0u;
+            ul_ext.sk[ti].eg2_dec = (b && b->valid) ? b->sk.eg2_dec : 0u;
+            ul_ext.sk[ti].eg2_sus = (b && b->valid) ? b->sk.eg2_sus : 0u;
+            ul_ext.sk[ti].eg2_rel = (b && b->valid) ? b->sk.eg2_rel : 0u;
+            break;
+#ifdef UNLEASHED_VAPRO_DSP_DONE
+        case GR_VAPRO_PRO:
+            if (b && b->valid) ul_vapro_cfg[ti] = b->vapro;
+            else memset(&ul_vapro_cfg[ti], 0, sizeof ul_vapro_cfg[ti]);
+            ul_vapro_dirty = 1u;
+            break;
+#endif
+#ifdef UNLEASHED_UL_HYPER8_STATE_H
+        case GR_H8_TMPL:
+            if (b && b->valid) ul_h8_cfg[ti] = b->h8;
+            else memset(&ul_h8_cfg[ti], 0, sizeof ul_h8_cfg[ti]);
+            h8_eff[ti].ok = 0u;
+            break;
+#endif
+        default:
+            break;
+        }
+    }
+}
+
+static uint32_t ul_reset_apply(uint32_t ti, uint32_t mode)
+{
+    track_t *t = &trk[ti % NTRK];
+    const ul_preset_base_t *b = &ul_preset_base[ti % NTRK];
+    uint8_t old_eng;
+    int16_t old_voice;
+    uint32_t i;
+    ti %= NTRK;
+    if (mode == 3u)
+        return b->valid ? 0u : 1u;
+    if (mode > 3u)
+        return 1u;
+    if (mode == 2u && !b->valid)
+        return 1u;
+    old_eng = t->eng_req;
+    old_voice = t->p[P_VOICE];
+    ul_base_skip = 1u;
+    load_begin(t, UNDO_SOUND);
+    fm1_irq_off();
+    if (mode == 0u) {
+        ul_reset_page_fields(t, ui.home ? 0xFFu : ui.page, b);
+    } else if (mode == 1u) {
+        uint32_t fam = ui.home ? (uint32_t)FAM_TRK : (uint32_t)cur_page()->fam;
+        for (i = 0u; i < NPAGES; i++)
+            if (PAGES[i].fam == fam && page_visible(i))
+                ul_reset_page_fields(t, i, b);
+        if (ui.home)
+            ul_reset_page_fields(t, 0xFFu, b);
+    } else {
+        t->eng_req = b->eng_req;
+        t->preset = b->preset;
+        t->user = b->user;
+        trk_init_flag[ti] = b->trk_init;
+        for (i = 0u; i < P_COUNT; i++)
+            if (!param_kept(i))
+                t->p[i] = b->p[i];
+        ul_ext.duell[ti] = b->duell;
+        ul_ext.ins2[ti] = b->ins2;
+        ul_ext.p6[ti] = b->p6;
+        ul_ext.fumi[ti] = b->fumi;
+        ul_ext.sk[ti] = b->sk;
+        crv_filt[ti] = b->crv_filt;
+        lfo2_cfg[ti] = b->lfo2;
+#ifdef UNLEASHED_UL_HYPER8_STATE_H
+        ul_h8_cfg[ti] = b->h8;
+        h8_eff[ti].ok = 0u;
+#endif
+#ifdef UNLEASHED_VAPRO_DSP_DONE
+        ul_vapro_cfg[ti] = b->vapro;
+        ul_vapro_dirty = 1u;
+#endif
+        song.g[G_CRATE] = b->g_fx[0];
+        song.g[G_CDEPTH] = b->g_fx[G_CDEPTH - G_CRATE];
+        song.g[G_RTYPE] = b->g_fx[G_RTYPE - G_CRATE];
+        song.g[G_DRLVL] = b->g_fx[G_DRLVL - G_CRATE];
+        song.g[G_DRREV] = b->g_fx[G_DRREV - G_CRATE];
+    }
+    if (t->eng_req != old_eng || t->p[P_VOICE] != old_voice)
+        panic_req |= (uint8_t)(1u << ti);
+    fm1_irq_on();
+    if (mode == 2u) {
+        fm6_set_patch(ti, b->fm6);
+        fm6_slot[ti] = b->fm6_slot;
+        fm6_own_ok &= (uint8_t)~(1u << ti);
+    }
+    load_end(t);
+    ul_base_skip = 0u;
+    if (t == TSEL)
+        sync_reload = 1;
+    ui.force = 1;
+    return 0u;
+}
 
 /* Universal Sound Morph & Mutate (ported from Guru-600 and extended to all 48 engines):
  * Interpolates parameters between A (track snapshot when leaving 0%) and B (preset or matching
@@ -2094,11 +2443,11 @@ static uint32_t preset_all_pos(uint32_t *total)          /* list index of the se
         uint32_t ex = eng_init_extra(e);
         if (e == TSEL->eng_req) {
             if (ex && trk_init_flag[song.sel % NTRK])
-                cur = n;
+                cur = n + preset_shown(e);
             else
-                cur = n + ex + preset_rank(en, preset_orig(en, TSEL->preset % (en->npresets ? en->npresets : 1u)));
+                cur = n + (en->npresets ? preset_rank(en, preset_orig(en, TSEL->preset % en->npresets)) : 0u);
         }
-        n += ex + preset_shown(e);
+        n += preset_shown(e) + ex;
 #else
         if (e == TSEL->eng_req)
             cur = n + preset_rank(en, preset_orig(en, TSEL->preset % (en->npresets ? en->npresets : 1u)));
@@ -2128,12 +2477,9 @@ static uint32_t preset_all_at(uint32_t n, uint32_t *k)
     }
     e = eng_vis(r);
 #if FELUCCA_UNLEASHED
-    if (eng_init_extra(e)) {
-        if (n == 0u) {
-            *k = PRESET_INIT_SLOT;
-            return e;
-        }
-        n--;
+    if (eng_init_extra(e) && n >= preset_shown(e)) {
+        *k = PRESET_INIT_SLOT;
+        return e;
     }
 #endif
     for (i = 0; preset_orig(ENGINES[e], i) != i || n--; i++)    /* the n-th shown preset */
@@ -2465,8 +2811,8 @@ static uint32_t eng_list_pos(uint32_t *total)
     uint32_t e = TSEL->eng_req % NENGINES, np = preset_shown(e), u = user_of(TSEL), k, n = 0;
 #if FELUCCA_UNLEASHED
     uint32_t ex = eng_init_extra(e);
-    uint32_t cur = (ex && trk_init_flag[song.sel % NTRK]) ? 0u :
-                   (ex + (np ? preset_rank(en, preset_orig(en, TSEL->preset % en->npresets)) : 0u));
+    uint32_t cur = (ex && trk_init_flag[song.sel % NTRK]) ? np :
+                   (np ? preset_rank(en, preset_orig(en, TSEL->preset % en->npresets)) : 0u);
     np += ex;
 #else
     uint32_t cur = np ? preset_rank(en, preset_orig(en, TSEL->preset % en->npresets)) : 0u;   /* (#124: the aliases
@@ -2494,12 +2840,11 @@ static void eng_list_step(int32_t direction)         /* the next / previous soun
     n = (cur + (direction > 0 ? 1u : total - 1u)) % total;
     if (n < np) {
 #if FELUCCA_UNLEASHED
-        if (ex && n == 0u) {
+        if (ex && n == np - 1u) {
             preset_load_init_of(TSEL, e);
             preset_hinted();
             return;
         }
-        n -= ex;
 #endif
         for (k = 0; preset_orig(ENGINES[e], k) != k || n--; k++)   /* the n-th shown preset */
             ;

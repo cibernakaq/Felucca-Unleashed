@@ -652,10 +652,89 @@ draw:
                  !on ? T_RAISE : note % 12u == (uint32_t)r % 12u ? T_ACCENT : c, T_SURF);
     }
 }
-/* the four sends as faders under their cards: a RAISE slot, the THEME fill from the bottom, a cap */
+/* the four sends as faders under their cards: a RAISE slot, the THEME fill from the bottom, a cap.
+ * On 480x360 (graph_h() > 140), upgrades to 4 modern vertical segmented LED faders with calibrated ticks. */
+#if FELUCCA_UNLEASHED
+#define GFX_FADER_WELL_Y 14
+#define GFX_FADER_WELL_W 24
+#define GFX_FADER_NSEG 24
+
+static int32_t graph_fx_well_bot(int32_t gh)
+{
+    return gh > 224 ? 210 : gh - 22;
+}
+#endif
+
 static void graph_fx(const track_t *t, uint16_t c)
 {
     uint32_t i;
+#if FELUCCA_UNLEASHED
+    int32_t gh = (int32_t)graph_h();
+    if (gh > 140) {
+        static const char *const FX_LBL[4] = {"DIST", "CHOR", "DLY", "REV"};
+        int32_t well_y = GFX_FADER_WELL_Y;
+        int32_t well_bot = graph_fx_well_bot(gh);
+        int32_t well_h = well_bot - well_y;
+        int32_t inner_y = well_y + 4;
+        int32_t inner_bot = well_bot - 4;
+        int32_t inner_h = inner_bot - inner_y;
+        int32_t seg_pitch = inner_h / GFX_FADER_NSEG;
+        int32_t seg_h = seg_pitch > 2 ? seg_pitch - 2 : 1;
+        uint16_t dim_seg = ux_mix(T_BG, T_RAISE, 40);
+        for (i = 0u; i < 4u; i++) {
+            int32_t val = clamp(t->p[P_DIST + i], 0, 127);
+            int32_t pct = (val * 100 + 63) / 127;
+            int32_t cx = CARD_X(i) + 28;
+            int32_t wx = cx - GFX_FADER_WELL_W / 2;
+            int32_t tick_i, seg_i, knob_y;
+            uint16_t fcol = (i == 0u) ? T_ACCENT : c;
+            char pbuf[8];
+
+            /* Top parameter label */
+            cv_text_in(CARD_X(i) + 2, 2, CARD_W - 4, &AF_S, FX_LBL[i], val ? fcol : T_MID, T_SURF);
+
+            /* Calibrated 0 / 25 / 50 / 75 / 100% tick marks flanking the well */
+            for (tick_i = 0; tick_i <= 4; tick_i++) {
+                int32_t ty = inner_bot - (tick_i * inner_h) / 4;
+                int32_t tw = (tick_i == 0 || tick_i == 2 || tick_i == 4) ? 5 : 3;
+                uint16_t tc = (tick_i == 0 || tick_i == 2 || tick_i == 4) ? T_MID : T_DIM;
+                cv_rect(wx - 2 - tw, ty, tw, 1, tc);
+                cv_rect(wx + GFX_FADER_WELL_W + 2, ty, tw, 1, tc);
+            }
+
+            /* 24 px wide rounded recessed well */
+            cv_rrect(wx, well_y, GFX_FADER_WELL_W, well_h, 4, T_BG, T_SURF);
+
+            /* 24 segmented backlit LED bars */
+            for (seg_i = 0; seg_i < GFX_FADER_NSEG; seg_i++) {
+                int32_t sy = inner_bot - (seg_i + 1) * seg_pitch + 1;
+                int lit = val > 0 && ((seg_i * 127) / (GFX_FADER_NSEG - 1) <= val);
+                uint16_t scol = dim_seg;
+                if (lit) {
+                    scol = (seg_i >= 18) ? ux_mix(fcol, T_ACCENT, 70) : fcol;
+                    cv_rect(wx + 3, sy, GFX_FADER_WELL_W - 6, seg_h, scol);
+                    if (seg_h >= 4)
+                        cv_rect(wx + 4, sy, GFX_FADER_WELL_W - 8, 1, ux_mix(scol, T_TEXT, 30));
+                } else {
+                    cv_rect(wx + 4, sy, GFX_FADER_WELL_W - 8, seg_h, scol);
+                }
+            }
+
+            /* Glowing thumb slider cap */
+            knob_y = inner_bot - (val * (inner_h - 10) / 127) - 5;
+            knob_y = clamp(knob_y, inner_y, inner_bot - 10);
+            cv_rrect(cx - 16, knob_y - 1, 32, 12, 3, val ? ux_mix(fcol, T_TEXT, 25) : T_MID, T_SURF);
+            cv_rrect(cx - 15, knob_y, 30, 10, 2, val ? fcol : T_RAISE, T_SURF);
+            cv_rect(cx - 11, knob_y + 4, 22, 2, val ? T_INK : T_TEXT);
+
+            /* Bottom numeric % readout */
+            fmt_int(pbuf, pct);
+            str_cpy(pbuf + str_len(pbuf), "%", sizeof pbuf - str_len(pbuf));
+            cv_text_in(CARD_X(i) + 2, well_bot + 6, CARD_W - 4, &AF_S, pbuf, val ? T_TEXT : T_MID, T_SURF);
+        }
+        return;
+    }
+#endif
     for (i = 0; i < 4u; i++) {
         int32_t h = t->p[P_DIST + i] * 76 / 127, x = CARD_X(i) + 26;
         cv_rrect(x, 6, 4, 82, 2, T_RAISE, T_SURF);
@@ -664,6 +743,53 @@ static void graph_fx(const track_t *t, uint16_t c)
         cv_rrect(x - 4, 85 - h, 12, 6, 3, c, T_SURF);
     }
 }
+
+#if FELUCCA_UNLEASHED
+static int graph_fx_touch(uint32_t kind, int32_t rx, int32_t ry, int32_t gw, int32_t gh)
+{
+    static int8_t fx_touch_col = -1;
+    int32_t well_y, well_bot, inner_y, inner_bot, span, val;
+    uint32_t i;
+    (void)gw;
+    if (kind >= 2u) {
+        int was = fx_touch_col >= 0;
+        fx_touch_col = -1;
+        return was;
+    }
+    if (gh <= 140)
+        return 0;
+    well_y = GFX_FADER_WELL_Y;
+    well_bot = graph_fx_well_bot(gh);
+    inner_y = well_y + 4;
+    inner_bot = well_bot - 4;
+    span = inner_bot - inner_y;
+    if (span <= 0)
+        return 0;
+    if (kind == 0u) {
+        if (rx < 0 || rx >= 240 || ry < 0 || ry >= gh)
+            return 0;
+        fx_touch_col = -1;
+        for (i = 0u; i < 4u; i++) {
+            int32_t cx = CARD_X(i) + 28;
+            if (rx >= cx - 26 && rx <= cx + 26) {
+                fx_touch_col = (int8_t)i;
+                break;
+            }
+        }
+        if (fx_touch_col < 0)
+            return 0;
+    } else if (fx_touch_col < 0) {
+        return 0;
+    }
+    val = clamp(((inner_bot - ry) * 127 + span / 2) / span, 0, 127);
+    TSEL->p[P_DIST + (uint32_t)fx_touch_col] = (int16_t)val;
+    motion_capture(TSEL, P_DIST + (uint32_t)fx_touch_col, (int16_t)val);
+    ui.hot_col = (uint8_t)fx_touch_col;
+    ui.hot_t = 40;
+    ui.force = 1;
+    return 1;
+}
+#endif
 /* INSERT pages (1.5, fx.c track_insert): the drives and CRUSH as their curve, input (-1.5 .. +1.5 of a voice's full
  * scale) across, output up, dry and wet blended by MIX (fx.c ins_shape: the same shape; the dry diagonal RAISE); the
  * swept ones as two cycles of their sweep, as deep as DEPTH (FLANG the squared triangle, CHOR a sine, PHASR a
@@ -919,7 +1045,11 @@ static void graph_wheel(const track_t *t, uint16_t c)
     uint32_t k;
     static const char *const names[9] = {"16", "5.3", "8", "4", "2.7", "2", "1.6", "1.3", "1"};
     for (k = 0; k < 9u; k++) {
+#if FELUCCA_UNLEASHED
+        int32_t x = 11 + (int32_t)k * 25, level = wheel_ul_level(t->p, k);
+#else
         int32_t x = 11 + (int32_t)k * 25, level = drw_level(t->p, k);
+#endif
         if (t->p[P_E4] && k == 8u) level = 0; /* DSP's percussion cancels the 1-foot bar. */
         int hot = ui.hot_t && cur_page()->id[0] == P_E0 &&
                   (ui.hot_col == 0u || ui.hot_col == (k < 2u ? 1u : k < 4u ? 2u : 3u));
@@ -1509,7 +1639,7 @@ static uint32_t graph_signature(void)
 #if FELUCCA_SLICE
     if (pg->graph == GR_SLICES && slice_page_ok()) h ^= slice_sig();
 #endif
-    if (pg->scope == SC_ENGINE && (ENGINES[t->eng_req % NENGINES] == &ENG_WHEEL || t->eng_req % NENGINES == ENGI_FM6 ||
+    if (pg->scope == SC_ENGINE && (t->eng_req % NENGINES == 7u || t->eng_req % NENGINES == ENGI_FM6 ||
                                    (FELUCCA_FM4 && t->eng_req % NENGINES == ENGI_DIGITAL)))
         h ^= (ui.hot_t ? ui.hot_col + 1u : 0u) * 65537u;
     if ((pg->scope == SC_ENGINE || fop_page(pg->graph)) && t->eng_req % NENGINES == ENGI_FM6)   /* the patch (PAT's algorithm,
@@ -1518,6 +1648,19 @@ static uint32_t graph_signature(void)
 #if FELUCCA_UNLEASHED
     if (pg->graph == GR_QGDLY)
         h ^= (uint32_t)(uint16_t)song.g[G_MIDI] * 40503u;
+    if (pg->graph == GR_FX) {
+        uint32_t ti = song.sel % NTRK;
+        const ul_ins2_cfg_t *c2 = &ul_ext.ins2[ti];
+        const ul_ins2_cfg_t *c3 = &ul_ins3[ti];
+        h ^= (((uint32_t)c2->type << 24) ^ ((uint32_t)c2->mix << 16) ^
+              ((uint32_t)c3->type << 8) ^ (uint32_t)c3->mix) * 40503u;
+        h ^= (((uint32_t)ul_voc_cfg[ti].mix << 24) ^ ((uint32_t)afb_cfg.on << 16) ^
+              ((uint32_t)afb_cfg.time << 8) ^ (uint32_t)afb_cfg.amt) * 131u;
+        h ^= ((uint32_t)(uint16_t)song.g[G_DRLVL] << 24) ^ ((uint32_t)(uint16_t)song.g[G_DRREV] << 16) ^
+             ((uint32_t)(uint16_t)song.g[G_RTYPE] << 8) ^ (uint32_t)(uint16_t)song.g[G_DMIX];
+        h ^= ((uint32_t)ul_duck_gain * 7919u) ^ ((uint32_t)ul_mc.gr16 * 31u) ^
+             ((uint32_t)ul_mlim.on << 20) ^ ((uint32_t)ul_mlim.s8 << 12) ^ (perf_act * 65537u);
+    }
     if (pg->graph == GR_MIFX)
         h ^= (((uint32_t)(uint8_t)(mifx.pitch + 24) << 16) ^ ((uint32_t)mifx.dens << 8) ^
               (uint32_t)mifx.pos ^ ((uint32_t)mifx.freeze << 24)) * 40503u;
@@ -1636,6 +1779,13 @@ static uint32_t graph_signature(void)
              ((uint32_t)trk[song.sel % NTRK].p[P_E4] << 8) ^
              ((uint32_t)ul_h8_cfg[song.sel % NTRK].active_custom << 24) ^
              h8_ui_sig(song.sel % NTRK);
+    if (pg->graph == GR_VITALIS ||
+        (pg->scope == SC_ENGINE && trk[song.sel % NTRK].eng_req % NENGINES == ENGI_VITALIS)) {
+        const track_t *vt = &trk[song.sel % NTRK];
+        h ^= ((uint32_t)vt->p[P_E0] << 24) ^ ((uint32_t)vt->p[P_E1] << 20) ^
+             ((uint32_t)vt->p[P_E2] << 12) ^ ((uint32_t)vt->p[P_E3] << 8) ^
+             ((uint32_t)vt->p[P_E4]) ^ (ui.frame / 2u);
+    }
     if (pg->graph == GR_SK_NOTES || pg->graph == GR_SK_FEEL || pg->graph == GR_SK_TAKE)
         h ^= ((uint32_t)sk_ui_note_slot << 12) ^ ((uint32_t)sk_take_cnt << 16) ^
              ((uint32_t)sk_free_bpm << 20) ^ steps_hash(t);
@@ -2206,6 +2356,70 @@ static void graph_hyper8(const track_t *t, uint16_t col)
             char lb[4] = {'O', (char)('1' + d), 0, 0};
             cv_rrect(bx, y_bot - bh, 18, bh, 2, is_car ? T_ACCENT : col, T_SURF);
             cv_text_in(bx - 2, gh - 14, 22, &AF_S, lb, is_car ? T_TEXT : T_MID, T_SURF);
+        }
+    }
+}
+static void graph_vitalis(const track_t *t, uint16_t col)
+{
+    uint32_t ti = (uint32_t)(t - trk) % NTRK;
+    uint8_t bins32[32], wave64[64];
+    int32_t gh = (int32_t)cv_h;
+    int32_t wide = (gh >= 150);
+    uint32_t spct_m = (uint32_t)clamp(t->p[P_E1], 0, VTL_SPCT_N - 1);
+    uint32_t warp_m = (uint32_t)clamp(t->p[P_E3], 0, VTL_WARP_N - 1);
+    int32_t spec_y0 = 18;
+    int32_t spec_h = wide ? (gh * 42 / 100) : 44;
+    int32_t spec_bot = spec_y0 + spec_h;
+    int32_t wave_y0 = spec_bot + (wide ? 16 : 6);
+    int32_t wave_h = gh - wave_y0 - (wide ? 16 : 4);
+    uint32_t i;
+    char hdr[32], fr_s[12];
+
+    ul_vitalis_vis_spec(ti, bins32, wave64);
+
+    str_cpy(hdr, N_VTL_SPCT[spct_m], 8);
+    str_cpy(hdr + str_len(hdr), " / ", 4);
+    str_cpy(hdr + str_len(hdr), N_VTL_WARP[warp_m], 8);
+    cv_text(8, 2, &AF_S, hdr, col);
+
+    str_cpy(fr_s, "FRM ", 5);
+    fmt_int(fr_s + 4, clamp(t->p[P_E0], 0, 127));
+    cv_text_r(232, 2, &AF_S, fr_s, T_ACCENT, T_SURF);
+
+    /* 32-bin live harmonic spectrum */
+    cv_rect(8, spec_bot + 1, 224, 1, T_RAISE);
+    for (i = 0u; i < 32u; i++) {
+        int32_t bh = (int32_t)bins32[i] * spec_h / 255;
+        int32_t bx = 8 + (int32_t)i * 7;
+        uint16_t bc = (bins32[i] > 180u) ? T_ACCENT : (bins32[i] > 64u ? col : T_DIM);
+        if (bh < 2 && bins32[i] > 0u) bh = 2;
+        if (bh > 0)
+            cv_rrect(bx, spec_bot - bh, 5, bh, 1, bc, T_SURF);
+    }
+
+    /* 64-pt warped waveform canvas */
+    if (wave_h >= 24) {
+        int32_t mid_y = wave_y0 + wave_h / 2;
+        int32_t amp_h = (wave_h - 6) / 2;
+        int32_t px = 10, py = mid_y;
+        if (wide)
+            cv_text(8, spec_bot + 4, &AF_S, "WARPED WAVE", T_MID);
+        cv_rrect(8, wave_y0, 224, wave_h, 3, T_BG, T_SURF);
+        cv_rect(10, mid_y, 220, 1, T_RAISE);
+        for (i = 0u; i < 64u; i++) {
+            int32_t x = 10 + (int32_t)i * 219 / 63;
+            int32_t s_rel = (int32_t)wave64[i] - 128;
+            int32_t y = clamp(mid_y - (s_rel * amp_h) / 120, wave_y0 + 2, wave_y0 + wave_h - 3);
+            if (i > 0u)
+                cv_line_t(px, py, x, y, T_ACCENT, 2);
+            px = x;
+            py = y;
+        }
+        if (wide) {
+            char foot[24];
+            str_cpy(foot, "UNI ", 5);
+            fmt_int(foot + 4, clamp(t->p[P_E5], 1, 8));
+            cv_text(8, gh - 13, &AF_S, foot, T_MID);
         }
     }
 }
@@ -3416,22 +3630,215 @@ static void graph_morph_wide_480(uint16_t col)
 
 static void sound_name(const track_t *t, char *b);
 
+static void fx_flow_arrow_r(int32_t x0, int32_t x1, int32_t y, uint16_t col)
+{
+    if (x1 <= x0 + 2) return;
+    cv_rect(x0, y, x1 - x0 - 2, 2, col);
+    cv_rect(x1 - 3, y - 1, 2, 4, col);
+    cv_rect(x1 - 1, y, 2, 2, col);
+}
+
+static void draw_graph_fx_chain_480(const track_t *t, uint16_t c, int32_t h)
+{
+    uint32_t ti = trk_index(t) % NTRK;
+    uint16_t tc = T_TRK(ti);
+    const ul_ins2_cfg_t *c2 = &ul_ext.ins2[ti];
+    const ul_ins2_cfg_t *c3 = &ul_ins3[ti];
+    int32_t ins1_ty = clamp(t->p[P_ITYPE], 0, IT_N - 1);
+    int32_t ins1_mix = clamp(t->p[P_IMIX], 0, 127);
+    int32_t ins2_ty = clamp((int32_t)c2->type, 0, IT_N - 1);
+    int32_t ins2_mix = clamp((int32_t)c2->mix, 0, 127);
+    int32_t ins3_ty = clamp((int32_t)c3->type, 0, IT_N - 1);
+    int32_t ins3_mix = clamp((int32_t)c3->mix, 0, 127);
+    int ins1_on = ins1_ty > 0 && ins1_mix > 0;
+    int ins2_on = ins2_ty > 0 && ins2_mix > 0;
+    int ins3_on = ins3_ty > 0 && ins3_mix > 0;
+    int32_t sl_mode = clamp(t->p[P_SLCR], 0, 2);
+    int32_t voc_mix = clamp((int32_t)ul_voc_cfg[ti].mix, 0, 100);
+    int slvc_on = sl_mode > 0 || voc_mix > 0;
+    int ethr = (perf_act & PF_BIT(PF_ETHR)) != 0u;
+    int rthr = (perf_act & PF_BIT(PF_RTHR)) != 0u;
+    int32_t dist_v = clamp(t->p[P_DIST], 0, 127);
+    int32_t chor_v = clamp(t->p[P_CHOR], 0, 127);
+    int32_t dly_v = ethr ? 127 : clamp(t->p[P_DLY], 0, 127);
+    int32_t rev_v = rthr ? 127 : clamp(t->p[P_REV], 0, 127);
+    int afb_on = afb_cfg.on && afb_cfg.amt > 0;
+    int32_t comp_mode = clamp(song.g[G_DRLVL], 0, 5);
+    int32_t duck_amt = clamp(song.g[G_DRREV], 0, 127);
+    int32_t duck_pct = (duck_amt * 100 + 63) / 127;
+    int32_t duck_gain_pct = clamp((ul_duck_gain * 100 + 16384) / 32768, 0, 100);
+    int duck_dip = ul_duck_gain < 32000;
+    int lim_act = ul_mlim.on && ul_mlim.s8 > 0;
+    int comp_act = comp_mode > 0 && ul_mc.gr16 > 64;
+    uint32_t act_stages = (uint32_t)ins1_on + (uint32_t)ins2_on + (uint32_t)ins3_on + (uint32_t)slvc_on +
+                          (chor_v > 0) + (dly_v > 0) + (rev_v > 0) + (afb_on ? 1u : 0u);
+    char b[36], num[12];
+    int32_t k;
+
+    /* Header */
+    cv_text_on(10, 6, &AF_S, "FX SIGNAL CHAIN", T_THEME, T_SURF);
+    str_cpy(b, "T", sizeof b); b[1] = (char)('1' + ti); b[2] = ' '; b[3] = 0;
+    str_cpy(b + 3, part_off(ti) ? "OFF" : "ACTIVE", sizeof b - 3);
+    cv_text_r(228, 6, &AF_S, b, part_off(ti) ? T_DIM : T_ACCENT, T_SURF);
+    cv_rect(10, 21, 220, 1, T_RAISE);
+
+    /* Row 1: OSC -> INS1 -> INS2 -> INS3 */
+    for (k = 0; k < 4; k++) {
+        int32_t nx = 10 + k * 57;
+        int on = (k == 0) ? !part_off(ti) : (k == 1) ? ins1_on : (k == 2) ? ins2_on : ins3_on;
+        uint16_t nbg = on ? T_RAISE : T_BG;
+        uint16_t nlbl = on ? ((k == 0) ? tc : c) : T_DIM;
+        const char *top_t = (k == 0) ? "OSC" : (k == 1) ? "INS1" : (k == 2) ? "INS2" : "INS3";
+        const char *mid_t;
+        cv_rrect(nx, 26, 48, 44, 3, nbg, T_SURF);
+        cv_text_in(nx + 2, 29, 44, &AF_S, top_t, nlbl, nbg);
+        if (k == 0) {
+            mid_t = eng_abbr(ENGINES[t->eng_req % NENGINES]->name);
+            fmt_int(num, (dist_v * 100 + 63) / 127);
+            str_cpy(b, "D:", sizeof b);
+            str_cpy(b + 2, num, sizeof b - 2);
+            str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
+        } else {
+            int32_t ty = (k == 1) ? ins1_ty : (k == 2) ? ins2_ty : ins3_ty;
+            int32_t mx = (k == 1) ? ins1_mix : (k == 2) ? ins2_mix : ins3_mix;
+            mid_t = N_ITYPE[ty];
+            if (on) {
+                fmt_int(b, (mx * 100 + 63) / 127);
+                str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
+            } else {
+                str_cpy(b, "BYP", sizeof b);
+            }
+        }
+        cv_free_text(nx + 4, 43, &AF_S, mid_t, on ? T_TEXT : T_DIM, nbg, 40);
+        cv_text_in(nx + 2, 56, 44, &AF_S, b, on ? T_MID : T_DIM, nbg);
+        if (k < 3)
+            fx_flow_arrow_r(nx + 49, nx + 56, 47, on ? T_THEME : T_DIM);
+    }
+
+    /* Serpentine connector: INS3 -> SL/VC */
+    cv_rect(205, 70, 2, 6, ins3_on ? T_THEME : T_DIM);
+    cv_rect(34, 75, 173, 1, (ins1_on || ins2_on || ins3_on) ? T_THEME : T_DIM);
+    cv_rect(34, 76, 2, 6, slvc_on ? T_THEME : T_MID);
+
+    /* Row 2: SL/VC -> CHOR -> DLY -> REV */
+    for (k = 0; k < 4; k++) {
+        int32_t nx = 10 + k * 57;
+        int32_t sv = (k == 0) ? (voc_mix ? voc_mix * 127 / 100 : (sl_mode ? clamp(t->p[P_SLDEPTH], 0, 127) : 0))
+                   : (k == 1) ? chor_v : (k == 2) ? dly_v : rev_v;
+        int on = (k == 0) ? slvc_on : (sv > 0);
+        int hot = (k == 2 && ethr) || (k == 3 && rthr);
+        uint16_t nbg = on ? T_RAISE : T_BG;
+        uint16_t ncol = hot ? T_ACCENT : on ? c : T_DIM;
+        const char *top_t = (k == 0) ? "SL/VC" : (k == 1) ? "CHOR" : (k == 2) ? "DLY" : "REV";
+        int32_t bw = sv ? clamp(sv * 40 / 127, 2, 40) : 0;
+        cv_rrect(nx, 82, 48, 48, 3, nbg, T_SURF);
+        cv_text_in(nx + 2, 85, 44, &AF_S, top_t, on ? ncol : T_DIM, nbg);
+        if (k == 0) {
+            str_cpy(b, (sl_mode && voc_mix) ? "SL+VC" : sl_mode ? N_SLCR[sl_mode] : voc_mix ? "VOC" : "OFF", sizeof b);
+        } else if (hot) {
+            str_cpy(b, "THRW", sizeof b);
+        } else {
+            fmt_int(b, (sv * 100 + 63) / 127);
+            str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
+        }
+        cv_text_in(nx + 2, 100, 44, &AF_S, b, hot ? T_ACCENT : on ? T_TEXT : T_DIM, nbg);
+        cv_rect(nx + 4, 117, 40, 6, T_SURF);
+        if (bw > 0)
+            cv_rect(nx + 4, 117, bw, 6, ncol);
+        if (k < 3)
+            fx_flow_arrow_r(nx + 49, nx + 56, 105, on ? ncol : T_DIM);
+    }
+
+    /* Serpentine connector: REV -> AFTER */
+    cv_rect(205, 130, 2, 7, rev_v ? T_THEME : T_DIM);
+    cv_rect(58, 136, 149, 1, (rev_v || dly_v || chor_v) ? T_THEME : T_DIM);
+    cv_rect(58, 137, 2, 7, afb_on ? T_THEME : T_MID);
+
+    /* Row 3: AFTER -> MST */
+    {
+        uint16_t abg = afb_on ? T_RAISE : T_BG;
+        int32_t abw = afb_on ? clamp((int32_t)afb_cfg.amt * 84 / 127, 4, 84) : 0;
+        cv_rrect(10, 144, 96, 52, 3, abg, T_SURF);
+        cv_text_on(15, 148, &AF_S, "AFTER", afb_on ? c : T_MID, abg);
+        cv_text_r(101, 148, &AF_S, afb_on ? "ON" : "OFF", afb_on ? T_ACCENT : T_DIM, abg);
+        if (afb_on) {
+            fmt_int(b, (int32_t)afb_cfg.time);
+            str_cpy(b + str_len(b), "s  ", sizeof b - str_len(b));
+            fmt_int(b + str_len(b), ((int32_t)afb_cfg.amt * 100 + 63) / 127);
+            str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
+        } else {
+            str_cpy(b, "BYPASS", sizeof b);
+        }
+        cv_text_on(15, 163, &AF_S, b, afb_on ? T_TEXT : T_DIM, abg);
+        cv_rect(16, 181, 84, 7, T_SURF);
+        if (abw > 0)
+            cv_rect(16, 181, abw, 7, c);
+    }
+
+    fx_flow_arrow_r(108, 120, 169, afb_on ? T_THEME : T_MID);
+
+    {
+        int mst_hot = comp_mode > 0 || duck_amt > 0 || perf_act != 0u;
+        uint16_t mbg = mst_hot ? T_RAISE : T_BG;
+        int32_t gr_bar = clamp((100 - duck_gain_pct) + (ul_mlim.s8 * 3) + (ul_mc.gr16 >> 7), 0, 100);
+        int32_t mbw = gr_bar ? clamp(gr_bar * 95 / 100, 3, 95) : 0;
+        cv_rrect(122, 144, 107, 52, 3, mbg, T_SURF);
+        cv_text_on(127, 148, &AF_S, "MST", mst_hot ? T_THEME : T_MID, mbg);
+        cv_text_r(224, 148, &AF_S, N_MCOMP[comp_mode], comp_act ? T_ACCENT : comp_mode ? T_TEXT : T_DIM, mbg);
+        str_cpy(b, "DK ", sizeof b);
+        fmt_int(b + 3, duck_pct);
+        str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
+        cv_text_on(127, 163, &AF_S, b, duck_amt ? T_TEXT : T_DIM, mbg);
+        cv_text_r(224, 163, &AF_S, lim_act ? "LIM" : duck_dip ? "DUCK" : comp_act ? "GR" : "OK",
+                  (lim_act || duck_dip) ? T_ACCENT : T_MID, mbg);
+        cv_rect(128, 181, 95, 7, T_SURF);
+        if (mbw > 0)
+            cv_rect(128, 181, mbw, 7, (lim_act || duck_dip) ? T_ACCENT : T_THEME);
+    }
+
+    /* Bottom Status Strip */
+    if (h >= 232) {
+        cv_rrect(10, 202, 220, 32, 3, T_BG, T_SURF);
+        str_cpy(b, "STAGES: ", sizeof b);
+        fmt_int(b + 8, (int32_t)act_stages);
+        str_cpy(b + str_len(b), "/8", sizeof b - str_len(b));
+        cv_text_on(16, 205, &AF_S, b, act_stages ? T_TEXT : T_MID, T_BG);
+        cv_text_r(224, 205, &AF_S, perf_act ? "PFX ON" : "PFX IDLE", perf_act ? T_ACCENT : T_DIM, T_BG);
+
+        str_cpy(b, "DUCK GAIN ", sizeof b);
+        fmt_int(b + 10, duck_gain_pct);
+        str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
+        cv_text_on(16, 219, &AF_S, b, duck_dip ? T_ACCENT : T_MID, T_BG);
+        cv_text_r(224, 219, &AF_S, ul_mlim.on ? (lim_act ? "LIM ACT" : "LIM RDY") : "LIM OFF",
+                  lim_act ? T_ACCENT : ul_mlim.on ? T_TEXT : T_DIM, T_BG);
+    }
+}
+
 static void draw_graph_right_480(const page_t *pg, const track_t *t, uint16_t c)
 {
     uint32_t gh = graph_h(), ti = trk_index(t), i;
     int32_t h = (int32_t)gh;
     uint16_t tc = T_TRK(ti);
     char b[40];
-
-    cv_begin(240u, gh, T_BG);
-    cv_rrect(3, 0, 234, h, 5, T_SURF, T_BG);
-    cv_oy = 0;
+    uint32_t step = (pg->graph == GR_FX) ? (CV_MAX / 240u) : gh;
+    uint32_t y0;
+    if (!step) step = 1u;
 
     if (mi_pro_ui_page(pg->graph)) {
+        cv_begin(240u, gh, T_BG);
+        cv_rrect(3, 0, 234, h, 5, T_SURF, T_BG);
+        cv_oy = 0;
         mi_pro_ui_graph_right(pg->graph, c);
         cv_blit(240u, graph_y());
         return;
     }
+
+    for (y0 = 0u; y0 < gh; y0 += step) {
+        uint32_t sh = (gh - y0) > step ? step : (gh - y0);
+        cv_begin(240u, sh, T_BG);
+        cv_oy = -(int32_t)y0;
+        cv_rrect(3, 0, 234, h, 5, T_SURF, T_BG);
+        cv_bg = T_SURF;
 
     if (pg->fam == FAM_SEQ) {
         int is_ts = ul_seq_is_tessera(pg->graph);
@@ -3442,6 +3849,9 @@ static void draw_graph_right_480(const page_t *pg, const track_t *t, uint16_t c)
     }
 
     switch (pg->graph) {
+    case GR_FX:
+        draw_graph_fx_chain_480(t, c, h);
+        break;
     case GR_SK_NOTES: {
         uint32_t st_i = ui.cursor % NSTEP;
         const step_t *cs = &t->step[st_i];
@@ -3743,7 +4153,27 @@ static void draw_graph_right_480(const page_t *pg, const track_t *t, uint16_t c)
     }
     /* Carril 2A extension point: GR_TS_FORM..GR_TS_PERF right-side wide layouts */
     (void)c;
-    cv_blit(240u, graph_y());
+    cv_oy = 0;
+    cv_blit(240u, graph_y() + y0);
+    }
+}
+static void draw_graph_fx_left(const track_t *t, uint16_t c)
+{
+    uint32_t gh = graph_h(), slice_h = CV_MAX / 240u, y0 = 0u;
+    if (!slice_h) slice_h = 1u;
+    while (y0 < gh) {
+        uint32_t sh = (gh - y0) > slice_h ? slice_h : (gh - y0);
+        cv_begin(240u, sh, T_BG);
+        cv_oy = -(int32_t)y0;
+        cv_rrect(3, 0, 234, (int32_t)gh, 5, T_SURF, T_BG);
+        cv_bg = T_SURF;
+        if (gh <= 140u)
+            cv_oy += GOY;
+        graph_fx(t, c);
+        cv_oy = 0;
+        cv_blit(UIG_GX, graph_y() + y0);
+        y0 += sh;
+    }
 }
 #endif
 static void draw_graph(void)
@@ -3795,6 +4225,12 @@ static void draw_graph(void)
             ul_slicer_draw_wide_480(t, c);
             return;
         }
+    }
+    if (pg->graph == GR_FX && strip_kind() == SK_NONE && !g3_kind()) {
+        draw_graph_fx_left(t, c);
+        if (ul_view_full_panel_graph())
+            draw_graph_right_480(pg, t, c);
+        return;
     }
 #endif
     cv_begin(240, graph_h(), T_BG);
@@ -4019,6 +4455,10 @@ static void draw_graph(void)
             cv_oy = 0;
             ul_tape_ui_graph(c);
             break;
+        case GR_VITALIS:
+            cv_oy = 0;
+            graph_vitalis(t, c);
+            break;
         case GR_PLAITS_PRO:
         case GR_BRAIDS_PRO:
             cv_oy = 0;
@@ -4059,12 +4499,13 @@ static void draw_graph(void)
             if (fop_ok()) graph_fm6env(t, c);
             break;
         default:
-            if (pg->scope == SC_ENGINE && ENGINES[t->eng_req % NENGINES] == &ENG_WHEEL) graph_wheel(t, c);
+            if (pg->scope == SC_ENGINE && t->eng_req % NENGINES == 7u) graph_wheel(t, c);
             else if (pg->scope == SC_ENGINE && ENGINES[t->eng_req % NENGINES] == &ENG_SAMPLE && sample_wave.ready) graph_sample(c);
             else if (pg->scope == SC_ENGINE && t->eng_req % NENGINES == ENGI_FM6) graph_fm6(t, c, 6u);   /* EDIT 1 and 2 */
 #if FELUCCA_UNLEASHED
             else if (pg->scope == SC_ENGINE && t->eng_req % NENGINES == ENGI_VOXSING) { cv_oy = 0; graph_voxsing(t, c); }
             else if (pg->scope == SC_ENGINE && t->eng_req % NENGINES == ENGI_HYPER8)  { cv_oy = 0; graph_hyper8(t, c); }
+            else if (pg->scope == SC_ENGINE && t->eng_req % NENGINES == ENGI_VITALIS) { cv_oy = 0; graph_vitalis(t, c); }
 #endif
 #if FELUCCA_FM4
             else if ((pg->scope == SC_ENGINE || pg->id[0] == P_FM1_LEVEL) && t->eng_req % NENGINES == ENGI_DIGITAL)

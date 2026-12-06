@@ -590,6 +590,53 @@ static __attribute__((noinline)) void rev_switch(const int32_t *rev_in, int32_t 
 #if FELUCCA_UNLEASHED
 #include "unleashed/duell_fx.c"
 #include "unleashed/duell_perf.c"
+
+static uint32_t re201_flt_ph;
+static __attribute__((noinline)) void ul_re201_echo_block(const int32_t *dly_in, int32_t *wet, uint32_t n,
+                                                          uint32_t dl, int32_t fb, int32_t col, int32_t dmix,
+                                                          uint32_t mode)
+{
+    uint32_t taps[UL_RE201_NHEADS];
+    float gains[UL_RE201_NHEADS];
+    uint32_t i, h;
+    ul_re201_tap_curve(mode, dl, DLY_LEN - 64u, taps, gains);
+    for (i = 0; i < n; i++) {
+        float flt = ul_re201_flutter_offset(&re201_flt_ph, 0.35f, (float)FS);
+        int32_t flt_q8 = (int32_t)(flt * 256.0f);
+        float sum = 0.0f;
+        int32_t x, u;
+        for (h = 0; h < UL_RE201_NHEADS; h++) {
+            if (gains[h] > 0.0f) {
+                int32_t d_q8 = (int32_t)(taps[h] << 8) + flt_q8;
+                uint32_t di = (uint32_t)(d_q8 < 256 ? 256 : d_q8) >> 8;
+                int32_t fr = d_q8 & 255;
+                int32_t a = dly_buf[(fx.dly_w - di) & (DLY_LEN - 1u)];
+                int32_t b = dly_buf[(fx.dly_w - di - 1u) & (DLY_LEN - 1u)];
+                sum += gains[h] * (float)(a + (((b - a) * fr) >> 8));
+            }
+        }
+        x = (int32_t)sum;
+        fx.dly_lp += mulq15(x - fx.dly_lp, col);
+        u = (dly_in[i] >> 1) + mulq15(fx.dly_lp, fb);
+        dly_buf[fx.dly_w & (DLY_LEN - 1u)] =
+            (int16_t)clamp((int32_t)(ul_re201_tape_sat((float)u * (1.0f / 32768.0f)) * 32767.0f), -32767, 32767);
+        fx.dly_w++;
+        wet[i] += mulq15(x << 1, dmix);
+    }
+}
+
+static inline void ul_side_mix_lr(const int32_t *side, int32_t *sm_l, int32_t *sm_r,
+                                  uint32_t n, int32_t lvl, int32_t gl, int32_t gr)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        int32_t y = ((side[i] >> 2) * lvl) >> 10;
+        if (ul_duck_gain < 32768)
+            y = mulq15(y, ul_duck_gain);
+        sm_l[i] += (y * gl) >> 12;
+        sm_r[i] -= (y * gr) >> 12;
+    }
+}
 #endif
 
 /* process the three buses for one block; sends in, wet stereo-equal out */
@@ -610,7 +657,7 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
 #if FELUCCA_UNLEASHED
     qgd.has_side = 0;
     duell_bbd.has_side = 0;
-    if (song.g[G_MIDI] != 0 || ul_ext.dly_ev != 0) {
+    if (song.g[G_MIDI] != 0 || ul_ext.dly_ev != 0 || ul_ext.duell_rsv[0] != 0) {
         if (ul_ext.bbd_on) {
             duell_bbd_block(cho_in, wet, n, cdepth, cinc, 0);
         } else {
@@ -629,7 +676,10 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
                 fx.cho_w++;
             }
         }
-        qgd_block(dly_in, wet, n, dl, fb, col, dmix);
+        if (ul_ext.duell_rsv[0] != 0 && song.g[G_MIDI] == 0 && ul_ext.dly_ev == 0)
+            ul_re201_echo_block(dly_in, wet, n, dl, fb, col, dmix, (uint32_t)(ul_ext.duell_rsv[0] - 1u));
+        else
+            qgd_block(dly_in, wet, n, dl, fb, col, dmix);
     } else if (ul_ext.bbd_on) {
         duell_bbd_block(cho_in, wet, n, cdepth, cinc, 0);
         for (i = 0; i < n; i++) {
@@ -1159,6 +1209,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
                                              210, 290, 240, 280,             /* RODEO MARE FMX HYBRID */
                                              240, 210, 250, 290, 230,        /* P600, DWAVE, GRNSM, PHYS 2, VOX PRO */
                                             220, 230, 260, 240,             /* SURGE, VOX SING, HYPER8, VA PRO */
+                                            250, 220, 210, 240, 260,        /* SEEDS, FRODHES, BS-MONO, GRIMM, VITALIS */
 #endif
 };
 #endif
@@ -1424,13 +1475,16 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
                 }
             }
             if (t->engine == ENGI_MARE && mare_sd[pk_i]) {
-                for (i = 0; i < n; i++) {
-                    int32_t y = ((mare_side[pk_i][i] >> 2) * lvl) >> 10;
-                    if (ul_duck_gain < 32768)
-                        y = mulq15(y, ul_duck_gain);
-                    SM(l)[i] += (y * gl) >> 12;
-                    SM(r)[i] -= (y * gr) >> 12;
-                }
+                ul_side_mix_lr(mare_side[pk_i], SM(l), SM(r), n, lvl, gl, gr);
+            }
+            if (t->engine == ENGI_FRODHES && frodhes_sd[pk_i]) {
+                ul_side_mix_lr(frodhes_side[pk_i], SM(l), SM(r), n, lvl, gl, gr);
+            }
+            if (t->engine == ENGI_GRIMM && grimm_sd[pk_i]) {
+                ul_side_mix_lr(grimm_side[pk_i], SM(l), SM(r), n, lvl, gl, gr);
+            }
+            if (t->engine == 7u && wheel_b3_sd[pk_i]) {
+                ul_side_mix_lr(wheel_b3_side[pk_i], SM(l), SM(r), n, lvl, gl, gr);
             }
             if (ins_ul_sd[pk_i]) {
                 for (i = 0; i < n; i++) {

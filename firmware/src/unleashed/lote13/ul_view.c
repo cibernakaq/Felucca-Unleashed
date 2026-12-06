@@ -23,7 +23,7 @@ static int ul_seq_is_tessera(uint32_t g)
 
 static int ul_is_full_480_graph(uint32_t g)
 {
-    return g == GR_ROLL || g == GR_SK_NOTES || g == GR_SK_FEEL || g == GR_SK_TAKE ||
+    return g == GR_FX || g == GR_ROLL || g == GR_SK_NOTES || g == GR_SK_FEEL || g == GR_SK_TAKE ||
            g == GR_EVENTS || g == GR_MLANES || g == GR_SPICE || g == GR_TS_MIX ||
            (g >= GR_TS_GEN && g <= GR_TS_SCL) ||
            (g >= GR_TS_FORM && g <= GR_TS_PERF) ||

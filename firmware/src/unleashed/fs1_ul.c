@@ -104,6 +104,20 @@ extern int32_t rfm1_fs_changed(void);
 #pragma pop_macro("__attribute__")
 #undef FS1_RESTORE_ATTR
 #endif
+#elif defined(FM1CORE_NATIVE_FS1)
+extern int32_t fl_native_fs_request(int32_t op, const char *path, int32_t path_len,
+                                    int64_t offset, void *buf, int32_t len);
+extern int32_t fl_native_fs_poll(int32_t id);
+extern void fl_native_fs_cancel(int32_t id);
+extern int32_t fl_native_fs_changed(void);
+static int32_t rfm1_fs_request(int32_t op, const char *path, int32_t path_len,
+                               int64_t offset, void *buf, int32_t len)
+{
+    return fl_native_fs_request(op, path, path_len, offset, buf, len);
+}
+static int32_t rfm1_fs_poll(int32_t id) { return fl_native_fs_poll(id); }
+static void rfm1_fs_cancel(int32_t id) { fl_native_fs_cancel(id); }
+static int32_t rfm1_fs_changed(void) { return fl_native_fs_changed(); }
 #else
 static int32_t rfm1_fs_request(int32_t op, const char *path, int32_t path_len,
                                int64_t offset, void *buf, int32_t len)

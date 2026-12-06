@@ -220,6 +220,15 @@ static int duell_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, con
             *ratio = clamp(ul_ext.dly_ev, 0, 2) * 500;
             return ul_ext.dly_ev != 0;
         }
+#ifdef UNLEASHED_UL_GURU_B3_EXT_H
+        if (c == 1u) {
+            uint32_t rm = ul_ext.duell_rsv[0] % (UL_RE201_NMODES + 1u);
+            *lb = "RE201";
+            str_cpy(val, rm ? N_UL_RE201_MODE[rm - 1u] : "OFF", 7);
+            *ratio = (int32_t)rm * 1000 / (int32_t)UL_RE201_NMODES;
+            return rm != 0u;
+        }
+#endif
         return 0;
     case GR_MAS2: {
         static const char *const L[4] = {"DK SRC", "DK CH", "DK NOT", ""};
@@ -430,6 +439,9 @@ static void duell_ui_knob(uint32_t g, uint32_t c, int32_t s)
         break;
     case GR_DLY3:
         if (c == 0u) ul_ext.dly_ev = (uint8_t)clamp((int32_t)ul_ext.dly_ev + (s > 0 ? 1 : -1), 0, 2);
+#ifdef UNLEASHED_UL_GURU_B3_EXT_H
+        else if (c == 1u) ul_ext.duell_rsv[0] = (uint8_t)clamp((int32_t)ul_ext.duell_rsv[0] + (s > 0 ? 1 : -1), 0, (int32_t)UL_RE201_NMODES);
+#endif
         break;
     case GR_MAS2:
         if (c == 0u) ul_ext.duck_src = (uint8_t)clamp((int32_t)ul_ext.duck_src + (s > 0 ? 1 : -1), 0, 3);
@@ -476,6 +488,9 @@ static int duell_inline_slot(const page_t *pg, uint32_t c)
     if (id0 == G_CRATE && (c == 2u || c == 3u)) return 1;
     if (id0 == G_RTYPE && c == 3u) return 1;
     if (id0 == G_DRLVL && (c == 2u || c == 3u)) return 1;
+#ifdef UNLEASHED_UL_GURU_B3_EXT_H
+    if (pg->eng == ENGI_P600 + 1u && id0 == P_FM3_ATK && c == 3u) return 1;
+#endif
     return 0;
 }
 
@@ -515,6 +530,15 @@ static int duell_inline_card(const page_t *pg, uint32_t c, const char **lb, char
         *ratio = (int32_t)ul_ext.bass_mono * 1000 / 100;
         return ul_ext.bass_mono > 0;
     }
+#ifdef UNLEASHED_UL_GURU_B3_EXT_H
+    if (pg->eng == ENGI_P600 + 1u && id0 == P_FM3_ATK && c == 3u) {
+        uint32_t pm2 = ul_ext.p6[song.sel % NTRK].rsv % UL_PMD2_N;
+        *lb = "PM D2";
+        str_cpy(val, N_UL_GURU_PMD2[pm2], 7);
+        *ratio = (int32_t)pm2 * 1000 / (int32_t)(UL_PMD2_N - 1u);
+        return pm2 != 0u;
+    }
+#endif
     return 0;
 }
 
@@ -527,6 +551,12 @@ static void duell_inline_knob(const page_t *pg, uint32_t c, int32_t s)
     else if (id0 == G_RTYPE && c == 3u) ul_ext.rev_locut = (uint8_t)clamp((int32_t)ul_ext.rev_locut + s * 2, 0, 127);
     else if (id0 == G_DRLVL && c == 2u) ul_ext.warm_amt = (uint8_t)clamp((int32_t)ul_ext.warm_amt + s * 2, 0, 100);
     else if (id0 == G_DRLVL && c == 3u) ul_ext.bass_mono = (uint8_t)clamp((int32_t)ul_ext.bass_mono + s * 2, 0, 100);
+#ifdef UNLEASHED_UL_GURU_B3_EXT_H
+    else if (pg->eng == ENGI_P600 + 1u && id0 == P_FM3_ATK && c == 3u) {
+        uint32_t ti = song.sel % NTRK;
+        ul_ext.p6[ti].rsv = (uint8_t)clamp((int32_t)ul_ext.p6[ti].rsv + (s > 0 ? 1 : -1), 0, (int32_t)UL_PMD2_N - 1);
+    }
+#endif
     ui.force = 1;
 }
 

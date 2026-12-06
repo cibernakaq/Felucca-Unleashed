@@ -85,8 +85,20 @@ static const ul_help_eng_t UL_HELP_ENG[] = {
 #ifdef ENGI_SEEDS
     /* 57 SEEDS   */ {"4-SEED WAYPOINT MORPH SYNTH", "4-seed A->B->C->D morph, ADD/RM/FM/HYBRD, scatter & dust.", "EDIT 1..2, TWIN FLT, VOICE"},
 #endif
+#ifdef ENGI_FRODHES
+    /* 58 FRODHES */ {"PHYSICAL TINE & MALLET MODEL", "MK1/Dyno/Wurli/Vibes/Marimba modal tines + pickup bark & tremolo.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_BSMONO
+    /* 59 BS-MONO */ {"DUAL DCO + K-WASUB BASS / ACID", "2x PolyBLEP DCO + sub-osc + FLT FM + 12/24dB OTA/Diode + LFO GRID.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_GRIMM
+    /* 60 GRIMM   */ {"DARK AMBIENT & GHOST CHOIR FDN", "Detuned dark osc + 3-band ghost formants + tape dust + 4-line FDN.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_VITALIS
+    /* 61 VITALIS */ {"SPECTRAL WARP WAVETABLE (IFFT)", "8x8 harmonic tables, 8 spectral morphs, 7 wave warps & unison.", "EDIT 1..2 (spec+warp), TWIN FLT, VOICE"},
+#endif
 };
-#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && FELUCCA_SLICE && FELUCCA_ADPCM
+#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && defined(ENGI_FRODHES) && defined(ENGI_BSMONO) && defined(ENGI_GRIMM) && defined(ENGI_VITALIS) && FELUCCA_SLICE && FELUCCA_ADPCM
 _Static_assert(NELEM(UL_HELP_ENG) == NENGINES, "UL_HELP_ENG matches NENGINES");
 #endif
 
@@ -209,6 +221,7 @@ static const char *ul_help_page_desc(uint32_t g, uint32_t fam, const char *title
     case GR_WAYPNTS:   return "WAYPNTS: 4-corner A/B/C/D morph + Orbit LFO & FAVS 1-8 instant bank (tap pads).";
     case GR_TAPE_MOT:  return "TAPE MOT: 4-track A22 knob motion recorder (FILT/TIMB/MOD/FX, 32 steps, 1/2/4 BAR).";
     case GR_H8_TMPL:   return "H8 MACRO: 8-op HYPER8 macro templates, K-FOLD/K-HYPR & BITE/FB kernel feedback.";
+    case GR_VITALIS:   return "VITALIS: Live 32-bin harmonic spectrum & 64-pt warped waveform canvas.";
     case GR_ARP:      return "Arp Core: 26 modes (incl. STRUM via MW CC1/AT), Rate, Oct tiers & Gate % fill.";
     case GR_ARP2:     return "Arp Groove: Swing timing, Probability survival, Hold latch, Order & ROAM/SNAP.";
     case GR_ARP_PRO:  return "Arp Pro: Euclid ring, Ratchet, Oct+, Mutate, ROAM & 8 Snapshots (CC89/90, LK4).";

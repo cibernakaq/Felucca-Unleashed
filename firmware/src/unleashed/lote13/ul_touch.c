@@ -6,6 +6,8 @@
 #ifndef UL_TOUCH_C
 #define UL_TOUCH_C
 
+static int layer_touch(uint32_t kind, int32_t x, int32_t y);
+
 enum {
     UL_TOUCH_DOWN   = 0,
     UL_TOUCH_MOVE   = 1,
@@ -36,7 +38,9 @@ enum {
     TOUCH_Z_WAVE_PRO,
     TOUCH_Z_WAYPNTS,
     TOUCH_Z_TAPE,
-    TOUCH_Z_ARP
+    TOUCH_Z_ARP,
+    TOUCH_Z_LAYER,
+    TOUCH_Z_FX
 };
 
 static struct {
@@ -317,6 +321,13 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
     g = (!ui.home && ui.page < NPAGES) ? PAGES[ui.page].graph : GR_NONE;
 
     if (kind == UL_TOUCH_CANCEL || (kind != UL_TOUCH_DOWN && !ul_touch_st.active)) {
+        if (kind == UL_TOUCH_CANCEL && ul_touch_st.active) {
+            if (ul_touch_st.zone == TOUCH_Z_LAYER)
+                layer_touch((uint32_t)kind, x, y);
+            else if (ul_touch_st.zone == TOUCH_Z_FX)
+                graph_fx_touch((uint32_t)kind, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                               (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h);
+        }
         ul_touch_st.active = 0u;
         ul_touch_st.zone = TOUCH_Z_NONE;
         return 0;
@@ -348,6 +359,10 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                 return 1;
             }
             return 0;
+        }
+        if (ui.layer && !ui.uboot && !name_on() && layer_touch((uint32_t)kind, x, y)) {
+            ul_touch_st.zone = TOUCH_Z_LAYER;
+            return 1;
         }
         if (ui.uboot || ui.layer || name_on())
             return 0;
@@ -441,6 +456,12 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                 ul_arp_ui_touch(g, UL_TOUCH_DOWN, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
                                 (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h)) {
                 ul_touch_st.zone = TOUCH_Z_ARP;
+                return 1;
+            }
+            if (!ui.home && g == GR_FX &&
+                graph_fx_touch((uint32_t)kind, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                               (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h)) {
+                ul_touch_st.zone = TOUCH_Z_FX;
                 return 1;
             }
             if (!ui.home && g == GR_SLCR &&
@@ -547,6 +568,11 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
         case TOUCH_Z_TAPE:
             return ul_tape_touch(g, UL_TOUCH_MOVE, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
                                  (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h);
+        case TOUCH_Z_LAYER:
+            return layer_touch((uint32_t)kind, x, y);
+        case TOUCH_Z_FX:
+            return graph_fx_touch((uint32_t)kind, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                                  (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h);
         case TOUCH_Z_FILT: {
             ul_touch_st.accum_x += dx;
             ul_touch_st.accum_y += -dy;
@@ -654,6 +680,11 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                           (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h);
             return 1;
         }
+        if (zone == TOUCH_Z_LAYER)
+            return layer_touch((uint32_t)kind, x, y);
+        if (zone == TOUCH_Z_FX)
+            return graph_fx_touch((uint32_t)kind, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                                  (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h);
         if (zone == TOUCH_Z_XYZ_HOLD && !dragged) {
             uint32_t ti = song.sel % NTRK;
             ul_xyz_cfg[ti].hold = (uint8_t)!ul_xyz_cfg[ti].hold;

@@ -1072,6 +1072,305 @@ static void layer_fx(void)
         lcell(LC_X(e), LM_Y, LM_H, n, ICON_MUTE, trk_icon(e, 0), 0, (held >> (PF_M1 + e)) & 1u ? LS_MUTE : LS_OFF, 0);
     }
 }
+#if FELUCCA_UNLEASHED
+#define LFW_PAD_X(c) (6 + 57 * (int32_t)(c))
+#define LFW_PAD_W 53
+#define LFW_PAD_Y0 26
+#define LFW_LATCH_X 176
+#define LFW_LATCH_Y 5
+#define LFW_LATCH_W 54
+#define LFW_LATCH_H 15
+#define LFW_PANIC_X 392
+#define LFW_PANIC_Y 5
+#define LFW_PANIC_W 78
+#define LFW_PANIC_H 16
+#define LFW_ROW_X 248
+#define LFW_ROW_W 222
+#define LFW_ROW_Y0 26
+#define LFW_MUTE_X 274
+#define LFW_SOLO_X 311
+#define LFW_BTN_W 34
+#define LFW_BTN_H 13
+
+static int32_t lfw_pad_h(int32_t gh)
+{
+    int32_t h = (gh - LFW_PAD_Y0 - 18) / 4;
+    return h < 22 ? 22 : h > 49 ? 49 : h;
+}
+static int32_t lfw_row_h(int32_t gh)
+{
+    int32_t h = (gh - 104) / 4;
+    return h < 22 ? 22 : h > 33 ? 33 : h;
+}
+static int layer_fx_touch_in(int32_t rx, int32_t ry, int32_t x0, int32_t y0, int32_t w, int32_t h)
+{
+    return rx >= x0 && rx < x0 + w && ry >= y0 && ry < y0 + h;
+}
+static void lfw_pad_name(int32_t px, int32_t py, int32_t pw, int32_t ph, uint32_t e, uint16_t ink, uint16_t fill)
+{
+    const char *nm;
+    char l1[12], l2[12];
+    uint32_t i = 0u, sp = 0xFFFFFFFFu;
+    if (e >= PF_NFX) {
+        cv_text_in(px + 2, py + (ph >= 38 ? 22 : 13), pw - 4, &AF_S, "--", ink, fill);
+        return;
+    }
+    if (ph < 38) {
+        cv_text_in(px + 2, py + 15, pw - 4, &AF_S, PF_CELL[e], ink, fill);
+        return;
+    }
+    nm = PF_NAME[e];
+    while (nm[i] && i < 11u) {
+        if (nm[i] == ' ') {
+            sp = i;
+            break;
+        }
+        l1[i] = nm[i];
+        i++;
+    }
+    l1[i] = 0;
+    if (sp != 0xFFFFFFFFu && nm[sp + 1u]) {
+        str_cpy(l2, nm + sp + 1u, sizeof l2);
+        cv_text_in(px + 2, py + 18, pw - 4, &AF_S, l1, ink, fill);
+        cv_text_in(px + 2, py + 31, pw - 4, &AF_S, l2, ink, fill);
+    } else {
+        cv_text_in(px + 2, py + 24, pw - 4, &AF_S, nm, ink, fill);
+    }
+}
+static void layer_fx_wide(void)
+{
+    static const char *const SEND_TAG[4] = {"D", "C", "E", "R"};
+    int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : H_GRAPH);
+    uint32_t held = perf_kill ? 0u : (perf_held | perf_latched), act = perf_act, ok = perf_avail();
+    uint32_t ed = fx_key_held() ? key_place(fx_key_held() - 1u) : PF_KEYS;
+    int32_t pad_h = lfw_pad_h(gh), row_h = lfw_row_h(gh);
+    uint32_t p, ti, s;
+    int32_t desc_y, desc_h;
+    uint32_t act_cnt = 0u, top_fx = PF_N;
+    int any_macro = (perf_k[0] | perf_k[1] | perf_k[2] | perf_k[3]) != 0;
+
+    /* Left Pane (x = 4..234): Header + LATCH badge + 4x4 Punch-In FX pads */
+    cv_text_on(8, 7, &AF_S, "PUNCH-IN FX", T_THEME, T_SURF);
+    {
+        uint16_t lfill = perf_latch_on ? T_ACCENT : T_RAISE;
+        uint16_t link = perf_latch_on ? T_INK : T_TEXT;
+        cv_rrect(LFW_LATCH_X, LFW_LATCH_Y, LFW_LATCH_W, LFW_LATCH_H, 3, lfill, T_SURF);
+        cv_text_in(LFW_LATCH_X, LFW_LATCH_Y + 2, LFW_LATCH_W, &AF_S, perf_latch_on ? "LATCH" : "HOLD", link, lfill);
+    }
+    cv_rect(8, 22, 224, 1, T_RAISE);
+
+    for (p = 0u; p < PF_KEYS; p++) {
+        uint32_t e = perf_map[p];
+        uint32_t st = p == ed ? LS_SEL : e >= PF_NFX || !((ok >> e) & 1u) ? LS_DIM
+                    : !((held >> e) & 1u) ? LS_OFF : ((act >> e) & 1u) ? LS_HELD : LS_WAIT;
+        uint32_t alt = ((st == LS_OFF || st == LS_DIM) && (p & 1u)) ? LS_ALT : 0u;
+        int32_t px = LFW_PAD_X(p % 4u), py = LFW_PAD_Y0 + (pad_h + 4) * (int32_t)(p / 4u);
+        uint16_t ink, fill;
+        char n[4];
+        n[0] = W_NOTE[p % 16u];
+        n[1] = (char)('3' + (p >= 4u) + (p >= 11u));
+        n[2] = 0;
+        if (st == LS_HELD) {
+            act_cnt++;
+            if (top_fx == PF_N) top_fx = e;
+            cv_frame(px - 1, py - 1, LFW_PAD_W + 2, pad_h + 2, T_ACCENT);
+        } else if (st == LS_WAIT || st == LS_SEL) {
+            if (top_fx == PF_N && st == LS_WAIT) top_fx = e;
+            cv_frame(px - 1, py - 1, LFW_PAD_W + 2, pad_h + 2, T_THEME);
+        }
+        fill = lc_box(px, py, LFW_PAD_W, pad_h, lc_fill(st | alt, &ink));
+        if (st == LS_HELD)
+            cv_frame(px + 1, py + 1, LFW_PAD_W - 2, pad_h - 2, ink);
+        cv_text_on(px + 4, py + 3, &AF_S, n, (st == LS_OFF || st == LS_DIM) ? T_MID : ink, fill);
+        if (st == LS_HELD || st == LS_WAIT || st == LS_SEL)
+            cv_text_r(px + LFW_PAD_W - 4, py + 3, &AF_S, st == LS_HELD ? "ON" : st == LS_SEL ? "ED" : "..", ink, fill);
+        lfw_pad_name(px, py, LFW_PAD_W, pad_h, e, ink, fill);
+    }
+
+    /* Right Pane (x = 244..474): Track Mute/Solo T1..T4, Live Send Meters, ALL FX OFF Panic, Description/Intensity */
+    cv_text_on(248, 7, &AF_S, "TRACKS & SENDS", T_THEME, T_SURF);
+    {
+        int panic_hot = !perf_kill && ((held & ~PF_MUTE) != 0u || any_macro);
+        uint16_t pfill = panic_hot ? T_REC : T_RAISE;
+        uint16_t pink = panic_hot ? T_INK : T_TEXT;
+        cv_rrect(LFW_PANIC_X, LFW_PANIC_Y, LFW_PANIC_W, LFW_PANIC_H, 3, pfill, T_SURF);
+        cv_text_in(LFW_PANIC_X, LFW_PANIC_Y + 2, LFW_PANIC_W, &AF_S, "ALL FX OFF", pink, pfill);
+    }
+    cv_rect(248, 22, 222, 1, T_RAISE);
+
+    for (ti = 0u; ti < NTRK; ti++) {
+        int32_t ry = LFW_ROW_Y0 + (int32_t)ti * (row_h + 4);
+        int muted = trk[ti].p[P_MUTE] != 0 || ((held >> (PF_M1 + ti)) & 1u) != 0u;
+        int soloed = ((perf_solo >> ti) & 1u) != 0u;
+        int sel = (ti == (song.sel % NTRK));
+        uint16_t rbg = sel ? T_RAISE : T_BG;
+        uint16_t tc = muted ? T_DIM : T_TRK(ti);
+        char tlbl[4];
+        tlbl[0] = 'T'; tlbl[1] = (char)('1' + ti); tlbl[2] = 0;
+        cv_rrect(LFW_ROW_X, ry, LFW_ROW_W, row_h, 3, rbg, T_SURF);
+        cv_rect(LFW_ROW_X, ry + 2, 3, row_h - 4, tc);
+        cv_text_on(255, ry + 3, &AF_S, tlbl, tc, rbg);
+        {
+            uint16_t mfill = muted ? T_KEY : T_SURF;
+            uint16_t mink = muted ? T_INK : T_MID;
+            uint16_t sfill = soloed ? T_ACCENT : T_SURF;
+            uint16_t sink = soloed ? T_BG : T_MID;
+            cv_rrect(LFW_MUTE_X, ry + 3, LFW_BTN_W, LFW_BTN_H, 2, mfill, rbg);
+            cv_text_in(LFW_MUTE_X, ry + 4, LFW_BTN_W, &AF_S, "MUTE", mink, mfill);
+            cv_rrect(LFW_SOLO_X, ry + 3, LFW_BTN_W, LFW_BTN_H, 2, sfill, rbg);
+            cv_text_in(LFW_SOLO_X, ry + 4, LFW_BTN_W, &AF_S, "SOLO", sink, sfill);
+        }
+        cv_text_r(466, ry + 3, &AF_S, eng_abbr(ENGINES[trk[ti].eng_req % NENGINES]->name), muted ? T_DIM : T_MID, rbg);
+        if (row_h >= 28) {
+            for (s = 0u; s < 4u; s++) {
+                int32_t mx = 255 + (int32_t)s * 53;
+                int32_t raw = trk[ti].p[P_DIST + s];
+                int throw_on = (s == 2u && ((act >> PF_ETHR) & 1u)) || (s == 3u && ((act >> PF_RTHR) & 1u));
+                int32_t v = throw_on ? 127 : clamp(raw, 0, 127);
+                int32_t fw = v ? clamp(v * 35 / 127, 2, 35) : 0;
+                uint16_t mc = throw_on ? T_ACCENT : (s == 0u ? T_THEME : T_TRK(ti));
+                cv_text_on(mx, ry + 18, &AF_S, SEND_TAG[s], v ? T_TEXT : T_DIM, rbg);
+                cv_rect(mx + 12, ry + 20, 35, 7, T_SURF);
+                if (fw > 0)
+                    cv_rect(mx + 12, ry + 20, fw, 7, muted ? T_DIM : mc);
+            }
+        }
+    }
+
+    desc_y = LFW_ROW_Y0 + 4 * (row_h + 4);
+    desc_h = gh - desc_y - 6;
+    if (desc_h >= 34) {
+        char dbuf[36], pct[16];
+        int32_t m0 = perf_k[0] < 0 ? -perf_k[0] : perf_k[0];
+        int32_t m1 = perf_k[1], m2 = perf_k[2], m3 = 100 - perf_k[3];
+        int32_t inten = m0 > m1 ? m0 : m1;
+        if (m2 > inten) inten = m2;
+        if (top_fx < PF_NFX && m3 > inten) inten = m3;
+        if (top_fx < PF_NFX && inten < 50) inten = 75;
+        inten = clamp(inten, 0, 100);
+        cv_rrect(LFW_ROW_X, desc_y, LFW_ROW_W, desc_h, 4, T_BG, T_SURF);
+        if (fx_key_held()) {
+            uint32_t kp = key_place(fx_key_held() - 1u);
+            uint32_t ke = perf_map[kp];
+            str_cpy(dbuf, "ASSIGN: ", sizeof dbuf);
+            str_cpy(dbuf + 8, PF_NAME[ke < PF_NFX ? ke : PF_NFX], sizeof dbuf - 8);
+        } else if (perf_kill) {
+            str_cpy(dbuf, "FX KILLED (MENU/DLG)", sizeof dbuf);
+        } else if (top_fx < PF_NFX) {
+            str_cpy(dbuf, "FX: ", sizeof dbuf);
+            str_cpy(dbuf + 4, PF_NAME[top_fx], sizeof dbuf - 4);
+            if (act_cnt > 1u) {
+                str_cpy(dbuf + str_len(dbuf), " +", sizeof dbuf - str_len(dbuf));
+                fmt_int(dbuf + str_len(dbuf), (int32_t)(act_cnt - 1u));
+            }
+        } else {
+            str_cpy(dbuf, "HOLD OR TAP PAD", sizeof dbuf);
+        }
+        cv_free_text(254, desc_y + 4, &AF_S, dbuf, top_fx < PF_NFX ? T_ACCENT : T_TEXT, T_BG, 210);
+        if (desc_h >= 48) {
+            str_cpy(pct, "FLT ", sizeof pct);
+            fmt_int(pct + 4, perf_k[0]);
+            str_cpy(pct + str_len(pct), "  THR ", sizeof pct - str_len(pct));
+            fmt_int(pct + str_len(pct), perf_k[2]);
+            cv_text_on(254, desc_y + 20, &AF_S, pct, T_MID, T_BG);
+            fmt_int(pct, inten);
+            str_cpy(pct + str_len(pct), "%", sizeof pct - str_len(pct));
+            cv_text_r(464, desc_y + 20, &AF_S, pct, inten ? T_TEXT : T_DIM, T_BG);
+            cv_rect(254, desc_y + 36, 210, 10, T_SURF);
+            if (inten > 0) {
+                int32_t iw = clamp(inten * 210 / 100, 4, 210);
+                cv_rect(254, desc_y + 36, iw, 10, top_fx < PF_NFX ? T_ACCENT : T_THEME);
+            }
+        }
+    }
+}
+
+static int layer_fx_touch(uint32_t kind, int32_t x, int32_t y)
+{
+    static int8_t lfw_touch_pad = -1;
+    int32_t sw = (int32_t)(ul_lay.scr_w ? ul_lay.scr_w : 480u);
+    int32_t gy = (int32_t)(ul_lay.graph_y ? ul_lay.graph_y : Y_GRAPH);
+    int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : H_GRAPH);
+    int32_t rx = x - (int32_t)ul_lay.graph_x;
+    int32_t ry = y - gy;
+    int32_t pad_h = lfw_pad_h(gh), row_h = lfw_row_h(gh);
+    uint32_t p, ti;
+
+    if (sw < 480)
+        return 0;
+    if (kind == 2u || kind == 3u) { /* UP or CANCEL */
+        if (lfw_touch_pad >= 0) {
+            uint32_t e = perf_map[(uint32_t)lfw_touch_pad];
+            if (!perf_latch_on && e < PF_NFX)
+                perf_press(e, 0);
+            lfw_touch_pad = -1;
+            ui.force = 1;
+            return 1;
+        }
+        return 0;
+    }
+    if (kind != 0u) /* MOVE: keep pad held until UP */
+        return lfw_touch_pad >= 0 ? 1 : 0;
+    if (rx < 0 || rx >= sw || ry < 0 || ry >= gh)
+        return 0;
+
+    if (layer_fx_touch_in(rx, ry, LFW_LATCH_X, LFW_LATCH_Y, LFW_LATCH_W, LFW_LATCH_H)) {
+        perf_latch_on = (uint8_t)!perf_latch_on;
+        ui_message(perf_latch_on ? "FX LATCH ON" : "FX HOLD MODE");
+        ui.force = 1;
+        return 1;
+    }
+    if (layer_fx_touch_in(rx, ry, LFW_PANIC_X, LFW_PANIC_Y, LFW_PANIC_W, LFW_PANIC_H)) {
+        perf_held = 0u;
+        perf_latched = 0u;
+        perf_solo = 0u;
+        perf_k[0] = perf_k[1] = perf_k[2] = perf_k[3] = 0;
+        lfw_touch_pad = -1;
+        ui_message("FX ALL OFF");
+        ui.force = 1;
+        return 1;
+    }
+    for (p = 0u; p < PF_KEYS; p++) {
+        int32_t px = LFW_PAD_X(p % 4u), py = LFW_PAD_Y0 + (pad_h + 4) * (int32_t)(p / 4u);
+        if (layer_fx_touch_in(rx, ry, px, py, LFW_PAD_W, pad_h)) {
+            uint32_t e = perf_map[p];
+            if (e < PF_NFX && ((perf_avail() >> e) & 1u)) {
+                perf_press(e, 1);
+                lfw_touch_pad = (int8_t)p;
+                ui.force = 1;
+            }
+            return 1;
+        }
+    }
+    for (ti = 0u; ti < NTRK; ti++) {
+        int32_t rry = LFW_ROW_Y0 + (int32_t)ti * (row_h + 4);
+        if (layer_fx_touch_in(rx, ry, LFW_MUTE_X, rry + 3, LFW_BTN_W, LFW_BTN_H)) {
+            trk[ti].p[P_MUTE] = trk[ti].p[P_MUTE] ? 0 : 1;
+            ui.force = 1;
+            return 1;
+        }
+        if (layer_fx_touch_in(rx, ry, LFW_SOLO_X, rry + 3, LFW_BTN_W, LFW_BTN_H)) {
+            perf_solo ^= (uint8_t)(1u << ti);
+            ui.force = 1;
+            return 1;
+        }
+        if (layer_fx_touch_in(rx, ry, LFW_ROW_X, rry, LFW_ROW_W, row_h)) {
+            if (!chain_busy())
+                track_select(ti);
+            ui.force = 1;
+            return 1;
+        }
+    }
+    return 1;
+}
+
+static int layer_touch(uint32_t kind, int32_t x, int32_t y)
+{
+    if (ui.layer == LAYER_FX)
+        return layer_fx_touch(kind, x, y);
+    return 0;
+}
+#endif
 static void layer_glo(void)
 {
     uint32_t e;
@@ -1396,9 +1695,14 @@ static void draw_layer(void)
     {
         uint32_t p;
         sig += (perf_kill ? 0u : perf_held | perf_latched) * 31u + perf_latch_on * 11u + perf_act * 131u + perf_avail() * 7u + (uint32_t)perf_harm_on() * 3u +
-               fx_key_held() * 4099u;
+               fx_key_held() * 4099u + (uint32_t)perf_solo * 977u + (uint32_t)song.sel * 509u;
         for (p = 0; p < PF_KEYS; p++)                   /* (the key map) */
             sig = sig * 33u + perf_map[p];
+        for (p = 0; p < NTRK; p++)
+            sig = sig * 131u + (uint32_t)trk[p].p[P_MUTE] * 17u + (uint32_t)trk[p].p[P_DIST] +
+                  (uint32_t)trk[p].p[P_CHOR] * 7u + (uint32_t)trk[p].p[P_DLY] * 13u + (uint32_t)trk[p].p[P_REV] * 29u;
+        for (p = 0; p < 4u; p++)
+            sig = sig * 33u + (uint32_t)(uint8_t)perf_k[p];
     }
     else if (l == LAYER_GLO)
         sig += perf_solo * 31u + (uint32_t)song.g[G_CLOCK] * 5u + ui.ml.on * 7u + seq_fill * 1009u +
@@ -1422,16 +1726,23 @@ static void draw_layer(void)
         uint32_t gh = ul_lay.graph_h ? ul_lay.graph_h : H_GRAPH;
         ui.layer_sig = sig;
 #if FELUCCA_UNLEASHED
-        if (l == LAYER_EDIT && sw >= 480u) {
+        if ((l == LAYER_EDIT || l == LAYER_FX) && sw >= 480u) {
             uint32_t pw = sw, slice_h = CV_MAX / pw, y0 = 0;
             if (!slice_h) slice_h = 1u;
             while (y0 < gh) {
                 uint32_t sh = (gh - y0) > slice_h ? slice_h : (gh - y0);
                 cv_begin(pw, sh, T_BG);
                 cv_oy = -(int32_t)y0;
-                cv_rrect(3, 0, (int32_t)pw - 6, (int32_t)gh, 5, T_SURF, T_BG);
-                cv_bg = T_SURF;
-                layer_edit_wide();
+                if (l == LAYER_FX) {
+                    cv_rrect(3, 0, 234, (int32_t)gh, 5, T_SURF, T_BG);
+                    cv_rrect(243, 0, 234, (int32_t)gh, 5, T_SURF, T_BG);
+                    cv_bg = T_SURF;
+                    layer_fx_wide();
+                } else {
+                    cv_rrect(3, 0, (int32_t)pw - 6, (int32_t)gh, 5, T_SURF, T_BG);
+                    cv_bg = T_SURF;
+                    layer_edit_wide();
+                }
                 cv_oy = 0;
                 cv_blit(0, gy + y0);
                 y0 += sh;

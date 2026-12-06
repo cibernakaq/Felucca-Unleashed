@@ -252,6 +252,20 @@ static void p600_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     p6x_t *x = p6x_of(t, v);
     int32_t hg = p[P6_HPF] ? p6_g(p[P6_HPF] * 96 / 127 << 8) : 0;   /* (Q15; 0: no high-pass, nothing computed) */
     int32_t sub = (127 - clamp(p[P6_SUB], 0, 127)) * 129, nzl = p[P6_NOIS] * 129;   /* 0..16383 */
+#ifdef UNLEASHED_UL_GURU_B3_EXT_H
+    uint32_t pmd2 = ul_ext.p6[(uint32_t)(t - trk) % NPART].rsv % UL_PMD2_N;
+    uint32_t slope_12db = (p[P_FTYPE] == UL_GURU_SLOPE_12DB) ? UL_GURU_SLOPE_12DB : UL_GURU_SLOPE_24DB;
+    if (pmd2 != UL_PMD2_OFF) {
+        int32_t d_res = 0, d_pb = 0, d_nz = 0;
+        int32_t mod_src = p[P6_PMENV] ? fenv : osc_tri(ph1);
+        int32_t mod_amt = p[P6_PMENV] ? p[P6_PMENV] : p[P6_PMB];
+        ul_guru_pmd2_eval(pmd2, mod_src, mod_amt, &d_res, &d_pb, &d_nz);
+        k = clamp(k + d_res, 0, 23406);
+        comp = 4096 + (k >> 2);
+        pb += d_pb;
+        nzl = clamp(nzl + d_nz, 0, 16383);
+    }
+#endif
     p6_tables();
     if (dst & 1u)
         pa += (((pmenv * 960) >> 15) * wf) >> 8;      /* PM ENV -> FRQ A: up to 5 octaves */
@@ -315,7 +329,16 @@ static void p600_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
             if (nzl)
                 s += ((int32_t)r >> 16) * nzl >> 15;
         }
+#ifdef UNLEASHED_UL_GURU_B3_EXT_H
+        {
+            int32_t flt_y = (slope_12db == UL_GURU_SLOPE_12DB)
+                            ? ul_guru_ladder_step(c.g, c.b, c.k, c.inv, s >> 1, st, UL_GURU_SLOPE_12DB)
+                            : p6_ladder(&c, s >> 1, st);
+            s = (flt_y * comp) >> 11;                   /* (x2: the level of the other engines) */
+        }
+#else
         s = (p6_ladder(&c, s >> 1, st) * comp) >> 11;   /* (x2: the level of the other engines) */
+#endif
         if (l2amp < 32767)                            /* LFO B > AMP */
             s = mulq15(s, l2amp);
         if (hg) {                                     /* EXTRAS 2: HPF, two one-pole high-passes (zero-delay form) */

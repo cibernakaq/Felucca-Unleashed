@@ -347,6 +347,13 @@ static void ed_crv_telem_poll(void)
 static int ed_crv_workstation_op113(const uint8_t *a, uint32_t n)
 {
     uint32_t mode = n >= 2u ? a[1] : 0u;
+#ifdef UL_WS_TELEM_DEFINED
+    if (!ul_ws_telem.hash) {
+        ui.force = 1;
+        ui_draw();
+        ul_ws_telem.hash = ul_ws_telem_state_hash();
+    }
+#endif
     if (mode == 0u) {
         crv_telem_armed = 1u;
         crv_telem_resets = usb.resets;
@@ -575,6 +582,195 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         return ed_crv_workstation_op114(a, n);
     if (op == 115u)
         return ed_crv_smat_bulk_op115(a, n);
+    if (op == 116u) {
+        uint32_t mode = n >= 2u ? a[1] : 0u;
+        uint32_t ti = song.sel % NTRK;
+        uint32_t pageIdx = ui.home ? 127u : (ui.page & 127u);
+        uint32_t rc = ul_reset_apply(ti, mode);
+        if (rc == 0u && mode != 3u)
+            ul_ws_telem.dirty = 1u;
+        ed_b(116u);
+        ed_b(mode & 127u);
+        ed_b(ti & 127u);
+        ed_b(rc & 127u);
+        ed_b(pageIdx & 127u);
+        return 1;
+    }
+    if (op == 117u) {
+        typedef struct {
+            uint8_t fx_id, pa, pb, mix;
+        } ul_fx_pad_cfg_t;
+        static ul_fx_pad_cfg_t pad_cfg[16] __attribute__((section(".pool")));
+        static uint8_t pad_inited __attribute__((section(".pool")));
+        static uint16_t ul_fx_pad_mask;
+        static struct {
+            uint8_t saved_sl, saved_ins, saved_filt;
+            int16_t sl[4];
+            int16_t ins[5];
+            int8_t filt;
+        } pad_bak[NTRK] __attribute__((section(".pool")));
+        uint32_t action = n >= 2u ? a[1] : 127u;
+        uint32_t pad = n >= 3u ? a[2] : 127u;
+        uint32_t ti = song.sel % NTRK;
+        track_t *t = &trk[ti];
+        uint32_t rc = 0u, fx_id = 0u, i;
+
+        if (!pad_inited) {
+            for (i = 0u; i < 16u; i++) {
+                pad_cfg[i].fx_id = PF_DEF[i];
+                pad_cfg[i].pa = 64u;
+                pad_cfg[i].pb = 64u;
+                pad_cfg[i].mix = 96u;
+            }
+            pad_inited = 1u;
+        }
+
+        if (action > 3u || pad >= 16u) {
+            rc = 1u;
+            fx_id = pad < 16u ? pad_cfg[pad].fx_id : 0u;
+        } else {
+            ul_fx_pad_cfg_t *cfg = &pad_cfg[pad];
+            uint32_t was_on = (ul_fx_pad_mask >> pad) & 1u;
+            uint32_t want_on = action == 0u ? 1u : action == 1u ? 0u : action == 2u ? (was_on ^ 1u) : was_on;
+            if (action == 3u || (n >= 4u && (action == 0u || action == 2u))) {
+                if (n >= 4u) cfg->fx_id = a[3];
+                if (n >= 5u) cfg->pa = a[4];
+                if (n >= 6u) cfg->pb = a[5];
+                if (n >= 7u) cfg->mix = a[6];
+            }
+            fx_id = cfg->fx_id;
+            if (was_on && !want_on) {
+                ul_fx_pad_mask &= (uint16_t)~(1u << pad);
+                if (fx_id < PF_NFX) {
+                    int shared = 0;
+                    for (i = 0u; i < 16u; i++)
+                        if (((ul_fx_pad_mask >> i) & 1u) && pad_cfg[i].fx_id == fx_id)
+                            shared = 1;
+                    if (!shared)
+                        perf_held &= ~PF_BIT(fx_id);
+                    if (fx_id == PF_LPF || fx_id == PF_HPF) {
+                        int f_shared = 0;
+                        for (i = 0u; i < 16u; i++)
+                            if (((ul_fx_pad_mask >> i) & 1u) && (pad_cfg[i].fx_id == PF_LPF || pad_cfg[i].fx_id == PF_HPF))
+                                f_shared = 1;
+                        if (!f_shared)
+                            perf_k[0] = 0;
+                    }
+                    if (fx_id == PF_FLG || fx_id == PF_PHS || fx_id == PF_OUP || fx_id == PF_ODN) {
+                        int d_shared = 0;
+                        for (i = 0u; i < 16u; i++)
+                            if (((ul_fx_pad_mask >> i) & 1u) &&
+                                (pad_cfg[i].fx_id == PF_FLG || pad_cfg[i].fx_id == PF_PHS ||
+                                 pad_cfg[i].fx_id == PF_OUP || pad_cfg[i].fx_id == PF_ODN))
+                                d_shared = 1;
+                        if (!d_shared)
+                            perf_k[3] = 0;
+                    }
+                } else if (fx_id == 32u || fx_id == 33u) {
+                    int sl_shared = 0;
+                    for (i = 0u; i < 16u; i++)
+                        if (((ul_fx_pad_mask >> i) & 1u) && (pad_cfg[i].fx_id == 32u || pad_cfg[i].fx_id == 33u))
+                            sl_shared = 1;
+                    if (!sl_shared && pad_bak[ti].saved_sl) {
+                        t->p[P_SLCR] = pad_bak[ti].sl[0];
+                        t->p[P_SLPAT] = pad_bak[ti].sl[1];
+                        t->p[P_SLRATE] = pad_bak[ti].sl[2];
+                        t->p[P_SLDEPTH] = pad_bak[ti].sl[3];
+                        pad_bak[ti].saved_sl = 0u;
+                    }
+                } else if (fx_id == 34u) {
+                    int frz_shared = 0;
+                    for (i = 0u; i < 16u; i++)
+                        if (((ul_fx_pad_mask >> i) & 1u) && (pad_cfg[i].fx_id == 34u || pad_cfg[i].fx_id == PF_FRZ))
+                            frz_shared = 1;
+                    if (!frz_shared)
+                        perf_held &= ~PF_BIT(PF_FRZ);
+                } else if (fx_id == 35u) {
+                    int dj_shared = 0;
+                    for (i = 0u; i < 16u; i++)
+                        if (((ul_fx_pad_mask >> i) & 1u) && pad_cfg[i].fx_id == 35u)
+                            dj_shared = 1;
+                    if (!dj_shared && pad_bak[ti].saved_filt) {
+                        crv_filt[ti] = pad_bak[ti].filt;
+                        pad_bak[ti].saved_filt = 0u;
+                    }
+                } else if (fx_id >= 40u && fx_id < 40u + NELEM(N_ITYPE)) {
+                    int ins_shared = 0;
+                    for (i = 0u; i < 16u; i++)
+                        if (((ul_fx_pad_mask >> i) & 1u) && pad_cfg[i].fx_id >= 40u)
+                            ins_shared = 1;
+                    if (!ins_shared && pad_bak[ti].saved_ins) {
+                        t->p[P_ITYPE] = pad_bak[ti].ins[0];
+                        t->p[P_IA] = pad_bak[ti].ins[1];
+                        t->p[P_IB] = pad_bak[ti].ins[2];
+                        t->p[P_IC] = pad_bak[ti].ins[3];
+                        t->p[P_IMIX] = pad_bak[ti].ins[4];
+                        pad_bak[ti].saved_ins = 0u;
+                    }
+                }
+            }
+            if (want_on) {
+                ul_fx_pad_mask |= (uint16_t)(1u << pad);
+                if (fx_id < PF_NFX) {
+                    perf_held |= PF_BIT(fx_id);
+                    perf_ord[fx_id] = ++perf_seq;
+                    if (fx_id == PF_LPF && cfg->mix)
+                        perf_k[0] = (int8_t)-clamp((int32_t)cfg->mix * 100 / 127, 0, 100);
+                    else if (fx_id == PF_HPF && cfg->mix)
+                        perf_k[0] = (int8_t)clamp((int32_t)cfg->mix * 100 / 127, 0, 100);
+                    if ((fx_id == PF_FLG || fx_id == PF_PHS || fx_id == PF_OUP || fx_id == PF_ODN) && cfg->mix)
+                        perf_k[3] = (int8_t)clamp((int32_t)cfg->mix * 100 / 127, 0, 100);
+                } else if (fx_id == 32u || fx_id == 33u) {
+                    if (!pad_bak[ti].saved_sl) {
+                        pad_bak[ti].sl[0] = t->p[P_SLCR];
+                        pad_bak[ti].sl[1] = t->p[P_SLPAT];
+                        pad_bak[ti].sl[2] = t->p[P_SLRATE];
+                        pad_bak[ti].sl[3] = t->p[P_SLDEPTH];
+                        pad_bak[ti].saved_sl = 1u;
+                    }
+                    t->p[P_SLCR] = (int16_t)(fx_id == 32u ? SL_GATE : SL_STUT);
+                    t->p[P_SLPAT] = (int16_t)(cfg->pa % SL_NPAT);
+                    t->p[P_SLRATE] = (int16_t)(cfg->pb % 6u);
+                    t->p[P_SLDEPTH] = (int16_t)clamp((int32_t)cfg->mix, 0, 127);
+                } else if (fx_id == 34u) {
+                    perf_held |= PF_BIT(PF_FRZ);
+                    perf_ord[PF_FRZ] = ++perf_seq;
+                } else if (fx_id == 35u) {
+                    if (!pad_bak[ti].saved_filt) {
+                        pad_bak[ti].filt = crv_filt[ti];
+                        pad_bak[ti].saved_filt = 1u;
+                    }
+                    crv_filt[ti] = (int8_t)clamp((int32_t)cfg->pa - 64, -64, 63);
+                } else if (fx_id >= 40u && fx_id < 40u + NELEM(N_ITYPE)) {
+                    if (!pad_bak[ti].saved_ins) {
+                        pad_bak[ti].ins[0] = t->p[P_ITYPE];
+                        pad_bak[ti].ins[1] = t->p[P_IA];
+                        pad_bak[ti].ins[2] = t->p[P_IB];
+                        pad_bak[ti].ins[3] = t->p[P_IC];
+                        pad_bak[ti].ins[4] = t->p[P_IMIX];
+                        pad_bak[ti].saved_ins = 1u;
+                    }
+                    t->p[P_ITYPE] = (int16_t)(fx_id - 40u);
+                    t->p[P_IA] = (int16_t)clamp((int32_t)cfg->pa, 0, 127);
+                    t->p[P_IB] = (int16_t)clamp((int32_t)cfg->pb, 0, 127);
+                    t->p[P_IMIX] = (int16_t)clamp((int32_t)(cfg->mix ? cfg->mix : 127u), 0, 127);
+                } else {
+                    rc = 1u;
+                    ul_fx_pad_mask &= (uint16_t)~(1u << pad);
+                }
+            }
+            ul_ws_telem.dirty = 1u;
+            ui.force = 1;
+        }
+        ed_b(117u);
+        ed_b(action & 127u);
+        ed_b((pad < 16u ? pad : 0u) & 127u);
+        ed_b(fx_id & 127u);
+        ed_b(rc & 127u);
+        ed_b(ul_fx_pad_mask & 0x7Fu);
+        ed_b((ul_fx_pad_mask >> 7) & 0x7Fu);
+        return 1;
+    }
 
     if (op == 0u) {
         ed_b(0u);

@@ -766,10 +766,14 @@ static void run_engine_sweep_suite(void)
         ENGI_PHYS2, /* PHYS2 */
         ENGI_VOXPRO,/* VOXPRO */
         ENGI_PRISM, /* PRISM */
-        ENGI_SURGE, /* SURGE */
-        ENGI_HYPER8,/* HYPER8 */
-        ENGI_VAPRO, /* VAPRO */
-        ENGI_SEEDS  /* SEEDS */
+        ENGI_SURGE,  /* SURGE */
+        ENGI_HYPER8, /* HYPER8 */
+        ENGI_VAPRO,  /* VAPRO */
+        ENGI_SEEDS,  /* SEEDS */
+        ENGI_FRODHES,/* FRODHES */
+        ENGI_BSMONO, /* BS-MONO */
+        ENGI_GRIMM,  /* GRIMM */
+        ENGI_VITALIS /* VITALIS */
     };
     const uint32_t neng = (uint32_t)(sizeof(SWEEP_ENG) / sizeof(SWEEP_ENG[0]));
     stress_stats_t st;

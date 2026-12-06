@@ -77,7 +77,7 @@
 #  define FELUCCA_ID "FM-1_918"
 #endif
 #ifndef FELUCCA_VERSION
-#  define FELUCCA_VERSION "v0.60"
+#  define FELUCCA_VERSION "v0.80"
 #endif
 #ifndef FL_IN
 #  define FL_IN(o, n, lo, hi) ((o) >= (lo) && (o) <= (hi) && (n) <= (hi) - (o))
@@ -166,9 +166,11 @@ static int fm1_led_anim_on(void)
 static void fm1_led_idle_start(uint32_t glow) { fm1_led_anim_start(glow); daw_anim_idle = 1; }
 static int fm1_led_idle_on(void) { return fm1_led_anim_on() && daw_anim_idle; }
 static void fm1_led_anim_stop(void) { daw_anim_run = 0; }
+#ifndef DAW_CUSTOM_INPUT
 static uint32_t fm1_input_edges(uint32_t *released) { if (released) *released = 0; return 0; }
 static uint32_t fm1_input_note_edges(void) { return 0; }
 static int32_t fm1_enc_take(uint32_t e) { (void)e; return 0; }
+#endif
 static void fm1_input_init(void) {}
 static void fm1_input_tick(void) {}
 static void fm1_wdt_feed(void) { fm1_ms++; }

@@ -130,15 +130,29 @@ static __attribute__((noinline)) void qgd_block(const int32_t *dly_in, int32_t *
     uint32_t eff_wide = (oct_ev || rand_ev) && wide < 48 ? 72u : (uint32_t)wide;
     uint32_t dr = dl_p + (eff_wide && !ping ? (div_samples(3) * eff_wide) / 127u : 0u);
     uint32_t i;
+#ifdef UNLEASHED_UL_GURU_B3_EXT_H
+    uint32_t re_taps[UL_RE201_NHEADS] = { dl_p, dl_p, dl_p };
+    float re_gains[UL_RE201_NHEADS] = { 1.0f, 0.0f, 0.0f };
+    if (anlg) {
+        uint32_t re_mode = ul_ext.duell_rsv[0] ? (uint32_t)(ul_ext.duell_rsv[0] - 1u) : 6u; /* H123 default */
+        ul_re201_tap_curve(re_mode, dl_p, DLY_LEN - QG_DLY_EDGE, re_taps, re_gains);
+    }
+#endif
     if (dr > DLY_LEN - QG_DLY_EDGE)
         dr = DLY_LEN - QG_DLY_EDGE;
     qgd.has_side = (uint8_t)(ping || eff_wide > 0u);
     for (i = 0; i < n; i++) {
         int32_t wow = 0, xl, xr, fb_tap, u, mid, sd;
         if (anlg) {
+#ifdef UNLEASHED_UL_GURU_B3_EXT_H
+            float flt = ul_re201_flutter_offset(&qgd.dw_ph, 0.45f, (float)FS);
+            qgd.df_ph += (uint32_t)(5.3 * 4294967296.0 / FS);
+            wow = (int32_t)(flt * 256.0f) + ((osc_sine(qgd.df_ph) * 28) >> 15);
+#else
             qgd.dw_ph += (uint32_t)(0.6 * 4294967296.0 / FS);
             qgd.df_ph += (uint32_t)(5.3 * 4294967296.0 / FS);
             wow = ((osc_sine(qgd.dw_ph) * 28) >> 12) + ((osc_sine(qgd.df_ph) * 28) >> 15);
+#endif
         }
         if (grain) {
             xl = qgd_grain_sample(dl_p, eff_pitch, eff_spray);
@@ -150,7 +164,21 @@ static __attribute__((noinline)) void qgd_block(const int32_t *dly_in, int32_t *
             xr = mulq15(qgd_rd_lin((uint32_t)((int32_t)((dl_p * 2u) << 8) + wow)), fb_eff);
             fb_tap = qgd_rd_lin((uint32_t)((int32_t)((dl_p * 2u) << 8) + wow));
         } else {
+#ifdef UNLEASHED_UL_GURU_B3_EXT_H
+            if (anlg) {
+                float sum_h = 0.0f;
+                uint32_t h;
+                for (h = 0; h < UL_RE201_NHEADS; h++) {
+                    if (re_gains[h] > 0.0f)
+                        sum_h += re_gains[h] * (float)qgd_rd_lin((uint32_t)((int32_t)(re_taps[h] << 8) + wow));
+                }
+                xl = (int32_t)sum_h;
+            } else {
+                xl = qgd_rd_lin((uint32_t)((int32_t)(dl_p << 8) + wow));
+            }
+#else
             xl = qgd_rd_lin((uint32_t)((int32_t)(dl_p << 8) + wow));
+#endif
             xr = wide ? qgd_rd_lin((uint32_t)((int32_t)(dr << 8) + wow)) : xl;
             fb_tap = xl;
         }
@@ -158,7 +186,11 @@ static __attribute__((noinline)) void qgd_block(const int32_t *dly_in, int32_t *
         u = (dly_in[i] >> 1) + mulq15(fx.dly_lp, ping ? fb2 : fb_eff);
         if (anlg) {
             qgd.dc += ((u << 8) - qgd.dc) >> 10;
+#ifdef UNLEASHED_UL_GURU_B3_EXT_H
+            u = (int32_t)(ul_re201_tape_sat((float)(u - (qgd.dc >> 8)) * (1.0f / 32768.0f)) * 32767.0f);
+#else
             u = qgd_sat(u - (qgd.dc >> 8));
+#endif
         } else {
             u = clamp(u, -32768, 32767);
         }

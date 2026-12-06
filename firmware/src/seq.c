@@ -75,11 +75,17 @@ static uint32_t trk_index(const track_t *t) { return (uint32_t)(t - trk); }
 /* MENU > MIDI > MIDI IN (G_ROUTE, up to 1.1.5 GLO > SYSTEM ROUT): the first channel (0..15) of the block of four that
  * plays tracks 1..4, -1 with SEL, -2 with TRACK (each track its own: song.mch). Stored
  * 0 CH1-4, 1 SEL, then (1.2, Discussion #143) 2 CH5-8, 3 CH9-12, 4 CH13-16, (1.5.5, #202) 5 TRACK */
+#if FELUCCA_UNLEASHED
+#ifndef ROUTE_FOLW
+#define ROUTE_FOLW 7
+#endif
+#endif
+
 static int32_t midi_base(void)
 {
     uint32_t r = (uint32_t)song.g[G_ROUTE];
 #if FELUCCA_UNLEASHED
-    return (r == ROUTE_SEL || r == ROUTE_MPE) ? -1 : r == ROUTE_TRACK ? -2 : r ? (int32_t)(r - 1u) * 4 : 0;
+    return (r == ROUTE_SEL || r == ROUTE_MPE) ? -1 : r == ROUTE_TRACK ? -2 : r == ROUTE_FOLW ? 0 : r ? (int32_t)(r - 1u) * 4 : 0;
 #else
     return r == ROUTE_SEL ? -1 : r == ROUTE_TRACK ? -2 : r ? (int32_t)(r - 1u) * 4 : 0;
 #endif
@@ -591,7 +597,7 @@ static void arp_step(track_t *t, uint32_t n, uint32_t gate_n)
             t->arp_off -= gate_n;
     }
     if (!t->p[P_AMODE] || !t->nheld) {
-        if (!t->nheld && t->arp_note)
+        if (!t->nheld && (t->arp_note || t->arp_ch[0] || t->arp_ch[1] || t->arp_ch[2]))
             arp_off(t);
         return;
     }
@@ -1291,7 +1297,7 @@ static void part_silence_track(uint32_t ti)
     track_t *t = &trk[ti % NTRK];
     uint32_t i;
     seq_release(t);
-    if (t->arp_note)
+    if (t->arp_note || t->arp_ch[0] || t->arp_ch[1] || t->arp_ch[2])
         arp_off(t);
     crv_latch_release_all(t);
     t->nheld = 0;
@@ -1322,7 +1328,7 @@ static void seq_stop(void)
     memset(cin_n, 0, sizeof cin_n);
     if (song.g[G_CLOCK])                           /* external clock: the arp stops with the transport, */
         for (i = 0; i < NPART; i++)                /* its sounding note too (HOLD keeps the latched chord) */
-            if (trk[i].arp_note)
+            if (trk[i].arp_note || trk[i].arp_ch[0] || trk[i].arp_ch[1] || trk[i].arp_ch[2])
                 arp_off(&trk[i]);
     for (i = 0; i < NTRK; i++) {
         seq_release(&trk[i]);
@@ -1958,7 +1964,7 @@ static uint32_t midi_mask(uint32_t ch, int32_t note)
     }
     if (ch - (uint32_t)b >= NPART)
         return 0u;
-    if (ch == (uint32_t)b && parts_mode() != PT_MONO)
+    if (ch == (uint32_t)b && (song.g[G_ROUTE] == ROUTE_FOLW || parts_mode() != PT_MONO))
         return parts_perf_mask(note);
     return (1u << (ch - (uint32_t)b)) & on;
 }
@@ -2053,6 +2059,34 @@ static int32_t click_beat_now(void)
     return clk_pos == CLK_START ? 0 : (int32_t)(clk_step >> 2);
 }
 
+/* Guizmoh/K-WASUB anti-stuck-note safeguard: release poly/unison voices when P_VOICE switches POLY/UNISON -> MONO/LEGATO mid-note. */
+static uint8_t kwasub_vmode[NTRK], kwasub_vinit;
+static void kwasub_voice_guard(track_t *t, uint32_t ti)
+{
+    uint8_t cur_vm = (uint8_t)t->p[P_VOICE];
+    if ((kwasub_vinit >> ti) & 1u) {
+        if ((kwasub_vmode[ti] == V_POLY && cur_vm != V_POLY) ||
+            (kwasub_vmode[ti] == V_UNISON && cur_vm != V_UNISON)) {
+            if ((cur_vm == V_MONO || cur_vm == V_LEGATO) && t->nmono > 0u) {
+                /* Release stale polyphonic voices while preserving the current mono/legato note */
+                uint32_t vi;
+                for (vi = 0u; vi < NVOICE; vi++) {
+                    if (t->v[vi].active && !(vi == t->m_vi && t->v[vi].note == t->mono_note)) {
+                        t->v[vi].gate = 0u;
+                        t->v[vi].stage = 3u;
+                    }
+                }
+            } else {
+                trk_all_off(t);
+            }
+            if (t->arp_note || t->arp_ch[0] || t->arp_ch[1] || t->arp_ch[2])
+                arp_forget(t);
+        }
+    }
+    kwasub_vmode[ti] = cur_vm;
+    kwasub_vinit |= (uint8_t)(1u << ti);
+}
+
 /* everything that happens between two rendered blocks */
 static void events_block(uint32_t n)
 {
@@ -2124,6 +2158,7 @@ static void events_block(uint32_t n)
             arp_forget(t);
         }
         engine_block(t);                              /* engine switch: fade, then switch (voice.c) */
+        kwasub_voice_guard(t, i);
         /* ARP turned off, or HOLD released with no key down: drop the latched chord */
         if ((t->armp && !t->p[P_AMODE]) || (t->aholdp && !(t->p[P_AHOLD]
 #if FELUCCA_UNLEASHED
@@ -2133,7 +2168,7 @@ static void events_block(uint32_t n)
             t->nheld = 0;
             if (!t->p[P_AMODE])
                 t->arp_phys = 0;
-            if (t->arp_note)
+            if (t->arp_note || t->arp_ch[0] || t->arp_ch[1] || t->arp_ch[2])
                 arp_silence(t);
         }
         t->armp = t->p[P_AMODE];
@@ -2197,6 +2232,8 @@ static void events_block(uint32_t n)
         uint32_t arp_n = clock_mode ? midi_grid_advance(&midi_arp_grid[i], seq_n, (uint32_t)trk[i].p[P_ARATE]) : n;
         arp_step(&trk[i], arp_n, clock_mode && song.playing ? arp_n : n);
     }
+    for (i = 0; i < NTRK; i++)
+        kwasub_voice_guard(&trk[i], i);
     beat_pos += clock_mode ? midi_grid_advance(&midi_beat_grid, seq_n, 0u) : n; /* ARP LED beat */
     if (beat_pos >= beat_samples()) {
         beat_pos -= beat_samples();

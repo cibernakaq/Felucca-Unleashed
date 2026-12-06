@@ -86,6 +86,9 @@ typedef struct {
     float    lfo_ph;
     uint32_t rng;
     uint8_t  inited;
+    float    rms_sq;
+    float    agc_g;
+    float    agc_tgt;
 } bs2_vst_t;
 
 typedef struct {
@@ -227,7 +230,10 @@ static void bs2_note_on(track_t *t, voice_t *v)
     }
     vs->rng = (v->age * 2654435761u) ^ ((p_idx + 1u) * 0x9E3779B9u) ^ ((vi + 1u) * 0x85EBCA6Bu) ^ 0xB5200059u;
     if (!vs->rng) vs->rng = 0xB5200059u;
-    vs->inited = 1u;
+    vs->rms_sq  = 0.045f;
+    vs->agc_g   = 1.60f;
+    vs->agc_tgt = 1.60f;
+    vs->inited  = 1u;
 }
 
 static void bs2_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
@@ -309,6 +315,10 @@ static void bs2_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
 
     float s0 = vs->lad[0], s1 = vs->lad[1], s2 = vs->lad[2], s3 = vs->lad[3];
     float dc_x = vs->dc_x, dc_y = vs->dc_y;
+    float inv_n = 1.0f / (float)n;
+    float agc = vs->agc_g;
+    float dagc = (vs->agc_tgt - agc) * inv_n;
+    float blk_sq = 0.0f;
     uint32_t i;
 
     for (i = 0; i < n; i++) {
@@ -399,15 +409,27 @@ static void bs2_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         else if (p[P_FTYPE] == 2)
             fout = xin - fout;
 
-        /* Post analog overdrive & clean DC blocker */
-        float sat = bs2_tanhf(fout * (0.95f + 0.75f * drv01));
-        float dc = sat - dc_x + 0.9965f * dc_y;
+        /* Post analog overdrive + causal RMS leveler + clean DC blocker */
+        blk_sq += fout * fout;
+        float sat = bs2_tanhf(fout * (0.95f + 0.75f * drv01) * agc);
+        float dc = sat - dc_x + 0.9920f * dc_y;
         dc_x = sat;
         dc_y = dc;
 
-        float out_f = bs2_tanhf(dc * 0.90f);
-        int32_t samp = (int32_t)(out_f * 24200.0f);
+        float out_f = bs2_clampf(dc, -1.0f, 1.0f);
+        int32_t samp = (int32_t)(out_f * 42000.0f);
         out[i] += voice_amp(samp, m, i);
+        agc += dagc;
+    }
+
+    {
+        float blk_ms = blk_sq * inv_n;
+        if (!(blk_ms >= 0.0f && blk_ms <= 64.0f)) blk_ms = 0.045f;
+        vs->rms_sq = bs2_flushf(vs->rms_sq + 0.12f * (blk_ms - vs->rms_sq));
+        float rms_est = fm_sqrtf(vs->rms_sq + 1e-6f);
+        float tgt = 0.68f / (rms_est > 0.030f ? rms_est : 0.030f);
+        vs->agc_tgt = bs2_clampf(tgt, 1.40f, 7.00f);
+        vs->agc_g = bs2_flushf(agc);
     }
 
     vs->lad[0] = bs2_flushf(s0);
@@ -455,7 +477,7 @@ static const preset_t BSMONO_PRESETS[24] = {
 
     /* BS2 Classic */
     { "BS2 SYNC", { 54, -24, BS2_SUB_M1_SIN, 16, 84, 46,  48, BS2_GRID_OFF  }, { 0,  78, 108, 30 }, 36, 1, FX( 4, 16, 20, 22), PAT(4) },
-    { "BS2 FUNK", { 94,  10, BS2_SUB_M1_PLS, 10, 52, 58,  38, BS2_GRID_OFF  }, { 0,  66,  74, 20 }, 52, 1, FX( 0, 12,  8, 14), PAT(3) },
+    { "BS2 FUNK", { 94,  10, BS2_SUB_M1_PLS, 10, 52, 58,  38, BS2_GRID_OFF  }, { 0,  74,  96, 20 }, 52, 1, FX( 8, 16,  8, 14), PAT(3) },
     { "BS2 LEAD", { 58,  12, BS2_SUB_M1_SAW, 22, 88, 42,  54, BS2_GRID_OFF  }, { 0,  76, 110, 32 }, 32, 1, FX( 6, 20, 24, 26), PAT(4) },
     { "BS2 SUB",  { 40, -48, BS2_SUB_M1_SIN,  8, 60, 40,  46, BS2_GRID_OFF  }, { 0,  74,  96, 26 }, 44, 1, FX( 4,  8,  0, 12), PAT(2) },
 };

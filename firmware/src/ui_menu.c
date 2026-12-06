@@ -100,7 +100,7 @@ static const menu_credit_t MENU_CREDITS[] = {
     {"https://doi.org/10.1121/1.411872", MC_URL},
 };
 
-static int32_t menu_text(const char *s, int32_t y, uint16_t col, int draw)
+static int32_t menu_text_in(const char *s, int32_t x, int32_t y, int32_t maxw, int32_t doc_h, uint16_t col, int draw)
 {
     while (*s) {
         char line[64];
@@ -112,7 +112,7 @@ static int32_t menu_text(const char *s, int32_t y, uint16_t col, int draw)
             line[n + 1u] = 0;
             pen += (prev ? kern(&AF_S, prev, c) : 0) + AF_S.g[glyph(&AF_S, c)].adv;
             prev = c;
-            if ((pen + 8) >> 4 > 226)
+            if ((pen + 8) >> 4 > maxw)
                 break;
             if (s[n] == ' ')
                 space = n;
@@ -121,18 +121,43 @@ static int32_t menu_text(const char *s, int32_t y, uint16_t col, int draw)
         take = s[n] && space ? space : n;
         if (!take) take = 1;                         /* progress even for an unusually wide glyph */
         line[take] = 0;
-        if (draw && y + AF_S.h > 0 && y < MENU_DOC_H)
-            cv_text(6, y, &AF_S, line, col);
+        if (draw && y + AF_S.h > 0 && y < doc_h)
+            cv_text(x, y, &AF_S, line, col);
         y += 18;
         s += take;
         while (*s == ' ') s++;
     }
     return y;
 }
+static int32_t menu_text(const char *s, int32_t y, uint16_t col, int draw)
+{
+    return menu_text_in(s, 6, y, 226, MENU_DOC_H, col, draw);
+}
+
+static int32_t menu_credits_body(int32_t x, int32_t y, int32_t maxw, int32_t doc_h, int draw)
+{
+    uint32_t i;
+    y = menu_text_in("CREDITS", x, y, maxw, doc_h, T_THEME, draw) + 6;
+    for (i = 0; i < NELEM(MENU_CREDITS); i++) {
+        const menu_credit_t *c = &MENU_CREDITS[i];
+        const char *text = c->text;
+        /* Display host/path once; the full source URL stays in the flash table. */
+        if (c->kind == MC_URL && str_len(text) >= 8u && !memcmp(text, "https://", 8))
+            text += 8;
+        if (!text[0]) y += 8;
+        else y = menu_text_in(text, x, y, maxw, doc_h, c->kind == MC_TITLE ? T_THEME : c->kind == MC_URL ? T_MID : T_TEXT, draw);
+    }
+    y = menu_text_in("LICENSES + SOURCE", x, y + 12, maxw, doc_h, T_THEME, draw);
+    y = menu_text_in("Felucca: GPL-3.0-only; Felucca-Engines MIT; felucca-bsp MPL-2.0; the Sample Pack CC0", x, y, maxw, doc_h, T_TEXT, draw);
+    y = menu_text_in("Fonts and icons: their licences travel with the source and the release files.", x, y, maxw, doc_h, T_TEXT, draw);
+    y = menu_text_in("NO WARRANTY", x, y, maxw, doc_h, T_TEXT, draw);
+    y = menu_text_in("Full notices in source:", x, y + 8, maxw, doc_h, T_TEXT, draw);
+    y = menu_text_in("github.com/hugelton/Felucca", x, y, maxw, doc_h, T_MID, draw);
+    return y + 4;
+}
 
 static int32_t menu_document(int32_t y, int draw)
 {
-    uint32_t i;
     if (draw) {
 #if FELUCCA_UNLEASHED
         int32_t ux0 = cv_text(6, y + 10, &AF_M, "FRANKENLUCCA", T_THEME);
@@ -164,51 +189,46 @@ static int32_t menu_document(int32_t y, int draw)
         draw_about_qr(158, y + 122);
 #endif
     }
-    y = menu_text("CREDITS", y + 216, T_THEME, draw) + 8;
-    for (i = 0; i < NELEM(MENU_CREDITS); i++) {
-        const menu_credit_t *c = &MENU_CREDITS[i];
-        const char *text = c->text;
-        /* Display host/path once; the full source URL stays in the flash table. */
-        if (c->kind == MC_URL && str_len(text) >= 8u && !memcmp(text, "https://", 8))
-            text += 8;
-        if (!text[0]) y += 8;
-        else y = menu_text(text, y, c->kind == MC_TITLE ? T_THEME : c->kind == MC_URL ? T_MID : T_TEXT, draw);
-    }
-    y = menu_text("LICENSES + SOURCE", y + 12, T_THEME, draw);
-    y = menu_text("Felucca: GPL-3.0-only; Felucca-Engines MIT; felucca-bsp MPL-2.0; the Sample Pack CC0", y, T_TEXT, draw);
-    y = menu_text("Fonts and icons: their licences travel with the source and the release files.", y, T_TEXT, draw);
-    y = menu_text("NO WARRANTY", y, T_TEXT, draw);
-    y = menu_text("Full notices in source:", y + 8, T_TEXT, draw);
-    y = menu_text("github.com/hugelton/Felucca", y, T_MID, draw);
-    return y + 4;
+    return menu_credits_body(6, y + 216, 226, MENU_DOC_H, draw);
 }
 static int32_t menu_scroll_max(void)
 {
-    int32_t h = menu_document(0, 0);
-    return h > MENU_DOC_H ? h - MENU_DOC_H : 0;
+    uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : UI_W;
+    if (sw >= 480u) {
+        int32_t doc_h = 286;
+        int32_t h = menu_credits_body(250, 0, 214, doc_h, 0);
+        return h > doc_h ? h - doc_h : 0;
+    }
+    {
+        int32_t h = menu_document(0, 0);
+        return h > MENU_DOC_H ? h - MENU_DOC_H : 0;
+    }
 }
 
-static void menu_dots(void);
+static void menu_dots_at(int32_t right_x);
 /* the menu's header (0..24): its icon and title, the REC mark, the way back (the tabs: HOME CLOSE before the dots) */
-static void menu_head(void)
+static void menu_head(uint32_t sw)
 {
-    cv_begin(240, H_HEAD, T_BG);
+    int32_t r = (int32_t)sw - 8;
+    cv_begin(sw, H_HEAD, T_BG);
     GFX_HOOK_ALIGN(0, HEAD_MY + AF_M_CAP_Y, 0, HEAD_MY + AF_M_CAP_Y + AF_M_CAP_H, AL_V, "header icon on its title's line");
     cv_icon_mid(8, H_HEAD / 2, 16, ui.menu >= 2 ? ICON_X_INFO : ICON_X_COG, T_THEME, T_BG);   /* (as draw_head's) */
     GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
     cv_text(30, HEAD_MY, &AF_M, ui.menu == 3 ? "INFO" : ui.menu == 2 ? "ABOUT / CREDITS" : "MENU", T_TEXT);
+    if (sw >= 480u && ui.menu == 1)
+        cv_text(94, HEAD_SY, &AF_S, "SYSTEM & PREFERENCES", T_MID);
     if (ui.menu >= 2) {                               /* the way back at the right, the REC mark before it (then */
         const char *w = song.rec ? 0 : "BACK";        /* the keycap goes without its word: no room for both) */
-        int32_t x = 232 - kh_w(KC_OCTDN, w);
+        int32_t x = r - kh_w(KC_OCTDN, w);
         GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
         cv_key_hint(x, HALF_UP(H_HEAD - KC_H), KC_OCTDN, w, 1, T_BG);
         draw_rec_mark(x - 20, T_BG);
     } else {
-        int32_t x = 232 - (12 + (int32_t)(MTAB_COUNT - 1u) * 8) - 8 - kh_w(KC_HOME, "CLOSE");   /* (menu_dots' left) */
+        int32_t x = r - (12 + (int32_t)(MTAB_COUNT - 1u) * 8) - 8 - kh_w(KC_HOME, "CLOSE");   /* (menu_dots' left) */
         GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
         cv_key_hint(x, HALF_UP(H_HEAD - KC_H), KC_HOME, "CLOSE", 1, T_BG);
         draw_rec_mark(x - 20, T_BG);
-        menu_dots();
+        menu_dots_at(r);
     }
     cv_blit(0, Y_HEAD);
 }
@@ -228,28 +248,41 @@ static void menu_head(void)
  * Drawn in two bands (the canvas holds 124 rows) split in a gap between two rows; while the tabs slide only their
  * strip (24..58) is drawn again */
 static const uint16_t MTAB_ICON[MTAB_COUNT] = {ICON_X_EYE, ICON_X_KNOB, ICON_X_SPEAKER, ICON_MIDI, ICON_X_COG};
-#define MT_Y 29                                        /* the tab bar */
+#define MT_Y 29                                        /* the tab bar (240px compact) */
 #define MT_H 24
-#define MT_IW 26                                       /* a cushion with its icon alone (the icon centred in it; 1.2, five
-                                                        * tabs: 26, up to 1.1.5 32) */
-#define MT_NX 24                                       /* the name's pen in the one shown; 10 px after it */
+#define MT_IW 26
+#define MT_NX 24
 #define MT_X0 6
 #define MT_X1 234
-#define MT_GAP 5                                       /* between two tabs, always (the bar centred in MT_X0..MT_X1; 1.2, five
-                                                        * tabs: 5, up to 1.1.5 8) */
+#define MT_GAP 5
 #define MT_ONE 64                                      /* mt.pos per tab */
 #define MP_Y 59                                        /* the rows' panel */
 #define MP_PAD 3
-#define MR_X 8                                         /* a row */
+#define MR_X 8
 #define MR_W 224
-#define MR_LX 16                                       /* its label */
-#define MR_VR 224                                      /* its value's right edge */
-#define MK_Y 224                                       /* the key hints */
+#define MR_LX 16
+#define MR_VR 224
+#define MK_Y 224
+
+/* 480x360 dual-column menu geometry */
+#define MW_TAB_Y 28
+#define MW_TAB_H 26
+#define MW_TAB_X0 6
+#define MW_TAB_W 90
+#define MW_TAB_GAP 4
+#define MW_BODY_Y 58
+#define MW_LP_X 4
+#define MW_LP_W 264
+#define MW_RP_X 272
+#define MW_RP_W 204
+#define MW_ROW_X 8
+#define MW_ROW_W 256
+#define MW_ROW_LX 16
+#define MW_ROW_VR 256
+
 static int menu_large(void) { return (ui_prefs & PREF_LARGE) != 0u; }
 static uint32_t menu_tab(void) { return MI_TAB[ui.menu_sel % MI_COUNT]; }
-/* the shown tab's rows: 24 px (LARGE 28, a tab of up to 5 rows), 2 px apart (a tab of 6: 1 px, its panel then ends
- * 6 px above the key hints as the others do; the rule between two rows is that gap row; 1.2, a tab of 7: 21 px rows
- * 1 px apart, its panel then ends 4 px lower, LARGE too; 1.3, a tab of 8: 18 px rows 1 px apart, the same end) */
+
 static int32_t mr_h(void)
 {
     uint32_t n = mtab_rows(menu_tab());
@@ -258,8 +291,14 @@ static int32_t mr_h(void)
 static int32_t mr_gap(void) { return mtab_rows(menu_tab()) <= 5u ? 2 : 1; }
 static int32_t mr_y(uint32_t k) { return MP_Y + MP_PAD + (int32_t)k * (mr_h() + mr_gap()); }
 
-/* the tab bar's place: the tab shown at pos tab * MT_ONE; with ANIM ON it follows in halving steps, a frame each
- * (a frame missed, as when the menu opens: it snaps, as ui_graph.c pr_follow) */
+static int32_t mwr_h(uint32_t n)
+{
+    return n > 10u ? 22 : n > 8u ? 25 : n > 6u ? 29 : 34;
+}
+static int32_t mwr_gap(uint32_t n) { return n <= 6u ? 2 : 1; }
+static int32_t mwr_y(uint32_t k, uint32_t n) { return MW_BODY_Y + 6 + (int32_t)k * (mwr_h(n) + mwr_gap(n)); }
+
+/* the tab bar's place: the tab shown at pos tab * MT_ONE; with ANIM ON it follows in halving steps, a frame each */
 static struct { int16_t pos; uint32_t frame; } mt;
 static void mt_follow(void)
 {
@@ -271,7 +310,7 @@ static void mt_follow(void)
     mt.frame = ui.frame;
 }
 static const aafont_t *mt_font(void) { return menu_large() ? &AF_M : &AF_S; }
-/* the tabs at the place mt.pos, MT_GAP apart, centred: each one's share of the shown look (0 .. MT_ONE), x, width */
+
 static void mt_layout(int32_t *a, int32_t *x, int32_t *w)
 {
     uint32_t k;
@@ -283,37 +322,56 @@ static void mt_layout(int32_t *a, int32_t *x, int32_t *w)
         w[k] = MT_IW + (MT_NX - MT_IW + text_w(mt_font(), MTAB_NAME[k]) + 10) * a[k] / MT_ONE;
         tot += w[k];
     }
-    cum = MT_X0 + HALF_UP(MT_X1 - MT_X0 - tot - (int32_t)(MTAB_COUNT - 1u) * MT_GAP);   /* (the bar centred) */
-    for (k = 0; k < MTAB_COUNT; k++) {                 /* the same gap between every two, sliding too */
+    cum = MT_X0 + HALF_UP(MT_X1 - MT_X0 - tot - (int32_t)(MTAB_COUNT - 1u) * MT_GAP);
+    for (k = 0; k < MTAB_COUNT; k++) {
         x[k] = cum;
         cum += w[k] + MT_GAP;
     }
 }
-static void menu_tabs(void)                            /* (in screen rows: cv_oy set by the caller) */
+static void menu_tabs(void)                            /* 240px compact tabs */
 {
     int32_t a[MTAB_COUNT], x[MTAB_COUNT], w[MTAB_COUNT];
     uint32_t k;
     mt_layout(a, x, w);
-    if (ux.style)                                      /* LINE: a rule under the tabs */
+    if (ux.style)
         cv_rule(4, MP_Y - 3, 232, 1);
     for (k = 0; k < MTAB_COUNT; k++) {
-        int on = k == (uint32_t)((mt.pos + MT_ONE / 2) / MT_ONE);   /* (half way, the shown look moves over) */
+        int on = k == (uint32_t)((mt.pos + MT_ONE / 2) / MT_ONE);
         uint16_t bg = on ? T_ACCENT : T_SURF;
         cv_rrect(x[k], MT_Y, w[k], MT_H, -8, bg, T_BG);
         GFX_HOOK_ALIGN(x[k], MT_Y, x[k] + MT_IW, MT_Y + MT_H, AL_HV, "menu tab icon centred in its cushion");
         cv_icon_in(x[k], MT_Y, MT_IW, MT_H, 16, MTAB_ICON[k], on ? T_INK : T_MID, bg);
-        if (a[k] == MT_ONE) {                          /* (settled: its name) */
+        if (a[k] == MT_ONE) {
             GFX_HOOK_ALIGN(0, MT_Y, 0, MT_Y + MT_H, AL_V, "menu tab name centred up/down");
             cv_text_on(x[k] + MT_NX, MT_Y + (menu_large() ? CAP_IN(M, MT_H) : CAP_IN(S, MT_H)), mt_font(), MTAB_NAME[k],
                        T_INK, T_ACCENT);
         }
     }
 }
-/* the header's tab dots at the right, the shown tab's a THEME pill */
-static void menu_dots(void)
+static void menu_tabs_wide(uint32_t sw)                /* 480px full-width tab pills */
+{
+    uint32_t k, cur = (uint32_t)((mt.pos + MT_ONE / 2) / MT_ONE);
+    int32_t tab_w = ((int32_t)sw - 12 - (int32_t)(MTAB_COUNT - 1u) * MW_TAB_GAP) / (int32_t)MTAB_COUNT;
+    if (ux.style)
+        cv_rule(6, MW_BODY_Y - 2, (int32_t)sw - 12, 1);
+    for (k = 0; k < MTAB_COUNT; k++) {
+        int32_t tx = MW_TAB_X0 + (int32_t)k * (tab_w + MW_TAB_GAP);
+        int on = k == cur;
+        uint16_t bg = on ? T_ACCENT : T_SURF;
+        uint16_t fg = on ? T_INK : T_TEXT;
+        uint16_t ic = on ? T_INK : T_MID;
+        int32_t nw = text_w(&AF_S, MTAB_NAME[k]);
+        int32_t content_w = 14 + 5 + nw;
+        int32_t ix = tx + HALF_UP(tab_w - content_w);
+        cv_rrect(tx, MW_TAB_Y, tab_w, MW_TAB_H, -6, bg, T_BG);
+        cv_icon_in(ix, MW_TAB_Y, 14, MW_TAB_H, 14, MTAB_ICON[k], ic, bg);
+        cv_text_on(ix + 18, MW_TAB_Y + CAP_IN(S, MW_TAB_H), &AF_S, MTAB_NAME[k], fg, bg);
+    }
+}
+static void menu_dots_at(int32_t right_x)
 {
     uint32_t k, t = menu_tab();
-    int32_t x = 232 - (12 + (int32_t)(MTAB_COUNT - 1u) * 8);
+    int32_t x = right_x - (12 + (int32_t)(MTAB_COUNT - 1u) * 8);
     for (k = 0; k < MTAB_COUNT; k++) {
         cv_rrect(x, H_HEAD / 2 - 2, k == t ? 12 : 4, 4, -2, k == t ? T_THEME : T_DIM, T_BG);
         x += (k == t ? 12 : 4) + 4;
@@ -331,7 +389,63 @@ static void menu_switch(int32_t xr, int32_t y, int32_t h, int on, int sel)
     cv_rrect(x, ty, sw, sh, -(sh / 2), track, under);
     cv_rrect(on ? x + sw - kw - 2 : x + 2, ty + 2, kw, kw, -(kw / 2), knob, track);
 }
-/* the tab's row k (menu_items.c row `row`) */
+
+static void menu_row_at(uint32_t k, uint32_t row, int32_t y, int32_t h, int32_t rx, int32_t rw, int32_t lx, int32_t vr)
+{
+    const aafont_t *f = h < 15 ? &AF_S : (h < 24 && rw > 230 ? &AF_S : &AF_M);
+    int32_t vy = y + (f == &AF_S ? CAP_IN(S, h) : CAP_IN(M, h));
+    int sel = row == ui.menu_sel;
+    uint16_t bg = sel ? T_THEME : T_SURF, fg = sel ? T_INK : T_TEXT, val = sel ? T_INK : T_THEME;
+    const char *v;
+    if (!sel && MI_TCH(row) && song.g[G_ROUTE] != ROUTE_TRACK)
+        val = T_MID;
+    v = menu_valued(row) ? menu_vname(row, menu_get(row)) : "";
+    if (sel)
+        cv_rrect(rx, y, rw, h, 6, T_THEME, T_SURF);
+    else if (k && row - 1u != ui.menu_sel)
+        cv_rect(rx + 6, y - 1, rw - 12, 1, ux.style ? T_RULE : T_LINE);
+    cv_text_on(lx, vy, f, MI_NAME[row], fg, bg);
+    if (row == MI_LCLEAR) {
+        char b[8] = "NONE";
+        if (ml_count()) {
+            fmt_int(b, (int32_t)ml_count());
+            str_cpy(b + str_len(b), " CC", 4);
+        }
+        cv_text_r(vr, vy, f, b, val, bg);
+        return;
+    }
+    if (row >= MI_VALUES) {
+        cv_icon_in(vr - 12, y, 0, h, 12, ICON_X_RIGHT, sel ? T_INK : T_MID, bg);
+        return;
+    }
+    if (row == MI_HOLD || row == MI_TUNE) {
+        char b[8] = "0.4";
+        b[2] = (char)('0' + HOLD_MS[settings_hold % 4u] / 100u);
+        cv_text_r(cv_text_r(vr, vy + f->asc - AF_S.asc, &AF_S, row == MI_TUNE ? "ct" : "s", sel ? T_INK : T_MID, bg) - 3,
+                  vy, f, row == MI_TUNE ? v : b, val, bg);
+        return;
+    }
+    if (menu_n(row) == 2u && (str_eq(v, "ON") || str_eq(v, "OFF")) && !MI_TEXT(row)) {
+        menu_switch(vr, y, h, str_eq(v, "ON"), sel);
+        return;
+    }
+    if (row != MI_COLOR) {
+        cv_text_r(vr, vy, f, v, val, bg);
+        return;
+    }
+    {
+        uint32_t c;
+        const uint16_t *tok = &T_BG;
+        int32_t sw_c = h < 14 ? 10 : 12, sp = h < 14 ? 13 : 15;
+        int32_t x0 = vr - (sp * 4 + sw_c), sy = y + HALF_UP(h - sw_c);
+        cv_text_r(x0 - 6, vy, f, v, val, bg);
+        for (c = 0; c < 5u; c++) {
+            cv_rrect(x0 + (int32_t)c * sp, sy, sw_c, sw_c, -3, T_RAISE, bg);
+            cv_rrect(x0 + 1 + (int32_t)c * sp, sy + 1, sw_c - 2, sw_c - 2, -2, tok[c], T_RAISE);
+        }
+    }
+}
+
 static void menu_row(uint32_t k, uint32_t row)
 {
     int32_t y = mr_y(k), h = mr_h();
@@ -341,15 +455,15 @@ static void menu_row(uint32_t k, uint32_t row)
     uint16_t bg = sel ? T_THEME : T_SURF, fg = sel ? T_INK : T_TEXT, val = sel ? T_INK : T_THEME;
     const char *v;
     if (!sel && MI_TCH(row) && song.g[G_ROUTE] != ROUTE_TRACK)
-        val = T_MID;                                   /* (1.5.5: T1..T4 CHANNEL, unused but with MIDI IN TRACK) */
+        val = T_MID;
     v = menu_valued(row) ? menu_vname(row, menu_get(row)) : "";
     if (sel)
         cv_rrect(MR_X, y, MR_W, h, 6, T_THEME, T_SURF);
-    else if (k && row - 1u != ui.menu_sel)             /* a rule from the row above (none beside the selected one) */
+    else if (k && row - 1u != ui.menu_sel)
         cv_rect(MR_X + 6, y - 1, MR_W - 12, 1, ux.style ? T_RULE : T_LINE);
     GFX_HOOK_ALIGN(0, y, 0, y + h, AL_V, "menu row name centred up/down");
     cv_text_on(MR_LX, vy, f, MI_NAME[row], fg, bg);
-    if (row == MI_LCLEAR) {                            /* LEARN CLEAR (1.5): how many CCs are learned, "NONE" */
+    if (row == MI_LCLEAR) {
         char b[8] = "NONE";
         if (ml_count()) {
             fmt_int(b, (int32_t)ml_count());
@@ -359,12 +473,12 @@ static void menu_row(uint32_t k, uint32_t row)
         cv_text_r(MR_VR, vy, f, b, val, bg);
         return;
     }
-    if (row >= MI_VALUES) {                            /* CLEAR ALL, CALIBRATION, ABOUT: OCT+ opens them */
+    if (row >= MI_VALUES) {
         GFX_HOOK_ALIGN(0, y, 0, y + h, AL_V, "menu row chevron centred up/down");
         cv_icon_in(MR_VR - 12, y, 0, h, 12, ICON_X_RIGHT, sel ? T_INK : T_MID, bg);
         return;
     }
-    if (row == MI_HOLD || row == MI_TUNE) {            /* "0.4" s, "+12" ct: the value and its unit */
+    if (row == MI_HOLD || row == MI_TUNE) {
         char b[8] = "0.4";
         b[2] = (char)('0' + HOLD_MS[settings_hold % 4u] / 100u);
         GFX_HOOK_ALIGN(0, y, 0, y + h, AL_V, "menu row value centred up/down");
@@ -382,27 +496,216 @@ static void menu_row(uint32_t k, uint32_t row)
         cv_text_r(MR_VR, vy, f, v, val, bg);
         return;
     }
-    {   /* COLOR: the palette's name and its five colours (BG SURF TEXT THEME ACCENT), live */
+    {
         uint32_t c;
         const uint16_t *tok = &T_BG;
         int32_t sw = h < 14 ? 10 : 12, sp = h < 14 ? 13 : 15;
         int32_t x0 = MR_VR - (sp * 4 + sw), sy = y + HALF_UP(h - sw);
         cv_text_r(x0 - 6, vy, f, v, val, bg);
         for (c = 0; c < 5u; c++) {
-            cv_rrect(x0 + (int32_t)c * sp, sy, sw, sw, -3, T_RAISE, bg);       /* a rim for the dark ones */
+            cv_rrect(x0 + (int32_t)c * sp, sy, sw, sw, -3, T_RAISE, bg);
             cv_rrect(x0 + 1 + (int32_t)c * sp, sy + 1, sw - 2, sw - 2, -2, tok[c], T_RAISE);
         }
     }
 }
-/* MENU > SYSTEM > INFO (1.2, ui.menu 3): what the old GLO > SYSTEM page showed, read only: the firmware, the USB link (the
- * SYSTEM page's MIDI card: OFF no USB, WAIT no bus yet, BUS frames seen, ENUM being set up, MIDI in use) and the CPU load
- * of the audio (its SYSTEM card; the shown value follows every INFO_CPU_MS, not every frame). The rows as the menu's (no
- * tabs: from INFO_Y), the selected look on none; OCT- back to the tabs, HOME closes */
+
+static const char *menu_desc_text(uint32_t row)
+{
+    switch (row) {
+    case MI_COLOR: return "Selects the active UI color palette across screens and meters.";
+    case MI_STYLE: return "FLAT uses filled panels; LINE uses crisp hairline dividers.";
+    case MI_LARGE: return "Enlarges knob labels and primary parameter readouts.";
+    case MI_ANIM:  return "Controls UI animations and idle key LED light shows.";
+    case MI_LEDS:  return "Sets key LED brightness, dim level, or inverted display.";
+    case MI_SCROFF:return "Auto-sleeps display after panel inactivity timeout.";
+    case MI_SCOPE: return "Taps oscilloscope from master OUT or pre-master MIX bus.";
+    case MI_HOME:  return "Chooses HOME main panel: SCOPE, TRACKS, or LEVELS.";
+#if FELUCCA_UNLEASHED
+    case MI_3D:    return "Selects 3D generative visualizer mode on supported pages.";
+    case MI_VIEW:  return "Switches card density between STD and DETAIL companion.";
+    case MI_TONE:  return "Applies FULL, SOFT, or NIGHT display luma/saturation tone.";
+    case MI_VALLOC:return "STEAL recycles oldest voice; ACTIVE keeps sounding voices.";
+    case MI_TAKEOVER:return "JUMP applies knob immediately; JOIN waits for catch-up.";
+    case MI_CURVE: return "PRO uses custom Unleashed response curves; STOCK keeps 1.8.";
+    case MI_FXOFF: return "Global master/insert effects bypass switch.";
+    case MI_TEMPER:return "Selects microtonal temperament scale for FuMi-1 tuning.";
+    case MI_MKNOBS:return "Enables MIDI CC16-19 control of KNOB 1..4.";
+    case MI_AUTOSAVE:return "Automatically saves and restores last session state.";
+#endif
+    case MI_HOLD:  return "Hold duration (0.3-0.6s) to open quick layers and menu.";
+    case MI_ACCEL: return "Accelerates wide parameter sweeps on fast encoder turns.";
+    case MI_LATCH: return "Latches FX layer pads on tap instead of momentary hold.";
+    case MI_BPMLOCK:return "Requires holding GLO while turning SELECT to change BPM.";
+    case MI_SCLLED:return "Highlights active track scale notes on the keyboard LEDs.";
+    case MI_PREVIEW:return "Auditions the step note when moving the step cursor.";
+    case MI_CHADD: return "HOLD replaces step chord; ADD appends keys to cursor step.";
+    case MI_SELECT:return "Assigns SELECT encoder to BPM, PAGE, MODW, or VELOCITY.";
+    case MI_LOWCUT:return "Built-in speaker/DAC EQ contour: FLAT, LOWCUT, or BASS+.";
+    case MI_USB:   return "Sets USB audio output level: MASTER volume or FIXED 0dB.";
+    case MI_CLICK: return "Metronome click mode: OFF, REC only, or always ON.";
+    case MI_CLKLVL:return "Metronome click loudness level (LOW, MID, HIGH).";
+    case MI_COUNTIN:return "Pre-roll bars before live recording starts (OFF, 1, 2).";
+    case MI_TUNE:  return "Project master fine tuning offset in cents (-50..+50).";
+    case MI_MIDIIN:return "Project MIDI IN routing across tracks and channels.";
+    case MI_TCH1: case MI_TCH2: case MI_TCH3: case MI_TCH4:
+        return "Assigned MIDI receive channel when MIDI IN is set to TRACK.";
+    case MI_MFOLLOW:return "Auto-selects track when incoming MIDI notes trigger it.";
+    case MI_SCRWAKE:return "Wakes slept screen from panel only or panel + MIDI notes.";
+    case MI_LCLEAR:return "Clears all learned MIDI CC mappings after confirmation.";
+    case MI_SERIAL:return "Enables USB CDC serial console alongside USB Audio/MIDI.";
+    case MI_RESTORE:return "Restores autosaved project state automatically at boot.";
+    case MI_HELP:  return "Shows contextual button/knob help hints in the footer.";
+#if FELUCCA_CPU2
+    case MI_CPU2:  return "Offloads synth voice rendering to 2nd core (reboot needed).";
+#endif
+    case MI_CLRALL:return "Resets current song patterns and tracks to new project.";
+    case MI_PANEL: return "Runs interactive hardware knob, key, and button calibration.";
+    case MI_INFO:  return "Displays firmware version, USB link status, and CPU load.";
+    case MI_ABOUT: return "Shows FrankenLucca Unleashed credits, licenses, and QR.";
+    default:       return "System setting or action.";
+    }
+}
+
+static void menu_detail_pane(uint32_t body_h)
+{
+    uint32_t row = ui.menu_sel % MI_COUNT;
+    uint32_t tab = menu_tab();
+    int valued = menu_valued(row);
+    const char *vname = valued ? menu_vname(row, menu_get(row)) : "";
+    char vbuf[24];
+    int32_t rx = MW_RP_X + 8, rw = MW_RP_W - 16;
+
+    if (!ux.style)
+        cv_rrect(MW_RP_X, MW_BODY_Y, MW_RP_W, (int32_t)body_h, 6, T_SURF, T_BG);
+    else
+        cv_rule(MW_RP_X - 2, MW_BODY_Y + 2, 1, (int32_t)body_h - 4);
+
+    /* Setting Title + Scope Tag */
+    cv_icon_in(rx, MW_BODY_Y + 8, 14, 16, 14, MTAB_ICON[tab], T_THEME, T_SURF);
+    cv_free_text(rx + 18, MW_BODY_Y + 8, &AF_M, MI_NAME[row], T_TEXT, T_SURF, rw - 58);
+    {
+        const char *tag = MI_PROJECT(row) ? "PROJ" : MTAB_NAME[tab];
+        uint16_t tbg = MI_PROJECT(row) ? T_ACCENT : T_RAISE;
+        uint16_t tfg = MI_PROJECT(row) ? T_INK : T_MID;
+        cv_rrect(MW_RP_X + MW_RP_W - 46, MW_BODY_Y + 8, 38, 15, 3, tbg, T_SURF);
+        cv_text_in(MW_RP_X + MW_RP_W - 46, MW_BODY_Y + 9, 38, &AF_S, tag, tfg, tbg);
+    }
+
+    /* Current Readout Card + Interactive Step/Action Controls */
+    {
+        int32_t cy = MW_BODY_Y + 32, ch = 38;
+        cv_rrect(rx, cy, rw, ch, 4, T_RAISE, T_SURF);
+        if (valued) {
+            uint32_t cur = menu_get(row), tot = menu_n(row);
+            int can_dn = menu_step(row, -1) != cur;
+            int can_up = menu_step(row, 1) != cur;
+            if (row == MI_HOLD) {
+                str_cpy(vbuf, "0.4 s", sizeof vbuf);
+                vbuf[2] = (char)('0' + HOLD_MS[settings_hold % 4u] / 100u);
+            } else if (row == MI_TUNE) {
+                str_cpy(vbuf, vname, sizeof vbuf);
+                str_cpy(vbuf + str_len(vbuf), " ct", sizeof vbuf - str_len(vbuf));
+            } else {
+                str_cpy(vbuf, vname, sizeof vbuf);
+            }
+            cv_rrect(rx + 4, cy + 7, 24, 24, 3, can_dn ? T_KEY : T_DIM, T_RAISE);
+            cv_text_in(rx + 4, cy + 7 + CAP_IN(S, 24), 24, &AF_S, "-", T_INK, can_dn ? T_KEY : T_DIM);
+            cv_rrect(rx + rw - 28, cy + 7, 24, 24, 3, can_up ? T_KEY : T_DIM, T_RAISE);
+            cv_text_in(rx + rw - 28, cy + 7 + CAP_IN(S, 24), 24, &AF_S, "+", T_INK, can_up ? T_KEY : T_DIM);
+            cv_text_in(rx + 30, cy + 10, rw - 60, &AF_M, vbuf, T_THEME, T_RAISE);
+            if (tot > 2u) {
+                int32_t bw = rw - 68, bx = rx + 34;
+                int32_t fw = bw * (int32_t)cur / (int32_t)(tot - 1u);
+                cv_rect(bx, cy + 31, bw, 3, T_SURF);
+                if (fw > 0) cv_rect(bx, cy + 31, fw, 3, T_ACCENT);
+            }
+        } else {
+            const char *act = row == MI_LCLEAR ? (ml_count() ? "CLEAR CC MAP" : "NO CC LEARNED") :
+                              row == MI_CLRALL ? "RESET PROJECT" :
+                              row == MI_PANEL  ? "RUN CALIBRATION" :
+                              row == MI_INFO   ? "OPEN DEVICE INFO" : "OPEN ABOUT";
+            uint16_t abg = (row == MI_LCLEAR && !ml_count()) ? T_DIM : T_THEME;
+            cv_rrect(rx + 8, cy + 7, rw - 16, 24, 4, abg, T_RAISE);
+            cv_text_in(rx + 8, cy + 7 + CAP_IN(S, 24), rw - 16, &AF_S, act, T_INK, abg);
+        }
+    }
+
+    /* Setting Description */
+    {
+        int32_t dy = MW_BODY_Y + 76;
+        const char *ds = menu_desc_text(row);
+        int32_t line_y = dy;
+        while (*ds && line_y < MW_BODY_Y + 132) {
+            char line[48];
+            uint32_t k = 0, sp = 0, take;
+            int32_t pen = 0;
+            uint32_t prev = 0;
+            while (ds[k] && k < sizeof line - 1u) {
+                uint32_t c = (uint8_t)ds[k];
+                line[k] = ds[k];
+                line[k + 1u] = 0;
+                pen += (prev ? kern(&AF_S, prev, c) : 0) + AF_S.g[glyph(&AF_S, c)].adv;
+                prev = c;
+                if ((pen + 8) >> 4 > rw)
+                    break;
+                if (ds[k] == ' ') sp = k;
+                k++;
+            }
+            take = ds[k] && sp ? sp : k;
+            if (!take) take = 1u;
+            line[take] = 0;
+            cv_text_on(rx, line_y, &AF_S, line, T_TEXT, T_SURF);
+            line_y += 15;
+            ds += take;
+            while (*ds == ' ') ds++;
+        }
+    }
+
+    /* Hardware Shortcut Hint Card */
+    {
+        int32_t hy = MW_BODY_Y + 138;
+        cv_rrect(rx, hy, rw, 34, 4, T_BG, T_SURF);
+        if (valued) {
+            cv_key_hint(rx + 6, hy + 4, KC_OCTPM, "STEP", 1, T_BG);
+            cv_key_hint(rx + 96, hy + 4, KC_K14, "ADJUST", 1, T_BG);
+        } else {
+            cv_key_hint(rx + 6, hy + 4, KC_OCTUP, row == MI_LCLEAR ? "CLEAR" : "OPEN", 1, T_BG);
+        }
+        cv_text_on(rx + 6, hy + 19, &AF_S, MI_PROJECT(row) ? "STORED WITH PROJECT" : "SAVED ON CLOSE", T_MID, T_BG);
+    }
+
+    /* Live Palette Preview Swatches (UI_PALETTES) + Track Identity Colors */
+    {
+        static const char *const PLBL[5] = {"BG", "THM", "TXT", "REC", "ACC"};
+        const uint16_t *tok = ux.pal;
+        int32_t py = MW_BODY_Y + 178;
+        uint32_t c;
+        cv_rrect(rx, py, rw, 74, 4, T_BG, T_SURF);
+        cv_text_on(rx + 6, py + 4, &AF_S, "PALETTE:", T_MID, T_BG);
+        cv_text_r(rx + rw - 6, py + 4, &AF_S, palette_name(palette_cur()), T_THEME, T_BG);
+        for (c = 0; c < 5u; c++) {
+            int32_t sx = rx + 6 + (int32_t)c * 36;
+            uint16_t sc = gfx_tone_rgb565(tok[c], ux.tone);
+            cv_rrect(sx, py + 19, 32, 16, 3, T_RAISE, T_BG);
+            cv_rrect(sx + 1, py + 20, 30, 14, 2, sc, T_RAISE);
+            cv_text_in(sx, py + 36, 32, &AF_S, PLBL[c], T_MID, T_BG);
+        }
+        cv_text_on(rx + 6, py + 54, &AF_S, "TRK", T_MID, T_BG);
+        for (c = 0; c < UI_NTRK; c++) {
+            int32_t tx = rx + 36 + (int32_t)c * 37;
+            char tn[4] = {'T', (char)('1' + c), 0, 0};
+            cv_rrect(tx, py + 52, 33, 15, 3, T_TRK(c), T_BG);
+            cv_text_in(tx, py + 53, 33, &AF_S, tn, T_INK, T_TRK(c));
+        }
+    }
+}
+
+/* MENU > SYSTEM > INFO */
 #define INFO_Y 32
 #define INFO_N 3u
 #define INFO_CPU_MS 500u
 static struct { uint8_t cpu; uint32_t t; } info;
-static uint32_t info_usb(void)                         /* 0 OFF, 1 WAIT, 2 BUS, 3 ENUM, 4 MIDI */
+static uint32_t info_usb(void)
 {
     return !usb.up ? 0u : usb.config ? 4u : usb.setups ? 3u : usb.sof_seen ? 2u : 1u;
 }
@@ -414,7 +717,7 @@ static uint32_t info_sig(void)
     }
     return info.cpu * 7u + info_usb() * 131u + 1u;
 }
-static void info_rows(void)                            /* (in screen rows: cv_oy set by the caller) */
+static void info_rows(void)
 {
     static const char *const LBL[INFO_N] = {"FIRMWARE", "USB", "CPU"};
     static const char *const USB_N[5] = {"OFF", "WAIT", "BUS", "ENUM", "MIDI"};
@@ -422,7 +725,7 @@ static void info_rows(void)                            /* (in screen rows: cv_oy
     uint32_t k;
     char cpu[8];
     fmt_int(cpu, info.cpu);
-    if (!ux.style)                                     /* FLAT: the rows' panel */
+    if (!ux.style)
         cv_rrect(4, INFO_Y, 232, (int32_t)INFO_N * (h + 2) - 2 + 2 * MP_PAD, 8, T_SURF, T_BG);
     for (k = 0; k < INFO_N; k++) {
         int32_t y = INFO_Y + MP_PAD + (int32_t)k * (h + 2), vy = y + CAP_IN(M, h);
@@ -431,12 +734,69 @@ static void info_rows(void)                            /* (in screen rows: cv_oy
         GFX_HOOK_ALIGN(0, y, 0, y + h, AL_V, "info row name centred up/down");
         cv_text_on(MR_LX, vy, &AF_M, LBL[k], T_TEXT, T_SURF);
         GFX_HOOK_ALIGN(0, y, 0, y + h, AL_V, "info row value centred up/down");
-        if (k == 2u) {                                 /* CPU: the value and its unit, as HOLD's */
+        if (k == 2u) {
             GFX_HOOK_ALIGN(0, 0, 0, vy + AF_M.asc, AL_B, "info row unit on its value's baseline");
             cv_text_r(cv_text_r(MR_VR, vy + AF_M.asc - AF_S.asc, &AF_S, "%", T_MID, T_SURF) - 3, vy, &AF_M, cpu, T_THEME, T_SURF);
         } else {
             cv_text_r(MR_VR, vy, &AF_M, k ? USB_N[info_usb()] : FELUCCA_VERSION, T_THEME, T_SURF);
         }
+    }
+}
+
+static void info_wide_body(uint32_t body_h)
+{
+    static const char *const USB_N[5] = {"OFF", "WAIT", "BUS", "ENUM", "MIDI"};
+    char b[24];
+    uint32_t ti, c;
+    int32_t y0 = 30;
+    if (!ux.style) {
+        cv_rrect(4, y0, 232, (int32_t)body_h, 6, T_SURF, T_BG);
+        cv_rrect(244, y0, 232, (int32_t)body_h, 6, T_SURF, T_BG);
+    } else {
+        cv_rule(239, y0 + 2, 1, (int32_t)body_h - 4);
+    }
+    cv_text_on(14, y0 + 8, &AF_M, "DEVICE TELEMETRY", T_THEME, T_SURF);
+    cv_rect(14, y0 + 28, 212, 1, T_RAISE);
+    {
+        const char *klbl[5] = {"FIRMWARE", "USB LINK", "AUDIO CPU", "VOICES", "BUILD DATE"};
+        char kval[5][20];
+        str_cpy(kval[0], FELUCCA_VERSION, 20);
+        str_cpy(kval[1], USB_N[info_usb()], 20);
+        fmt_int(kval[2], info.cpu);
+        str_cpy(kval[2] + str_len(kval[2]), " %", 4);
+        fmt_int(kval[3], NVOICE);
+        str_cpy(kval[3] + str_len(kval[3]), " POLY", 8);
+        str_cpy(kval[4], __DATE__, 20);
+        for (c = 0; c < 5u; c++) {
+            int32_t ry = y0 + 36 + (int32_t)c * 34;
+            if (c) cv_rect(14, ry - 4, 212, 1, ux.style ? T_RULE : T_LINE);
+            cv_text_on(14, ry + 4, &AF_M, klbl[c], T_TEXT, T_SURF);
+            cv_text_r(226, ry + 4, &AF_M, kval[c], T_THEME, T_SURF);
+        }
+        cv_rect(14, y0 + 214, 212, 10, T_BG);
+        cv_rect(14, y0 + 214, clamp((int32_t)info.cpu * 212 / 100, 2, 212), 10, info.cpu > 80u ? T_WARN : T_ACCENT);
+        cv_text_on(14, y0 + 230, &AF_S, "DSP ENGINE LOAD", T_MID, T_SURF);
+    }
+
+    cv_text_on(254, y0 + 8, &AF_M, "TRACKS & THEME", T_THEME, T_SURF);
+    cv_rect(254, y0 + 28, 212, 1, T_RAISE);
+    for (ti = 0; ti < NTRK; ti++) {
+        int32_t ry = y0 + 36 + (int32_t)ti * 32;
+        uint16_t tc = trk[ti].p[P_MUTE] ? T_DIM : T_TRK(ti);
+        b[0] = 'T'; b[1] = (char)('1' + ti); b[2] = 0;
+        cv_rrect(254, ry, 212, 26, 4, T_BG, T_SURF);
+        cv_rrect(258, ry + 4, 24, 18, 3, tc, T_BG);
+        cv_text_in(258, ry + 5, 24, &AF_S, b, T_INK, tc);
+        cv_free_text(288, ry + 6, &AF_S, ENGINES[trk[ti].eng_req % NENGINES]->name, T_TEXT, T_BG, 110);
+        cv_text_r(460, ry + 6, &AF_S, trk[ti].p[P_MUTE] ? "MUTE" : ((song.rec >> ti) & 1u) ? "ARM" : "ON",
+                  ((song.rec >> ti) & 1u) ? T_REC : trk[ti].p[P_MUTE] ? T_DIM : T_THEME, T_BG);
+    }
+    cv_text_on(254, y0 + 174, &AF_S, "ACTIVE PALETTE", T_MID, T_SURF);
+    cv_text_r(466, y0 + 174, &AF_S, palette_name(palette_cur()), T_THEME, T_SURF);
+    for (c = 0; c < 5u; c++) {
+        int32_t sx = 254 + (int32_t)c * 42;
+        cv_rrect(sx, y0 + 194, 38, 22, 3, T_RAISE, T_SURF);
+        cv_rrect(sx + 1, y0 + 195, 36, 20, 2, gfx_tone_rgb565(ux.pal[c], ux.tone), T_RAISE);
     }
 }
 
@@ -449,45 +809,181 @@ static uint32_t menu_split(uint32_t n)
         s = mr_y(--k) - 1;
     return (uint32_t)(s < 240 - 124 ? 240 - 124 : s);
 }
+
 static void draw_menu(void)
 {
     static const khint_t KEYS[3][3] = {{{KC_ALGO, "TAB"}, {KC_PRESETS, "ROW"}, {KC_OCTPM, "VALUE"}},
                                        {{KC_ALGO, "TAB"}, {KC_PRESETS, "ROW"}, {KC_OCTUP, "OPEN"}},
                                        {{KC_ALGO, "TAB"}, {KC_PRESETS, "ROW"}, {KC_OCTUP, "CLEAR"}}};
+    static const khint_t KEYS_WIDE[3][4] = {{{KC_ALGO, "TAB"}, {KC_PRESETS, "ROW"}, {KC_OCTPM, "VALUE"}, {KC_K14, "ADJUST"}},
+                                            {{KC_ALGO, "TAB"}, {KC_PRESETS, "ROW"}, {KC_OCTUP, "OPEN"}, {KC_HOME, "CLOSE"}},
+                                            {{KC_ALGO, "TAB"}, {KC_PRESETS, "ROW"}, {KC_OCTUP, "CLEAR"}, {KC_HOME, "CLOSE"}}};
     uint32_t pass, k, first, n, split, sig;
-    uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : 240u, sh = ul_lay.scr_h ? ul_lay.scr_h : 240u;
-    uint32_t ox = sw > 240u ? (sw - 240u) / 2u : 0u, oy = sh > 240u ? (sh - 240u) / 2u : 0u;
+    uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : UI_W, sh = ul_lay.scr_h ? ul_lay.scr_h : UI_H;
+    int wide = FELUCCA_UNLEASHED && sw >= 480u && sh >= 300u;
+    uint32_t ox = !wide && sw > 240u ? (sw - 240u) / 2u : 0u;
+    uint32_t oy = !wide && sh > 240u ? (sh - 240u) / 2u : 0u;
     int32_t pos0 = mt.pos;
     if (ui.menu == 1)
         mt_follow();
     sig = ui.menu * 7u + ui.menu_sel * 131u + palette_cur() * 1009u + settings.lowcut * 7919u + settings_hold * 3511u +
           settings_leds * 6151u + ui_prefs * 4099u + ui_style * 257u + song.rec * 65537u + song.sel * 13u +
-          ui_rec_prefs * 92821u + ui_scr * 131071u +          /* (#157: SCREEN OFF's value redraws its row) */
-          ui_prefs2 * 524287u + ui_idle * 1048573u +      /* (1.2: ANIM IDLE's value redraws its row) */
-          ui_home_view * 7340033u +    /* (1.3: HOME) */
-          (uint32_t)(song.g[G_TUNE] + 64) * 8191u + (uint32_t)song.g[G_ROUTE] * 27449u +   /* (1.2: the project's rows) */
+          ui_rec_prefs * 92821u + ui_scr * 131071u +
+          ui_prefs2 * 524287u + ui_idle * 1048573u +
+          ui_home_view * 7340033u +
+          (uint32_t)(song.g[G_TUNE] + 64) * 8191u + (uint32_t)song.g[G_ROUTE] * 27449u +
           (song.mch[0] | (uint32_t)song.mch[1] << 8 | (uint32_t)song.mch[2] << 16 | (uint32_t)song.mch[3] << 24) *
-          2246822519u +                                   /* (1.5.5: T1..T4 CHANNEL) */
+          2246822519u +
           (ui.menu == 2 ? ui.menu_scroll * 48611u : 0u) + (ui.menu == 3 ? info_sig() * 2654435761u : 0u) +
 #if FELUCCA_UNLEASHED
-          ux.tone * 33554431u + ui_ul_prefs * 16777213u +
+          ux.tone * 33554431u + ui_ul_prefs * 16777213u + ui_ul_g3d * 100003u + (uint32_t)ul_ext.fumi_temper * 99991u +
 #endif
           sw * 65537u + sh * 257u;
     if (!ui.force && sig == ui.menu_sig) {
-        if (ui.menu == 1 && mt.pos != pos0) {          /* only the tabs slid: their strip */
-            cv_begin(240, MP_Y - H_HEAD, T_BG);
-            cv_oy = -H_HEAD;
-            menu_tabs();
-            cv_oy = 0;
-            cv_blit(ox, H_HEAD + oy);
+        if (ui.menu == 1 && mt.pos != pos0) {
+            if (wide) {
+                cv_begin(sw, MW_BODY_Y - H_HEAD, T_BG);
+                cv_oy = -H_HEAD;
+                menu_tabs_wide(sw);
+                cv_oy = 0;
+                cv_blit(0, H_HEAD);
+            } else {
+                cv_begin(240, MP_Y - H_HEAD, T_BG);
+                cv_oy = -H_HEAD;
+                menu_tabs();
+                cv_oy = 0;
+                cv_blit(ox, H_HEAD + oy);
+            }
         }
         return;
     }
     ui.menu_sig = sig;
-    if (ui.force && (ox || oy))
+    if (ui.force && (ox || oy || wide))
         lcd_fill(0, 0, sw, sh, T_BG);
-    menu_head();
-    if (ui.menu == 3) {                                /* INFO: its rows in the first band, the second clear */
+    menu_head(wide ? sw : 240u);
+
+    if (wide) {
+        uint32_t fy = sh - H_FOOT;
+        uint32_t slice_h = CV_MAX / sw;
+        if (!slice_h) slice_h = 1u;
+        if (slice_h > 124u) slice_h = 124u;
+
+        if (ui.menu == 3) {
+            uint32_t y0 = H_HEAD + 4u;
+            uint32_t body_h = fy > y0 + 6u ? fy - y0 - 6u : 200u;
+            uint32_t cy = y0;
+            while (cy < fy) {
+                uint32_t bh = (fy - cy) > slice_h ? slice_h : (fy - cy);
+                cv_begin(sw, bh, T_BG);
+                cv_oy = -(int32_t)cy;
+                info_wide_body(body_h);
+                cv_oy = 0;
+                cv_blit(0, cy);
+                cy += bh;
+            }
+            {
+                static const khint_t IKEYS[2] = {{KC_OCTDN, "BACK"}, {KC_HOME, "CLOSE"}};
+                cv_begin(sw, H_FOOT, T_BG);
+                cv_key_row(10, (int32_t)sw - 10, 10, IKEYS, 2u, 3u, T_BG);
+                cv_blit(0, fy);
+            }
+            return;
+        }
+        if (ui.menu == 2) {
+            int32_t doc_y0 = H_HEAD + 4;
+            int32_t doc_h = (int32_t)(fy > (uint32_t)doc_y0 + 6u ? fy - (uint32_t)doc_y0 - 6u : 280u);
+            int32_t scroll = ui.menu_scroll, max = menu_scroll_max();
+            int32_t thumb = doc_h * doc_h / (max + doc_h);
+            uint32_t cy = (uint32_t)doc_y0;
+            if (thumb < 16) thumb = 16;
+            while (cy < fy) {
+                uint32_t bh = (fy - cy) > slice_h ? slice_h : (fy - cy);
+                cv_begin(sw, bh, T_BG);
+                cv_oy = -(int32_t)cy;
+                if (!ux.style) {
+                    cv_rrect(4, doc_y0, 232, doc_h, 6, T_SURF, T_BG);
+                    cv_rrect(242, doc_y0, 234, doc_h, 6, T_SURF, T_BG);
+                } else {
+                    cv_rule(239, doc_y0 + 2, 1, doc_h - 4);
+                }
+#if FELUCCA_UNLEASHED
+                {
+                    int32_t ux0 = cv_text_on(14, doc_y0 + 14, &AF_M, "FRANKENLUCCA", T_THEME, T_SURF);
+                    cv_text_on(ux0 + 5, doc_y0 + 14, &AF_M, "Unleashed", T_ACCENT, T_SURF);
+                    cv_rect(14, doc_y0 + 40, 212, 2, T_THEME);
+                    cv_rect(14, doc_y0 + 40, 76, 2, T_ACCENT);
+                    cv_text_on(14, doc_y0 + 48, &AF_S, "Standing on the shoulders of giants", T_TEXT, T_SURF);
+                    cv_rrect(14, doc_y0 + 68, 52, 16, 4, T_THEME, T_SURF);
+                    cv_text_in(14, doc_y0 + 68 + CAP_IN(S, 16), 52, &AF_S, FELUCCA_VERSION, T_INK, T_THEME);
+                    cv_text_on(74, doc_y0 + 70, &AF_S, "GPL-3.0-only", T_MID, T_SURF);
+                    cv_text_r(226, doc_y0 + 70, &AF_S, __DATE__, T_DIM, T_SURF);
+                    cv_text_on(14, doc_y0 + 96, &AF_S, "Upstream: Felucca 1.8.4", T_TEXT, T_SURF);
+                    cv_text_on(14, doc_y0 + 114, &AF_S, "(C) 2026 Leo Kuroshita", T_MID, T_SURF);
+                    cv_text_on(14, doc_y0 + 132, &AF_S, "H\xFCgelton Instruments", T_MID, T_SURF);
+                    cv_text_on(14, doc_y0 + 154, &AF_S, "cibernakaq/Felucca", T_DIM, T_SURF);
+                    cv_text_on(14, doc_y0 + 170, &AF_S, "  -Unleashed (RFM1)", T_DIM, T_SURF);
+                    draw_about_qr(152, doc_y0 + 188);
+                    cv_text_on(14, doc_y0 + 200, &AF_S, "SCAN FOR DOCS", T_MID, T_SURF);
+                    cv_text_on(14, doc_y0 + 216, &AF_S, "AND SOURCE", T_MID, T_SURF);
+                }
+#endif
+                cv_oy = -(int32_t)(cy - (uint32_t)doc_y0);
+                cv_scroll = 1;
+                menu_credits_body(250, -scroll + 6, 214, doc_h - 6, 1);
+                cv_scroll = 0;
+                cv_rrect(470, 4, 3, doc_h - 8, 1, T_LINE, T_SURF);
+                cv_rrect(470, 4 + (max ? scroll * (doc_h - 8 - thumb) / max : 0), 3, thumb, 1, T_MID, T_LINE);
+                cv_oy = 0;
+                cv_blit(0, cy);
+                cy += bh;
+            }
+            {
+                static const khint_t AKEYS[3] = {{KC_PRESETS, "SCROLL"}, {KC_OCTDN, "BACK"}, {KC_HOME, "CLOSE"}};
+                cv_begin(sw, H_FOOT, T_BG);
+                cv_key_row(10, (int32_t)sw - 10, 10, AKEYS, 3u, 7u, T_BG);
+                cv_blit(0, fy);
+            }
+            return;
+        }
+
+        /* ui.menu == 1: 480x360 Dual-Column Settings View */
+        cv_begin(sw, MW_BODY_Y - H_HEAD, T_BG);
+        cv_oy = -H_HEAD;
+        menu_tabs_wide(sw);
+        cv_oy = 0;
+        cv_blit(0, H_HEAD);
+
+        first = mtab_first(menu_tab());
+        n = mtab_rows(menu_tab());
+        {
+            uint32_t body_h = fy > MW_BODY_Y + 2u ? fy - MW_BODY_Y - 2u : 260u;
+            uint32_t cy = MW_BODY_Y;
+            int32_t rh = mwr_h(n);
+            while (cy < fy) {
+                uint32_t bh = (fy - cy) > slice_h ? slice_h : (fy - cy);
+                cv_begin(sw, bh, T_BG);
+                cv_oy = -(int32_t)cy;
+                if (!ux.style)
+                    cv_rrect(MW_LP_X, MW_BODY_Y, MW_LP_W, (int32_t)body_h, 6, T_SURF, T_BG);
+                for (k = 0; k < n; k++) {
+                    int32_t ry = mwr_y(k, n);
+                    if (ry + rh > (int32_t)cy && ry - 1 < (int32_t)(cy + bh))
+                        menu_row_at(k, first + k, ry, rh, MW_ROW_X, MW_ROW_W, MW_ROW_LX, MW_ROW_VR);
+                }
+                menu_detail_pane(body_h);
+                cv_oy = 0;
+                cv_blit(0, cy);
+                cy += bh;
+            }
+        }
+        cv_begin(sw, H_FOOT, T_BG);
+        cv_key_row(10, (int32_t)sw - 10, 10, KEYS_WIDE[ui.menu_sel == MI_LCLEAR ? 2 : !menu_valued(ui.menu_sel)], 4u, 15u, T_BG);
+        cv_blit(0, fy);
+        return;
+    }
+
+    /* Compact 240x240 fallback */
+    if (ui.menu == 3) {
         for (pass = 0; pass < 2u; pass++) {
             uint32_t top_y = pass ? 132u : (uint32_t)H_HEAD;
             cv_begin(240, pass ? 240u - 132u : 132u - H_HEAD, T_BG);
@@ -509,7 +1005,7 @@ static void draw_menu(void)
             cv_scroll = 1;
             menu_document(-scroll, 1);
             cv_scroll = 0;
-            cv_rrect(235, 2, 3, MENU_DOC_H - 4, 1, T_LINE, T_BG);           /* the scroll bar */
+            cv_rrect(235, 2, 3, MENU_DOC_H - 4, 1, T_LINE, T_BG);
             cv_rrect(235, 2 + (max ? scroll * (MENU_DOC_H - 4 - thumb) / max : 0), 3, thumb, 1, T_MID, T_LINE);
             cv_oy = 0;
             cv_blit(ox, H_HEAD + pass * 124u + oy);
@@ -525,10 +1021,10 @@ static void draw_menu(void)
     for (pass = 0; pass < 2u; pass++) {
         int32_t top_y = pass ? (int32_t)split : H_HEAD;
         cv_begin(240, pass ? 240u - split : split - H_HEAD, T_BG);
-        cv_oy = -top_y;                               /* drawn in screen rows */
+        cv_oy = -top_y;
         if (!pass)
             menu_tabs();
-        if (!ux.style)                                /* FLAT: the rows' panel */
+        if (!ux.style)
             cv_rrect(4, MP_Y, 232, mr_y(n) - mr_gap() + MP_PAD - MP_Y, 8, T_SURF, T_BG);
         for (k = 0; k < n; k++)
             if (mr_y(k) + mr_h() > top_y && mr_y(k) - 1 < top_y + (int32_t)cv_h)
@@ -554,10 +1050,6 @@ static void menu_close(void)
     go_home();
 }
 
-/* menu: ALGORITHM steps between the tabs, PRESETS between the rows of one (both wrap; a tab comes back at the row
- * last picked in it), any of KNOB 1..4 or OCT+ / OCT- change a value (menu_items.c menu_step), OCT+ opens CALIBRATION /
- * INFO / ABOUT (OCT- nothing there); OCT- in INFO and ABOUT goes back to the tabs. HOME closes it, from them too
- * (ui_input.c) */
 static void menu_move(int32_t s)                       /* PRESETS: the next / previous row of the tab */
 {
     uint32_t t = menu_tab(), f = mtab_first(t), n = mtab_rows(t), k = (ui.menu_sel - f + (s > 0 ? 1u : n - 1u)) % n;
@@ -572,12 +1064,37 @@ static void menu_tab_go(int32_t s)                     /* ALGORITHM: the next / 
     k = ui.menu_row[t] < mtab_rows(t) ? ui.menu_row[t] : 0u;
     ui.menu_sel = (uint8_t)(mtab_first(t) + k);
 }
+static void menu_trigger_sel(void)
+{
+    if (ui.menu_sel == MI_LCLEAR) {
+        if (ml_count()) {
+            menu_close();
+            confirm_open(CF_LEARN_CLEAR, 0);
+        } else {
+            ui_message("NOTHING LEARNED");
+        }
+    } else if (ui.menu_sel == MI_CLRALL) {
+        menu_close();
+        confirm_open(CF_CLEAR_ALL, 0);
+    } else if (ui.menu_sel == MI_PANEL) {
+        panel_setup();
+        scrn.idle = fm1_ms;
+        ui.force = 1;
+    } else if (ui.menu_sel == MI_INFO) {
+        ui.menu = 3;
+        info.t = fm1_ms - INFO_CPU_MS;
+        ui.force = 1;
+    } else {
+        ui.menu = 2;
+        ui.menu_scroll = 0;
+        ui.force = 1;
+    }
+}
 static void menu_input(uint32_t oct)                  /* oct: ui_input.c oct_taps */
 {
     int32_t s;
     uint32_t k, up = (oct >> 1) & 1u, dn = oct & 1u;
-    if (ui.menu >= 2) {                                /* ABOUT: PRESETS scrolls (bounded); INFO, ABOUT: OCT- back to
-                                                        * the tabs */
+    if (ui.menu >= 2) {
         if (dn)
             ui.menu = 1, ui.force = 1;
         else if (ui.menu == 2 && (s = panel_enc(EN_PRESET)) != 0)
@@ -589,38 +1106,116 @@ static void menu_input(uint32_t oct)                  /* oct: ui_input.c oct_tap
         menu_move(s);
     if ((s = panel_enc(EN_ALGO)) != 0)
         menu_tab_go(s);
-    for (s = 0, k = 0; k < 4u; k++)                    /* KNOB 1..4, any of them */
+    for (s = 0, k = 0; k < 4u; k++)
         s += panel_enc(EN_K1 + k);
     if (menu_valued(ui.menu_sel)) {
-        /* a step (OCT+ the next value, OCT- the previous); COLOR previews the palette, STYLE is drawn so from the next
-         * frame (FX LATCH: the latched effects are off while the menu is up) */
         s += (int32_t)up - (int32_t)dn;
         if (s)
             menu_put(ui.menu_sel, menu_step(ui.menu_sel, s));
     } else if (up) {
-        if (ui.menu_sel == MI_LCLEAR) {                 /* LEARN CLEAR (1.5): every learned CC; 1.8: the dialog first */
-            if (ml_count()) {
-                menu_close();
-                confirm_open(CF_LEARN_CLEAR, 0);
-            } else {
-                ui_message("NOTHING LEARNED");
-            }
-        } else if (ui.menu_sel == MI_CLRALL) {          /* CLEAR ALL (1.8, #266): the dialog, out of the menu */
+        menu_trigger_sel();
+    }
+    enc_drop();
+}
+static int menu_touch(uint32_t kind, int32_t x, int32_t y)
+{
+    uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : UI_W;
+    uint32_t sh = ul_lay.scr_h ? ul_lay.scr_h : UI_H;
+    if (!ui.menu || sw < 480u)
+        return 0;
+    if (kind != 0u)
+        return 1;
+    if (x < 0 || x >= (int32_t)sw || y < 0 || y >= (int32_t)sh)
+        return 0;
+
+    /* Header right-side CLOSE / BACK */
+    if (y < H_HEAD && x >= (int32_t)sw - 140) {
+        if (ui.menu >= 2) {
+            ui.menu = 1;
+            ui.force = 1;
+        } else {
             menu_close();
-            confirm_open(CF_CLEAR_ALL, 0);
-        } else if (ui.menu_sel == MI_PANEL) {
-            panel_setup();
-            scrn.idle = fm1_ms;                         /* (SCREEN OFF: its own loop had the input) */
+        }
+        return 1;
+    }
+    /* Footer BACK / CLOSE */
+    if (y >= (int32_t)(sh - H_FOOT)) {
+        if (ui.menu >= 2 && x < (int32_t)sw / 2) {
+            ui.menu = 1;
             ui.force = 1;
-        } else if (ui.menu_sel == MI_INFO) {
-            ui.menu = 3;
-            info.t = fm1_ms - INFO_CPU_MS;              /* (the CPU load read at once) */
-            ui.force = 1;
-        } else {                                       /* MI_ABOUT */
-            ui.menu = 2;
-            ui.menu_scroll = 0;
+            return 1;
+        }
+        if (x >= (int32_t)sw - 120) {
+            menu_close();
+            return 1;
+        }
+        return 1;
+    }
+    if (ui.menu == 2) {
+        if (x >= 242) {
+            int32_t d = (y < (int32_t)sh / 2) ? -54 : 54;
+            ui.menu_scroll = (uint16_t)clamp((int32_t)ui.menu_scroll + d, 0, menu_scroll_max());
             ui.force = 1;
         }
+        return 1;
     }
-    enc_drop();                                        /* swallow the rest while the menu is up */
+    if (ui.menu == 3)
+        return 1;
+
+    /* Top Tab Bar */
+    if (y >= MW_TAB_Y && y < MW_TAB_Y + MW_TAB_H) {
+        int32_t tab_w = ((int32_t)sw - 12 - (int32_t)(MTAB_COUNT - 1u) * MW_TAB_GAP) / (int32_t)MTAB_COUNT;
+        uint32_t k;
+        for (k = 0; k < MTAB_COUNT; k++) {
+            int32_t tx = MW_TAB_X0 + (int32_t)k * (tab_w + MW_TAB_GAP);
+            if (x >= tx && x < tx + tab_w) {
+                uint32_t cur_t = menu_tab(), row_k;
+                ui.menu_row[cur_t] = (uint8_t)(ui.menu_sel - mtab_first(cur_t));
+                row_k = ui.menu_row[k] < mtab_rows(k) ? ui.menu_row[k] : 0u;
+                ui.menu_sel = (uint8_t)(mtab_first(k) + row_k);
+                ui.force = 1;
+                return 1;
+            }
+        }
+    }
+
+    /* Left Pane: Settings Rows */
+    if (x >= MW_ROW_X && x < MW_ROW_X + MW_ROW_W && y >= MW_BODY_Y) {
+        uint32_t first = mtab_first(menu_tab()), n = mtab_rows(menu_tab()), k;
+        int32_t rh = mwr_h(n);
+        for (k = 0; k < n; k++) {
+            int32_t ry = mwr_y(k, n);
+            if (y >= ry && y < ry + rh) {
+                uint32_t target = first + k;
+                int was_sel = (ui.menu_sel == target);
+                ui.menu_sel = (uint8_t)target;
+                ui.menu_row[menu_tab()] = (uint8_t)k;
+                if (was_sel || x >= MW_ROW_X + 160) {
+                    if (menu_valued(target))
+                        menu_put(target, menu_step(target, 1));
+                    else
+                        menu_trigger_sel();
+                }
+                ui.force = 1;
+                return 1;
+            }
+        }
+    }
+
+    /* Right Pane: Detail Card Readout Controls (- / + / Action) */
+    if (x >= MW_RP_X && x < MW_RP_X + MW_RP_W) {
+        int32_t rx = MW_RP_X + 8, rw = MW_RP_W - 16;
+        int32_t cy = MW_BODY_Y + 32;
+        if (y >= cy && y < cy + 38) {
+            if (menu_valued(ui.menu_sel)) {
+                int32_t step = (x < rx + rw / 2) ? -1 : 1;
+                menu_put(ui.menu_sel, menu_step(ui.menu_sel, step));
+            } else {
+                menu_trigger_sel();
+            }
+            ui.force = 1;
+            return 1;
+        }
+    }
+    return 1;
 }

@@ -20,6 +20,7 @@ static void terrain_note_on(track_t *t, voice_t *v)
         v->ph[0] = 0;
         v->ph[1] = (uint32_t)v->note * 0x9E3779B9u;
         v->s[0] = v->s[1] = v->s[2] = 0;
+        v->s[3] = 1400;
     }
 }
 
@@ -29,6 +30,9 @@ static void terrain_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     const int16_t *T = TERRAIN[(uint32_t)p[P_E0] % TER_COUNT];
     int32_t r = p[P_E1] * 129 + (m->shape - (64 << 8)), orb = p[P_E4], ry, a8 = 0;
     int32_t ic1 = v->s[0], ic2 = v->s[1], dc = v->s[2], over = m->pitch16 - 84 * 16;
+    int32_t env_abs = v->s[3] > 350 ? v->s[3] : 1400;
+    int32_t gain_q8 = clamp((7600 * 256) / env_abs, 128, 2800);
+    int32_t abs_sum = 0;
     uint32_t i, ph = v->ph[0], inc = m->inc, cx = (uint32_t)p[P_E2] << 25, cy = (uint32_t)p[P_E3] << 25;
     tsvf_t flt;
     if (p[P_E5]) {
@@ -55,15 +59,20 @@ static void terrain_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
             sy += ((osc_sine(ph << 1) - sy) * a8) >> 8;
         y = ter_at(T, cx + ((uint32_t)(osc_sine(ph + 0x40000000u) * r) << 1), cy + ((uint32_t)(sy * ry) << 1));
         dc += y - (dc >> 8);
-        x = tsvf_lp(&flt, (y - (dc >> 8)) * 3 >> 2, &ic1, &ic2);
-        if (x > 16000 || x < -16000)
-            x = soft_knee(x, 16000);
-        out[i] += VOICE_OUT(x << 1, amp_at(m, i), 1);
+        x = tsvf_lp(&flt, y - (dc >> 8), &ic1, &ic2);
+        abs_sum += (x < 0 ? -x : x);
+        x = (softclip((x * gain_q8) >> 7) * 5) >> 3;
+        int32_t amp = amp_at(m, i);
+        if (v->stage != 3u && amp > 0 && amp < 32768)
+            amp = clamp(amp + ((amp * (32768 - amp)) >> 14), 0, 32768);
+        out[i] += VOICE_OUT(x << 1, amp, 1);
     }
     v->ph[0] = ph;
     v->s[0] = ic1;
     v->s[1] = ic2;
     v->s[2] = dc;
+    if (n > 0u)
+        v->s[3] = env_abs + (((abs_sum / (int32_t)n) - env_abs) >> 3);
 }
 
 static const preset_t TERRAIN_PRESETS[] = {
@@ -73,7 +82,7 @@ static const preset_t TERRAIN_PRESETS[] = {
     {"CRYSTAL",     {2,  60, 10, 30,  64,  10, 120,  0}, { 0,  80,  40,  70},  0, 0, FX( 0, 10, 20, 50), PAT(7)},
     {"BUMPY BASS",  {3,  70,  0,  0,  40,   0,  84, 20}, { 0,  70, 100,  30}, 10, 1, FX(10,  0,  0, 10), PAT(2)},
     {"SADDLE LEAD", {4,  70, 30, 20,  90,   0, 110, 10}, { 0,  80, 110,  40},  0, 1, FX( 0,  0, 20, 30), PAT(4)},
-    {"FOLD DRONE",  {5,  90,  0, 64, 100,  60, 100, 20}, {90, 100, 125, 110},  0, 0, FX( 0, 20, 20, 80), PAT(5)},
+    {"FOLD DRONE",  {5,  90,  0, 64, 100,  60, 100, 20}, {24, 100, 125, 110},  0, 0, FX( 0, 20, 20, 80), PAT(5)},
     {"TWISTER",     {6,  80, 40, 10, 120,  40, 110, 10}, {20,  90, 110,  60},  0, 0, FX( 0, 10, 20, 50), PAT(4)},
     {"CHAOS FX",    {7, 110,  0,  0, 127, 100, 127, 30}, {40, 100, 110,  90},  0, 0, FX(10,  0, 30, 70), PAT(5)},
     {"ORBIT KEYS",  {2,  75, 20, 44,  50,  15, 104,  0}, { 0,  80,  70,  50},  0, 0, FX( 0, 20, 10, 40), PAT(6)},

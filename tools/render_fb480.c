@@ -71,6 +71,7 @@ static void write_ppm(const char *dir, const char *slug)
     FILE *f;
     uint32_t i, n = 480u * 360u;
     uint8_t *rgb;
+    lcd_fill(0u, 0u, 480u, 360u, T_BG);
     ui.force = 1u;
     ui_draw();
     snprintf(path, sizeof path, "%s/%s.ppm", dir, slug);
@@ -92,7 +93,8 @@ static void write_ppm(const char *dir, const char *slug)
     fwrite(rgb, 1u, n * 3u, f);
     free(rgb);
     fclose(f);
-    printf("[PPM 480] %-18s ui='%s'\n", slug, ui.home ? "HOME" : cur_page()->title);
+    printf("[PPM 480] %-18s ui='%s'\n", slug,
+           ui.menu ? "MENU" : (name_on() ? "NAME" : (ui.home ? "HOME" : cur_page()->title)));
 }
 
 static void go_page_title(fl_daw_t *ctx, const char *title)
@@ -153,6 +155,19 @@ int main(int argc, char **argv)
     go_page_title(ctx, "VITALIS");
     write_ppm(out_dir, "fw_vitalis");
 
+    ul_vitalis_dual[0].warp_b_mode = 3u;
+    ul_vitalis_dual[0].warp_b_amt = 65u;
+    ul_vitalis_dual[0].smooth_cubic = 1u;
+    ul_vitalis_dual[0].chain_order = 0u;
+    step_ms(ctx, 60u);
+    write_ppm(out_dir, "vitalis_dual_480");
+
+    /* 3b. #63 USER DSP */
+    pick_engine(ctx, ENGI_USERDSP);
+    go_page_title(ctx, "EDIT 1");
+    step_ms(ctx, 60u);
+    write_ppm(out_dir, "userdsp_480");
+
     /* 4. #58 FRODHES, #59 BS-MONO, #60 GRIMM home overviews */
     pick_engine(ctx, ENGI_FRODHES);
     press_btn(ctx, B_HOME, 45u);
@@ -202,6 +217,46 @@ int main(int argc, char **argv)
     r_released |= (1u << panel.btn[B_FX]);
     step_ms(ctx, 80u);
 
+    /* 5b. Animated FX pages: DLY 3, VOCODER, MI FX, MASTER */
+    go_page_title(ctx, "VOCODER");
+    ul_voc_cfg[0].src = VOC_T1;
+    ul_voc_cfg[0].mix = 84;
+    ul_voc_cfg[0].formant = 6;
+    ul_voc_telem[0] = 22000;
+    step_ms(ctx, 60u);
+    write_ppm(out_dir, "fx_vocod_480");
+
+    go_page_title(ctx, "MI FX");
+    mifx.pitch = 12;
+    mifx.dens = 90;
+    mifx.pos = 64;
+    mifx.freeze = 0;
+    step_ms(ctx, 60u);
+    write_ppm(out_dir, "fx_mifx_480");
+
+    go_page_title(ctx, "DLY 3");
+    qgd_set(1, 7, 80, 96);
+    ul_ext.duell_rsv[0] = 11u; /* H12R active multi-head + spring */
+    song.g[G_DMIX] = 80;
+    step_ms(ctx, 60u);
+    write_ppm(out_dir, "fx_dly3_480");
+
+    go_page_title(ctx, "MASTER");
+    song.g[G_DRLVL] = 3;
+    song.g[G_DRREV] = 48;
+    ul_ext.warm_amt = 72;
+    ul_ext.bass_mono = 56;
+    ul_mlim.on = 1;
+    step_ms(ctx, 60u);
+    write_ppm(out_dir, "fx_master_480");
+
+    /* 5c. Upgraded ARP 3 */
+    press_btn(ctx, B_ARP, 45u);
+    go_page_title(ctx, "ARP 3");
+    trk[0].p[P_AMODE] = 2;
+    step_ms(ctx, 60u);
+    write_ppm(out_dir, "arp3_480");
+
     /* 6. SEQ > STEP & SAVE > PRESETS & WAYPNTS */
     press_btn(ctx, B_SEQ, 45u);
     go_page_title(ctx, "STEP");
@@ -213,6 +268,19 @@ int main(int argc, char **argv)
 
     go_page_title(ctx, "WAYPNTS");
     write_ppm(out_dir, "fw_save_waypoints");
+
+    /* 7. MENU & NAME 480x360 modals */
+    ui.home = 0u;
+    ui.menu = 1u;
+    ui.menu_sel = 0u;
+    step_ms(ctx, 30u);
+    write_ppm(out_dir, "menu_480");
+    ui.menu = 0u;
+
+    name_open(NK_USER_SAVE, 0u);
+    step_ms(ctx, 30u);
+    write_ppm(out_dir, "name_480");
+    name_close();
 
     send_midi3(0xB0u, 123u, 0u);
     step_ms(ctx, 40u);

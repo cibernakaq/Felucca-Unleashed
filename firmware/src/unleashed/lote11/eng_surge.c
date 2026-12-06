@@ -29,6 +29,9 @@ typedef struct {
     uint32_t sub_ph;     /* Sub-oscillator phase */
     int32_t  fb;         /* FM feedback state */
     float    s1, s2, s3; /* 3-pole ZDF state-variable / ladder filter state */
+    float    rms_sq;
+    float    agc_g;
+    float    agc_tgt;
 } sg_vstate_t;
 
 static sg_vstate_t sg_v[NTRK][NVOICE] __attribute__((section(".pool")));
@@ -66,7 +69,7 @@ static void sg_ensure_luts(void)
 static inline float sg_fast_tanh(float x)
 {
     float ax = x < 0.0f ? -x : x;
-    float pos = ax * 32.0f;
+    float pos = ax * 128.0f;
     if (pos >= 256.0f) return x < 0.0f ? -1.0f : 1.0f;
     uint32_t i = (uint32_t)pos;
     float y = sg_tanh_lut[i] + (sg_tanh_lut[i + 1u] - sg_tanh_lut[i]) * (pos - (float)i);
@@ -114,12 +117,15 @@ static void sg_note_on(track_t *t, voice_t *v)
     vs->sync_ph = v->ph[0];
     vs->mod2_ph = v->ph[0] + 0x40000000u;
     vs->sub_ph = v->ph[0] >> 1;
+    vs->rms_sq = 0.015f;
+    vs->agc_g  = 3.20f;
+    vs->agc_tgt = 3.20f;
 }
 
 static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
     static const int8_t DET_MUL[5] = { 0, -2, 2, -1, 1 };
-    static const int32_t SG_INV_UN[6] = { 0, 32768, 16384, 10923, 8192, 6554 };
+    static const int32_t SG_INV_UN[6] = { 0, 32768, 23170, 18919, 16384, 14654 };
     uint32_t ti = (uint32_t)(t - trk) % NTRK;
     uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
     sg_vstate_t *vs = &sg_v[ti][vi];
@@ -171,6 +177,25 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     int32_t fb_amt = sub_amt * 1024, fm_idx = (shp_p * 32000) >> 7;
     int32_t wtbl_seg = (shp_p < 43) ? 0 : (shp_p < 85 ? 1 : 2);
     int32_t wtbl_fr = (wtbl_seg == 0) ? (shp_p * 3) : (wtbl_seg == 1 ? ((shp_p - 43) * 3) : ((shp_p - 85) * 3));
+    uint8_t f2_t = ul_ext.duell[ti].f2_type;
+    uint8_t it1 = (uint8_t)t->p[P_ITYPE];
+    uint8_t it2 = ul_ext.ins2[ti].type;
+    uint8_t is_mono = (t->p[P_VOICE] == 1 || t->p[P_VOICE] == 2);
+    float f2_comp = (f2_t == 15u) ? 0.55f
+                  : (f2_t == 8u)  ? 3.60f
+                  : (f2_t == 5u || f2_t == 7u || f2_t == 14u) ? 2.55f
+                  : (f2_t == 13u) ? 2.15f
+                  : (f2_t == 3u)  ? 1.25f : 1.0f;
+    float it_comp = (it1 == 40u) ? 0.55f
+                  : (it1 == 33u) ? 0.68f
+                  : (it1 == 38u) ? 9.50f
+                  : (it1 == 18u || it1 == 19u || it1 == 37u) ? 2.35f
+                  : 1.0f;
+    float it2_comp = (it2 == 18u || it2 == 19u) ? 1.65f : 1.0f;
+    float pre_comp = f2_comp * it_comp * it2_comp * (t->p[P_ATK] >= 35 ? 1.35f : 1.0f);
+    uint8_t boost_scl = (f2_t == 5u || f2_t == 7u || f2_t == 8u || f2_t == 13u || it1 == 18u || it1 == 19u);
+    float post_scl = is_mono ? (boost_scl ? 65000.0f : 52000.0f)
+                   : (it1 == 38u ? 65200.0f : (t->p[P_ATK] >= 65 ? 43000.0f : (pre_comp > 1.3f ? 34000.0f : 24000.0f)));
     float w_lp = 0.0f, w_bp = 0.0f, w_hp = 0.0f;
     if (flt_m < 43) {
         float m1 = (float)flt_m * (1.0f / 42.0f);
@@ -182,6 +207,11 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         w_hp = m2;
     }
     int use_res_v2 = (res_i > 48);
+    float bp_comp = 1.0f + 0.55f * w_bp;
+    float inv_n = (n > 0u) ? (1.0f / (float)n) : 1.0f;
+    float agc = vs->agc_g;
+    float dagc = (vs->agc_tgt - agc) * inv_n;
+    float blk_sq = 0.0f;
 
     for (i = 0; i < n; i++) {
         int32_t osc_acc = 0;
@@ -214,7 +244,7 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                     vs->sync_ph = 0u;
                 int32_t win = (32767 - sine_i(vs->ph[k] + 0x40000000u)) >> 1;
                 int32_t car = sine_i(vs->sync_ph + k * 0x18000000u);
-                osc_acc += (car * win) >> 14;
+                osc_acc += (car * win) >> 13;
                 vs->sync_ph += form_inc;
             }
             if (n_un > 1u) osc_acc = (osc_acc * inv_un) >> 15;
@@ -223,7 +253,7 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                 uint32_t qph = (vs->ph[k] >> alias_sh) << alias_sh;
                 int32_t v1 = sine_i(qph);
                 int32_t v2 = (int32_t)(qph >> 16) - 32768;
-                osc_acc += (v1 + v2) >> 1;
+                osc_acc += (v1 - v2) >> 1;
                 vs->ph[k] += uinc[k];
             }
             if (n_un > 1u) osc_acc = (osc_acc * inv_un) >> 15;
@@ -278,9 +308,29 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         float lp = use_res_v2 ? v2 : s3;
         float bp = v1;
         float hp = xf - k_svf * v1 - v2;
-        float fout = w_lp * lp + w_bp * bp + w_hp * hp;
-        int32_t samp = (int32_t)(sg_clampf(fout, -1.5f, 1.5f) * 28000.0f);
-        out[i] += voice_amp(samp, m, i);
+        float fout = (w_lp * lp + w_bp * bp + w_hp * hp + (it1 == 38u ? 0.85f * lp : 0.0f)) * bp_comp;
+        blk_sq += fout * fout;
+        float y_lim = sg_fast_tanh(fout * agc * pre_comp);
+        int32_t samp = (int32_t)(y_lim * post_scl);
+        if (samp > 65200) samp = 65200;
+        else if (samp < -65200) samp = -65200;
+        int32_t amp = amp_at(m, i);
+        if (v->stage != 3u && amp > 0 && amp < 32768)
+            amp = clamp(amp + ((amp * (32768 - amp)) >> 14), 0, 32768);
+        out[i] += VOICE_OUT(samp, amp, 0);
+        agc += dagc;
+    }
+
+    {
+        float blk_ms = blk_sq * inv_n;
+        if (!(blk_ms >= 0.0f && blk_ms <= 64.0f)) blk_ms = 0.025f;
+        float rsq = (vs->rms_sq >= 0.0f && vs->rms_sq <= 64.0f) ? vs->rms_sq : 0.025f;
+        rsq = fm_flush(rsq + 0.22f * (blk_ms - rsq));
+        vs->rms_sq = rsq;
+        float rms_est = fm_sqrtf(rsq + 1e-6f);
+        float tgt = 0.36f / (rms_est > 0.005f ? rms_est : 0.005f);
+        vs->agc_tgt = sg_clampf(tgt, 0.55f, 20.0f);
+        vs->agc_g = (agc >= 0.3f && agc <= 24.0f) ? fm_flush(agc) : 3.20f;
     }
 
     vs->s1 = (s1 >= -12.0f && s1 <= 12.0f) ? fm_flush(s1) : 0.0f;
@@ -292,31 +342,31 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
 
 static const preset_t SURGE_PRESETS[] = {
     { "INIT",      { SG_CLAS,  0,   0,   0, 120,   0,   0,   0 }, { 0,  64, 127,  40 }, 0, 0, FX(0,  0,  0,  0), PAT(0) },
-    { "SX REESE",  { SG_CLAS, 44,  68,  96,  62,  34,  48,   0 }, { 4,  88, 120,  52 }, 18, 1, FX(0, 18, 30,  0), PAT(2) },
+    { "SX REESE",  { SG_CLAS, 44,  68,  96,  62,  34,  48,   0 }, { 4,  88, 127,  52 }, 18, 1, FX(14, 24, 30,  0), PAT(2) },
     { "MODRN SYNC",{ SG_MODRN,72,  24,  48,  94,  52,  42,   0 }, { 0,  72, 108,  48 }, 24, 0, FX(0,  0,  0,  0), PAT(4) },
     { "WINDW VOX", { SG_WINDW,58,  20,  40, 104,  38,  16,   0 }, {48,  86, 118,  72 }, 12, 0, FX(0, 28, 36,  0), PAT(5) },
-    { "ALIAS MTL", { SG_ALIAS,64,  18,  52, 110,  44,  32,   0 }, { 0,  58,  45,  56 }, 16, 0, FX(0,  0,  0,  0), PAT(3) },
-    { "FM3 BELLS", { SG_FM3,  84,  28,  32, 118,  12,   8,   0 }, { 0,  82,  24,  78 }, 14, 0, FX(0, 32, 44,  0), PAT(7) },
-    { "WT ACID",   { SG_WTBL, 76,  42,  18,  48,  84,  68,   0 }, { 0,  44,  20,  34 }, 46, 1, FX(0,  0,  0,  0), PAT(1) },
-    { "CLAS PWM",  { SG_CLAS, 88,  36,  72,  96,  24,  18,   0 }, {28,  82, 116,  68 }, 14, 0, FX(0, 24, 34,  0), PAT(5) },
+    { "ALIAS MTL", { SG_ALIAS,64,  18,  52, 110,  44,  32,   0 }, { 0,  68,  68,  56 }, 16, 0, FX(8, 12,  0,  0), PAT(3) },
+    { "FM3 BELLS", { SG_FM3,  84,  28,  32, 118,  12,   8,   0 }, { 0,  82,  48,  78 }, 14, 0, FX(4, 32, 44,  0), PAT(7) },
+    { "WT ACID",   { SG_WTBL, 76,  42,  18,  48,  84,  68,   0 }, { 0,  54,  48,  34 }, 46, 1, FX(8,  0,  0,  0), PAT(1) },
+    { "CLAS PWM",  { SG_CLAS, 88,  36,  72,  96,  24,  18,   0 }, {22,  82, 116,  68 }, 14, 0, FX(6, 24, 34,  0), PAT(5) },
     { "HYPER SAW", { SG_CLAS, 16,  32, 114, 108,  26,  36,   0 }, { 6,  76, 120,  56 }, 20, 0, FX(0, 20, 38,  0), PAT(4) },
     { "SUB PUNCH", { SG_MODRN,18, 104,  20,  56,  32,  56,   0 }, { 0,  52,  68,  32 }, 22, 1, FX(0,  0,  0,  0), PAT(8) },
-    { "FORMT PAD", { SG_WINDW,44,  38,  84,  88,  30,  14,   0 }, {74,  96, 116,  86 }, 16, 0, FX(0, 32, 54,  0), PAT(5) },
-    { "CYBER PLK", { SG_ALIAS,42,  48,  36,  92,  48,  44,   0 }, { 0,  62,  24,  42 }, 36, 0, FX(0,  0,  0,  0), PAT(3) },
+    { "FORMT PAD", { SG_WINDW,44,  38,  84,  88,  30,  14,   0 }, {24,  96, 116,  86 }, 16, 0, FX(6, 32, 54,  0), PAT(5) },
+    { "CYBER PLK", { SG_ALIAS,42,  48,  36,  92,  48,  44,   0 }, { 0,  72,  58,  42 }, 36, 0, FX(8, 12,  0,  0), PAT(3) },
     { "GLASS KEY", { SG_FM3,  56,  32,  24, 114,  10,  20,   0 }, { 0,  74,  76,  60 }, 12, 0, FX(0,  0,  0,  0), PAT(6) },
     { "DARK DRFT", { SG_WTBL, 32,  58,  78,  58,  40,  40,   0 }, {48,  90, 114,  82 }, 18, 0, FX(0, 24, 48,  0), PAT(5) },
     { "WARP LEAD", { SG_MODRN,92,  44,  64, 102,  58,  52,  16 }, { 0,  72, 114,  42 }, 22, 0, FX(0, 28, 32,  0), PAT(4) },
     { "VOWL CHRD", { SG_WINDW,68,  36,  76,  98,  46,  32,  18 }, {12,  82, 112,  64 }, 16, 0, FX(0, 30, 40,  0), PAT(6) },
     { "BAND SWP",  { SG_CLAS, 52,  48,  82,  64,  68,  44,  28 }, {12,  78, 104,  58 }, 18, 0, FX(0,  0,  0,  0), PAT(3) },
     { "FM3 BRASS", { SG_FM3,  68,  44,  48,  90,  22,  28,   0 }, {14,  68, 108,  46 }, 28, 0, FX(0,  0,  0,  0), PAT(4) },
-    { "METL PLK",  { SG_ALIAS,88,  38,  28, 104,  56,  52,  14 }, { 0,  64,  28,  44 }, 22, 0, FX(0,  0,  0,  0), PAT(3) },
+    { "METL PLK",  { SG_ALIAS,88,  38,  28, 104,  56,  52,  14 }, { 0,  72,  54,  44 }, 22, 0, FX(10, 14,  0,  0), PAT(3) },
     { "HOOVR WT",  { SG_WTBL, 98,  64, 118, 100,  38,  46,   0 }, {18,  80, 112,  62 }, 20, 0, FX(0, 22, 34,  0), PAT(4) },
-    { "HIGH STAB", { SG_MODRN,60,  46,  92,  48,  36,  48,  52 }, { 0,  64,  32,  36 }, 14, 0, FX(0, 26, 36,  0), PAT(6) },
+    { "HIGH STAB", { SG_MODRN,60,  46,  92,  62,  36,  48,  52 }, { 0,  72,  58,  36 }, 14, 0, FX(10, 26, 36,  0), PAT(6) },
     { "TALK BASS", { SG_WINDW,86,  78,  28,  62,  66,  62,   0 }, { 0,  62,  84,  36 }, 34, 1, FX(0,  0,  0,  0), PAT(2) },
     { "GLITCH FX", { SG_ALIAS,108, 48,  86,  72,  76,  74,  28 }, { 4,  68,  84,  72 }, 18, 0, FX(0, 38, 48,  0), PAT(13) },
     { "AIR CHOIR", { SG_WTBL, 48,  40, 108, 102,  20,  24,  12 }, {42,  92, 118,  88 }, 12, 0, FX(0, 28, 56,  0), PAT(5) },
-    { "SX TAPRTR", { SG_CLAS, 56,  36,  92, 108,  38,  34,   0 }, { 8,  86, 114,  62 }, 24, 0, FX(0, 22, 32,  0), PAT(5) },
-    { "SX CWARP",  { SG_MODRN,74,  48,  64, 112,  36,  44,   0 }, { 4,  78, 108,  46 }, 28, 1, FX(0,  0, 18,  0), PAT(4) },
+    { "SX TAPRTR", { SG_CLAS, 56,  36,  92, 108,  38,  34,   0 }, { 8,  86, 114,  62 }, 24, 0, FX(10, 22, 32,  0), PAT(5) },
+    { "SX CWARP",  { SG_MODRN,74,  78,  64, 112,  36,  44,   0 }, { 2,  82, 122,  46 }, 28, 1, FX(24, 34, 18,  0), PAT(4) },
     { "SX RWARP",  { SG_WINDW,68,  32,  56, 116,  30,  46,   0 }, {10,  92, 118,  70 }, 18, 0, FX(0, 26, 44,  0), PAT(5) },
     { "SX TRIPL",  { SG_WTBL, 64,  52,  84, 114,  28,  42,   0 }, {12,  88, 114,  68 }, 22, 0, FX(0, 28, 48,  0), PAT(5) },
     UL_SURGE_PACK_ENTRIES

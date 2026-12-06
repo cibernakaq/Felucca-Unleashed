@@ -1364,10 +1364,26 @@ static int layer_fx_touch(uint32_t kind, int32_t x, int32_t y)
     return 1;
 }
 
+#if FELUCCA_UNLEASHED
+static int layer_glo_touch(uint32_t kind, int32_t x, int32_t y);
+static int layer_scl_touch(uint32_t kind, int32_t x, int32_t y);
+static int layer_seq_touch(uint32_t kind, int32_t x, int32_t y);
+static int layer_rec_touch(uint32_t kind, int32_t x, int32_t y);
+#endif
 static int layer_touch(uint32_t kind, int32_t x, int32_t y)
 {
     if (ui.layer == LAYER_FX)
         return layer_fx_touch(kind, x, y);
+#if FELUCCA_UNLEASHED
+    if (ui.layer == LAYER_GLO)
+        return layer_glo_touch(kind, x, y);
+    if (ui.layer == LAYER_SCL)
+        return layer_scl_touch(kind, x, y);
+    if (ui.layer == LAYER_SEQ)
+        return layer_seq_touch(kind, x, y);
+    if (ui.layer == LAYER_REC)
+        return layer_rec_touch(kind, x, y);
+#endif
     return 0;
 }
 #endif
@@ -1620,6 +1636,917 @@ static void layer_rec(void)
     }
 }
 
+#if FELUCCA_UNLEASHED
+/* ---------------------------------------- 480x360 Dual-Pane Quick Layers --- */
+static int layer_wide_in(int32_t rx, int32_t ry, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    return rx >= x && rx < x + w && ry >= y && ry < y + h;
+}
+
+/* GLO: Left = Global quick toggles (BPM, SYNC, METRONOME, COUNT-IN, TONE) + HW keys;
+ *      Right = Live T1..T4 track overview + Clock/USB telemetry */
+static void layer_glo_wide(void)
+{
+    static const char *const TONE_LBL[3] = {"FULL", "SOFT", "NIGHT"};
+    static const char *const USB_N[5] = {"OFF", "WAIT", "BUS", "ENUM", "MIDI"};
+    uint32_t ti, usb_st = !usb.up ? 0u : usb.config ? 4u : usb.setups ? 3u : usb.sof_seen ? 2u : 1u;
+    uint32_t cpu = (uint32_t)(song.cpu_q8 * 100u / 256u);
+    char b[24];
+
+    /* Left Pane */
+    cv_text_on(10, 7, &AF_S, "GLOBAL QUICK", T_THEME, T_SURF);
+    {
+        uint16_t pbg = song.playing ? T_ACCENT : T_RAISE;
+        uint16_t pfg = song.playing ? T_INK : T_TEXT;
+        cv_rrect(178, 5, 52, 16, 3, pbg, T_SURF);
+        cv_text_in(178, 5 + CAP_IN(S, 16), 52, &AF_S, song.playing ? "PLAY" : "STOP", pfg, pbg);
+    }
+    cv_rect(10, 23, 220, 1, T_RAISE);
+
+    /* BPM row (y = 26..52) */
+    cv_rrect(8, 26, 224, 26, 4, T_BG, T_SURF);
+    cv_text_on(14, 26 + CAP_IN(S, 26), &AF_S, "BPM", T_MID, T_BG);
+    fmt_int(b, song.g[G_BPM]);
+    cv_text_on(52, 26 + CAP_IN(M, 26), &AF_M, b, song.g[G_CLOCK] ? T_MID : T_THEME, T_BG);
+    cv_rrect(126, 29, 26, 20, 3, song.g[G_CLOCK] ? T_DIM : T_KEY, T_BG);
+    cv_text_in(126, 29 + CAP_IN(S, 20), 26, &AF_S, "-", T_INK, song.g[G_CLOCK] ? T_DIM : T_KEY);
+    cv_rrect(156, 29, 26, 20, 3, song.g[G_CLOCK] ? T_DIM : T_KEY, T_BG);
+    cv_text_in(156, 29 + CAP_IN(S, 20), 26, &AF_S, "+", T_INK, song.g[G_CLOCK] ? T_DIM : T_KEY);
+    cv_rrect(186, 29, 42, 20, 3, song.g[G_CLOCK] ? T_DIM : T_THEME, T_BG);
+    cv_text_in(186, 29 + CAP_IN(S, 20), 42, &AF_S, "TAP", T_INK, song.g[G_CLOCK] ? T_DIM : T_THEME);
+
+    /* Toggle Rows: SYNC, METRONOME, COUNT-IN, TONE (y = 56..168, 4 rows * 28px) */
+    {
+        const char *lbl[4] = {"SYNC", "METRONOME", "COUNT-IN", "TONE"};
+        const char *val[4] = {
+            N_CLOCK[(uint32_t)song.g[G_CLOCK] % 3u],
+            CLICK_N[rp_get(RP_CLICK) % 3u],
+            COUNTIN_N[rp_get(RP_COUNTIN) % 3u],
+            TONE_LBL[ux.tone % 3u]
+        };
+        uint32_t act[4] = {
+            (uint32_t)(song.g[G_CLOCK] != 0),
+            (uint32_t)(rp_get(RP_CLICK) != 0u),
+            (uint32_t)(rp_get(RP_COUNTIN) != 0u),
+            (uint32_t)(ux.tone != 0u)
+        };
+        uint32_t r;
+        for (r = 0; r < 4u; r++) {
+            int32_t ry = 56 + (int32_t)r * 28;
+            uint16_t pbg = act[r] ? T_THEME : T_RAISE;
+            uint16_t pfg = act[r] ? T_INK : T_TEXT;
+            cv_rrect(8, ry, 224, 24, 4, T_BG, T_SURF);
+            cv_text_on(14, ry + CAP_IN(S, 24), &AF_S, lbl[r], T_TEXT, T_BG);
+            cv_rrect(136, ry + 2, 92, 20, 3, pbg, T_BG);
+            cv_text_in(136, ry + 2 + CAP_IN(S, 20), 92, &AF_S, val[r], pfg, pbg);
+        }
+    }
+
+    /* Bottom HW Key Action Pads (y = 172..228) */
+    {
+        const char *kn[4] = {"C4", "D4", "E4", "F4"};
+        const char *kl[4] = {"UNMUTE", "LEARN", "FILL", "TAP"};
+        uint32_t st[4] = {LS_OFF, ui.ml.on ? LS_SEL : LS_OFF, seq_fill ? LS_HELD : LS_OFF, song.g[G_CLOCK] ? LS_DIM : LS_OFF};
+        uint32_t k;
+        for (k = 0; k < 4u; k++) {
+            int32_t px = 8 + (int32_t)k * 57;
+            uint16_t ink, fill = lc_box(px, 172, 53, 56, lc_fill(st[k], &ink));
+            cv_text_on(px + 5, 176, &AF_S, kn[k], st[k] == LS_OFF ? T_MID : ink, fill);
+            cv_text_in(px, 200, 53, &AF_S, kl[k], ink, fill);
+        }
+    }
+
+    /* Right Pane: Live Track Overview & Clock Telemetry */
+    cv_text_on(250, 7, &AF_S, "TRACKS & CLOCK", T_THEME, T_SURF);
+    str_cpy(b, "CPU ", sizeof b);
+    fmt_int(b + 4, (int32_t)cpu);
+    str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
+    cv_text_r(470, 7, &AF_S, b, cpu > 80u ? T_WARN : T_MID, T_SURF);
+    cv_rect(250, 23, 220, 1, T_RAISE);
+
+    for (ti = 0; ti < NTRK; ti++) {
+        int32_t ry = 26 + (int32_t)ti * 35;
+        int muted = trk[ti].p[P_MUTE] != 0;
+        int soloed = ((perf_solo >> ti) & 1u) != 0u;
+        int sel = (ti == song.sel % NTRK);
+        uint16_t rbg = sel ? T_RAISE : T_BG;
+        uint16_t tc = muted ? T_DIM : T_TRK(ti);
+        int32_t lvl = clamp(trk[ti].p[P_LEVEL], 0, 127);
+        int32_t fw = lvl ? clamp(lvl * 78 / 127, 2, 78) : 0;
+        int32_t mtr = clamp((int32_t)ts.meter[ti] * 78 / (TS_MH - 2), 0, 78);
+        char tl[4] = {'T', (char)('1' + ti), 0, 0};
+
+        cv_rrect(248, ry, 224, 32, 4, rbg, T_SURF);
+        cv_rect(248, ry + 3, 3, 26, tc);
+        cv_text_on(255, ry + 3, &AF_S, tl, tc, rbg);
+        cv_text_on(274, ry + 3, &AF_S, eng_abbr(ENGINES[trk[ti].eng_req % NENGINES]->name), muted ? T_DIM : T_TEXT, rbg);
+        if ((song.rec >> ti) & 1u)
+            cv_text_on(314, ry + 3, &AF_S, "REC", T_REC, rbg);
+
+        /* Level + live meter bar */
+        cv_rect(255, ry + 19, 78, 8, T_SURF);
+        if (fw > 0)
+            cv_rect(255, ry + 19, fw, 4, muted ? T_DIM : tc);
+        if (mtr > 0)
+            cv_rect(255, ry + 24, mtr, 3, muted ? T_DIM : T_ACCENT);
+
+        cv_rrect(396, ry + 6, 34, 20, 3, muted ? T_KEY : T_SURF, rbg);
+        cv_text_in(396, ry + 6 + CAP_IN(S, 20), 34, &AF_S, "MUTE", muted ? T_INK : T_MID, muted ? T_KEY : T_SURF);
+        cv_rrect(434, ry + 6, 34, 20, 3, soloed ? T_ACCENT : T_SURF, rbg);
+        cv_text_in(434, ry + 6 + CAP_IN(S, 20), 34, &AF_S, "SOLO", soloed ? T_BG : T_MID, soloed ? T_ACCENT : T_SURF);
+    }
+
+    /* Clock Telemetry Card (y = 168..232) */
+    cv_rrect(248, 168, 224, 62, 4, T_BG, T_SURF);
+    cv_text_on(255, 174, &AF_S, "CLOCK TELEMETRY", T_THEME, T_BG);
+    str_cpy(b, "CLK ", sizeof b);
+    str_cpy(b + 4, N_CLOCK[(uint32_t)song.g[G_CLOCK] % 3u], sizeof b - 4);
+    cv_text_on(255, 192, &AF_S, b, T_TEXT, T_BG);
+    str_cpy(b, "SWG ", sizeof b);
+    fmt_int(b + 4, song.g[G_SWING]);
+    str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
+    cv_text_r(464, 192, &AF_S, b, T_TEXT, T_BG);
+    str_cpy(b, "USB ", sizeof b);
+    str_cpy(b + 4, USB_N[usb_st], sizeof b - 4);
+    cv_text_on(255, 210, &AF_S, b, T_MID, T_BG);
+    cv_text_r(464, 210, &AF_S, song.playing ? "TRANSPORT RUN" : "TRANSPORT STOP", song.playing ? T_ACCENT : T_DIM, T_BG);
+}
+
+static int layer_glo_touch(uint32_t kind, int32_t x, int32_t y)
+{
+    int32_t sw = (int32_t)(ul_lay.scr_w ? ul_lay.scr_w : UI_W);
+    int32_t gy = (int32_t)(ul_lay.graph_y ? ul_lay.graph_y : Y_GRAPH);
+    int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : H_GRAPH);
+    int32_t rx = x - (int32_t)ul_lay.graph_x, ry = y - gy;
+    uint32_t ti, k;
+    if (sw < 480)
+        return 0;
+    if (kind != 0u)
+        return 1;
+    if (rx < 0 || rx >= sw || ry < 0 || ry >= gh)
+        return 0;
+
+    if (layer_wide_in(rx, ry, 178, 5, 52, 16) && !chain_busy()) {
+        transport_req = song.playing ? 2u : 1u;
+        ui.force = 1;
+        return 1;
+    }
+    if (layer_wide_in(rx, ry, 126, 29, 26, 20) && !song.g[G_CLOCK]) {
+        song.g[G_BPM] = (int16_t)clamp(song.g[G_BPM] - 1, GP[G_BPM].min, GP[G_BPM].max);
+        ui.bpm_t = 40;
+        ui.force = 1;
+        return 1;
+    }
+    if (layer_wide_in(rx, ry, 156, 29, 26, 20) && !song.g[G_CLOCK]) {
+        song.g[G_BPM] = (int16_t)clamp(song.g[G_BPM] + 1, GP[G_BPM].min, GP[G_BPM].max);
+        ui.bpm_t = 40;
+        ui.force = 1;
+        return 1;
+    }
+    if (layer_wide_in(rx, ry, 186, 29, 42, 20)) {
+        glo_tap();
+        ui.force = 1;
+        return 1;
+    }
+    for (k = 0; k < 4u; k++) {
+        int32_t rry = 56 + (int32_t)k * 28;
+        if (layer_wide_in(rx, ry, 8, rry, 224, 24)) {
+            if (k == 0u)
+                song.g[G_CLOCK] = (int16_t)((song.g[G_CLOCK] + 1) % 3);
+            else if (k == 1u) {
+                rp_put(RP_CLICK, (rp_get(RP_CLICK) + 1u) % 3u);
+                lys.rp_dirty = 1;
+            } else if (k == 2u) {
+                rp_put(RP_COUNTIN, (rp_get(RP_COUNTIN) + 1u) % 3u);
+                lys.rp_dirty = 1;
+            } else {
+                menu_put(MI_TONE, (ux.tone + 1u) % 3u);
+                lys.rp_dirty = 1;
+            }
+            ui.force = 1;
+            return 1;
+        }
+    }
+    for (k = 0; k < 4u; k++) {
+        int32_t px = 8 + (int32_t)k * 57;
+        if (layer_wide_in(rx, ry, px, 172, 53, 56)) {
+            if (k == 0u) {
+                for (ti = 0; ti < NTRK; ti++) trk[ti].p[P_MUTE] = 0;
+            } else if (k == 1u) {
+                ml_toggle();
+            } else if (k == 2u) {
+                seq_fill = (uint8_t)!seq_fill;
+            } else {
+                glo_tap();
+            }
+            ui.force = 1;
+            return 1;
+        }
+    }
+    for (ti = 0; ti < NTRK; ti++) {
+        int32_t try_y = 26 + (int32_t)ti * 35;
+        if (layer_wide_in(rx, ry, 396, try_y + 6, 34, 20)) {
+            trk[ti].p[P_MUTE] = (int16_t)!trk[ti].p[P_MUTE];
+            ui.force = 1;
+            return 1;
+        }
+        if (layer_wide_in(rx, ry, 434, try_y + 6, 34, 20)) {
+            perf_solo ^= (uint8_t)(1u << ti);
+            ui.force = 1;
+            return 1;
+        }
+        if (layer_wide_in(rx, ry, 248, try_y, 224, 32)) {
+            if (!chain_busy())
+                track_select(ti);
+            ui.force = 1;
+            return 1;
+        }
+    }
+    return 1;
+}
+
+/* SCL: Left = Scale / Root / Chord quick selector;
+ *      Right = Interactive 2-octave piano scale keyboard visualization */
+static void layer_scl_wide(void)
+{
+    static const uint8_t WK_PC[7] = {0u, 2u, 4u, 5u, 7u, 9u, 11u};
+    static const uint8_t BK_PC[5] = {1u, 3u, 6u, 8u, 10u};
+    static const uint8_t BK_SLOT[5] = {0u, 1u, 3u, 4u, 5u};
+    uint32_t root = (uint32_t)TSEL->p[P_ROOT] % 12u;
+    uint32_t sc = (uint32_t)TSEL->p[P_SCALE];
+    uint32_t mask = scale_mask(TSEL);
+    uint32_t i, deg_cnt = 0u, oct;
+    char hdr[24], deg_buf[36];
+
+    /* Left Pane */
+    str_cpy(hdr, N_NOTE[root], sizeof hdr);
+    str_cpy(hdr + str_len(hdr), " ", sizeof hdr - str_len(hdr));
+    str_cpy(hdr + str_len(hdr), TP[P_SCALE].names[sc % ((uint32_t)TP[P_SCALE].max + 1u)], sizeof hdr - str_len(hdr));
+    cv_text_on(10, 7, &AF_S, "SCALE & ROOT", T_THEME, T_SURF);
+    cv_text_r(230, 7, &AF_S, hdr, T_ACCENT, T_SURF);
+    cv_rect(10, 22, 220, 1, T_RAISE);
+
+    /* 12 Root Pills (2 rows x 6) */
+    for (i = 0; i < 12u; i++) {
+        int32_t px = 8 + (int32_t)(i % 6u) * 37;
+        int32_t py = 26 + (int32_t)(i / 6u) * 20;
+        int on = (i == root);
+        int in_sc = ((mask >> ((i + 12u - root) % 12u)) & 1u) != 0u;
+        uint16_t fill = on ? T_ACCENT : in_sc ? T_RAISE : T_BG;
+        uint16_t ink = on ? T_INK : in_sc ? T_TEXT : T_DIM;
+        cv_rrect(px, py, 35, 17, 3, fill, T_SURF);
+        cv_text_in(px, py + CAP_IN(S, 17), 35, &AF_S, N_NOTE[i], ink, fill);
+    }
+
+    /* 16 Scale Grid (4x4) */
+    for (i = 0; i < 16u && i <= (uint32_t)TP[P_SCALE].max; i++) {
+        int32_t sx = 8 + (int32_t)(i % 4u) * 57;
+        int32_t sy = 70 + (int32_t)(i / 4u) * 32;
+        uint16_t ink, fill = lc_box(sx, sy, 53, 28, lc_fill(i == sc ? LS_SEL : LS_OFF, &ink));
+        cv_text_in(sx, sy + CAP_IN(S, 28), 53, &AF_S, TP[P_SCALE].names[i], ink, fill);
+    }
+
+    /* Chord & Voicing Quick Pills */
+    {
+        uint32_t ch = (uint32_t)TSEL->p[P_CHRD];
+        uint32_t vo = (uint32_t)TSEL->p[P_VOIC];
+        cv_rrect(8, 202, 110, 28, 4, T_BG, T_SURF);
+        cv_text_on(13, 205, &AF_S, "CHORD", T_MID, T_BG);
+        cv_text_on(13, 217, &AF_S, TP[P_CHRD].names[ch % ((uint32_t)TP[P_CHRD].max + 1u)], T_THEME, T_BG);
+        cv_rrect(122, 202, 110, 28, 4, T_BG, T_SURF);
+        cv_text_on(127, 205, &AF_S, "VOIC", T_MID, T_BG);
+        cv_text_on(127, 217, &AF_S, TP[P_VOIC].names[vo % ((uint32_t)TP[P_VOIC].max + 1u)], T_THEME, T_BG);
+    }
+
+    /* Right Pane: 2-Octave Piano Scale Keyboard */
+    for (i = 0; i < 12u; i++)
+        if ((mask >> i) & 1u) deg_cnt++;
+    cv_text_on(250, 7, &AF_S, "2-OCTAVE KEYBOARD", T_THEME, T_SURF);
+    fmt_int(hdr, (int32_t)deg_cnt);
+    str_cpy(hdr + str_len(hdr), " NOTES", sizeof hdr - str_len(hdr));
+    cv_text_r(470, 7, &AF_S, hdr, T_MID, T_SURF);
+    cv_rect(250, 22, 220, 1, T_RAISE);
+
+    /* White Keys (14 keys across x = 248..472, y = 28..146) */
+    for (oct = 0; oct < 2u; oct++) {
+        uint32_t wk;
+        for (wk = 0; wk < 7u; wk++) {
+            uint32_t k = oct * 7u + wk;
+            uint32_t pc = WK_PC[wk];
+            uint32_t semi = (pc + 12u - root) % 12u;
+            int is_root = (semi == 0u);
+            int in_sc = ((mask >> semi) & 1u) != 0u;
+            int32_t kx = 248 + (int32_t)k * 16;
+            uint16_t fill = is_root ? T_ACCENT : in_sc ? T_THEME : T_RAISE;
+            uint16_t ink = (is_root || in_sc) ? T_INK : T_DIM;
+            char nch[2] = {N_NOTE[pc][0], 0};
+            cv_rect(kx, 28, 15, 118, fill);
+            cv_text_in(kx, 126, 15, &AF_S, is_root ? "R" : nch, ink, fill);
+            if (in_sc && !is_root)
+                cv_rect(kx + 5, 114, 5, 5, ink);
+        }
+    }
+
+    /* Black Keys (10 keys, y = 28..92) */
+    for (oct = 0; oct < 2u; oct++) {
+        uint32_t bk;
+        for (bk = 0; bk < 5u; bk++) {
+            uint32_t pc = BK_PC[bk];
+            uint32_t semi = (pc + 12u - root) % 12u;
+            int is_root = (semi == 0u);
+            int in_sc = ((mask >> semi) & 1u) != 0u;
+            int32_t kx = 248 + (int32_t)(oct * 7u + BK_SLOT[bk]) * 16 + 10;
+            uint16_t fill = is_root ? T_ACCENT : in_sc ? T_THEME : T_BG;
+            uint16_t ink = (is_root || in_sc) ? T_INK : T_DIM;
+            cv_rect(kx, 28, 12, 66, fill);
+            cv_frame(kx, 28, 12, 66, T_SURF);
+            if (is_root || in_sc)
+                cv_text_in(kx, 72, 12, &AF_S, is_root ? "R" : "*", ink, fill);
+        }
+    }
+
+    /* Scale Degrees & Notes Summary Card (y = 152..230) */
+    cv_rrect(248, 152, 224, 78, 4, T_BG, T_SURF);
+    cv_text_on(255, 157, &AF_S, "SCALE NOTES", T_THEME, T_BG);
+    deg_buf[0] = 0;
+    for (i = 0; i < 12u; i++) {
+        if ((mask >> i) & 1u) {
+            uint32_t pc = (root + i) % 12u;
+            if (deg_buf[0]) str_cpy(deg_buf + str_len(deg_buf), " ", sizeof deg_buf - str_len(deg_buf));
+            str_cpy(deg_buf + str_len(deg_buf), N_NOTE[pc], sizeof deg_buf - str_len(deg_buf));
+        }
+    }
+    cv_free_text(255, 174, &AF_M, deg_buf, T_TEXT, T_BG, 210);
+    {
+        uint32_t q = (uint32_t)TSEL->p[P_QUANT];
+        str_cpy(hdr, "QUANT: ", sizeof hdr);
+        str_cpy(hdr + 7, TP[P_QUANT].names[q % ((uint32_t)TP[P_QUANT].max + 1u)], sizeof hdr - 7);
+        cv_text_on(255, 196, &AF_S, hdr, T_MID, T_BG);
+        str_cpy(hdr, "TRN ", sizeof hdr);
+        fmt_int(hdr + 4, TSEL->p[P_TRANS]);
+        cv_text_r(464, 196, &AF_S, hdr, T_MID, T_BG);
+    }
+    cv_text_on(255, 212, &AF_S, "TAP KEY OR ROOT PILL TO SET", T_DIM, T_BG);
+}
+
+static int layer_scl_touch(uint32_t kind, int32_t x, int32_t y)
+{
+    static const uint8_t WK_PC[7] = {0u, 2u, 4u, 5u, 7u, 9u, 11u};
+    static const uint8_t BK_PC[5] = {1u, 3u, 6u, 8u, 10u};
+    static const uint8_t BK_SLOT[5] = {0u, 1u, 3u, 4u, 5u};
+    int32_t sw = (int32_t)(ul_lay.scr_w ? ul_lay.scr_w : UI_W);
+    int32_t gy = (int32_t)(ul_lay.graph_y ? ul_lay.graph_y : Y_GRAPH);
+    int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : H_GRAPH);
+    int32_t rx = x - (int32_t)ul_lay.graph_x, ry = y - gy;
+    uint32_t i, oct;
+    if (sw < 480)
+        return 0;
+    if (kind != 0u)
+        return 1;
+    if (rx < 0 || rx >= sw || ry < 0 || ry >= gh)
+        return 0;
+
+    for (i = 0; i < 12u; i++) {
+        int32_t px = 8 + (int32_t)(i % 6u) * 37;
+        int32_t py = 26 + (int32_t)(i / 6u) * 20;
+        if (layer_wide_in(rx, ry, px, py, 35, 17)) {
+            TSEL->p[P_ROOT] = (int16_t)i;
+            ui.force = 1;
+            return 1;
+        }
+    }
+    for (i = 0; i < 16u && i <= (uint32_t)TP[P_SCALE].max; i++) {
+        int32_t sx = 8 + (int32_t)(i % 4u) * 57;
+        int32_t sy = 70 + (int32_t)(i / 4u) * 32;
+        if (layer_wide_in(rx, ry, sx, sy, 53, 28)) {
+            TSEL->p[P_SCALE] = (int16_t)i;
+            ui.force = 1;
+            return 1;
+        }
+    }
+    if (layer_wide_in(rx, ry, 8, 202, 110, 28)) {
+        TSEL->p[P_CHRD] = (int16_t)((TSEL->p[P_CHRD] + 1) % (TP[P_CHRD].max + 1));
+        ui.force = 1;
+        return 1;
+    }
+    if (layer_wide_in(rx, ry, 122, 202, 110, 28)) {
+        TSEL->p[P_VOIC] = (int16_t)((TSEL->p[P_VOIC] + 1) % (TP[P_VOIC].max + 1));
+        ui.force = 1;
+        return 1;
+    }
+    for (oct = 0; oct < 2u; oct++) {
+        uint32_t bk;
+        for (bk = 0; bk < 5u; bk++) {
+            int32_t kx = 248 + (int32_t)(oct * 7u + BK_SLOT[bk]) * 16 + 10;
+            if (layer_wide_in(rx, ry, kx, 28, 12, 66)) {
+                TSEL->p[P_ROOT] = (int16_t)BK_PC[bk];
+                ui.force = 1;
+                return 1;
+            }
+        }
+    }
+    for (oct = 0; oct < 2u; oct++) {
+        uint32_t wk;
+        for (wk = 0; wk < 7u; wk++) {
+            int32_t kx = 248 + (int32_t)(oct * 7u + wk) * 16;
+            if (layer_wide_in(rx, ry, kx, 28, 15, 118)) {
+                TSEL->p[P_ROOT] = (int16_t)WK_PC[wk];
+                ui.force = 1;
+                return 1;
+            }
+        }
+    }
+    return 1;
+}
+
+/* SEQ: Left = Pattern length / Euclid / Nudge / Tools pads;
+ *      Right = Live 64-step pattern activity preview */
+static void layer_seq_wide(void)
+{
+    static const char *const SHORT_TL[12] = {
+        "CLEAR", "REV", "NUDG<", "NUDG>",
+        "RND",   "COOK", "BEAT",  "EUCLD",
+        "L.CLR", "L.REV","L.FIL", "L.RND"
+    };
+    uint32_t len = tl_len(TSEL), base = (ui.cursor / 64u) * 64u, vis = len > base ? len - base : 0u;
+    uint32_t drum = (uint32_t)drum_track(TSEL), st_dim = chain_busy() ? LS_DIM : LS_OFF;
+    uint32_t i, hits = 0u;
+    char b[24];
+    if (vis > 64u) vis = 64u;
+
+    /* Left Pane */
+    cv_text_on(10, 7, &AF_S, eu.on ? "EUCLID GEN" : "SEQ TOOLS", T_THEME, T_SURF);
+    str_cpy(b, "LEN ", sizeof b);
+    fmt_int(b + 4, (int32_t)len);
+    cv_text_r(230, 7, &AF_S, b, T_ACCENT, T_SURF);
+    cv_rect(10, 22, 220, 1, T_RAISE);
+
+    if (eu.on) {
+        const char *elbl[3] = {"HITS", "STEPS", "ROT"};
+        int32_t eval[3] = {eu.hits, eu.steps, eu.rot};
+        for (i = 0; i < 3u; i++) {
+            int32_t ry = 28 + (int32_t)i * 34;
+            cv_rrect(8, ry, 224, 30, 4, T_BG, T_SURF);
+            cv_text_on(14, ry + CAP_IN(S, 30), &AF_S, elbl[i], T_MID, T_BG);
+            fmt_int(b, eval[i]);
+            cv_text_on(82, ry + CAP_IN(M, 30), &AF_M, b, T_THEME, T_BG);
+            cv_rrect(156, ry + 4, 32, 22, 3, T_KEY, T_BG);
+            cv_text_in(156, ry + 4 + CAP_IN(S, 22), 32, &AF_S, "-", T_INK, T_KEY);
+            cv_rrect(194, ry + 4, 32, 22, 3, T_KEY, T_BG);
+            cv_text_in(194, ry + 4 + CAP_IN(S, 22), 32, &AF_S, "+", T_INK, T_KEY);
+        }
+        cv_rrect(8, 134, 108, 30, 4, T_ACCENT, T_SURF);
+        cv_text_in(8, 134 + CAP_IN(S, 30), 108, &AF_S, "APPLY", T_INK, T_ACCENT);
+        cv_rrect(122, 134, 110, 30, 4, T_RAISE, T_SURF);
+        cv_text_in(122, 134 + CAP_IN(S, 30), 110, &AF_S, "CANCEL", T_TEXT, T_RAISE);
+    } else {
+        static const uint16_t LPRES[3] = {16u, 32u, 64u};
+        for (i = 0; i < 3u; i++) {
+            int32_t lx = 8 + (int32_t)i * 42;
+            int on = (len == LPRES[i]);
+            uint16_t f = on ? T_THEME : T_RAISE;
+            fmt_int(b, LPRES[i]);
+            cv_rrect(lx, 26, 38, 20, 3, f, T_SURF);
+            cv_text_in(lx, 26 + CAP_IN(S, 20), 38, &AF_S, b, on ? T_INK : T_TEXT, f);
+        }
+        cv_rrect(136, 26, 46, 20, 3, chain_busy() ? T_DIM : T_KEY, T_SURF);
+        cv_text_in(136, 26 + CAP_IN(S, 20), 46, &AF_S, "x2", T_INK, chain_busy() ? T_DIM : T_KEY);
+        cv_rrect(186, 26, 46, 20, 3, chain_busy() ? T_DIM : T_KEY, T_SURF);
+        cv_text_in(186, 26 + CAP_IN(S, 20), 46, &AF_S, "/2", T_INK, chain_busy() ? T_DIM : T_KEY);
+
+        /* 4x3 Tools Pad Grid (y = 50..190) */
+        for (i = 0; i < 12u; i++) {
+            int32_t px = 8 + (int32_t)(i % 4u) * 57;
+            int32_t py = 50 + (int32_t)(i / 4u) * 48;
+            int ok = tl_cell(TSEL, i);
+            uint32_t cst = (!ok || chain_busy()) ? LS_DIM : st_dim;
+            uint16_t ink, fill = lc_box(px, py, 53, 44, lc_fill(cst, &ink));
+            char n[2] = {W_NOTE[i], 0};
+            cv_text_on(px + 4, py + 3, &AF_S, n, ok ? T_MID : T_DIM, fill);
+            cv_icon_in(px, py + 11, 53, 14, 12, TL_ICON[i], ink, fill);
+            cv_text_in(px, py + 27, 53, &AF_S, SHORT_TL[i], ink, fill);
+        }
+    }
+
+    /* Bottom Lane / Pattern Params Bar (y = 198..230) */
+    if (drum) {
+        for (i = 0; i < NLANE; i++) {
+            int32_t lx = 8 + (int32_t)i * 28;
+            uint16_t ink, fill = lc_box(lx, 198, 26, 30, lc_fill(i == ui.lane % NLANE ? LS_SEL : LS_OFF, &ink));
+            cv_text_in(lx, 198 + CAP_IN(S, 30), 26, &AF_S, drum_lane_abbr(TSEL, i), ink, fill);
+        }
+    } else {
+        cv_rrect(8, 198, 224, 30, 4, T_BG, T_SURF);
+        str_cpy(b, "DIV ", sizeof b);
+        str_cpy(b + 4, TP[P_SDIV].names[(uint32_t)TSEL->p[P_SDIV] % ((uint32_t)TP[P_SDIV].max + 1u)], sizeof b - 4);
+        cv_text_on(14, 206, &AF_S, b, T_TEXT, T_BG);
+        str_cpy(b, "SWG ", sizeof b);
+        fmt_int(b + 4, TSEL->p[P_SSWING]);
+        cv_text_in(82, 206, 70, &AF_S, b, T_MID, T_BG);
+        str_cpy(b, "GAT ", sizeof b);
+        fmt_int(b + 4, TSEL->p[P_SGATE]);
+        cv_text_r(224, 206, &AF_S, b, T_MID, T_BG);
+    }
+
+    /* Right Pane: Live 64-Step Activity Preview */
+    cv_text_on(250, 7, &AF_S, "64-STEP ACTIVITY", T_THEME, T_SURF);
+    str_cpy(b, "PG ", sizeof b);
+    fmt_int(b + 3, (int32_t)(base / 64u + 1u));
+    str_cpy(b + str_len(b), "  CUR ", sizeof b - str_len(b));
+    fmt_int(b + str_len(b), (int32_t)(ui.cursor + 1u));
+    cv_text_r(470, 7, &AF_S, b, T_MID, T_SURF);
+    cv_rect(250, 22, 220, 1, T_RAISE);
+
+    for (i = 0; i < 64u; i++) {
+        uint32_t st = base + i;
+        int32_t sx = 248 + (int32_t)(i % 16u) * 14;
+        int32_t sy = 28 + (int32_t)(i / 16u) * 38;
+        int in_len = (i < vis);
+        int is_cur = (st == ui.cursor);
+        uint16_t cell_bg = !in_len ? T_BG : T_RAISE;
+        if (eu.on && in_len) {
+            int hit = eu_hit(st);
+            cell_bg = hit ? (st < eu.steps ? T_THEME : T_MID) : T_RAISE;
+            cv_rect(sx, sy, 12, 34, cell_bg);
+        } else if (in_len) {
+            const step_t *sp = &TSEL->step[st];
+            int active = drum ? (step_lanes(sp) != 0u) : (sp->time == ST_NOTE && sp->n > 0u);
+            int lane_hit = drum ? (tl_lane(sp, ui.lane % NLANE) != 0u) : 0;
+            int is_tie = !drum && (sp->time == ST_TIE);
+            if (active) hits++;
+            cv_rect(sx, sy, 12, 34, T_BG);
+            if (active) {
+                int32_t vh = clamp((int32_t)sp->vel * 28 / 127, 6, 30);
+                uint16_t hc = (drum && lane_hit) ? T_ACCENT : (sp->flags & SF_ACCENT) ? T_ACCENT : T_THEME;
+                cv_rect(sx + 1, sy + 32 - vh, 10, vh, hc);
+            } else if (is_tie) {
+                cv_rect(sx + 1, sy + 14, 10, 6, T_MID);
+            } else {
+                cv_rect(sx + 2, sy + 28, 8, 2, T_RAISE);
+            }
+        } else {
+            cv_rect(sx, sy, 12, 34, cell_bg);
+        }
+        if (is_cur)
+            cv_frame(sx, sy, 12, 34, T_ACCENT);
+    }
+
+    /* Pattern Telemetry Footer (y = 186..230) */
+    cv_rrect(248, 186, 224, 44, 4, T_BG, T_SURF);
+    fmt_int(b, (int32_t)hits);
+    str_cpy(b + str_len(b), " ACTIVE STEPS", sizeof b - str_len(b));
+    cv_text_on(255, 192, &AF_S, b, T_THEME, T_BG);
+    cv_text_r(464, 192, &AF_S, drum ? drum_lane_name(TSEL, ui.lane) : "MELODIC", T_ACCENT, T_BG);
+    cv_text_on(255, 210, &AF_S, "[SAVE] UNDO  |  [OCT-] RESTORE", T_MID, T_BG);
+}
+
+static int layer_seq_touch(uint32_t kind, int32_t x, int32_t y)
+{
+    static const uint16_t LPRES[3] = {16u, 32u, 64u};
+    int32_t sw = (int32_t)(ul_lay.scr_w ? ul_lay.scr_w : UI_W);
+    int32_t gy = (int32_t)(ul_lay.graph_y ? ul_lay.graph_y : Y_GRAPH);
+    int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : H_GRAPH);
+    int32_t rx = x - (int32_t)ul_lay.graph_x, ry = y - gy;
+    uint32_t i;
+    if (sw < 480)
+        return 0;
+    if (kind != 0u)
+        return 1;
+    if (rx < 0 || rx >= sw || ry < 0 || ry >= gh)
+        return 0;
+
+    if (eu.on) {
+        for (i = 0; i < 3u; i++) {
+            int32_t ery = 28 + (int32_t)i * 34;
+            if (layer_wide_in(rx, ry, 156, ery + 4, 32, 22)) {
+                eu_knob(TSEL, i, -1);
+                ui.force = 1;
+                return 1;
+            }
+            if (layer_wide_in(rx, ry, 194, ery + 4, 32, 22)) {
+                eu_knob(TSEL, i, 1);
+                ui.force = 1;
+                return 1;
+            }
+        }
+        if (layer_wide_in(rx, ry, 8, 134, 108, 30)) {
+            eu_close(TSEL, 1);
+            ui_message("EUCLID APPLIED");
+            ui.force = 1;
+            return 1;
+        }
+        if (layer_wide_in(rx, ry, 122, 134, 110, 30)) {
+            eu_close(TSEL, 0);
+            ui_message("EUCLID CANCELLED");
+            ui.force = 1;
+            return 1;
+        }
+    } else {
+        for (i = 0; i < 3u; i++) {
+            int32_t lx = 8 + (int32_t)i * 42;
+            if (layer_wide_in(rx, ry, lx, 26, 38, 20) && !chain_busy()) {
+                TSEL->p[P_SLEN] = (int16_t)LPRES[i];
+                ui.force = 1;
+                return 1;
+            }
+        }
+        if (layer_wide_in(rx, ry, 136, 26, 46, 20)) {
+            tools_key(TL_DOUBLE);
+            return 1;
+        }
+        if (layer_wide_in(rx, ry, 186, 26, 46, 20)) {
+            tools_key(TL_HALF);
+            return 1;
+        }
+        for (i = 0; i < 12u; i++) {
+            int32_t px = 8 + (int32_t)(i % 4u) * 57;
+            int32_t py = 50 + (int32_t)(i / 4u) * 48;
+            if (layer_wide_in(rx, ry, px, py, 53, 44)) {
+                tools_key(i);
+                return 1;
+            }
+        }
+    }
+    if (drum_track(TSEL)) {
+        for (i = 0; i < NLANE; i++) {
+            int32_t lx = 8 + (int32_t)i * 28;
+            if (layer_wide_in(rx, ry, lx, 198, 26, 30)) {
+                ui.lane = (uint8_t)i;
+                eu_lane(TSEL);
+                ui.force = 1;
+                return 1;
+            }
+        }
+    }
+    {
+        uint32_t len = tl_len(TSEL), base = (ui.cursor / 64u) * 64u;
+        for (i = 0; i < 64u; i++) {
+            int32_t sx = 248 + (int32_t)(i % 16u) * 14;
+            int32_t sy = 28 + (int32_t)(i / 16u) * 38;
+            if (layer_wide_in(rx, ry, sx, sy, 12, 34) && base + i < len) {
+                ui.cursor = (uint16_t)(base + i);
+                ui.force = 1;
+                return 1;
+            }
+        }
+    }
+    return 1;
+}
+
+/* REC: Left = Multi-track record arm (T1..T4), Quantize, Overdub/Take mode, Click/Count/Clear;
+ *      Right = Live 16-step velocity monitor & selected step / take telemetry */
+static void layer_rec_wide(void)
+{
+    uint32_t ti, r, v, i;
+    uint32_t base = (uint32_t)ui.bank * 16u, len = tl_len(TSEL);
+    uint32_t drum = (uint32_t)drum_track(TSEL);
+    char b[24];
+
+    /* Left Pane */
+    cv_text_on(10, 7, &AF_S, "RECORDING", T_THEME, T_SURF);
+    cv_text_r(230, 7, &AF_S, song.rec ? "ARMED" : "SAFE", song.rec ? T_REC : T_MID, T_SURF);
+    cv_rect(10, 22, 220, 1, T_RAISE);
+
+    /* Multi-Track Arm T1..T4 (y = 26..64) */
+    for (ti = 0; ti < NTRK; ti++) {
+        int32_t ax = 8 + (int32_t)ti * 57;
+        int armed = ((song.rec >> ti) & 1u) != 0u;
+        int step_r = armed && (((step_record_mask >> ti) & 1u) != 0u);
+        uint16_t fill = step_r ? T_ACCENT : armed ? T_REC : T_RAISE;
+        uint16_t ink = (armed || step_r) ? T_INK : T_TEXT;
+        char tl[4] = {'T', (char)('1' + ti), 0, 0};
+        cv_rrect(ax, 26, 53, 38, 4, fill, T_SURF);
+        cv_text_on(ax + 5, 29, &AF_S, tl, armed ? T_INK : T_TRK(ti), fill);
+        cv_text_r(ax + 48, 29, &AF_S, step_r ? "STP" : armed ? "ARM" : "OFF", ink, fill);
+        cv_text_in(ax, 46, 53, &AF_S, eng_abbr(ENGINES[trk[ti].eng_req % NENGINES]->name), ink, fill);
+    }
+
+    /* Quantize / Overdub / Chord Entry / Take Mode (y = 68..120) */
+    {
+        uint32_t sel_bit = 1u << (song.sel % NTRK);
+        int is_step = (step_record_mask & sel_bit) != 0u;
+        int is_add = (ui_prefs2 & (PREF_CHORD_ADD >> 16)) != 0u;
+        uint16_t qfill = ul_ext.sk_rec_feel ? T_ACCENT : T_THEME;
+        cv_rrect(8, 68, 110, 22, 4, qfill, T_SURF);
+        cv_text_in(8, 68 + CAP_IN(S, 22), 110, &AF_S, ul_ext.sk_rec_feel ? "QNT: FEEL 1/64" : "QNT: GRID 16", T_INK, qfill);
+
+        cv_rrect(122, 68, 110, 22, 4, is_step ? T_ACCENT : T_RAISE, T_SURF);
+        cv_text_in(122, 68 + CAP_IN(S, 22), 110, &AF_S, is_step ? "MODE: STEP" : "MODE: OVERDUB", is_step ? T_INK : T_TEXT, is_step ? T_ACCENT : T_RAISE);
+
+        cv_rrect(8, 94, 110, 22, 4, is_add ? T_THEME : T_BG, T_SURF);
+        cv_text_in(8, 94 + CAP_IN(S, 22), 110, &AF_S, is_add ? "CHORD: ADD" : "CHORD: HOLD", is_add ? T_INK : T_TEXT, is_add ? T_THEME : T_BG);
+
+        str_cpy(b, "TAKE: ", sizeof b);
+        fmt_int(b + 6, sk_take_cnt);
+        cv_rrect(122, 94, 110, 22, 4, sk_take_cnt ? T_THEME : T_BG, T_SURF);
+        cv_text_in(122, 94 + CAP_IN(S, 22), 110, &AF_S, b, sk_take_cnt ? T_INK : T_MID, sk_take_cnt ? T_THEME : T_BG);
+    }
+
+    /* Hardware Key Controls: CLEAR, CLICK, COUNT-IN, LEVEL (y = 122..230) */
+    for (r = 0; r < 4u; r++) {
+        int32_t ry = 122 + (int32_t)r * 27;
+        uint32_t dim = (r == 0u) && (chain_busy() || !rec_clearable());
+        uint16_t ink, fill = lc_box(8, ry, 76, 24, lc_fill(dim ? LS_DIM : LS_OFF, &ink));
+        char n[2] = {W_NOTE[r], 0};
+        cv_text_on(12, ry + CAP_IN(S, 24), &AF_S, n, dim ? T_DIM : T_MID, fill);
+        cv_text_r(80, ry + CAP_IN(S, 24), &AF_S, r ? RL_LABEL[r - 1u] : "CLEAR", ink, fill);
+        if (r == 0u) {
+            b[0] = 'T'; b[1] = (char)('1' + song.sel % NTRK);
+            str_cpy(b + 2, rec_clearable() ? " SEQUENCE" : " EMPTY", sizeof b - 2);
+            if (chain_busy()) str_cpy(b, "STOP TO EDIT", sizeof b);
+            fill = lc_box(88, ry, 144, 24, lc_fill(dim ? LS_DIM : LS_OFF, &ink));
+            cv_text_in(88, ry + CAP_IN(S, 24), 144, &AF_S, b, ink, fill);
+            continue;
+        }
+        for (v = 0; v < 3u; v++) {
+            int32_t vx = 88 + (int32_t)v * 49;
+            fill = lc_box(vx, ry, 46, 24, lc_fill(v == rp_get(RL_F[r - 1u]) ? LS_SEL : LS_OFF, &ink));
+            cv_text_in(vx, ry + CAP_IN(S, 24), 46, &AF_S, rl_name(r - 1u, v), ink, fill);
+        }
+    }
+
+    /* Right Pane: Live 16-Step Velocity Monitor */
+    cv_text_on(250, 7, &AF_S, "STEP & VEL MONITOR", T_THEME, T_SURF);
+    b[0] = 'T'; b[1] = (char)('1' + song.sel % NTRK); b[2] = ' '; b[3] = 'S';
+    fmt_int(b + 4, (int32_t)(ui.cursor + 1u));
+    cv_text_r(470, 7, &AF_S, b, T_ACCENT, T_SURF);
+    cv_rect(250, 22, 220, 1, T_RAISE);
+
+    for (i = 0; i < 16u; i++) {
+        uint32_t st = base + i;
+        int32_t bx = 248 + (int32_t)i * 14;
+        int in_len = (st < len);
+        int is_cur = (st == ui.cursor);
+        cv_rect(bx, 28, 12, 92, T_BG);
+        if (in_len) {
+            const step_t *sp = &TSEL->step[st];
+            int active = drum ? (step_lanes(sp) != 0u) : (sp->time == ST_NOTE && sp->n > 0u);
+            if (active) {
+                int32_t vh = clamp((int32_t)sp->vel * 84 / 127, 4, 84);
+                uint16_t bc = is_cur ? T_ACCENT : (sp->flags & SF_ACCENT) ? T_ACCENT : T_THEME;
+                cv_rect(bx + 1, 118 - vh, 10, vh, bc);
+            } else if (!drum && sp->time == ST_TIE) {
+                cv_rect(bx + 1, 96, 10, 22, T_MID);
+            } else {
+                cv_rect(bx + 2, 114, 8, 4, T_RAISE);
+            }
+        }
+        if (is_cur)
+            cv_frame(bx, 28, 12, 92, T_ACCENT);
+        if ((i & 3u) == 0u) {
+            fmt_int(b, (int32_t)(st + 1u));
+            cv_text_on(bx, 123, &AF_S, b, is_cur ? T_ACCENT : T_MID, T_SURF);
+        }
+    }
+
+    /* Selected Step & Take Telemetry Card (y = 140..230) */
+    cv_rrect(248, 140, 224, 90, 4, T_BG, T_SURF);
+    {
+        const step_t *cs = &TSEL->step[ui.cursor % NSTEP];
+        int active = drum ? (step_lanes(cs) != 0u) : (cs->time == ST_NOTE && cs->n > 0u);
+        str_cpy(b, "STEP ", sizeof b);
+        fmt_int(b + 5, (int32_t)(ui.cursor + 1u));
+        str_cpy(b + str_len(b), "/", sizeof b - str_len(b));
+        fmt_int(b + str_len(b), (int32_t)len);
+        cv_text_on(255, 146, &AF_S, b, T_THEME, T_BG);
+
+        str_cpy(b, "VEL ", sizeof b);
+        fmt_int(b + 4, active ? cs->vel : 0);
+        cv_text_r(464, 146, &AF_S, b, active ? T_ACCENT : T_DIM, T_BG);
+
+        if (drum) {
+            uint32_t lm = step_lanes(cs), l, cnt = 0u;
+            for (l = 0; l < NLANE; l++) cnt += (lm >> l) & 1u;
+            fmt_int(b, (int32_t)cnt);
+            str_cpy(b + str_len(b), " DRUM HITS", sizeof b - str_len(b));
+        } else if (active) {
+            str_cpy(b, "NOTE ", sizeof b);
+            str_cpy(b + 5, N_NOTE[cs->note[0] % 12u], sizeof b - 5);
+            fmt_int(b + str_len(b), (int32_t)(cs->note[0] / 12u) - 1);
+            if (cs->n > 1u) {
+                str_cpy(b + str_len(b), " +", sizeof b - str_len(b));
+                fmt_int(b + str_len(b), (int32_t)(cs->n - 1u));
+            }
+        } else {
+            str_cpy(b, cs->time == ST_TIE ? "TIE STEP" : "REST STEP", sizeof b);
+        }
+        cv_text_on(255, 166, &AF_S, b, T_TEXT, T_BG);
+
+        {
+            uint32_t ch = step_chance(cs);
+            str_cpy(b, "PROB ", sizeof b);
+            fmt_int(b + 5, (int32_t)ch);
+            str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
+            cv_text_r(464, 166, &AF_S, b, T_MID, T_BG);
+        }
+
+        cv_text_on(255, 188, &AF_S, "FREE TAKE BUFFER", T_MID, T_BG);
+        fmt_int(b, sk_take_cnt);
+        str_cpy(b + str_len(b), "/128", sizeof b - str_len(b));
+        cv_text_r(464, 188, &AF_S, b, sk_take_cnt ? T_THEME : T_DIM, T_BG);
+        cv_rect(255, 206, 209, 8, T_SURF);
+        if (sk_take_cnt)
+            cv_rect(255, 206, clamp((int32_t)sk_take_cnt * 209 / (int32_t)SK_TAKE_EV, 3, 209), 8, T_ACCENT);
+        cv_text_on(255, 217, &AF_S, "REC: LIVE / STEP / OVERDUB", T_DIM, T_BG);
+    }
+}
+
+static int layer_rec_touch(uint32_t kind, int32_t x, int32_t y)
+{
+    int32_t sw = (int32_t)(ul_lay.scr_w ? ul_lay.scr_w : UI_W);
+    int32_t gy = (int32_t)(ul_lay.graph_y ? ul_lay.graph_y : Y_GRAPH);
+    int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : H_GRAPH);
+    int32_t rx = x - (int32_t)ul_lay.graph_x, ry = y - gy;
+    uint32_t ti, r, v, i;
+    if (sw < 480)
+        return 0;
+    if (kind != 0u)
+        return 1;
+    if (rx < 0 || rx >= sw || ry < 0 || ry >= gh)
+        return 0;
+
+    for (ti = 0; ti < NTRK; ti++) {
+        int32_t ax = 8 + (int32_t)ti * 57;
+        if (layer_wide_in(rx, ry, ax, 26, 53, 38)) {
+            if (chain_busy()) {
+                ui_message("STOP TO RECORD");
+            } else if (part_off(ti)) {
+                ui_message("PART OFF (PARTS 2)");
+            } else {
+                uint32_t f = motion_guard();
+                uint8_t bit = (uint8_t)(1u << ti);
+                step_record_mask &= (uint8_t)~bit;
+                song.rec ^= bit;
+                motion_unguard(f);
+            }
+            ui.force = 1;
+            return 1;
+        }
+    }
+    if (layer_wide_in(rx, ry, 8, 68, 110, 22)) {
+        ul_ext.sk_rec_feel = (uint8_t)!ul_ext.sk_rec_feel;
+        ui_message(ul_ext.sk_rec_feel ? "REC FEEL ON" : "REC QUANT ON");
+        ui.force = 1;
+        return 1;
+    }
+    if (layer_wide_in(rx, ry, 122, 68, 110, 22)) {
+        uint8_t bit = (uint8_t)(1u << (song.sel % NTRK));
+        uint32_t f = motion_guard();
+        step_record_mask ^= bit;
+        song.rec |= bit;
+        motion_unguard(f);
+        ui.force = 1;
+        return 1;
+    }
+    if (layer_wide_in(rx, ry, 8, 94, 110, 22)) {
+        ui_prefs2 ^= (uint8_t)(PREF_CHORD_ADD >> 16);
+        lys.rp_dirty = 1;
+        ui.force = 1;
+        return 1;
+    }
+    if (layer_wide_in(rx, ry, 122, 94, 110, 22)) {
+        if (sk_take_cnt) {
+            sk_take_clear();
+            ui_message("TAKE CLEARED");
+        }
+        ui.force = 1;
+        return 1;
+    }
+    if (layer_wide_in(rx, ry, 8, 122, 224, 24)) {
+        rec_clear();
+        return 1;
+    }
+    for (r = 1; r < 4u; r++) {
+        int32_t try_y = 122 + (int32_t)r * 27;
+        if (layer_wide_in(rx, ry, 8, try_y, 76, 24)) {
+            rec_key(r);
+            ui.force = 1;
+            return 1;
+        }
+        for (v = 0; v < 3u; v++) {
+            int32_t vx = 88 + (int32_t)v * 49;
+            if (layer_wide_in(rx, ry, vx, try_y, 46, 24)) {
+                rec_set(r - 1u, v);
+                ui.force = 1;
+                return 1;
+            }
+        }
+    }
+    {
+        uint32_t base = (uint32_t)ui.bank * 16u, len = tl_len(TSEL);
+        for (i = 0; i < 16u; i++) {
+            int32_t bx = 248 + (int32_t)i * 14;
+            if (layer_wide_in(rx, ry, bx, 28, 12, 92) && base + i < len) {
+                ui.cursor = (uint16_t)(base + i);
+                ui.force = 1;
+                return 1;
+            }
+        }
+    }
+    return 1;
+}
+#endif
+
 static void layer_cards(uint32_t l)
 {
     char val[12];
@@ -1680,6 +2607,26 @@ static void layer_cards(uint32_t l)
         ui.home = h;
         ui.page = pg;
     }
+#if FELUCCA_UNLEASHED
+    {
+        uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : UI_W;
+        if (sw >= 480u) {
+            uint32_t cy = ul_lay.card_y ? ul_lay.card_y : Y_LABEL, ch = card_h();
+            uint32_t ti = song.sel % NTRK;
+            const char *en = ENGINES[trk[ti].eng_req % NENGINES]->name;
+            char hdr[32];
+            cv_begin(238u, ch, T_BG);
+            cv_rrect(1, 0, 233, (int32_t)ch, 4, T_SURF, T_BG);
+            cv_rrect(7, 5, 86, 15, 3, T_ACCENT, T_SURF);
+            cv_text_in(7, 5 + CAP_IN(S, 15), 86, &AF_S, layer_head(), T_INK, T_ACCENT);
+            hdr[0] = 'T'; hdr[1] = (char)('1' + ti); hdr[2] = ' ';
+            str_cpy(hdr + 3, en, sizeof hdr - 3);
+            cv_text_r(228, 7, &AF_S, hdr, T_TEXT, T_SURF);
+            cv_text_on(9, 25, &AF_S, LAYERS[l].kind == LK_HOLD ? "HOLD PADS  |  [K1-4] MACROS" : "TAP CONTROLS  |  [OCT-] UNDO", T_MID, T_SURF);
+            cv_blit(242u, cy);
+        }
+    }
+#endif
 }
 
 static void draw_layer(void)
@@ -1696,7 +2643,7 @@ static void draw_layer(void)
         uint32_t p;
         sig += (perf_kill ? 0u : perf_held | perf_latched) * 31u + perf_latch_on * 11u + perf_act * 131u + perf_avail() * 7u + (uint32_t)perf_harm_on() * 3u +
                fx_key_held() * 4099u + (uint32_t)perf_solo * 977u + (uint32_t)song.sel * 509u;
-        for (p = 0; p < PF_KEYS; p++)                   /* (the key map) */
+        for (p = 0; p < PF_KEYS; p++)
             sig = sig * 33u + perf_map[p];
         for (p = 0; p < NTRK; p++)
             sig = sig * 131u + (uint32_t)trk[p].p[P_MUTE] * 17u + (uint32_t)trk[p].p[P_DIST] +
@@ -1706,14 +2653,30 @@ static void draw_layer(void)
     }
     else if (l == LAYER_GLO)
         sig += perf_solo * 31u + (uint32_t)song.g[G_CLOCK] * 5u + ui.ml.on * 7u + seq_fill * 1009u +
+               (uint32_t)song.g[G_BPM] * 17u + (uint32_t)song.g[G_SWING] * 41u + (uint32_t)song.playing * 19u +
+               (uint32_t)song.rec * 37u + (uint32_t)song.sel * 59u + (uint32_t)ui_rec_prefs * 73u +
+#if FELUCCA_UNLEASHED
+               (uint32_t)ux.tone * 193u + (uint32_t)(ts.meter[0] | ts.meter[1] << 8 | ts.meter[2] << 16 | ts.meter[3] << 24) * 3u +
+               (uint32_t)(trk[0].p[P_LEVEL] + trk[1].p[P_LEVEL] * 3 + trk[2].p[P_LEVEL] * 7 + trk[3].p[P_LEVEL] * 13) +
+#endif
                (uint32_t)(trk[0].p[P_MUTE] | trk[1].p[P_MUTE] << 1 | trk[2].p[P_MUTE] << 2 | trk[3].p[P_MUTE] << 3) * 131u;
     else if (l == LAYER_SCL)
-        sig += (uint32_t)TSEL->p[P_SCALE] * 31u;
+        sig += (uint32_t)TSEL->p[P_SCALE] * 31u + (uint32_t)TSEL->p[P_ROOT] * 131u + (uint32_t)TSEL->p[P_CHRD] * 7u +
+               (uint32_t)TSEL->p[P_VOIC] * 17u + (uint32_t)TSEL->p[P_QUANT] * 41u + (uint32_t)TSEL->p[P_TRANS] * 59u +
+               (uint32_t)song.sel * 977u;
     else if (l == LAYER_REC)
-        sig += (uint32_t)ui_rec_prefs * 31u + (uint32_t)chain_busy() * 3u + (uint32_t)rec_clearable() * 5u + song.sel * 977u;
+        sig += (uint32_t)ui_rec_prefs * 31u + (uint32_t)chain_busy() * 3u + (uint32_t)rec_clearable() * 5u + song.sel * 977u +
+               (uint32_t)song.rec * 131u + (uint32_t)step_record_mask * 257u + (uint32_t)ui.cursor * 19u +
+               (uint32_t)ui.bank * 43u + (uint32_t)ui_prefs2 * 61u +
+#if FELUCCA_UNLEASHED
+               (uint32_t)ul_ext.sk_rec_feel * 193u + (uint32_t)sk_take_cnt * 73u + steps_sig(TSEL) * 17u +
+#endif
+               0u;
     else if (l == LAYER_SEQ)
         sig += (uint32_t)drum_track(TSEL) * 31u + ui.lane * 5u + (uint32_t)chain_busy() * 3u + (uint32_t)TSEL->p[P_E0] * 131u + song.sel * 977u +
-               (eu.on ? 7u + eu.hits * 13u + eu.steps * 1031u + eu.rot * 65537u + (uint32_t)TSEL->p[P_SLEN] * 257u : 0u);
+               (uint32_t)ui.cursor * 19u + (uint32_t)TSEL->p[P_SLEN] * 257u + (uint32_t)TSEL->p[P_SDIV] * 41u +
+               (uint32_t)TSEL->p[P_SSWING] * 59u + (uint32_t)TSEL->p[P_SGATE] * 73u + steps_sig(TSEL) * 17u +
+               (eu.on ? 7u + eu.hits * 13u + eu.steps * 1031u + eu.rot * 65537u : 0u);
     else
         sig += snd_id() * 31u + (uint32_t)preset_favorite() * 5u + (uint32_t)chain_busy() * 3u + up_gen * 101u +
 #if FELUCCA_UNLEASHED
@@ -1721,34 +2684,43 @@ static void draw_layer(void)
 #endif
                eqa_sig() * 2654435761u;
     if (ui.force || sig != ui.layer_sig) {
-        uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : 240u;
+        uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : UI_W;
         uint32_t gx = ul_lay.graph_x, gy = ul_lay.graph_y ? ul_lay.graph_y : Y_GRAPH;
         uint32_t gh = ul_lay.graph_h ? ul_lay.graph_h : H_GRAPH;
         ui.layer_sig = sig;
 #if FELUCCA_UNLEASHED
-        if ((l == LAYER_EDIT || l == LAYER_FX) && sw >= 480u) {
+        if (sw >= 480u) {
             uint32_t pw = sw, slice_h = CV_MAX / pw, y0 = 0;
             if (!slice_h) slice_h = 1u;
+            if (slice_h > 124u) slice_h = 124u;
             while (y0 < gh) {
                 uint32_t sh = (gh - y0) > slice_h ? slice_h : (gh - y0);
                 cv_begin(pw, sh, T_BG);
                 cv_oy = -(int32_t)y0;
-                if (l == LAYER_FX) {
-                    cv_rrect(3, 0, 234, (int32_t)gh, 5, T_SURF, T_BG);
-                    cv_rrect(243, 0, 234, (int32_t)gh, 5, T_SURF, T_BG);
-                    cv_bg = T_SURF;
-                    layer_fx_wide();
-                } else {
+                if (l == LAYER_EDIT) {
                     cv_rrect(3, 0, (int32_t)pw - 6, (int32_t)gh, 5, T_SURF, T_BG);
                     cv_bg = T_SURF;
                     layer_edit_wide();
+                } else {
+                    cv_rrect(3, 0, 234, (int32_t)gh, 5, T_SURF, T_BG);
+                    cv_rrect(243, 0, 234, (int32_t)gh, 5, T_SURF, T_BG);
+                    cv_bg = T_SURF;
+                    if (l == LAYER_FX)
+                        layer_fx_wide();
+                    else if (l == LAYER_GLO)
+                        layer_glo_wide();
+                    else if (l == LAYER_SCL)
+                        layer_scl_wide();
+                    else if (l == LAYER_SEQ)
+                        layer_seq_wide();
+                    else
+                        layer_rec_wide();
                 }
                 cv_oy = 0;
                 cv_blit(0, gy + y0);
                 y0 += sh;
             }
         } else {
-            gx = sw > 240u ? (sw - 240u) / 2u : gx;
             cv_begin(240, gh, T_BG);
             cv_rrect(3, 0, 234, (int32_t)gh, 5, T_SURF, T_BG);
             cv_bg = T_SURF;
@@ -1786,15 +2758,13 @@ static void draw_layer(void)
 #endif
     }
     if (ui.force) {                                     /* the footer: what the keys, knobs and buttons do */
-        uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : 240u, fy = ul_lay.foot_y ? ul_lay.foot_y : Y_FOOT;
-        int32_t ox = (int32_t)(sw - 240u) / 2;
+        uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : UI_W, fy = ul_lay.foot_y ? ul_lay.foot_y : UI_FOOT_Y;
         cv_begin(sw, H_FOOT, T_BG);
         const khint_t *ft = l == LAYER_FX && fx_key_held() ? FX_KEY_FOOT : l == LAYER_FX && perf_latch_on ? FX_LATCH_FOOT :
                             l == LAYER_GLO && ui.lock == LAYER_GLO ? GLO_LOCK_FOOT : l == LAYER_SEQ && eu.on ? EU_FOOT :
                             LAYERS[l].foot;
-        int h = help_on() && help_row(l == LAYER_SEQ && eu.on ? H_EUCLID : HELP_LAYER[l], 21);   /* 1.5, HELP ON: a
-                                                         * second row, what this one does not say */
-        cv_key_row(8 + ox, (int32_t)sw - 8 - ox, h ? 2 : 9, ft, ft[2].act ? 3u : 2u, 7u, T_BG);
+        int h = help_on() && help_row(l == LAYER_SEQ && eu.on ? H_EUCLID : HELP_LAYER[l], 21);
+        cv_key_row(10, (int32_t)sw - 10, h ? 2 : 9, ft, ft[2].act ? 3u : 2u, 7u, T_BG);
         cv_blit(0, fy);
         ui.foot_sig = 0;
     }

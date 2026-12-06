@@ -583,7 +583,7 @@ static void rev_clear(void)
 /* the dry mix and the sends, as each core adds its parts into them (after Jangada: mx[1] is the second core's,
  * mix_block), and a part's own block (b; mx[0].b also the fade of a reverb model change, after the parts) */
 typedef struct { int32_t l[CTL], r[CTL], c[CTL], d[CTL], v[CTL], b[CTL]; } mixsum_t;
-static mixsum_t mx[2];
+static mixsum_t mx[MC_PART_SLOTS];
 #define mix_l (mx[0].l)
 #define mix_r (mx[0].r)
 #define send_c (mx[0].c)
@@ -853,7 +853,9 @@ enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANG
        IT_HRTH, IT_FLUX, IT_COMB, IT_SCRM, IT_NTCH, IT_APAN,
        IT_WARPS, IT_FREQS,
        IT_PITCH, IT_PIT2, IT_PHAS6, IT_DELAY, IT_LOCMP, IT_VINYL, IT_TWIDTH, IT_TDRIVE,
-       IT_OTT, IT_DSTR, IT_PHAS8, IT_MAXM, IT_TAPE2, IT_ROTRY, IT_EXCIT, IT_SCMP, IT_ORBIT360, IT_N };
+       IT_OTT, IT_DSTR, IT_PHAS8, IT_MAXM, IT_TAPE2, IT_ROTRY, IT_EXCIT, IT_SCMP, IT_ORBIT360,
+       IT_CONVL, IT_MBSPLT, IT_NNTUBE, IT_USER, IT_N };
+_Static_assert(NELEM(N_ITYPE) == IT_N, "N_ITYPE matches IT_N");
 #else
 enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANGER, IT_CHORUS, IT_N };
 #endif
@@ -1121,6 +1123,48 @@ static __attribute__((noinline)) void track_insert(track_t *t, int32_t *b, uint3
 #if FELUCCA_UNLEASHED
     if (ti < NPART)
         ins_ul_sd[ti] = 0;
+    if (t->p[P_ITYPE] == IT_MBSPLT && ins_mixq(t->p[P_IMIX]) > 0) {
+        int32_t lo_b[CTL], hi_b[CTL];
+        int32_t mode = (t->p[P_IA] * 3) >> 7;
+        int32_t freq = clamp(t->p[P_IB], 0, 127);
+        int32_t lo_byp = t->p[P_IC] >= 64;
+        uint32_t s_i, i;
+        ins_t *s0 = &ins[0][ti];
+        if (!s0->w) {
+            memset(s0, 0, sizeof *s0);
+            ins_ul_reset(0u, ti);
+        }
+        s0->type = IT_MBSPLT;
+        ul_mbsplt_split(0u, ti, b, lo_b, hi_b, n, mode, freq, &s0->w, ins_mixq(t->p[P_IMIX]));
+        if (lo_byp) {
+            for (s_i = 0u; s_i < 2u; s_i++) {
+                const ul_ins2_cfg_t *cx = s_i ? &ul_ins3[ti] : &ul_ext.ins2[ti];
+                int16_t tyx = (int16_t)((fx_all_off && cx->type != IT_EQ3) ? 0u : cx->type);
+                if (tyx || (t->ins_run & (uint8_t)(2u << s_i))) {
+                    int16_t qx[5] = {tyx, (int16_t)cx->a, (int16_t)cx->b, (int16_t)cx->c, (int16_t)cx->mix};
+                    track_insert_slot(1u + s_i, t, ti, qx, hi_b, n);
+                }
+            }
+        } else {
+            const ul_ins2_cfg_t *c2 = &ul_ext.ins2[ti];
+            const ul_ins2_cfg_t *c3 = &ul_ins3[ti];
+            int16_t ty2 = (int16_t)((fx_all_off && c2->type != IT_EQ3) ? 0u : c2->type);
+            int16_t ty3 = (int16_t)((fx_all_off && c3->type != IT_EQ3) ? 0u : c3->type);
+            if (ty2 || (t->ins_run & 2u)) {
+                int16_t q2[5] = {ty2, (int16_t)c2->a, (int16_t)c2->b, (int16_t)c2->c, (int16_t)c2->mix};
+                track_insert_slot(1u, t, ti, q2, lo_b, n);
+            }
+            if (ty3 || (t->ins_run & 4u)) {
+                int16_t q3[5] = {ty3, (int16_t)c3->a, (int16_t)c3->b, (int16_t)c3->c, (int16_t)c3->mix};
+                track_insert_slot(2u, t, ti, q3, hi_b, n);
+            }
+        }
+        for (i = 0u; i < n; i++)
+            b[i] = ul_ins_mix(b[i], lo_b[i] + hi_b[i], s0->w);
+        if (s0->w) t->ins_run |= 1u;
+        else t->ins_run &= (uint8_t)~1u;
+        return;
+    }
 #endif
     if (t->p[P_ITYPE] || (t->ins_run & 1u))
         track_insert_slot(0u, t, ti, &t->p[P_ITYPE], b, n);
@@ -1258,6 +1302,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
                                              240, 210, 250, 290, 230,        /* P600, DWAVE, GRNSM, PHYS 2, VOX PRO */
                                             220, 230, 260, 240,             /* SURGE, VOX SING, HYPER8, VA PRO */
                                             250, 220, 210, 240, 260, 250,   /* SEEDS, FRODHES, BS-MONO, GRIMM, VITALIS, FAUNA */
+                                            230,                            /* USER DSP */
 #endif
 };
 #endif
@@ -1623,7 +1668,10 @@ static __attribute__((noinline)) void perf_master(int32_t *out, uint32_t n)
 #define C1_RUN(fn, arg) 0                               /* hand it fn(arg): 1 = taken */
 #define C1_WAIT() 0                                     /* wait for it: 0 = done */
 #endif
-#ifndef C1_SPLIT
+#ifdef C1_SPLIT
+#define FX_C1_SPLIT_CUSTOM 1
+#else
+#define FX_C1_SPLIT_CUSTOM 0
 #define C1_SPLIT() mix_split()
 #endif
 static uint32_t c1_blocks;                              /* blocks the second core took parts of (console) */
@@ -1637,6 +1685,17 @@ static void c1_parts(uint32_t arg)                      /* arg: the parts (bit k
     for (i = 0; i < NPART; i++)
         if (arg >> i & 1u)
             mix_part(&trk[i], n, sm);
+}
+
+static void mc_part_slot(uintptr_t arg)                 /* arg: part_idx | (slot << 2) | (n << 8) */
+{
+    uint32_t p = (uint32_t)(arg & 3u);
+    uint32_t slot = (uint32_t)((arg >> 2) & 3u);
+    uint32_t i, n = (uint32_t)(arg >> 8);
+    mixsum_t *sm = &mx[slot];
+    for (i = 0; i < n; i++)
+        sm->l[i] = sm->r[i] = sm->c[i] = sm->d[i] = sm->v[i] = 0;
+    mix_part(&trk[p], n, sm);
 }
 
 /* which parts go to the second core: the split of the last block's costs that leaves the busier core the least; none
@@ -1691,23 +1750,84 @@ static void mix_block(int32_t *out, uint32_t n)
 #endif
     perf = perf_begin(n);                               /* the FX hold layer at work (perform.c) */
 #if FELUCCA_CPU2
-    uint32_t m = C1_ON() ? C1_SPLIT() & ((1u << NPART) - 1u) : 0u;
-    if (m && !C1_RUN(c1_parts, m | n << 8))
-        m = 0;
-    c1_blocks += m != 0;
-    for (i = 0; i < NPART; i++)
-        if (!(m >> i & 1u))
-            mix_part(&trk[i], n, &mx[0]);
-    if (m) {
-        const mixsum_t *sm = &mx[1];
-        if (C1_WAIT())                                  /* it stopped answering (held from now on): its parts here */
-            c1_parts(m | n << 8);
-        for (i = 0; i < n; i++) {
-            mix_l[i] += sm->l[i];
-            mix_r[i] += sm->r[i];
-            send_c[i] += sm->c[i];
-            send_d[i] += sm->d[i];
-            send_r[i] += sm->v[i];
+    uint32_t mc_nw = (!FX_C1_SPLIT_CUSTOM && C1_ON()) ? MC_WORKERS() : 0u;
+    if (mc_nw >= 2u) {
+        uint8_t act[NPART];
+        uint32_t n_act = 0u, k, s, used_slots = 0u, coord_mask = (1u << NPART) - 1u;
+        for (i = 0; i < NPART; i++) {
+            int busy = (part_cost[i] > 0u);
+            if (!busy) {
+                for (k = 0; k < NVOICE; k++) {
+                    if (trk[i].v[k].active) {
+                        busy = 1;
+                        break;
+                    }
+                }
+            }
+            if (busy)
+                act[n_act++] = (uint8_t)i;
+        }
+        if (n_act >= 2u) {
+            uint32_t max_offload = n_act - 1u;
+            if (max_offload > MC_PART_SLOTS - 1u)
+                max_offload = MC_PART_SLOTS - 1u;
+            if (max_offload > mc_nw)
+                max_offload = mc_nw;
+            /* Keep act[0] (or heaviest part) on coordinator mx[0]; offload act[1..max_offload] to mx[1..3]. */
+            mc_parts_busy = 1u;
+            for (s = 1u; s <= max_offload; s++) {
+                uint32_t p = act[s];
+                if (MC_SUBMIT(mc_part_slot, ((uintptr_t)p) | ((uintptr_t)s << 2) | ((uintptr_t)n << 8))) {
+                    coord_mask &= ~(1u << p);
+                    used_slots |= (1u << s);
+                }
+            }
+            for (i = 0; i < NPART; i++)
+                if (coord_mask >> i & 1u)
+                    mix_part(&trk[i], n, &mx[0]);
+            MC_WAIT_ALL();
+            mc_parts_busy = 0u;
+            c1_blocks += (used_slots != 0u);
+            for (s = 1u; s < MC_PART_SLOTS; s++) {
+                if (used_slots >> s & 1u) {
+                    const mixsum_t *sm = &mx[s];
+                    for (i = 0; i < n; i++) {
+                        mix_l[i] += sm->l[i];
+                        mix_r[i] += sm->r[i];
+                        send_c[i] += sm->c[i];
+                        send_d[i] += sm->d[i];
+                        send_r[i] += sm->v[i];
+                    }
+                }
+            }
+        } else {
+            mc_parts_busy = 0u;
+            for (i = 0; i < NPART; i++)
+                mix_part(&trk[i], n, &mx[0]);
+        }
+    } else {
+        uint32_t m = C1_ON() ? C1_SPLIT() & ((1u << NPART) - 1u) : 0u;
+        mc_parts_busy = (m != 0u);
+        if (m && !C1_RUN(c1_parts, m | n << 8)) {
+            m = 0;
+            mc_parts_busy = 0u;
+        }
+        c1_blocks += m != 0;
+        for (i = 0; i < NPART; i++)
+            if (!(m >> i & 1u))
+                mix_part(&trk[i], n, &mx[0]);
+        if (m) {
+            const mixsum_t *sm = &mx[1];
+            if (C1_WAIT())                                  /* it stopped answering (held from now on): its parts here */
+                c1_parts(m | n << 8);
+            mc_parts_busy = 0u;
+            for (i = 0; i < n; i++) {
+                mix_l[i] += sm->l[i];
+                mix_r[i] += sm->r[i];
+                send_c[i] += sm->c[i];
+                send_d[i] += sm->d[i];
+                send_r[i] += sm->v[i];
+            }
         }
     }
     for (i = 0; i < NPART; i++)                         /* the LFOs' blocks, part by part (voice.c) */

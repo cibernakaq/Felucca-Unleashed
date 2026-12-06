@@ -62,7 +62,7 @@ static void graph_arp_visual(const track_t *t, uint16_t c)
     if (m == AM_STRUM) {
         /* Guitar / Harp 8-string strum diagram driven by Mod Wheel CC#1 / Aftertouch */
         uint32_t ctrl = t->mw > t->at ? (uint32_t)t->mw : (uint32_t)t->at;
-        uint32_t act = ctrl ? ((ctrl * 8u) >> 7) : (uint32_t)(rt->strum_pos & 7u);
+        uint32_t act = ctrl ? ((ctrl * 8u) >> 7) : (t->nheld ? (uint32_t)(rt->strum_pos & 7u) : ((ui.frame / 4u) & 7u));
         int32_t prev_x = 0, prev_y = 0;
         if (act >= 8u) act = 7u;
         for (i = 0; i < 8u; i++) {
@@ -110,7 +110,7 @@ static void graph_arp_visual(const track_t *t, uint16_t c)
             /* STRUM  */ {1, 3, 5, 7, 9, 11, 13, 15}
         };
         const uint8_t *pat = TRAJ[m < 26u ? m : 1u];
-        uint32_t cur_step = (t->nheld && m) ? ((t->arp_idx - 1u) & 7u) : 99u;
+        uint32_t cur_step = m ? (t->nheld ? ((t->arp_idx - 1u) & 7u) : ((ui.frame / 4u) & 7u)) : 99u;
         int32_t gw = clamp((gate_pct * 22) / 100, 3, 22);
         int32_t prev_cx = 0, prev_cy = 0;
 
@@ -164,8 +164,8 @@ static void graph_arp2_visual(const track_t *t, uint16_t c)
     int32_t prob_pct = clamp((t->p[P_APROB] * 100 + 63) / 127, 0, 100);
     int hold = t->p[P_AHOLD] != 0;
     int ord = t->p[P_AORDER] != 0;
-    uint32_t cur_s = t->nheld ? ((t->arp_idx - 1u) & 7u) : 99u;
-    uint32_t phase = t->nheld ? (t->arp_idx >> 3) : 0u;
+    uint32_t cur_s = t->nheld ? ((t->arp_idx - 1u) & 7u) : ((ui.frame / 4u) & 7u);
+    uint32_t phase = t->nheld ? (t->arp_idx >> 3) : (ui.frame >> 5);
     int32_t y_sw0 = 23, y_mid = (h + 6) / 2, y_pr0 = y_mid + 4, y_pr1 = h - 18;
     char sbuf[16], pbuf[16];
 
@@ -492,7 +492,6 @@ static void ul_lote08_ui_graph(uint32_t g, uint32_t c)
     uint32_t ti = song.sel % NTRK, i;
     const track_t *t = &trk[ti];
     int32_t h = (int32_t)graph_h();
-    cv_oy = 0;
 
     if (g == GR_ARP_PRO) {
         /* Circular 16-step Euclidean polygon + Ratch forks + Oct+ arcs + Mutate/Roam + 8 Snapshots */
@@ -501,7 +500,7 @@ static void ul_lote08_ui_graph(uint32_t g, uint32_t c)
         const ul_arp_cfg_t *ac = &ul_arp_cfg[ti];
         const ul_arp_rt_t *rt = &ul_arp_rt[ti];
         uint32_t ek = ac->euclid_k ? (uint32_t)ac->euclid_k : (t->p[P_AMODE] == AM_EUCLID ? 5u : 16u);
-        uint32_t cur_s = t->nheld ? ((t->arp_idx - 1u) & 15u) : 99u;
+        uint32_t cur_s = t->nheld ? ((t->arp_idx - 1u) & 15u) : ((ui.frame / 3u) & 15u);
         int32_t cx = 54, cy = 22 + (h - 28) / 2;
         int32_t rad = clamp((h - 40) / 2, 22, 36);
         int32_t px[16], py[16], first_i = -1, prev_i = -1;
@@ -625,7 +624,9 @@ static void ul_lote08_ui_graph(uint32_t g, uint32_t c)
         uint32_t plen = ul_arp_pat_len(t, ac);
         if (!plen) plen = 16u;
         uint32_t show_n = plen > 16u ? 16u : plen;
-        uint32_t cur_s = rt->seq_step ? (rt->seq_step - 1u) % show_n : 0u;
+        uint32_t cur_s = (t->p[P_AMODE] == AM_SEQARP && t->nheld)
+                       ? (rt->seq_step ? (rt->seq_step - 1u) % show_n : 0u)
+                       : ((ui.frame / 4u) % show_n);
         int32_t off = (int32_t)ac->step_off % (int32_t)plen;
         if (off < 0) off += (int32_t)plen;
         cv_rect(8, top - 3, 14, 2, T_ACCENT);
@@ -634,7 +635,7 @@ static void ul_lote08_ui_graph(uint32_t g, uint32_t c)
             uint32_t si = (i + (uint32_t)off) % plen;
             ul_seqarp_step_t ps;
             ul_arp_pat_read_step(t, ac, si, &ps, 0);
-            int is_cur = (t->p[P_AMODE] == AM_SEQARP && t->nheld && i == cur_s);
+            int is_cur = (i == cur_s);
             if (ps.time == ST_TIE) {
                 cv_rect(bx, (top + bot) / 2 - 2, 10, 4, is_cur ? T_ACCENT : T_MID);
             } else if (ps.time != ST_NOTE || ps.n == 0u) {
@@ -677,7 +678,7 @@ static void ul_lote08_ui_graph(uint32_t g, uint32_t c)
         uint32_t eff_bpm = rt->tap_bpm ? (uint32_t)rt->tap_bpm : (uint32_t)clamp(song.g[G_BPM], 40, 240);
         int32_t mid = (h + 6) / 2;
         int32_t px0 = 54, py0 = 23, plen = clamp(mid - 20, 20, 38);
-        uint32_t ph = (uint32_t)((fm1_ms * eff_bpm / 60u) % 2000u);
+        uint32_t ph = (uint32_t)(((fm1_ms + ui.frame * 16u) * eff_bpm / 60u) % 2000u);
         int32_t dx = (ph < 1000u) ? ((int32_t)ph - 500) * 26 / 500 : (1500 - (int32_t)ph) * 26 / 500;
         int32_t dy = plen - (dx * dx) / (2 * plen);
         int near_center = (dx >= -4 && dx <= 4);

@@ -72,6 +72,9 @@ typedef struct {
     float    morph_prev;
     uint32_t rng;
     uint8_t  inited;
+    float    rms_sq;
+    float    agc_g;
+    float    agc_tgt;
 } seeds_vst_t;
 
 typedef struct {
@@ -103,15 +106,15 @@ static const seeds_wp_t SEEDS_WP[SEEDS_TOPO_N][4] = {
     {
         { { 1.00f, 2.00f, 1.00f, 4.00f }, { 0.90f, 0.28f, 0.16f, 0.10f }, 0.30f, 0.25f },
         { { 1.00f, 1.00f, 2.00f, 3.00f }, { 0.84f, 0.48f, 0.32f, 0.20f }, 0.68f, 0.52f },
-        { { 1.00f, 3.00f, 5.00f, 7.00f }, { 0.78f, 0.64f, 0.46f, 0.34f }, 1.15f, 0.78f },
-        { { 1.00f, 0.50f, 2.50f, 6.18f }, { 0.72f, 0.78f, 0.58f, 0.48f }, 1.65f, 0.98f }
+        { { 1.00f, 3.00f, 5.00f, 7.00f }, { 0.78f, 0.64f, 0.46f, 0.34f }, 0.90f, 0.78f },
+        { { 1.00f, 0.50f, 2.50f, 6.18f }, { 0.72f, 0.78f, 0.58f, 0.48f }, 1.10f, 0.98f }
     },
     /* 3: HYBRD - RM + FM + Phase-Sync hybrid matrix A -> B -> C -> D */
     {
         { { 1.00f, 1.35f, 2.00f, 0.50f }, { 0.78f, 0.55f, 0.28f, 0.25f }, 0.32f, 0.28f },
         { { 1.00f, 2.75f, 1.50f, 2.00f }, { 0.65f, 0.68f, 0.45f, 0.42f }, 0.62f, 0.55f },
-        { { 1.00f, 3.80f, 2.00f, 3.00f }, { 0.54f, 0.74f, 0.58f, 0.54f }, 0.95f, 0.80f },
-        { { 1.00f, 5.25f, 3.50f, 4.17f }, { 0.44f, 0.82f, 0.68f, 0.68f }, 1.28f, 0.98f }
+        { { 1.00f, 3.80f, 2.00f, 3.00f }, { 0.54f, 0.74f, 0.58f, 0.54f }, 0.85f, 0.80f },
+        { { 1.00f, 5.25f, 3.50f, 4.17f }, { 0.44f, 0.82f, 0.68f, 0.68f }, 0.90f, 0.98f }
     }
 };
 
@@ -250,7 +253,10 @@ static void seeds_note_on(track_t *t, voice_t *v)
     vs->rng = (v->age * 2654435761u) ^ ((p + 1u) * 0x9E3779B9u) ^ ((vi + 1u) * 0x85EBCA6Bu) ^ 0x5EED5701u;
     if (!vs->rng)
         vs->rng = 0x5EED5701u;
-    vs->inited = 0u;
+    vs->inited  = 0u;
+    vs->rms_sq  = 0.032f;
+    vs->agc_g   = 2.00f;
+    vs->agc_tgt = 2.00f;
 }
 
 static void seeds_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
@@ -340,6 +346,9 @@ static void seeds_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     float dust_s1 = vs->dust_s1, dust_s2 = vs->dust_s2;
     float fb_z = vs->fb_z, fb_dc_x = vs->fb_dc_x, fb_dc_y = vs->fb_dc_y;
     float dc_x = vs->dc_x, dc_y = vs->dc_y;
+    float agc = vs->agc_g;
+    float dagc = (vs->agc_tgt - agc) * inv_n;
+    float blk_sq = 0.0f;
 
     for (i = 0; i < n; i++) {
         float dt[SEEDS_OSC_N];
@@ -378,10 +387,10 @@ static void seeds_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
             for (k = 0; k < SEEDS_OSC_N; k++)
                 vs->ph[k] = seeds_wrap01(vs->ph[k] + dt[k]);
         } else if (topo == SEEDS_TOPO_FM) {
-            float s3 = seeds_wave(vs->ph[3] + fb_sig * 0.34f, dt[3], wave);
-            float s2 = seeds_wave(vs->ph[2] + mod_d * 0.28f * amp[3] * s3, dt[2], wave);
-            float s1 = seeds_wave(vs->ph[1] + mod_d * 0.36f * amp[2] * s2, dt[1], wave);
-            float s0 = seeds_wave(vs->ph[0] + mod_d * 0.44f * amp[1] * s1 + fb_sig * 0.16f, dt[0], wave);
+            float s3 = seeds_wave(vs->ph[3] + fb_sig * 0.28f, dt[3], wave);
+            float s2 = seeds_wave(vs->ph[2] + mod_d * 0.15f * amp[3] * s3, dt[2], wave);
+            float s1 = seeds_wave(vs->ph[1] + mod_d * 0.19f * amp[2] * s2, dt[1], wave);
+            float s0 = seeds_wave(vs->ph[0] + mod_d * 0.23f * amp[1] * s1 + fb_sig * 0.14f, dt[0], wave);
             sig = (amp[0] * s0 + 0.24f * amp[1] * s1 + 0.14f * amp[2] * s2) * 0.85f;
             for (k = 0; k < SEEDS_OSC_N; k++)
                 vs->ph[k] = seeds_wrap01(vs->ph[k] + dt[k]);
@@ -391,8 +400,10 @@ static void seeds_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
             float p1_next = vs->ph[1] + dt[1];
             float s3 = seeds_wave(vs->ph[3] + fb_sig * 0.20f, dt[3], wave);
             float s2 = seeds_wave(vs->ph[2] - fb_sig * 0.16f, dt[2], wave);
-            float s1 = seeds_wave(vs->ph[1] + mod_d * 0.26f * s2, dt[1], wave);
-            float s0 = seeds_wave(vs->ph[0] + mod_d * 0.18f * s2 + fb_sig * 0.14f, dt[0], wave);
+            float s1 = seeds_wave(vs->ph[1] + mod_d * 0.18f * s2, dt[1], wave);
+            if (vs->ph[0] > 0.88f)
+                s1 *= (1.0f - vs->ph[0]) * (1.0f / 0.12f);
+            float s0 = seeds_wave(vs->ph[0] + mod_d * 0.14f * s2 + fb_sig * 0.14f, dt[0], wave);
             if (p0_next >= 1.0f) {
                 float frac = (p0_next - 1.0f) / (dt[0] > 1e-6f ? dt[0] : 1e-6f);
                 p0_next -= 1.0f;
@@ -442,13 +453,15 @@ static void seeds_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
             svf_s2 = 2.0f * v2 - svf_s2;
             float fout = v2 + (0.12f * col * res01) * v1_sat;
 
-            /* Clean DC blocker + soft safety ceiling */
-            float dc = fout - dc_x + 0.9965f * dc_y;
-            dc_x = fout;
+            /* Causal RMS leveler + soft safety ceiling + clean DC blocker */
+            blk_sq += fout * fout;
+            float y_lim = seeds_tanhf(fout * agc);
+            float dc = y_lim - dc_x + 0.9965f * dc_y;
+            dc_x = y_lim;
             dc_y = dc;
-            float y_lim = seeds_tanhf(dc * 0.88f);
-            int32_t samp = (int32_t)(y_lim * 24500.0f);
+            int32_t samp = (int32_t)(seeds_clampf(dc, -1.05f, 1.05f) * 35000.0f);
             out[i] += voice_amp(samp, m, i);
+            agc += dagc;
         }
 
         for (k = 0; k < SEEDS_OSC_N; k++) {
@@ -457,6 +470,16 @@ static void seeds_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         }
         mod_d += d_mod;
         col   += d_col;
+    }
+
+    {
+        float blk_ms = blk_sq * inv_n;
+        if (!(blk_ms >= 0.0f && blk_ms <= 64.0f)) blk_ms = 0.048f;
+        vs->rms_sq = seeds_flushf(vs->rms_sq + 0.12f * (blk_ms - vs->rms_sq));
+        float rms_est = fm_sqrtf(vs->rms_sq + 1e-6f);
+        float tgt = 0.56f / (rms_est > 0.025f ? rms_est : 0.025f);
+        vs->agc_tgt = seeds_clampf(tgt, 0.60f, 6.50f);
+        vs->agc_g = seeds_flushf(agc);
     }
 
     vs->svf_s1  = seeds_flushf(svf_s1);
@@ -475,33 +498,33 @@ static void seeds_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
  * {MORPH, TOPO, SCATTR, DUST, TONE, RES, FEEDB, WAVE}, {A,D,S,R}, fenv, mono, FX, PAT
  * --------------------------------------------------------------------------- */
 static const preset_t SEEDS_PRESETS[24] = {
-    { "MORP PAD", {  28, SEEDS_TOPO_ADD,   42, 18,  86, 22, 18, SEEDS_WAVE_SINE }, { 56,  92, 116,  84 }, 20, 0, FX( 0, 32, 24, 52), PAT(5) },
-    { "SEED CHM", {  64, SEEDS_TOPO_FM,    22, 26, 114, 28, 22, SEEDS_WAVE_SINE }, {  0,  86,  42,  68 }, 18, 0, FX( 0, 22, 34, 48), PAT(7) },
-    { "SUB ROOT", {  12, SEEDS_TOPO_ADD,   12,  0,  72, 34, 26, SEEDS_WAVE_SSAW }, {  0,  74,  96,  26 }, 42, 1, FX( 4,  0,  0,  8), PAT(2) },
-    { "HYB LEAD", {  76, SEEDS_TOPO_HYBRD, 28,  8,  98, 44, 34, SEEDS_WAVE_SSAW }, {  2,  76, 110,  36 }, 28, 1, FX( 6, 16, 24, 26), PAT(4) },
-    { "GLASS EP", {  34, SEEDS_TOPO_FM,    16, 12, 108, 18, 14, SEEDS_WAVE_TRI  }, {  0,  84,  68,  54 }, 22, 0, FX( 0, 24, 22, 40), PAT(6) },
-    { "DUST ATM", {  92, SEEDS_TOPO_RM,    56, 84,  92, 48, 38, SEEDS_WAVE_HARM }, { 48,  94, 108,  82 }, 26, 0, FX( 0, 36, 44, 64), PAT(5) },
+    { "MORP PAD", {  28, SEEDS_TOPO_ADD,   42, 18,  86, 22, 18, SEEDS_WAVE_SINE }, { 22,  92, 116,  84 }, 20, 0, FX( 6, 32, 24, 52), PAT(5) },
+    { "SEED CHM", {  64, SEEDS_TOPO_FM,    22, 26, 114, 28, 22, SEEDS_WAVE_SINE }, {  0,  86,  62,  68 }, 18, 0, FX( 4, 22, 34, 48), PAT(7) },
+    { "SUB ROOT", {  12, SEEDS_TOPO_ADD,   12,  0,  72, 34, 26, SEEDS_WAVE_SSAW }, {  0,  78, 108,  26 }, 42, 1, FX(12, 18,  0,  8), PAT(2) },
+    { "HYB LEAD", {  76, SEEDS_TOPO_HYBRD, 28,  8,  98, 44, 34, SEEDS_WAVE_SSAW }, {  2,  76, 114,  36 }, 28, 1, FX(12, 20, 24, 26), PAT(4) },
+    { "GLASS EP", {  34, SEEDS_TOPO_FM,    16, 12, 108, 18, 14, SEEDS_WAVE_TRI  }, {  0,  84,  76,  54 }, 22, 0, FX( 4, 24, 22, 40), PAT(6) },
+    { "DUST ATM", {  92, SEEDS_TOPO_RM,    56, 84,  92, 48, 38, SEEDS_WAVE_HARM }, { 26,  94, 108,  82 }, 26, 0, FX( 4, 36, 44, 64), PAT(5) },
 
-    { "VOID PAD", {  56, SEEDS_TOPO_RM,    48, 24,  78, 32, 28, SEEDS_WAVE_SINE }, { 64,  96, 118,  90 }, 22, 0, FX( 0, 38, 30, 58), PAT(5) },
-    { "SYNC SOL", {  84, SEEDS_TOPO_HYBRD, 24,  4,  94, 52, 40, SEEDS_WAVE_TRI  }, {  0,  74, 108,  34 }, 34, 1, FX( 8, 14, 22, 24), PAT(4) },
-    { "WOOD PLK", {  22, SEEDS_TOPO_FM,    18, 20,  94, 30, 16, SEEDS_WAVE_TRI  }, {  0,  84,  52,  48 }, 38, 0, FX( 0, 18, 26, 36), PAT(3) },
-    { "ACID SED", {  48, SEEDS_TOPO_HYBRD, 14,  6,  76, 76, 54, SEEDS_WAVE_SSAW }, {  0,  76,  84,  24 }, 50, 1, FX( 8,  0, 14, 10), PAT(1) },
-    { "BELL KEY", {  70, SEEDS_TOPO_RM,    20, 14, 112, 24, 20, SEEDS_WAVE_SINE }, {  0,  88,  58,  66 }, 16, 0, FX( 0, 26, 30, 48), PAT(6) },
-    { "SPRK FX",  { 112, SEEDS_TOPO_HYBRD, 74, 96, 102, 58, 46, SEEDS_WAVE_HARM }, {  6,  84,  88,  72 }, 30, 0, FX( 0, 32, 48, 60), PAT(13) },
+    { "VOID PAD", {  56, SEEDS_TOPO_RM,    48, 24,  78, 32, 28, SEEDS_WAVE_SINE }, { 28,  96, 118,  90 }, 22, 0, FX( 6, 38, 30, 58), PAT(5) },
+    { "SYNC SOL", {  84, SEEDS_TOPO_HYBRD, 24,  4,  94, 52, 40, SEEDS_WAVE_TRI  }, {  0,  74, 108,  34 }, 34, 1, FX(10, 16, 22, 24), PAT(4) },
+    { "WOOD PLK", {  22, SEEDS_TOPO_FM,    18, 20,  94, 30, 16, SEEDS_WAVE_TRI  }, {  0,  84,  74,  48 }, 38, 0, FX( 6, 22, 26, 36), PAT(3) },
+    { "ACID SED", {  48, SEEDS_TOPO_HYBRD, 14,  6,  76, 76, 54, SEEDS_WAVE_SSAW }, {  0,  78, 102,  24 }, 50, 1, FX(14, 16, 14, 10), PAT(1) },
+    { "BELL KEY", {  70, SEEDS_TOPO_RM,    20, 14, 112, 24, 20, SEEDS_WAVE_SINE }, {  0,  88,  68,  66 }, 16, 0, FX( 4, 26, 30, 48), PAT(6) },
+    { "SPRK FX",  { 112, SEEDS_TOPO_HYBRD, 74, 96, 102, 58, 46, SEEDS_WAVE_HARM }, {  6,  84,  92,  72 }, 30, 0, FX( 4, 32, 48, 60), PAT(13) },
 
-    { "DRIFT PD", {  96, SEEDS_TOPO_ADD,   68, 22,  82, 26, 20, SEEDS_WAVE_TRI  }, { 52,  92, 116,  86 }, 24, 0, FX( 0, 40, 28, 56), PAT(5) },
-    { "FM LEAD",  {  62, SEEDS_TOPO_FM,    18,  4, 104, 34, 36, SEEDS_WAVE_HARM }, {  0,  74, 106,  38 }, 24, 1, FX( 4, 16, 26, 28), PAT(4) },
-    { "KALIMBA",  {  40, SEEDS_TOPO_ADD,   16, 32, 102, 28, 12, SEEDS_WAVE_SINE }, {  0,  84,  50,  50 }, 30, 0, FX( 0, 16, 28, 42), PAT(3) },
-    { "FM GRWL",  { 108, SEEDS_TOPO_FM,    22,  8,  78, 48, 64, SEEDS_WAVE_SSAW }, {  0,  76,  92,  28 }, 46, 1, FX(10,  0,  0, 12), PAT(2) },
-    { "REED ORG", {  50, SEEDS_TOPO_ADD,   26,  6,  90, 20, 24, SEEDS_WAVE_HARM }, {  6,  72, 118,  44 }, 14, 0, FX( 0, 24, 16, 38), PAT(6) },
-    { "RING SWM", { 120, SEEDS_TOPO_RM,    88, 64,  96, 62, 52, SEEDS_WAVE_TRI  }, { 16,  88,  96,  74 }, 28, 0, FX( 0, 34, 42, 58), PAT(13) },
+    { "DRIFT PD", {  96, SEEDS_TOPO_ADD,   68, 22,  82, 26, 20, SEEDS_WAVE_TRI  }, { 26,  92, 116,  86 }, 24, 0, FX( 4, 40, 28, 56), PAT(5) },
+    { "FM LEAD",  {  62, SEEDS_TOPO_FM,    18,  4, 104, 34, 36, SEEDS_WAVE_HARM }, {  0,  74, 110,  38 }, 24, 1, FX( 8, 18, 26, 28), PAT(4) },
+    { "KALIMBA",  {  40, SEEDS_TOPO_ADD,   16, 32, 102, 28, 12, SEEDS_WAVE_SINE }, {  0,  84,  68,  50 }, 30, 0, FX( 6, 20, 28, 42), PAT(3) },
+    { "FM GRWL",  { 108, SEEDS_TOPO_FM,    22,  8,  78, 48, 64, SEEDS_WAVE_SSAW }, {  0,  78, 106,  28 }, 46, 1, FX(14, 18,  0, 12), PAT(2) },
+    { "REED ORG", {  50, SEEDS_TOPO_ADD,   26,  6,  90, 20, 24, SEEDS_WAVE_HARM }, {  6,  72, 118,  44 }, 14, 0, FX( 4, 24, 16, 38), PAT(6) },
+    { "RING SWM", { 120, SEEDS_TOPO_RM,    88, 64,  96, 62, 52, SEEDS_WAVE_TRI  }, { 16,  88,  96,  74 }, 28, 0, FX( 4, 34, 42, 58), PAT(13) },
 
-    { "HALO PAD", {  44, SEEDS_TOPO_HYBRD, 54, 28,  84, 30, 22, SEEDS_WAVE_SINE }, { 58,  94, 118,  88 }, 20, 0, FX( 0, 38, 32, 60), PAT(5) },
-    { "SAW SING", {  72, SEEDS_TOPO_ADD,   38,  4,  96, 32, 28, SEEDS_WAVE_SSAW }, {  4,  78, 112,  42 }, 26, 0, FX( 4, 26, 24, 34), PAT(4) },
-    { "HARP STR", {  36, SEEDS_TOPO_HYBRD, 24, 22, 102, 26, 18, SEEDS_WAVE_TRI  }, {  0,  86,  52,  56 }, 32, 0, FX( 0, 20, 30, 44), PAT(3) },
-    { "RM BASS",  {  44, SEEDS_TOPO_RM,    18,  4,  86, 46, 38, SEEDS_WAVE_SSAW }, {  0,  76,  96,  24 }, 48, 1, FX( 6,  0,  0, 10), PAT(2) },
-    { "TINE CLV", {  42, SEEDS_TOPO_FM,    12, 10, 106, 22, 26, SEEDS_WAVE_HARM }, {  0,  78,  64,  48 }, 24, 0, FX( 0, 20, 24, 36), PAT(6) },
-    { "COSMIC",   { 127, SEEDS_TOPO_FM,    82, 76,  94, 54, 48, SEEDS_WAVE_HARM }, { 32,  92, 102,  82 }, 30, 0, FX( 0, 36, 46, 62), PAT(13) },
+    { "HALO PAD", {  44, SEEDS_TOPO_HYBRD, 54, 28,  84, 30, 22, SEEDS_WAVE_SINE }, { 26,  94, 118,  88 }, 20, 0, FX( 6, 38, 32, 60), PAT(5) },
+    { "SAW SING", {  72, SEEDS_TOPO_ADD,   38,  4,  96, 32, 28, SEEDS_WAVE_SSAW }, {  4,  78, 112,  42 }, 26, 0, FX( 6, 26, 24, 34), PAT(4) },
+    { "HARP STR", {  36, SEEDS_TOPO_HYBRD, 24, 22, 102, 26, 18, SEEDS_WAVE_TRI  }, {  0,  86,  68,  56 }, 32, 0, FX( 6, 24, 30, 44), PAT(3) },
+    { "RM BASS",  {  44, SEEDS_TOPO_RM,    18,  4,  86, 46, 38, SEEDS_WAVE_SSAW }, {  0,  78, 108,  24 }, 48, 1, FX(14, 18,  0, 10), PAT(2) },
+    { "TINE CLV", {  42, SEEDS_TOPO_FM,    12, 10, 106, 22, 26, SEEDS_WAVE_HARM }, {  0,  78,  74,  48 }, 24, 0, FX( 4, 20, 24, 36), PAT(6) },
+    { "COSMIC",   { 127, SEEDS_TOPO_FM,    82, 76,  94, 54, 48, SEEDS_WAVE_HARM }, { 24,  92, 102,  82 }, 30, 0, FX( 4, 36, 46, 62), PAT(13) },
 };
 
 static const engine_t ENG_SEEDS = {

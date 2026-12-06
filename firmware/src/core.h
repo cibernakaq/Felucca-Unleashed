@@ -39,6 +39,21 @@
                                             * second core (mod.c, voice.c SPREAD, eng_formant.c): one each with two cores,
                                             * one for all with one, as up to 1.6 */
 #define C1_PI(t) ((uint32_t)((t) - trk) % C1_NP)   /* a part's copy */
+#define ENG_CAP_NO_PAR_VOICES (1u << 0)    /* engine render() mutates shared part/global state: keep single-part safe */
+#if FELUCCA_CPU2
+#define MC_MAX_WORKERS 6u                  /* persistent multi-core host/Android worker ceiling */
+#define MC_PART_SLOTS NPART                /* mixsum_t slots (coordinator mx[0] + up to 3 part workers mx[1..3]) */
+typedef void (*mc_job_fn_t)(uintptr_t arg);
+static uint32_t mc_parts_busy;             /* 1 while part workers are in flight (suppresses nested voice fan-out) */
+#ifndef MC_WORKERS
+#define MC_WORKERS() (0u)                  /* persistent MC workers available (0 = legacy C1 or single core) */
+#define MC_SUBMIT(fn, arg) (0)             /* submit mc_job_fn_t(uintptr_t arg) to worker pool: 1 = taken */
+#define MC_WAIT_ALL() ((void)0)            /* join all pending MC_SUBMIT jobs */
+#endif
+#else
+#define MC_MAX_WORKERS 0u
+#define MC_PART_SLOTS 1u
+#endif
 #ifndef FELUCCA_ADPCM
 #define FELUCCA_ADPCM 1          /* the ADPCM engine (eng_adpcm.c), engine 14: enabled in Felucca Unleashed */
 #endif
@@ -48,7 +63,7 @@
 #if FELUCCA_UNLEASHED && !FELUCCA_ADPCM
 #error "FELUCCA_UNLEASHED needs FELUCCA_ADPCM (Unleashed engines start at index 15, after ADPCM)"
 #endif
-#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 48 : 0)
+#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 49 : 0)
 #define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + UNLEASHED_NENG)
 #define PRESET_INIT_SLOT 0xFFFEu
 #define ENGI_ADPCM   14u
@@ -100,6 +115,7 @@
 #define ENGI_GRIMM    60u
 #define ENGI_VITALIS  61u
 #define ENGI_FAUNA    62u
+#define ENGI_USERDSP  63u
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */
 #define NENG_SHOWN (NENGINES - !FELUCCA_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
                                                 * in the display order of engines.c ENGINE_ORDER */
@@ -426,7 +442,8 @@ typedef struct track {
     uint8_t spread_on;           /* SPREAD this block (fx.c mix_part, voice.c track_render) */
     uint8_t rsv_sz[11];          /* (sizeof(track_t) a multiple of 16: below) */
 #else
-    uint8_t rsv_sz[8];           /* (sizeof(track_t) a multiple of 16: below) */
+    uint8_t lfo_wrap;            /* kept when FELUCCA_UNLEASHED=1 (ts_cords.c) even with FELUCCA_CPU2=0 */
+    uint8_t rsv_sz[7];           /* (sizeof(track_t) a multiple of 16: below) */
 #endif
     int16_t armp, aholdp;        /* P_AMODE / P_AHOLD as last seen by the ISR */
     /* engine switch (voice.c engine_block): the old engine's voices fade out, then it switches */

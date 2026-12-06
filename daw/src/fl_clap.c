@@ -383,7 +383,7 @@ static const clap_plugin_descriptor_t g_clap_desc = {
     "https://github.com/hugelton/felucca-unleashed",
     "",
     "",
-    "0.60.0",
+    "1.0.0",
     "Multi-engine 4-part FM/VA/Physical/Wavetable workstation synthesizer",
     g_clap_features
 };

@@ -56,6 +56,10 @@ typedef struct {
     float    pink_b0, pink_b1, pink_b2;
     float    drift_pit1, drift_pit2, drift_cut;
     float    sync_next_blep;
+    float    rms_sq;
+    float    agc_g;
+    float    agc_tgt;
+    float    dc_x, dc_y;
     ul_vapro_wdf_state_t wdf;
 } vp_vstate_t;
 
@@ -198,6 +202,9 @@ static void vapro_note_on(track_t *t, voice_t *v)
     vs->sub_ph = v->ph[0] >> 1;
     vs->rng = (v->age * 2654435761u) ^ ((ti + 1u) * 0x9E3779B9u) ^ ((vi + 1u) * 0x85EBCA6Bu) ^ 0xA5123457u;
     if (!vs->rng) vs->rng = 0x12345679u;
+    vs->rms_sq  = 0.045f;
+    vs->agc_g   = 1.65f;
+    vs->agc_tgt = 1.65f;
     ul_vapro_wdf_reset(&vs->wdf);
 }
 
@@ -295,6 +302,16 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         if (sub_nz < -48) sub_lvl = (float)(-sub_nz - 48) * (0.28f / 16.0f);
     }
 
+    static const float VP_MDL_GAIN[VP_FLT_N] = {
+        1.15f, 1.60f, 1.00f, 1.35f, 1.32f, 1.45f, 1.68f, 1.45f
+    };
+    float mdl_gain = VP_MDL_GAIN[model % VP_FLT_N];
+    float inv_n = 1.0f / (float)n;
+    float agc = vs->agc_g;
+    float dagc = (vs->agc_tgt - agc) * inv_n;
+    float blk_sq = 0.0f;
+    float dc_x = vs->dc_x, dc_y = vs->dc_y;
+
     float v1_w = sync_on ? 0.36f : 0.48f;
     float v2_w = sync_on ? 0.68f : 0.48f;
     float pre_drv = 0.85f + drv01 * 1.15f;
@@ -359,11 +376,29 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
                 sig += wn * 1.5e-4f;
         }
 
-        float filt = ul_vapro_wdf_tick(&vs->wdf, &wcoef, sig * pre_drv);
-        int32_t samp = (int32_t)(vp_clampf(filt, -1.4f, 1.4f) * 23500.0f);
+        float filt = ul_vapro_wdf_tick(&vs->wdf, &wcoef, sig * pre_drv) * mdl_gain;
+        blk_sq += filt * filt;
+        float y_sat = vp_tanhf(filt * agc);
+        float dc = y_sat - dc_x + 0.9965f * dc_y;
+        dc_x = y_sat;
+        dc_y = dc;
+        int32_t samp = (int32_t)(vp_clampf(dc, -1.05f, 1.05f) * 34800.0f);
         out[i] += voice_amp(samp, m, i);
+        agc += dagc;
     }
 
+    {
+        float blk_ms = blk_sq * inv_n;
+        if (!(blk_ms >= 0.0f && blk_ms <= 64.0f)) blk_ms = 0.045f;
+        vs->rms_sq = vp_flushf(vs->rms_sq + 0.10f * (blk_ms - vs->rms_sq));
+        float rms_est = fm_sqrtf(vs->rms_sq + 1e-6f);
+        float tgt = 0.365f / (rms_est > 0.04f ? rms_est : 0.04f);
+        vs->agc_tgt = vp_clampf(tgt, 1.00f, 5.40f);
+        vs->agc_g = vp_flushf(agc);
+    }
+
+    vs->dc_x = vp_flushf(dc_x);
+    vs->dc_y = vp_flushf(dc_y);
     ul_vapro_wdf_flush(&vs->wdf);
     vs->pink_b0 = vp_flushf(vs->pink_b0);
     vs->pink_b1 = vp_flushf(vs->pink_b1);
@@ -664,30 +699,30 @@ static void ul_vapro_ui_graph(uint32_t c)
  * {SHAPE, OSC2, DET/SY, SUB/NZ, CUT, RES, DRIVE, MODEL}, {A,D,S,R}, fenv, mono, FX, PAT
  * --------------------------------------------------------------------------- */
 static const preset_t VAPRO_PRESETS[24] = {
-    { "VA INIT",   { 64,   0,   8,   0, 108,  16,  16, VP_FLT_LAD   }, {  0,  64, 127,  36 },  0, 0, FX( 0,  0,  0,  0), PAT(4) },
-    { "MOOG SUB",  { 62, -12,  12,  48,  46,  38,  44, VP_FLT_LAD   }, {  0,  68,  72,  24 }, 48, 1, FX( 0,  0,  0,  0), PAT(2) },
-    { "DIODE ACD", { 78,   0,   6,  28,  62,  92,  86, VP_FLT_DIODE }, {  0,  86,  80,  24 }, 54, 1, FX( 6,  0, 12,  0), PAT(1) },
-    { "MS20 GRT",  { 86, -12,  14,  36,  48,  76,  78, VP_FLT_K35   }, {  0,  68,  60,  26 }, 50, 1, FX( 8,  0,  0,  0), PAT(2) },
-    { "SH BASS",   { 94,   0,   4,  56,  48,  42,  38, VP_FLT_LAD   }, {  0,  58,  60,  20 }, 52, 1, FX( 0,  0,  0,  0), PAT(2) },
-    { "ARP MONO",  { 64,  12,  10,  28,  62,  54,  52, VP_FLT_K35   }, {  0,  66,  56,  24 }, 44, 1, FX( 0,  0, 14, 18), PAT(3) },
-    { "PRO SYNC",  { 64,   7, -34,   0,  96,  32,  40, VP_FLT_LAD   }, {  0,  76, 112,  38 }, 26, 1, FX( 0, 18, 26, 28), PAT(4) },
-    { "MINI LD",   { 66,   0,  16,  24,  84,  44,  52, VP_FLT_LAD   }, {  2,  74, 110,  36 }, 30, 1, FX( 0, 14, 24, 26), PAT(4) },
-    { "OB SAW",    { 64,   0,  22,   0,  92,  34,  32, VP_FLT_OBOTA }, {  2,  78, 116,  44 }, 24, 0, FX( 0, 26, 22, 34), PAT(4) },
-    { "K35 SCRM",  { 74,   7, -24,  16,  68,  98,  84, VP_FLT_K35   }, {  0,  70,  96,  34 }, 38, 1, FX(10,  0, 20, 22), PAT(4) },
-    { "CS BRASS",  { 64,   0,  18,  10,  56,  26,  28, VP_FLT_LP12  }, { 18,  82, 108,  48 }, 40, 0, FX( 0, 24, 18, 38), PAT(5) },
-    { "OBX PAD",   {102,   0,  26,  18,  64,  30,  22, VP_FLT_OBOTA }, { 62,  96, 118,  88 }, 24, 0, FX( 0, 34, 26, 52), PAT(5) },
-    { "JUNO STR",  { 98,   0,  14,  34,  78,  18,  18, VP_FLT_OBOTA }, { 48,  90, 118,  82 }, 14, 0, FX( 0, 44, 22, 48), PAT(5) },
-    { "WARM POL",  { 46,   0,  16,  16,  72,  22,  26, VP_FLT_LP12  }, { 14,  84, 106,  62 }, 22, 0, FX( 0, 28, 24, 42), PAT(6) },
-    { "TAPE KEY",  { 36,  12,  12, -12,  84,  28,  54, VP_FLT_LP12  }, {  0,  82,  74,  52 }, 28, 0, FX( 0, 22, 28, 44), PAT(6) },
-    { "LADDER5",   { 64,   7,  14,  14,  68,  52,  36, VP_FLT_LAD   }, {  4,  80,  96,  56 }, 36, 0, FX( 0, 24, 26, 40), PAT(6) },
-    { "WDF BELL",  { 12,  19, -20, -14, 102,  66,  42, VP_FLT_DIODE }, {  0,  94,  54,  72 }, 24, 0, FX( 0, 18, 32, 54), PAT(7) },
-    { "DRIFT PL",  { 72,   0,  24,  24,  86,  32,  56, VP_FLT_LP12  }, {  0,  90,  78,  54 }, 36, 0, FX( 0, 24, 28, 44), PAT(3) },
-    { "SELF OSC",  {  0,   0,   4,   0,  54, 116,  24, VP_FLT_LAD   }, {  8,  84,  98,  64 }, 22, 1, FX( 0, 18, 34, 52), PAT(7) },
-    { "TAURUS B",  { 64, -12,  18,  58,  40,  32,  54, VP_FLT_LAD   }, {  0,  76,  86,  30 }, 46, 1, FX( 4, 14,  0, 18), PAT(8) },
-    { "SYNC SWP",  { 64,  12, -48,   0,  94,  42,  42, VP_FLT_OBOTA }, {  0,  86,  98,  46 }, 36, 0, FX( 0, 26, 28, 42), PAT(4) },
-    { "ACID SQR",  { 92,   0,   4,  32,  56,  96,  78, VP_FLT_DIODE }, {  0,  74,  58,  20 }, 52, 1, FX( 8,  0, 14,  0), PAT(1) },
-    { "OBX CHRD",  { 64,   7,  20,  12,  80,  28,  26, VP_FLT_OBOTA }, { 10,  84, 102,  58 }, 28, 0, FX( 0, 30, 24, 46), PAT(6) },
-    { "SUB PULS",  {106, -12,  10,  48,  66,  38,  48, VP_FLT_LP12  }, {  0,  76,  92,  32 }, 40, 1, FX( 0,  0,  0,  0), PAT(2) },
+    { "VA INIT",   { 64,   0,   8,   0, 108,  16,  16, VP_FLT_LAD   }, {  0,  64, 127,  36 },  0, 0, FX( 6,  0,  0,  0), PAT(4) },
+    { "MOOG SUB",  { 62, -12,  12,  48,  46,  38,  44, VP_FLT_LAD   }, {  0,  76, 104,  24 }, 48, 1, FX(12, 18,  0,  0), PAT(2) },
+    { "DIODE ACD", { 78,   0,   6,  28,  62,  92,  86, VP_FLT_DIODE }, {  0,  86, 108,  24 }, 54, 1, FX(12, 12, 12,  0), PAT(1) },
+    { "MS20 GRT",  { 86, -12,  14,  36,  48,  76,  78, VP_FLT_K35   }, {  0,  76, 102,  26 }, 50, 1, FX(12, 16,  0,  0), PAT(2) },
+    { "SH BASS",   { 94,   0,   4,  56,  48,  42,  38, VP_FLT_LAD   }, {  0,  70, 104,  20 }, 52, 1, FX(14, 22,  0,  0), PAT(2) },
+    { "ARP MONO",  { 64,  12,  10,  28,  62,  54,  52, VP_FLT_K35   }, {  0,  74, 102,  24 }, 44, 1, FX(12, 16, 14, 18), PAT(3) },
+    { "PRO SYNC",  { 64,   7, -34,   0,  96,  32,  40, VP_FLT_LAD   }, {  0,  76, 114,  38 }, 26, 1, FX(14, 22, 26, 28), PAT(4) },
+    { "MINI LD",   { 66,   0,  16,  24,  84,  44,  52, VP_FLT_LAD   }, {  2,  74, 114,  36 }, 30, 1, FX(14, 22, 24, 26), PAT(4) },
+    { "OB SAW",    { 64,   0,  22,   0,  92,  34,  32, VP_FLT_OBOTA }, {  2,  78, 116,  44 }, 24, 0, FX( 6, 26, 22, 34), PAT(4) },
+    { "K35 SCRM",  { 74,   7, -24,  16,  68,  98,  84, VP_FLT_K35   }, {  0,  74, 108,  34 }, 38, 1, FX(14, 14, 20, 22), PAT(4) },
+    { "CS BRASS",  { 64,   0,  18,  10,  56,  26,  28, VP_FLT_LP12  }, { 18,  82, 108,  48 }, 40, 0, FX( 4, 24, 18, 38), PAT(5) },
+    { "OBX PAD",   {102,   0,  26,  18,  64,  30,  22, VP_FLT_OBOTA }, { 24,  96, 118,  88 }, 24, 0, FX( 6, 34, 26, 52), PAT(5) },
+    { "JUNO STR",  { 98,   0,  14,  34,  78,  18,  18, VP_FLT_OBOTA }, { 26,  90, 118,  82 }, 14, 0, FX( 4, 44, 22, 48), PAT(5) },
+    { "WARM POL",  { 46,   0,  16,  16,  72,  22,  26, VP_FLT_LP12  }, { 14,  84, 106,  62 }, 22, 0, FX( 6, 28, 24, 42), PAT(6) },
+    { "TAPE KEY",  { 36,  12,  12, -12,  84,  28,  54, VP_FLT_LP12  }, {  0,  82,  74,  52 }, 28, 0, FX( 8, 22, 28, 44), PAT(6) },
+    { "LADDER5",   { 64,   7,  14,  14,  68,  52,  36, VP_FLT_LAD   }, {  4,  80,  96,  56 }, 36, 0, FX( 8, 24, 26, 40), PAT(6) },
+    { "WDF BELL",  { 12,  19, -20, -14, 102,  66,  42, VP_FLT_DIODE }, {  0,  94,  54,  72 }, 24, 0, FX( 8, 18, 32, 54), PAT(7) },
+    { "DRIFT PL",  { 72,   0,  24,  24,  86,  32,  56, VP_FLT_LP12  }, {  0,  90,  78,  54 }, 36, 0, FX( 6, 24, 28, 44), PAT(3) },
+    { "SELF OSC",  {  0,   0,   4,   0,  54, 116,  24, VP_FLT_LAD   }, {  4,  84, 110,  64 }, 22, 1, FX(14, 24, 34, 52), PAT(7) },
+    { "TAURUS B",  { 64, -12,  18,  58,  40,  32,  54, VP_FLT_LAD   }, {  0,  76,  84,  30 }, 46, 1, FX(12, 18,  0, 18), PAT(8) },
+    { "SYNC SWP",  { 64,  12, -48,   0,  94,  42,  42, VP_FLT_OBOTA }, {  0,  86,  98,  46 }, 36, 0, FX( 8, 26, 28, 42), PAT(4) },
+    { "ACID SQR",  { 92,   0,   4,  32,  56,  96,  78, VP_FLT_DIODE }, {  0,  74,  62,  20 }, 52, 1, FX(14,  0, 14,  0), PAT(1) },
+    { "OBX CHRD",  { 64,   7,  20,  12,  80,  28,  26, VP_FLT_OBOTA }, { 10,  84, 102,  58 }, 28, 0, FX( 6, 30, 24, 46), PAT(6) },
+    { "SUB PULS",  {106, -12,  10,  48,  66,  38,  48, VP_FLT_LP12  }, {  0,  78,  98,  32 }, 40, 1, FX( 8, 16,  0,  0), PAT(2) },
 };
 
 static const engine_t ENG_VAPRO = {

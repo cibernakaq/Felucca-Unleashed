@@ -240,7 +240,6 @@ static void graph_fumi(uint32_t g, uint32_t c)
     uint32_t ti = song.sel % NTRK;
     const ul_fumi_trk_t *ft = &ul_ext.fumi[ti];
     int32_t h = (int32_t)graph_h(), mid = h / 2, x;
-    cv_oy = 0;
     (void)c;
 
     if (g == GR_FUMI_TUN || g == GR_FUMI_MIC) {
@@ -289,17 +288,63 @@ static void graph_fumi(uint32_t g, uint32_t c)
         return;
     }
     if (g == GR_FUMI_ARP) {
-        /* Draw KA-ta pair accents & Oroshi accelerando spacing */
-        int32_t px = 22, k, ta_h = 4 + (fumi_ta_lvl(ft) * (h - 14)) / 100;
-        int32_t step = 32;
-        for (k = 0; k < 10 && px < 224; k++) {
-            int ka = (k & 1) == 0;
-            int32_t bh = ka ? (h - 10) : ta_h;
-            cv_rrect(px, h - 5 - bh, 8, bh, 1, ka ? T_ACCENT : T_THEME, ka ? T_ACCENT : T_THEME);
-            px += ka ? (step * fumi_pair_gap(ft)) / 50 : (step * (100 - fumi_pair_gap(ft))) / 50;
-            if (ft->oro_len != FUMI_ORO_NONE && step > 10)
-                step = (step * 82) / 100;
+        /* Animated KA-ta active step + exponential Oroshi accelerando curve + Shamisen strings */
+        uint32_t om = ft->oro_len % FUMI_ORO_N;
+        int32_t pg_pct = fumi_pair_gap(ft);
+        int32_t tl_pct = fumi_ta_lvl(ft);
+        int32_t jt_pct = fumi_jitter_pct(ft);
+        int32_t top = 24, bot = h - 24, area_h = bot - top;
+        uint32_t act_k = (ui.frame / 4u) % 10u;
+        int32_t step = 36, px = 18, k, prev_cx = 0, prev_cy = 0;
+        int32_t oro_decay = (om == FUMI_ORO_NONE) ? 100 : (om == FUMI_ORO_SHORT) ? 74 : (om == FUMI_ORO_LONG) ? 88 : 82;
+        char b[20];
+        if (area_h < 32) area_h = 32;
+
+        cv_text_on(10, 4, &AF_S, "OROSHI & KA-TA", T_THEME, T_SURF);
+        cv_rrect(176, 3, 54, 15, 3, om != FUMI_ORO_NONE ? T_ACCENT : T_RAISE, T_SURF);
+        cv_text_in(176, 4, 54, &AF_S, FUMI_ORO_NAMES[om], om != FUMI_ORO_NONE ? T_INK : T_TEXT,
+                   om != FUMI_ORO_NONE ? T_ACCENT : T_RAISE);
+
+        cv_rrect(10, top, 220, area_h, 4, T_BG, T_SURF);
+        /* 3 Shamisen / Koto horizontal silk strings */
+        for (k = 0; k < 3; k++) {
+            int32_t sy = top + 12 + (k * (area_h - 24)) / 2;
+            cv_rect(14, sy, 212, 1, T_RAISE);
         }
+
+        for (k = 0; k < 10 && px < 220; k++) {
+            int ka = (k & 1) == 0;
+            int is_act = ((uint32_t)k == act_k);
+            int32_t bar_max = area_h - 14;
+            int32_t bh = ka ? bar_max : clamp((tl_pct * bar_max) / 100, 6, bar_max);
+            int32_t curve_y = top + 6 + ((step - 10) * (area_h - 18)) / 28;
+            uint16_t bcol = is_act ? T_ACCENT : (ka ? T_THEME : (uint16_t)c);
+            curve_y = clamp(curve_y, top + 4, bot - 6);
+            cv_rrect(px, bot - 4 - bh, 8, bh, 2, bcol, T_BG);
+            if (is_act)
+                cv_rect(px + 1, top + 2, 6, 3, T_ACCENT);
+            if (k > 0)
+                cv_line(prev_cx, prev_cy, px + 4, curve_y, om != FUMI_ORO_NONE ? T_TEXT : T_MID);
+            prev_cx = px + 4;
+            prev_cy = curve_y;
+            px += ka ? (step * pg_pct) / 50 : (step * (100 - pg_pct)) / 50;
+            if (om != FUMI_ORO_NONE && step > 10)
+                step = (step * oro_decay) / 100;
+        }
+
+        str_cpy(b, "GAP ", sizeof b);
+        fmt_int(b + 4, pg_pct);
+        str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
+        cv_text_on(10, h - 18, &AF_S, b, T_MID, T_SURF);
+
+        str_cpy(b, "TA ", sizeof b);
+        fmt_int(b + 3, tl_pct);
+        cv_text_on(92, h - 18, &AF_S, b, T_TEXT, T_SURF);
+
+        str_cpy(b, "JIT ", sizeof b);
+        fmt_int(b + 4, jt_pct);
+        str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
+        cv_text_r(230, h - 18, &AF_S, b, jt_pct ? T_ACCENT : T_MID, T_SURF);
     }
 }
 

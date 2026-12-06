@@ -52,8 +52,11 @@ enum {
     SM_SRC_MAC6, SM_SRC_MAC7, SM_SRC_MAC8,
     /* Lote 17 (ModPro): Komplex Morph LFO 3/4 & Flavour Macro */
     SM_SRC_KMPX1, SM_SRC_KMPX2, SM_SRC_FLAV,
+    /* Wave 3A (v1.00): Serum 2 Path 2D & Lorenz/Rossler Chaos LFO */
+    SM_SRC_PATHX, SM_SRC_PATHY, SM_SRC_CHAOS,
     SM_SRC_N
 };
+_Static_assert(SM_SRC_N <= 127u, "SM_SRC_N fits in 7-bit SysEx");
 
 /* Unified Destinations (0..SM_DST_N-1) */
 enum {

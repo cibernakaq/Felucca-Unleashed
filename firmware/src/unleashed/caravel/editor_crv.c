@@ -996,6 +996,533 @@ static int ed_crv_v090_op118(const uint8_t *a, uint32_t n)
     }
 }
 
+/* -------------------------------------------------------------------------
+ * Wave 3A / v1.00 ED_CRV Ops 119..124
+ * ------------------------------------------------------------------------- */
+static int ed_crv_v100_op119(const uint8_t *a, uint32_t n)
+{
+    uint32_t act = n >= 2u ? a[1] : 127u;
+    uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+    uint32_t rc = 0u;
+    if (act == 0u) {
+        if (n >= 3u && a[2] >= NTRK) rc = 1u;
+        const ul_vitalis_dual_t *vd = &ul_vitalis_dual[ti];
+        ed_b(119u);
+        ed_b(0u);
+        ed_b(ti & 0x7Fu);
+        ed_b(vd->warp_b_mode & 0x0Fu);
+        ed_b(vd->warp_b_amt <= 100u ? vd->warp_b_amt : 100u);
+        ed_b(vd->smooth_cubic ? 1u : 0u);
+        ed_b(vd->chain_order ? 1u : 0u);
+        ed_b(rc);
+        return 1;
+    }
+    if (act == 1u) {
+        if (n < 7u || a[2] >= NTRK || a[3] > 15u || a[4] > 100u || a[5] > 1u || a[6] > 1u) {
+            rc = 1u;
+        } else {
+            ul_vitalis_dual_t *vd = &ul_vitalis_dual[a[2]];
+            vd->warp_b_mode  = a[3];
+            vd->warp_b_amt   = a[4];
+            vd->smooth_cubic = a[5];
+            vd->chain_order  = a[6];
+            ul_ws_telem.dirty = 1u;
+            ui.force = 1;
+            ti = a[2];
+        }
+        ed_b(119u);
+        ed_b(1u);
+        ed_b(ti & 0x7Fu);
+        ed_b(ul_vitalis_dual[ti].warp_b_mode & 0x0Fu);
+        ed_b(ul_vitalis_dual[ti].warp_b_amt & 0x7Fu);
+        ed_b(ul_vitalis_dual[ti].smooth_cubic ? 1u : 0u);
+        ed_b(ul_vitalis_dual[ti].chain_order ? 1u : 0u);
+        ed_b(rc);
+        return 1;
+    }
+    ed_b(119u);
+    ed_b(act & 0x7Fu);
+    ed_b(1u);
+    return 1;
+}
+
+static int ed_crv_v100_op120(const uint8_t *a, uint32_t n)
+{
+    uint32_t act = n >= 2u ? a[1] : 127u;
+    uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+    uint32_t li = (n >= 4u ? a[3] : 0u) & 1u;
+    uint32_t rc = 0u, i;
+    ul_lfo_v100_ensure(ti, li);
+
+    if (act == 0u) {
+        const ul_lfo_v100_t *st = &ul_lfo_v100[ti][li];
+        uint32_t px = (uint32_t)clamp(((int32_t)st->path_x_q15 + 32768) * 100 / 65535, 0, 100);
+        uint32_t py = (uint32_t)clamp(((int32_t)st->path_y_q15 + 32768) * 100 / 65535, 0, 100);
+        uint32_t ch = (uint32_t)clamp(((int32_t)st->chaos_q15 + 32768) * 100 / 65535, 0, 100);
+        ed_b(120u);
+        ed_b(0u);
+        ed_b(ti & 0x7Fu);
+        ed_b(li & 1u);
+        ed_b(st->preset & 0x07u);
+        ed_b(st->rate & 0x7Fu);
+        ed_b(px & 0x7Fu);
+        ed_b(py & 0x7Fu);
+        ed_b(ch & 0x7Fu);
+        for (i = 0u; i < UL_PATH2D_NODES; i++)
+            ed_b(st->x[i] <= 100u ? st->x[i] : 100u);
+        for (i = 0u; i < UL_PATH2D_NODES; i++)
+            ed_b(st->y[i] <= 100u ? st->y[i] : 100u);
+        return 1;
+    }
+    if (act == 1u) { /* set_node: [120, 1, trk, lfo_idx, idx(0..15), x(0..100), y(0..100)] */
+        uint32_t idx = n >= 5u ? a[4] : 127u;
+        if (n < 7u || a[2] >= NTRK || a[3] > 1u || idx >= UL_PATH2D_NODES || a[5] > 100u || a[6] > 100u) {
+            rc = 1u;
+        } else {
+            ul_lfo_v100_t *st = &ul_lfo_v100[a[2]][a[3]];
+            st->x[idx] = a[5];
+            st->y[idx] = a[6];
+            ui.force = 1;
+            ti = a[2]; li = a[3];
+        }
+        ed_b(120u);
+        ed_b(1u);
+        ed_b(ti & 0x7Fu);
+        ed_b(li & 1u);
+        ed_b((idx < UL_PATH2D_NODES ? idx : 0u) & 0x7Fu);
+        ed_b(ul_lfo_v100[ti][li].x[idx < UL_PATH2D_NODES ? idx : 0u] & 0x7Fu);
+        ed_b(ul_lfo_v100[ti][li].y[idx < UL_PATH2D_NODES ? idx : 0u] & 0x7Fu);
+        ed_b(rc);
+        return 1;
+    }
+    if (act == 2u) { /* set_preset: [120, 2, trk, lfo_idx, preset(0..7)] */
+        uint32_t pre = n >= 5u ? a[4] : 127u;
+        if (n < 5u || a[2] >= NTRK || a[3] > 1u || pre >= UL_PATH2D_PRESETS) {
+            rc = 1u;
+        } else {
+            ul_lfo_v100_set_preset(a[2], a[3], pre);
+            ui.force = 1;
+            ti = a[2]; li = a[3];
+        }
+        ed_b(120u);
+        ed_b(2u);
+        ed_b(ti & 0x7Fu);
+        ed_b(li & 1u);
+        ed_b(ul_lfo_v100[ti][li].preset & 0x7Fu);
+        ed_b(rc);
+        return 1;
+    }
+    if (act == 3u) { /* set_rate: [120, 3, trk, lfo_idx, rate(0..127)] */
+        uint32_t rt = n >= 5u ? a[4] : 128u;
+        if (n < 5u || a[2] >= NTRK || a[3] > 1u || rt > 127u) {
+            rc = 1u;
+        } else {
+            ul_lfo_v100[a[2]][a[3]].rate = (uint8_t)rt;
+            ui.force = 1;
+            ti = a[2]; li = a[3];
+        }
+        ed_b(120u);
+        ed_b(3u);
+        ed_b(ti & 0x7Fu);
+        ed_b(li & 1u);
+        ed_b(ul_lfo_v100[ti][li].rate & 0x7Fu);
+        ed_b(rc);
+        return 1;
+    }
+    ed_b(120u);
+    ed_b(act & 0x7Fu);
+    ed_b(1u);
+    return 1;
+}
+
+static int ed_crv_v100_op121(const uint8_t *a, uint32_t n)
+{
+    uint32_t act = n >= 2u ? a[1] : 127u;
+    uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+    uint32_t rc = 0u, b;
+    ul_draw_flt_ensure(ti);
+
+    if (act == 0u) {
+        const ul_draw_flt_t *df = &ul_draw_flt[ti];
+        ed_b(121u);
+        ed_b(0u);
+        ed_b(ti & 0x7Fu);
+        ed_b(df->on ? 1u : 0u);
+        for (b = 0u; b < UL_DRAW_FLT_BANDS; b++)
+            ed_b(df->gain_p50[b] <= 100u ? df->gain_p50[b] : 100u);
+        for (b = 0u; b < UL_DRAW_FLT_BANDS; b++)
+            ed_b(df->q[b] <= 100u ? df->q[b] : 100u);
+        return 1;
+    }
+    if (act == 1u) { /* set_band: [121, 1, trk, band(0..15), gain_p50(0..100), q(0..100)] */
+        uint32_t band = n >= 4u ? a[3] : 127u;
+        if (n < 6u || a[2] >= NTRK || band >= UL_DRAW_FLT_BANDS || a[4] > 100u || a[5] > 100u) {
+            rc = 1u;
+        } else {
+            ul_draw_flt_set_band(a[2], band, a[4], a[5]);
+            ui.force = 1;
+            ti = a[2];
+        }
+        ed_b(121u);
+        ed_b(1u);
+        ed_b(ti & 0x7Fu);
+        ed_b((band < UL_DRAW_FLT_BANDS ? band : 0u) & 0x7Fu);
+        ed_b(ul_draw_flt[ti].gain_p50[band < UL_DRAW_FLT_BANDS ? band : 0u] & 0x7Fu);
+        ed_b(ul_draw_flt[ti].q[band < UL_DRAW_FLT_BANDS ? band : 0u] & 0x7Fu);
+        ed_b(rc);
+        return 1;
+    }
+    if (act == 2u) { /* set_all16 */
+        if (n < 3u || a[2] >= NTRK) {
+            rc = 1u;
+        } else if (n >= 3u + 32u) {
+            ti = a[2];
+            for (b = 0u; b < UL_DRAW_FLT_BANDS; b++) {
+                if (a[3u + b] > 100u || a[19u + b] > 100u) { rc = 1u; break; }
+            }
+            if (!rc) {
+                for (b = 0u; b < UL_DRAW_FLT_BANDS; b++)
+                    ul_draw_flt_set_band(ti, b, a[3u + b], a[19u + b]);
+                ui.force = 1;
+            }
+        } else if (n >= 3u + 16u) {
+            ti = a[2];
+            for (b = 0u; b < UL_DRAW_FLT_BANDS; b++) {
+                if (a[3u + b] > 100u) { rc = 1u; break; }
+            }
+            if (!rc) {
+                for (b = 0u; b < UL_DRAW_FLT_BANDS; b++)
+                    ul_draw_flt_set_band(ti, b, a[3u + b], ul_draw_flt[ti].q[b]);
+                ui.force = 1;
+            }
+        } else if (n >= 6u && a[4] <= 100u && a[5] <= 100u) {
+            ti = a[2];
+            for (b = 0u; b < UL_DRAW_FLT_BANDS; b++)
+                ul_draw_flt_set_band(ti, b, a[4], a[5]);
+            ui.force = 1;
+        } else {
+            rc = 1u;
+        }
+        ed_b(121u);
+        ed_b(2u);
+        ed_b(ti & 0x7Fu);
+        ed_b(ul_draw_flt[ti].on ? 1u : 0u);
+        ed_b(rc);
+        return 1;
+    }
+    if (act == 3u) { /* toggle_on: [121, 3, trk, on(0/1 or omit/2=toggle)] */
+        if (n < 3u || a[2] >= NTRK) {
+            rc = 1u;
+        } else {
+            ti = a[2];
+            ul_draw_flt_ensure(ti);
+            if (n >= 4u && a[3] <= 1u)
+                ul_draw_flt[ti].on = a[3];
+            else
+                ul_draw_flt[ti].on ^= 1u;
+            ui.force = 1;
+        }
+        ed_b(121u);
+        ed_b(3u);
+        ed_b(ti & 0x7Fu);
+        ed_b(ul_draw_flt[ti].on ? 1u : 0u);
+        ed_b(rc);
+        return 1;
+    }
+    ed_b(121u);
+    ed_b(act & 0x7Fu);
+    ed_b(1u);
+    return 1;
+}
+
+static void ed_crv_sync_ins_v100(uint32_t ti)
+{
+    const ul_ins_v100_t *ic = &ul_ins_v100[ti];
+    track_t *t = &trk[ti];
+    int16_t mbs_a = (int16_t)(ic->splt_mode == 0u ? 0 : (ic->splt_mode == 1u ? 64 : 106));
+    int16_t mbs_b = (int16_t)ic->splt_freq;
+    int16_t mbs_c = (int16_t)(ic->lo_byp ? 127 : 0);
+    int16_t cnv_a = (int16_t)(ic->convl_ir * 16u + 8u);
+    int16_t cnv_b = (int16_t)((ic->convl_damp * 127u + 50u) / 100u);
+    int16_t nn_a  = (int16_t)(ic->nn_model == 0u ? 0 : (ic->nn_model == 1u ? 64 : 106));
+    int16_t nn_b  = (int16_t)((ic->nn_drive * 127u + 50u) / 100u);
+    int16_t nn_c  = (int16_t)((ic->nn_bias * 127u + 50u) / 100u);
+
+    if (t->p[P_ITYPE] == IT_MBSPLT) { t->p[P_IA] = mbs_a; t->p[P_IB] = mbs_b; t->p[P_IC] = mbs_c; }
+    else if (t->p[P_ITYPE] == IT_CONVL) { t->p[P_IA] = cnv_a; t->p[P_IB] = cnv_b; }
+    else if (t->p[P_ITYPE] == IT_NNTUBE) { t->p[P_IA] = nn_a; t->p[P_IB] = nn_b; t->p[P_IC] = nn_c; }
+
+    for (uint32_t s = 0u; s < 2u; s++) {
+        ul_ins2_cfg_t *cx = s ? &ul_ins3[ti] : &ul_ext.ins2[ti];
+        if (cx->type == IT_MBSPLT) { cx->a = (uint8_t)mbs_a; cx->b = (uint8_t)mbs_b; cx->c = (uint8_t)mbs_c; }
+        else if (cx->type == IT_CONVL) { cx->a = (uint8_t)cnv_a; cx->b = (uint8_t)cnv_b; }
+        else if (cx->type == IT_NNTUBE) { cx->a = (uint8_t)nn_a; cx->b = (uint8_t)nn_b; cx->c = (uint8_t)nn_c; }
+    }
+}
+
+static int ed_crv_v100_op122(const uint8_t *a, uint32_t n)
+{
+    uint32_t act = n >= 2u ? a[1] : 127u;
+    uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+    uint32_t rc = 0u;
+    ul_ins_v100_ensure(ti);
+
+    if (act == 0u) {
+        const ul_ins_v100_t *ic = &ul_ins_v100[ti];
+        ed_b(122u);
+        ed_b(0u);
+        ed_b(ti & 0x7Fu);
+        ed_b(ic->splt_mode & 0x7Fu);
+        ed_b(ic->splt_freq & 0x7Fu);
+        ed_b(ic->lo_byp ? 1u : 0u);
+        ed_b(ic->convl_ir & 0x7Fu);
+        ed_b(ic->convl_damp & 0x7Fu);
+        ed_b(ic->nn_model & 0x7Fu);
+        ed_b(ic->nn_drive & 0x7Fu);
+        ed_b(ic->nn_bias & 0x7Fu);
+        return 1;
+    }
+    if (act == 1u) {
+        if (n < 11u || a[2] >= NTRK || a[3] > 2u || a[4] > 127u || a[5] > 1u ||
+            a[6] > 7u || a[7] > 100u || a[8] > 2u || a[9] > 100u || a[10] > 100u) {
+            rc = 1u;
+        } else {
+            ul_ins_v100_t *ic = &ul_ins_v100[a[2]];
+            ic->splt_mode  = a[3];
+            ic->splt_freq  = a[4];
+            ic->lo_byp     = a[5];
+            ic->convl_ir   = a[6];
+            ic->convl_damp = a[7];
+            ic->nn_model   = a[8];
+            ic->nn_drive   = a[9];
+            ic->nn_bias    = a[10];
+            ti = a[2];
+            ed_crv_sync_ins_v100(ti);
+            ul_ws_telem.dirty = 1u;
+            ui.force = 1;
+        }
+        {
+            const ul_ins_v100_t *ic = &ul_ins_v100[ti];
+            ed_b(122u);
+            ed_b(1u);
+            ed_b(ti & 0x7Fu);
+            ed_b(ic->splt_mode & 0x7Fu);
+            ed_b(ic->splt_freq & 0x7Fu);
+            ed_b(ic->lo_byp ? 1u : 0u);
+            ed_b(ic->convl_ir & 0x7Fu);
+            ed_b(ic->convl_damp & 0x7Fu);
+            ed_b(ic->nn_model & 0x7Fu);
+            ed_b(ic->nn_drive & 0x7Fu);
+            ed_b(ic->nn_bias & 0x7Fu);
+            ed_b(rc);
+        }
+        return 1;
+    }
+    ed_b(122u);
+    ed_b(act & 0x7Fu);
+    ed_b(1u);
+    return 1;
+}
+
+static void ed_crv_apply_clip_pat(uint32_t ti, uint32_t col)
+{
+    uint32_t pat = ul_scene_mat.clip_pat[ti][col];
+    if (pat >= 1u && pat <= NPATTERNS)
+        load_pat16(&trk[ti], PATTERNS[pat - 1u].note, PATTERNS[pat - 1u].flags);
+}
+
+static int ed_crv_v100_op123(const uint8_t *a, uint32_t n)
+{
+    uint32_t act = n >= 2u ? a[1] : 127u;
+    uint32_t rc = 0u, t, c;
+    ul_scene_mat_ensure();
+
+    switch (act) {
+    case 0u: /* get */
+        ed_b(123u);
+        ed_b(0u);
+        ed_b(ul_scene_mat.active_scene & 0x7Fu);
+        ed_b(ul_scene_mat.quant & 0x7Fu);
+        for (t = 0u; t < NTRK; t++)
+            ed_b(ul_scene_mat.playing_col[t] & 0x7Fu);
+        for (t = 0u; t < NTRK; t++)
+            ed_b(ul_scene_mat.queued_col[t] & 0x7Fu);
+        for (t = 0u; t < NTRK; t++)
+            for (c = 0u; c < UL_SMAT4_SCENES; c++)
+                ed_b(ul_scene_mat.clip_pat[t][c] & 0x7Fu);
+        return 1;
+    case 1u: { /* launch_scene: [123, 1, scene(0..3)] */
+        uint32_t sc = n >= 3u ? a[2] : 127u;
+        rc = ul_scene_mat_launch_scene(sc);
+        if (!rc && ul_scene_mat.quant == 0u) {
+            for (t = 0u; t < NTRK; t++)
+                ed_crv_apply_clip_pat(t, sc);
+            ui.force = 1;
+        }
+        ed_b(123u);
+        ed_b(1u);
+        ed_b((sc < UL_SMAT4_SCENES ? sc : 0u) & 0x7Fu);
+        ed_b(ul_scene_mat.quant & 0x7Fu);
+        ed_b(rc);
+        return 1;
+    }
+    case 2u: { /* launch_clip: [123, 2, trk(0..3), col(0..3)] */
+        uint32_t ti = n >= 3u ? a[2] : 127u;
+        uint32_t col = n >= 4u ? a[3] : 127u;
+        rc = (n < 4u) ? 1u : ul_scene_mat_launch_clip(ti, col);
+        if (!rc && ul_scene_mat.quant == 0u) {
+            ed_crv_apply_clip_pat(ti, col);
+            ui.force = 1;
+        }
+        ed_b(123u);
+        ed_b(2u);
+        ed_b((ti < NTRK ? ti : 0u) & 0x7Fu);
+        ed_b((col < UL_SMAT4_SCENES ? col : 0u) & 0x7Fu);
+        ed_b(rc);
+        return 1;
+    }
+    case 3u: { /* set_quant: [123, 3, trk_or_scene, col_or_val] or [123, 3, val] */
+        uint32_t qv = (n >= 4u) ? a[3] : (n >= 3u ? a[2] : 127u);
+        if (qv > 4u) rc = 1u;
+        else {
+            ul_scene_mat.quant = (uint8_t)qv;
+            ui.force = 1;
+        }
+        ed_b(123u);
+        ed_b(3u);
+        ed_b(ul_scene_mat.quant & 0x7Fu);
+        ed_b(rc);
+        return 1;
+    }
+    case 4u: { /* stop_trk: [123, 4, trk(0..3)] */
+        uint32_t ti = n >= 3u ? a[2] : 127u;
+        rc = ul_scene_mat_stop_trk(ti);
+        if (!rc) ui.force = 1;
+        ed_b(123u);
+        ed_b(4u);
+        ed_b((ti < NTRK ? ti : 0u) & 0x7Fu);
+        ed_b(rc);
+        return 1;
+    }
+    case 5u: { /* assign_pat: [123, 5, trk(0..3), col(0..3), pat_slot(0..127)] */
+        uint32_t ti = n >= 3u ? a[2] : 127u;
+        uint32_t col = n >= 4u ? a[3] : 127u;
+        uint32_t pat = n >= 5u ? a[4] : 128u;
+        if (n < 5u || ti >= NTRK || col >= UL_SMAT4_SCENES || pat > 127u) {
+            rc = 1u;
+        } else {
+            ul_scene_mat.clip_pat[ti][col] = (uint8_t)pat;
+            ui.force = 1;
+        }
+        ed_b(123u);
+        ed_b(5u);
+        ed_b((ti < NTRK ? ti : 0u) & 0x7Fu);
+        ed_b((col < UL_SMAT4_SCENES ? col : 0u) & 0x7Fu);
+        ed_b((pat <= 127u ? pat : 0u) & 0x7Fu);
+        ed_b(rc);
+        return 1;
+    }
+    default:
+        ed_b(123u);
+        ed_b(act & 0x7Fu);
+        ed_b(1u);
+        return 1;
+    }
+}
+
+static int ed_crv_v100_op124(const uint8_t *a, uint32_t n)
+{
+    uint32_t act = n >= 2u ? a[1] : 127u;
+    uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+    uint32_t rc = 0u, k;
+    ul_user_dsp_ensure(ti);
+
+    switch (act) {
+    case 0u: { /* get */
+        const ul_user_dsp_cfg_t *uc = &ul_user_dsp_cfg[ti];
+        ed_b(124u);
+        ed_b(0u);
+        ed_b(ti & 0x7Fu);
+        ed_b(uc->bypass ? 1u : 0u);
+        ed_b(uc->prog_hash & 0x7Fu);
+        ed_b((uc->prog_hash >> 7) & 0x7Fu);
+        for (k = 0u; k < 8u; k++)
+            ed_b(uc->synth_p[k] & 0x7Fu);
+        for (k = 0u; k < 8u; k++)
+            ed_b(uc->ins_p[k] & 0x7Fu);
+        return 1;
+    }
+    case 1u: { /* set_param: [124, 1, trk, param_idx(0..7), val(0..127), mode(0=SYNTH,1=INSERT)] */
+        uint32_t pidx = n >= 4u ? a[3] : 127u;
+        uint32_t val  = n >= 5u ? a[4] : 128u;
+        uint32_t mode = n >= 6u ? a[5] : 0u;
+        if (n < 6u || a[2] >= NTRK || pidx >= 8u || val > 127u || mode > 1u) {
+            rc = 1u;
+        } else {
+            ti = a[2];
+            if (mode == 0u) {
+                ul_user_dsp_cfg[ti].synth_p[pidx] = (uint8_t)val;
+                if (trk[ti].eng_req % NENGINES == ENGI_USERDSP)
+                    trk[ti].p[P_E0 + pidx] = (int16_t)val;
+            } else {
+                ul_user_dsp_cfg[ti].ins_p[pidx] = (uint8_t)val;
+                if (pidx < 3u && trk[ti].p[P_ITYPE] == IT_USER)
+                    trk[ti].p[P_IA + pidx] = (int16_t)val;
+            }
+            ul_ws_telem.dirty = 1u;
+            ui.force = 1;
+        }
+        ed_b(124u);
+        ed_b(1u);
+        ed_b(ti & 0x7Fu);
+        ed_b((pidx < 8u ? pidx : 0u) & 0x7Fu);
+        ed_b((val <= 127u ? val : 0u) & 0x7Fu);
+        ed_b(mode & 1u);
+        ed_b(rc);
+        return 1;
+    }
+    case 2u: { /* set_bypass: [124, 2, trk, bypass_or_idx, val] */
+        uint32_t byp = (n >= 5u) ? (a[4] ? 1u : 0u) : ((n >= 4u && a[3]) ? 1u : 0u);
+        if (n < 4u || a[2] >= NTRK) {
+            rc = 1u;
+        } else {
+            ti = a[2];
+            ul_user_dsp_cfg[ti].bypass = (uint8_t)byp;
+            ui.force = 1;
+        }
+        ed_b(124u);
+        ed_b(2u);
+        ed_b(ti & 0x7Fu);
+        ed_b(ul_user_dsp_cfg[ti].bypass ? 1u : 0u);
+        ed_b(rc);
+        return 1;
+    }
+    case 3u: { /* set_hash: [124, 3, trk, lo7, hi7] */
+        uint32_t lo7 = n >= 4u ? (a[3] & 0x7Fu) : 0u;
+        uint32_t hi7 = n >= 5u ? (a[4] & 0x7Fu) : 0u;
+        if (n < 4u || a[2] >= NTRK) {
+            rc = 1u;
+        } else {
+            ti = a[2];
+            ul_user_dsp_cfg[ti].prog_hash = (uint16_t)(lo7 | (hi7 << 7));
+            ui.force = 1;
+        }
+        ed_b(124u);
+        ed_b(3u);
+        ed_b(ti & 0x7Fu);
+        ed_b(ul_user_dsp_cfg[ti].prog_hash & 0x7Fu);
+        ed_b((ul_user_dsp_cfg[ti].prog_hash >> 7) & 0x7Fu);
+        ed_b(rc);
+        return 1;
+    }
+    default:
+        ed_b(124u);
+        ed_b(act & 0x7Fu);
+        ed_b(1u);
+        return 1;
+    }
+}
+
 static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
 {
     uint32_t op;
@@ -1004,6 +1531,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
     afb_ensure_defaults();
     lfo2_ensure_defaults();
     cap_ensure_defaults();
+    ul_v100_ensure_defaults();
     op = n ? a[0] : 127u;
 
     if (op >= 90u && op <= 95u && ul_modpro_sysex(op, n ? a + 1u : a, n ? n - 1u : 0u)) {
@@ -1235,6 +1763,18 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
 
     if (op == 118u)
         return ed_crv_v090_op118(a, n);
+    if (op == 119u)
+        return ed_crv_v100_op119(a, n);
+    if (op == 120u)
+        return ed_crv_v100_op120(a, n);
+    if (op == 121u)
+        return ed_crv_v100_op121(a, n);
+    if (op == 122u)
+        return ed_crv_v100_op122(a, n);
+    if (op == 123u)
+        return ed_crv_v100_op123(a, n);
+    if (op == 124u)
+        return ed_crv_v100_op124(a, n);
     if (op == 0u) {
         ed_b(0u);
         ed_b(afb_cfg.on);

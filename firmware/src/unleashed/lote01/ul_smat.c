@@ -25,7 +25,8 @@ static int sm_src_is_bipolar(uint32_t s)
            s == SM_SRC_MSEG || (s >= SM_SRC_ML1 && s <= SM_SRC_ML4) ||
            s == SM_SRC_PADX || s == SM_SRC_PADY || s == SM_SRC_ALT ||
            s == SM_SRC_VMOD || s == SM_SRC_SLFO ||
-           s == SM_SRC_KMPX1 || s == SM_SRC_KMPX2;
+           s == SM_SRC_KMPX1 || s == SM_SRC_KMPX2 ||
+           s == SM_SRC_PATHX || s == SM_SRC_PATHY || s == SM_SRC_CHAOS;
 }
 
 static int32_t sm_shape_val(int32_t raw, uint8_t curve, uint8_t pol, int is_bip)
@@ -97,6 +98,9 @@ static int32_t sm_read_block_src(const track_t *t, uint32_t ti, uint32_t s)
     case SM_SRC_KMPX1:   return ul_kmpx_q15(ti, 0u);
     case SM_SRC_KMPX2:   return ul_kmpx_q15(ti, 1u);
     case SM_SRC_FLAV:    return ul_flav_q15(ti);
+    case SM_SRC_PATHX:   return ul_lfo_v100_get_pathx(ti);
+    case SM_SRC_PATHY:   return ul_lfo_v100_get_pathy(ti);
+    case SM_SRC_CHAOS:   return ul_lfo_v100_get_chaos(ti);
     default:
         if (s >= SM_SRC_SWARM1 && s <= SM_SRC_SWARM8)
             return ts_organic_out(ti, 3u + (s - SM_SRC_SWARM1));

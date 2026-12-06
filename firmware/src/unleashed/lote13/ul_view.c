@@ -23,14 +23,28 @@ static int ul_seq_is_tessera(uint32_t g)
 
 static int ul_is_full_480_graph(uint32_t g)
 {
-    return g == GR_FX || g == GR_ROLL || g == GR_SK_NOTES || g == GR_SK_FEEL || g == GR_SK_TAKE ||
+    return g == GR_FX || g == GR_INS || g == GR_INS2 || g == GR_INS2M || g == GR_INS3 || g == GR_INS3M ||
+           g == GR_VOCOD || g == GR_SLCR || g == GR_MIFX || g == GR_QGDLY || g == GR_DLY3 ||
+           g == GR_AFTER || g == GR_MAS2 || g == GR_FFT_SPEC ||
+           g == GR_ARP || g == GR_ARP2 || g == GR_FUMI_ARP || g == GR_ARP_PRO || g == GR_ARP_SEQ || g == GR_ARP_TAP ||
+           g == GR_CEXT || g == GR_CLOCK || g == GR_MAC1 || g == GR_MAC2 || g == GR_MAC3 ||
+           g == GR_TOOLS || g == GR_XYZ || g == GR_XYZ_MAP ||
+           g == GR_ADSR || g == GR_SK_ENV2 || g == GR_CYC1 || g == GR_CYC2 || g == GR_MSEG || g == GR_TIDES ||
+           g == GR_LFO || g == GR_LFO2A || g == GR_LFO2B || g == GR_SHAPER || g == GR_LFO_STEP ||
+           g == GR_SCALE || g == GR_CHORD || g == GR_FUMI_TUN || g == GR_FUMI_MIC ||
+           g == GR_SK_STRUM || g == GR_SK_FOL ||
+           g == GR_FILT || g == GR_SUB || g == GR_DUAL_A || g == GR_DUAL_B ||
+           g == GR_VOICE4 || g == GR_VOICE5 || g == GR_FUMI_ART || g == GR_FUMI_BND ||
+           g == GR_P5OSC || g == GR_P5FLT || g == GR_P5ENV || g == GR_P5MOD ||
+           g == GR_FMOP || g == GR_FMOP2 || g == GR_FMENV || g == GR_SK_LANE || g == GR_SK_OPS || g == GR_SK_SONG ||
+           g == GR_ROLL || g == GR_SK_NOTES || g == GR_SK_FEEL || g == GR_SK_TAKE ||
            g == GR_EVENTS || g == GR_MLANES || g == GR_SPICE || g == GR_TS_MIX ||
            (g >= GR_TS_GEN && g <= GR_TS_SCL) ||
            (g >= GR_TS_FORM && g <= GR_TS_PERF) ||
            g == GR_GEN || g == GR_GEN2 || g == GR_CAP || g == GR_OPQ ||
            g == GR_MOD || g == GR_SMAT || g == GR_SMGRID || g == GR_MORPH ||
-           g == GR_KOMPLEX || g == GR_NLOCK || g == GR_FFT_SPEC || g == GR_DIGI_FRM ||
-           g == GR_TWIN1 || g == GR_TWIN2 || g == GR_AR_FM || g == GR_SLCR ||
+           g == GR_KOMPLEX || g == GR_NLOCK || g == GR_DIGI_FRM ||
+           g == GR_TWIN1 || g == GR_TWIN2 || g == GR_AR_FM ||
            g == GR_PLAITS_PRO || g == GR_BRAIDS_PRO ||
            g == GR_VAPRO_PRO || g == GR_WAVE_PRO || g == GR_WAYPNTS || g == GR_H8_TMPL || g == GR_TAPE_MOT ||
            g == GR_VITALIS ||
@@ -47,9 +61,12 @@ static int ul_view_full_panel_graph(void)
         return 0;
     if (ui.page >= NPAGES)
         return 0;
+    if (PAGES[ui.page].fam == FAM_FX || PAGES[ui.page].fam == FAM_ARP)
+        return 1;
     if (ul_is_full_480_graph(PAGES[ui.page].graph))
         return 1;
-    return PAGES[ui.page].scope == SC_ENGINE && TSEL->eng_req % NENGINES == ENGI_VITALIS;
+    return PAGES[ui.page].graph != GR_TRK &&
+           (PAGES[ui.page].scope == SC_ENGINE || PAGES[ui.page].graph == GR_NONE);
 }
 
 static int ul_graph_exempt(uint32_t g)

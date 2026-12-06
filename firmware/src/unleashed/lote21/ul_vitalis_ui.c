@@ -40,11 +40,16 @@ static uint32_t ul_vitalis_ui_sig(uint32_t ti)
     uint16_t ver = (cfg->usr_bank >= 1u && cfg->usr_bank <= VTL_USR_SLOTS)
                  ? vtl_usr_ver[cfg->usr_bank - 1u]
                  : vtl_usr_ver[st->edit_slot % VTL_USR_SLOTS];
+    uint32_t dsig = 0u;
+#ifdef UNLEASHED_UL_V100_SERUM2_H
+    dsig = vtl_dual_sig(ti);
+#endif
     return ((uint32_t)st->harm_64 << 28) ^
            ((uint32_t)st->edit_slot << 24) ^
            ((uint32_t)st->edit_frame << 20) ^
            ((uint32_t)cfg->usr_bank << 16) ^
            ((uint32_t)cfg->mod_mode << 12) ^
+           (dsig * 131u) ^
            (uint32_t)ver;
 }
 
@@ -307,10 +312,10 @@ static void ul_vitalis_draw_480_inner(const track_t *t, uint16_t col, int32_t gh
     cv_text_on(10, gh - 15, &AF_S, "DRAG WAVE", T_MID, T_SURF);
     cv_text_r(232, gh - 15, &AF_S, has_usr ? "USR LIVE" : "WARPED", T_DIM, T_SURF);
 
-    /* Right Top: Harmonic Editor (32 or 64 bars, y = 21..gh-56) */
+    /* Right Top: Harmonic Editor (32 or 64 bars, y = 21..gh-81) */
     {
         int32_t hy0 = 21;
-        int32_t hh = gh - hy0 - 56;
+        int32_t hh = gh - hy0 - 81;
         if (hh >= 32) {
             int32_t hbot = hy0 + hh - 6;
             int32_t hmax = hh - 14;
@@ -349,6 +354,40 @@ static void ul_vitalis_draw_480_inner(const track_t *t, uint16_t col, int32_t gh
             }
         }
     }
+
+    /* Right Bottom Row 0: Dual-Warp (WARP B mode/amt, CUBIC, ORDER A>B/B>A) */
+#ifdef UNLEASHED_UL_V100_SERUM2_H
+    {
+        static const char *const WB_SHORT[VTL_WARP_N] = {
+            "OFF", "SYNC", "FMS", "BEND", "SQZ", "PWM", "QNT", "FMO", "RMO"
+        };
+        const ul_vitalis_dual_t *vd = &ul_vitalis_dual[ti];
+        uint32_t wb_m = vtl_map_warp_b_mode(vd->warp_b_mode);
+        uint32_t wb_amt = vd->warp_b_amt <= 100u ? vd->warp_b_amt : 100u;
+        int wb_on = (wb_m != VTL_WARP_NONE && wb_amt > 0u);
+        int32_t ry0 = gh - 75;
+        char wb_lbl[12], amt_lbl[10];
+
+        str_cpy(wb_lbl, "WB:", 4);
+        str_cpy(wb_lbl + 3, WB_SHORT[wb_m % VTL_WARP_N], 6);
+        cv_rrect(246, ry0, 72, 20, 3, wb_on ? T_THEME : T_BG, T_SURF);
+        cv_text_in(246, ry0 + 4, 72, &AF_S, wb_lbl, wb_on ? T_INK : T_TEXT, wb_on ? T_THEME : T_BG);
+
+        str_cpy(amt_lbl, "A:", 3);
+        fmt_int(amt_lbl + 2, (int32_t)wb_amt);
+        str_cpy(amt_lbl + str_len(amt_lbl), "%", 2);
+        cv_rrect(321, ry0, 54, 20, 3, T_BG, T_SURF);
+        cv_text_in(321, ry0 + 4, 54, &AF_S, amt_lbl, wb_on ? T_ACCENT : T_MID, T_BG);
+
+        cv_rrect(378, ry0, 46, 20, 3, vd->smooth_cubic ? T_THEME : T_BG, T_SURF);
+        cv_text_in(378, ry0 + 4, 46, &AF_S, "CUBIC",
+                   vd->smooth_cubic ? T_INK : T_MID, vd->smooth_cubic ? T_THEME : T_BG);
+
+        cv_rrect(427, ry0, 43, 20, 3, vd->chain_order ? T_ACCENT : T_BG, T_SURF);
+        cv_text_in(427, ry0 + 4, 43, &AF_S, vd->chain_order ? "B>A" : "A>B",
+                   vd->chain_order ? T_INK : T_TEXT, vd->chain_order ? T_ACCENT : T_BG);
+    }
+#endif
 
     /* Right Bottom Row 1: Bank Pills (BLT, USR1..USR4) */
     {
@@ -431,6 +470,36 @@ static int ul_vitalis_ui_touch(int32_t kind, int32_t rx, int32_t ry, int32_t gw,
         st->drag_zone = VTL_UI_ZONE_NONE;
         st->last_idx = -1;
 
+#ifdef UNLEASHED_UL_V100_SERUM2_H
+        /* Row 0: Dual-Warp (WARP B mode/amt, CUBIC, ORDER A>B/B>A) */
+        if (ry >= gh - 75 && ry < gh - 55) {
+            ul_vitalis_dual_t *vd = &ul_vitalis_dual[ti];
+            if (rx >= 246 && rx < 318) {
+                uint32_t cur_m = vtl_map_warp_b_mode(vd->warp_b_mode);
+                vd->warp_b_mode = (uint8_t)((cur_m + 1u) % VTL_WARP_N);
+                if (vd->warp_b_mode != 0u && vd->warp_b_amt == 0u)
+                    vd->warp_b_amt = 50u;
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= 321 && rx < 375) {
+                uint32_t next_a = ((uint32_t)vd->warp_b_amt / 25u + 1u) * 25u;
+                vd->warp_b_amt = (uint8_t)(next_a > 100u ? 0u : next_a);
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= 378 && rx < 424) {
+                vd->smooth_cubic = (uint8_t)!vd->smooth_cubic;
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= 427 && rx < 470) {
+                vd->chain_order = (uint8_t)!vd->chain_order;
+                ui.force = 1;
+                return 1;
+            }
+        }
+#endif
         /* Row 1: Bank Pills (BLT, USR1..USR4) */
         if (ry >= gh - 50 && ry < gh - 30 && rx >= 246 && rx < 471) {
             int32_t idx = (rx - 246) / 45;
@@ -478,8 +547,8 @@ static int ul_vitalis_ui_touch(int32_t kind, int32_t rx, int32_t ry, int32_t gw,
             return 1;
         }
         /* Harmonic Editor Canvas */
-        if (rx >= 246 && rx < 470 && ry >= 21 && ry < gh - 56) {
-            int32_t hh = gh - 21 - 56;
+        if (rx >= 246 && rx < 470 && ry >= 21 && ry < gh - 81) {
+            int32_t hh = gh - 21 - 81;
             int32_t hbot = 21 + hh - 6;
             int32_t hmax = hh - 14;
             int32_t nb = st->harm_64 ? 64 : 32;
@@ -504,7 +573,7 @@ static int ul_vitalis_ui_touch(int32_t kind, int32_t rx, int32_t ry, int32_t gw,
             return 1;
         }
         if (st->drag_zone == VTL_UI_ZONE_HARM) {
-            int32_t hh = gh - 21 - 56;
+            int32_t hh = gh - 21 - 81;
             int32_t hbot = 21 + hh - 6;
             int32_t hmax = hh - 14;
             int32_t nb = st->harm_64 ? 64 : 32;

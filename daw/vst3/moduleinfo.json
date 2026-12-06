@@ -1,6 +1,6 @@
 {
   "Name": "FrankenLucca Unleashed",
-  "Version": "0.60.0",
+  "Version": "1.0.0",
   "Factory Info": {
     "Vendor": "Hugelton Instruments / Felucca Unleashed",
     "URL": "https://github.com/hugelton/felucca-unleashed",
@@ -18,7 +18,7 @@
       "Category": "Audio Module Class",
       "Name": "FrankenLucca Unleashed",
       "Vendor": "Hugelton Instruments / Felucca Unleashed",
-      "Version": "0.60.0",
+      "Version": "1.0.0",
       "SDKVersion": "VST 3.7.9",
       "Sub Categories": [
         "Instrument",

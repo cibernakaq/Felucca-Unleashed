@@ -27,8 +27,10 @@ static const char *const SM_SRC_NAMES[SM_SRC_N] = {
     "ENVF", "ALT",
     "VMOD", "SLFO",
     "MAC6", "MAC7", "MAC8",
-    "KMPX1", "KMPX2", "FLAV"
+    "KMPX1", "KMPX2", "FLAV",
+    "PATHX", "PATHY", "CHAOS"
 };
+_Static_assert(sizeof(SM_SRC_NAMES) / sizeof(SM_SRC_NAMES[0]) == SM_SRC_N, "SM_SRC_NAMES matches SM_SRC_N");
 
 static void sm_fmt_signed(char *out, int32_t v)
 {

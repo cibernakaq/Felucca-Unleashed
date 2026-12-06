@@ -100,8 +100,11 @@ static const ul_help_eng_t UL_HELP_ENG[] = {
 #ifdef ENGI_FAUNA
     /* 62 FAUNA   */ {"BIOACOUSTIC SYRINX & VOCAL TRACT", "8 species (songbird, cicada, cricket, frogs, wolf, growl, whale) + BIO-CALL.", "EDIT 1..2 (species/play), TWIN FLT, VOICE"},
 #endif
+#ifdef ENGI_USERDSP
+    /* 63 USER DSP */ {"PROGRAMMABLE MICRO-DSP CORE", "8 DSP topologies (VA-FOLD, PM-BELL, SUPR-WT, PHAS-PD, FORMNT, ADD, RING, NOIS).", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
 };
-#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && defined(ENGI_FRODHES) && defined(ENGI_BSMONO) && defined(ENGI_GRIMM) && defined(ENGI_VITALIS) && defined(ENGI_FAUNA) && FELUCCA_SLICE && FELUCCA_ADPCM
+#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && defined(ENGI_FRODHES) && defined(ENGI_BSMONO) && defined(ENGI_GRIMM) && defined(ENGI_VITALIS) && defined(ENGI_FAUNA) && defined(ENGI_USERDSP) && FELUCCA_SLICE && FELUCCA_ADPCM
 _Static_assert(NELEM(UL_HELP_ENG) == NENGINES, "UL_HELP_ENG matches NENGINES");
 #endif
 

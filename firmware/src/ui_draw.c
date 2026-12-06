@@ -1985,6 +1985,32 @@ static void draw_uboot(void)
     shown = ui.uboot;
     lcd_fill(0, H_HEAD, sw, sh - H_HEAD, T_BG);
     ui.head_sig = ~0u;
+    if (sw >= 480u) {
+        uint32_t cw = 380u, ch = 180u, dx = (sw - cw) / 2u, dy = H_HEAD + (sh - H_HEAD - ch) / 2u;
+        uint32_t step = CV_MAX / cw, y0;
+        int32_t w = kc_w(KC_OCTDN) + 3 + kh_ink(KC_OCTUP, "LET GO TO CANCEL"), kx = HALF_UP((int32_t)cw - w);
+        if (!step) step = 1u;
+        for (y0 = 0u; y0 < ch; y0 += step) {
+            uint32_t bh = (ch - y0) > step ? step : (ch - y0);
+            cv_begin(cw, bh, T_BG);
+            cv_oy = -(int32_t)y0;
+            if (ux.style)
+                cv_rrect(0, 0, (int32_t)cw, (int32_t)ch, 10, T_RULE, T_BG);
+            cv_rrect(!!ux.style, !!ux.style, (int32_t)cw - 2 * !!ux.style, (int32_t)ch - 2 * !!ux.style,
+                     10 - !!ux.style, T_SURF, ux.style ? T_RULE : T_BG);
+            cv_text_in(0, 24, (int32_t)cw, &AF_M, "UPDATE MODE IN", T_TEXT, T_SURF);
+            cv_text_in(0, 56, (int32_t)cw, &AF_L, d, T_THEME, T_SURF);
+            {
+                int32_t x = cv_keycap(kx, 124, KC_OCTDN, T_KEY, T_INK, T_SURF) + 3;
+                cv_key_hint(x, 124, KC_OCTUP, "LET GO TO CANCEL", 1, T_SURF);
+            }
+            cv_oy = 0;
+            cv_blit(dx, dy + y0);
+        }
+        lcd_sync();
+        ui.force = 0;
+        return;
+    }
     draw_text_box(ox, 76u + oy, 240, &AF_M, "UPDATE MODE IN", T_TEXT, 1);
     draw_text_box(ox, 102u + oy, 240, &AF_L, d, T_THEME, 1);
     {   /* the two keycaps held, and what letting go does */
@@ -2012,13 +2038,49 @@ static void draw_countin(void)
     shown = sig;
     lcd_fill(0, H_HEAD, sw, sh - H_HEAD, T_BG);
     ui.head_sig = ~0u;
-    draw_text_box(ox, 44u + oy, 240, &AF_M, "COUNT-IN", T_TEXT, 1);
     if (total > 4u) {
         str_cpy(sub, "BAR 1 OF 2", sizeof sub);
         sub[4] = (char)('1' + e / 4u % 9u);
         sub[9] = (char)('0' + total / 4u % 10u);
     } else
         str_cpy(sub, "1 BAR", sizeof sub);
+    if (sw >= 480u) {
+        uint32_t cw = 400u, ch = 224u, dx = (sw - cw) / 2u, dy = H_HEAD + (sh - H_HEAD - ch) / 2u;
+        uint32_t step = CV_MAX / cw, y0;
+        if (!step) step = 1u;
+        for (y0 = 0u; y0 < ch; y0 += step) {
+            uint32_t bh = (ch - y0) > step ? step : (ch - y0);
+            cv_begin(cw, bh, T_BG);
+            cv_oy = -(int32_t)y0;
+            if (ux.style)
+                cv_rrect(0, 0, (int32_t)cw, (int32_t)ch, 10, T_RULE, T_BG);
+            cv_rrect(!!ux.style, !!ux.style, (int32_t)cw - 2 * !!ux.style, (int32_t)ch - 2 * !!ux.style,
+                     10 - !!ux.style, T_SURF, ux.style ? T_RULE : T_BG);
+            cv_text_in(0, 14, (int32_t)cw, &AF_M, "COUNT-IN", T_TEXT, T_SURF);
+            cv_text_in(0, 36, (int32_t)cw, &AF_S, sub, T_MID, T_SURF);
+            for (j = 0; j < 4u; j++) {
+                int32_t x = 21 + (int32_t)j * 92;
+                char d[2] = {(char)('4' - j), 0};
+                int now = j == e % 4u, gone = j < e % 4u;
+                uint16_t fill = now ? T_THEME : T_BG;
+                if (ux.style && !now) {
+                    cv_rrect(x, 60, 82, 86, 8, T_RULE, T_SURF);
+                    cv_rrect(x + 1, 61, 80, 84, 7, T_BG, T_RULE);
+                } else {
+                    cv_rrect(x, 60, 82, 86, 8, fill, T_SURF);
+                }
+                cv_text_in(x, 60 + CAP_IN(L, 86), 82, &AF_L, d, now ? T_INK : gone ? T_DIM : T_TEXT, fill);
+            }
+            cv_text_in(0, 160, (int32_t)cw, &AF_S, "RECORDING STARTS AFTER 1", T_MID, T_SURF);
+            cv_key_hint(HALF_UP((int32_t)cw - kh_ink(KC_PLAY, "STOP")), 186, KC_PLAY, "STOP", 1, T_SURF);
+            cv_oy = 0;
+            cv_blit(dx, dy + y0);
+        }
+        lcd_sync();
+        ui.force = 0;
+        return;
+    }
+    draw_text_box(ox, 44u + oy, 240, &AF_M, "COUNT-IN", T_TEXT, 1);
     draw_text_box(ox, 66u + oy, 240, &AF_S, sub, T_MID, 1);
     cv_begin(216, CI_H, T_BG);
     for (j = 0; j < 4u; j++) {
@@ -2155,6 +2217,43 @@ static void draw_confirm(void)
     confirm_text(a, b);
     lcd_fill(0, H_HEAD, sw, sh - H_HEAD, T_BG);
     ui.head_sig = ~0u;
+    if (sw >= 480u) {
+        uint32_t cw = 396u, ch = 184u, dx = (sw - cw) / 2u, dy = H_HEAD + (sh - H_HEAD - ch) / 2u;
+        uint32_t step = CV_MAX / cw, y0;
+        if (!step) step = 1u;
+        for (y0 = 0u; y0 < ch; y0 += step) {
+            uint32_t bh = (ch - y0) > step ? step : (ch - y0);
+            cv_begin(cw, bh, T_BG);
+            cv_oy = -(int32_t)y0;
+            if (ux.style)
+                cv_rrect(0, 0, (int32_t)cw, (int32_t)ch, 10, T_RULE, T_BG);
+            cv_rrect(!!ux.style, !!ux.style, (int32_t)cw - 2 * !!ux.style, (int32_t)ch - 2 * !!ux.style,
+                     10 - !!ux.style, T_SURF, ux.style ? T_RULE : T_BG);
+            cv_icon_in(0, 16, (int32_t)cw, 0, 16,
+                       ui.confirm == CF_CLEAR_MOTION ? ICON_X_MOTION_DEL : ICON_X_WARN, T_ACCENT, T_SURF);
+            if (text_w(tf, a) > (int32_t)cw - 32)
+                tf = &AF_S;
+            cv_text_in(0, 44, (int32_t)cw, tf, a, T_TEXT, T_SURF);
+            if (b[0]) {
+                char f[32];
+                text_fit(f, sizeof f, b, &AF_M, (int32_t)cw - 32);
+                cv_text_in(0, 70, (int32_t)cw, &AF_M, f, T_MID, T_SURF);
+            }
+            cv_rect(18, 102, (int32_t)cw - 36, 1, T_RAISE);
+            cv_rrect(18, 116, 172, 44, 7, T_RAISE, T_SURF);
+            cv_key_hint(18 + HALF_UP(172 - kh_ink(KC_OCTDN, "NO")), 116 + HALF_UP(44 - KC_H), KC_OCTDN, "NO", 1, T_RAISE);
+            cv_rrect(206, 116, 172, 44, 7, T_THEME, T_SURF);
+            {
+                int32_t kx = 206 + HALF_UP(172 - kh_ink(KC_OCTUP, "YES"));
+                kx = cv_keycap(kx, 116 + HALF_UP(44 - KC_H), KC_OCTUP, T_INK, T_THEME, T_THEME);
+                cv_text_on(kx + KH_GAP, 116 + HALF_UP(44 - KC_H) - 1, &AF_S, "YES", T_INK, T_THEME);
+            }
+            cv_oy = 0;
+            cv_blit(dx, dy + y0);
+        }
+        lcd_sync();
+        return;
+    }
     cv_begin(DLG_W, DLG_H, T_BG);                     /* a SURF card: warning, the question, the detail, two buttons */
     if (ux.style)                                     /* LINE: no card, a 1 px rule round it */
         cv_rrect(0, 0, DLG_W, DLG_H, 8, T_RULE, T_BG);

@@ -624,8 +624,8 @@ static void fauna_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         dc_x = fout;
         dc_y = dc;
 
-        float y_out = fauna_tanhf(dc * spec->out_gain);
-        int32_t samp = (int32_t)(y_out * 24400.0f);
+        float y_out = fauna_tanhf(dc * (spec->out_gain * 1.75f));
+        int32_t samp = (int32_t)(y_out * 40500.0f);
         out[i] += voice_amp(samp, m, i);
     }
 

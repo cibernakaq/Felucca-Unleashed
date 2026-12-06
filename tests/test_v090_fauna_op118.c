@@ -349,9 +349,9 @@ static void test_fauna_wiring_and_audio(void)
     printf("[1] #62 FAUNA wiring & 16-preset + INIT audio audit...\n");
     reset_all();
     check("FELUCCA_VERSION is v0.90", strcmp(FELUCCA_VERSION, "v0.90") == 0);
-    check("UNLEASHED_NENG == 48", UNLEASHED_NENG == 48u);
-    check("NENGINES == 63", NENGINES == 63u);
-    check("NENG_SHOWN == 62", NENG_SHOWN == 62u);
+    check("UNLEASHED_NENG == 49", UNLEASHED_NENG == 49u);
+    check("NENGINES == 64", NENGINES == 64u);
+    check("NENG_SHOWN == 63", NENG_SHOWN == 63u);
     check("ENGI_FAUNA == 62", ENGI_FAUNA == 62u);
     check("ENGINES[62] == &ENG_FAUNA", ENGINES[ENGI_FAUNA] == &ENG_FAUNA);
     check("ENG_FAUNA.name == FAUNA", strcmp(ENG_FAUNA.name, "FAUNA") == 0);

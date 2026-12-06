@@ -2652,6 +2652,31 @@ static void setup_title(void)
     uint32_t sw = UI_W, sh = UI_H;
     int32_t ox = (int32_t)(sw - 240u) / 2, oy = (int32_t)(sh - 240u) / 2;
     lcd_fill(0, 0, sw, sh, T_BG);
+    if (sw >= 480u) {
+        uint32_t cw = 400u, ch = 240u, dx = (sw - cw) / 2u, dy = (sh - ch) / 2u;
+        uint32_t step = CV_MAX / cw, y0;
+        const char *t = "HARDWARE CALIBRATION";
+        int32_t x = ((int32_t)cw - (16 + 6 + text_w(&AF_M, t))) / 2;
+        if (!step) step = 1u;
+        for (y0 = 0u; y0 < ch; y0 += step) {
+            uint32_t bh = (ch - y0) > step ? step : (ch - y0);
+            cv_begin(cw, bh, T_BG);
+            cv_oy = -(int32_t)y0;
+            if (ux.style)
+                cv_rrect(0, 0, (int32_t)cw, (int32_t)ch, 10, T_RULE, T_BG);
+            cv_rrect(!!ux.style, !!ux.style, (int32_t)cw - 2 * !!ux.style, (int32_t)ch - 2 * !!ux.style,
+                     10 - !!ux.style, T_SURF, ux.style ? T_RULE : T_BG);
+            cv_icon_mid(x, 26, 16, ICON_X_DOCTOR, T_THEME, T_SURF);
+            cv_text_on(x + 22, 18, &AF_M, t, T_TEXT, T_SURF);
+            cv_text_in(0, 46, (int32_t)cw, &AF_S, "TEACH EACH BUTTON AND KNOB", T_MID, T_SURF);
+            cv_rect(24, 70, (int32_t)cw - 48, 1, T_LINE);
+            cv_text_in(0, 204, (int32_t)cw, &AF_S, "ANY KEY: CANCEL", T_DIM, T_SURF);
+            cv_oy = 0;
+            cv_blit(dx, dy + y0);
+        }
+        lcd_sync();
+        return;
+    }
     {   /* the title with its icon (the menu row's), centred together; M from y 8 as before */
         const char *t = "HARDWARE CALIBRATION";
         int32_t x = (240 - (16 + 6 + text_w(&AF_M, t))) / 2;
@@ -2671,6 +2696,12 @@ static void setup_show(const char *what, const char *name)     /* "PRESS" / "TUR
 {
     uint32_t sw = UI_W, sh = UI_H;
     int32_t ox = (int32_t)(sw - 240u) / 2, oy = (int32_t)(sh - 240u) / 2;
+    if (sw >= 480u) {
+        uint32_t cw = 400u, ch = 240u, dx = (sw - cw) / 2u, dy = (sh - ch) / 2u;
+        draw_text_line(dx + 20u, dy + 94u, cw - 40u, &AF_M, what, T_MID, T_SURF, 1);
+        draw_text_line(dx + 20u, dy + 124u, cw - 40u, &AF_L, name, T_THEME, T_SURF, 1);
+        return;
+    }
     draw_text_box((uint32_t)ox, (uint32_t)(oy + 80), 240, &AF_S, what, T_MID, 1);
     draw_text_box((uint32_t)ox, (uint32_t)(oy + 100), 240, &AF_L, name, T_THEME, 1);
 }
@@ -2726,12 +2757,12 @@ static void panel_setup(void)
         fm1_enc_take(e);
     }
     panel.magic = PANEL_MAGIC;
-    lcd_fill(0, 0, 240, 240, T_BG);
+    lcd_fill(0, 0, UI_W, UI_H, T_BG);
     ui.force = 1;
     return;
 timeout:
     panel = old;
-    lcd_fill(0, 0, 240, 240, T_BG);
+    lcd_fill(0, 0, UI_W, UI_H, T_BG);
     ui.force = 1;
     ui_message("SETUP CANCELLED");
 }

@@ -4,7 +4,7 @@
 #define F_INVPCT (F_STEPS + 1u)
 static const char *const N_LWAVE[] = {"SIN", "TRI", "SAW", "SQR", "S&H"
 #if FELUCCA_UNLEASHED
-                                      , "CHAO", "SHAP", "PERLIN"
+                                      , "CHAO", "SHAP", "PERLIN", "LORENZ", "ROSSLER", "PATH2D"
 #endif
 };
 /* LFO 2 (1.2, #154). SYNC: OFF (RATE), or one cycle per note value of the tempo, longest first (LSYNC_DIV: its N_DIV);
@@ -118,11 +118,16 @@ static const char *const N_ITYPE[] = {
     "WARPS", "FREQS",
     "PITCH", "PIT2", "PHAS6", "DELAY", "LOCMP", "VINYL", "TWID", "TDRV",
     "OTT", "DSTR", "PHAS8", "MAXM", "TAPE+", "ROTRY", "EXCIT", "SCMP", UL_ORBIT360_NAME,
+    "CONVL", "MBSPLT", "NNTUBE", "USER",
 };
 static const char *const N_JMODE[] = {"I", "II", "I+II", 0};
 static const char *const N_APWAVE[] = {"SIN", "TRI", "SQR", "RND", 0};
 static const char *const N_WCARR[] = {"SELF", "SIN", "TRI", "SAW", 0};
 static const char *const N_SCMP_SRC[] = {"CLK", "TRK 1", "TRK 2", "TRK 3", "TRK 4", "SUM", 0};
+static const char *const N_CONVL_IR[] = {"ROOM", "HALL", "SPRG", "PLAT", "CAB", "BODY", "THRT", "METL", 0};
+static const char *const N_SPLT_MODE[] = {"LP/HP", "M/S", "SUB", 0};
+static const char *const N_SPLT_BYP[] = {"SPLIT", "LOBYP", 0};
+static const char *const N_NN_MODL[] = {"TUBE", "TAPE", "TRNS", 0};
 #else
 static const char *const N_ITYPE[] = {"OFF", "SOFT", "HARD", "FOLD", "FUZZ", "CRUSH", "PHASR", "FLANG", "CHOR"};
 #endif
@@ -165,7 +170,7 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "SEM", "HADES", "ENSEMB",
                                              "RODEO", "MARE", "FMX", "HYBRID", "P600", "DWAVE", "GRNSM", "PHYS 2", "VOX PRO", "SURGE",
                                              "VOX SING", "HYPER8", "VA PRO", "SEEDS",
-                                             "FRODHES", "BS-MONO", "GRIMM", "VITALIS", "FAUNA",
+                                             "FRODHES", "BS-MONO", "GRIMM", "VITALIS", "FAUNA", "USER DSP",
 #endif
 };
 #if FELUCCA_UNLEASHED
@@ -315,6 +320,10 @@ static const param_desc_t INS_DESC[][3] = {
     {PU("FREQ", F_PCT, 72, 0, 0), PU("DRIVE", F_PCT, 64, 0, 0), PU("BLEND", F_PCT, 64, 0, 0)},          /* 31 EXCIT */
     {PE("SRC", N_SCMP_SRC, 0), PU("DUCK", F_PCT, 80, 0, 0), PU("REL", F_PCT, 45, 0, 0)},                /* 32 SCMP */
     {PU("RATE", F_INT, 24, 0, 0), PU("DPTH", F_PCT, 96, 0, 0), PU("AZIM", F_PCT, 0, 0, 0)},               /* 33 ORB360 */
+    {PU("IR", F_INT, 0, N_CONVL_IR, 0), PU("DAMP", F_PCT, 32, 0, 0), PU("LVL", F_DB, 112, 0, 0)},         /* 34 CONVL */
+    {PU("MODE", F_INT, 0, N_SPLT_MODE, 0), PU("FREQ", F_CUTOFF, 64, 0, 0), PU("ROUTE", F_INT, 96, N_SPLT_BYP, 0)}, /* 35 MBSPLT */
+    {PU("MODL", F_INT, 0, N_NN_MODL, 0), PU("DRIV", F_PCT, 50, 0, 0), PU("BIAS", F_PCT, 50, 0, 0)},        /* 36 NNTUBE */
+    {PU("PRM1", F_PCT, 64, 0, 0), PU("MRPH", F_PCT, 64, 0, 0), PU("LVL", F_DB, 112, 0, 0)},                /* 37 USER */
 #endif
 };
 #undef PU
@@ -350,6 +359,7 @@ static const param_desc_t *ins_desc(int32_t type, uint32_t k)
     if (type == 37) return &INS_DESC[24][k];
     if (type >= 38 && type <= 45) return &INS_DESC[type - 13][k];
     if (type == (int32_t)UL_ORBIT360_INS_ID) return &INS_DESC[33][k];
+    if (type >= 47 && type <= 50) return &INS_DESC[type - 13][k];
 #endif
     return &INS_DESC[type < 5 ? 0 : type == 5 ? 1 : 2][k];   /* (IT_SOFT .. IT_FUZZ, IT_CRUSH, the swept ones) */
 }

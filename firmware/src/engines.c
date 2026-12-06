@@ -109,8 +109,11 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "unleashed/lote20/eng_frodhes.c"        /* 58 FRODHES: Physical-Modeling Electric Piano & Tuned Mallet */
 #include "unleashed/lote20/eng_bs2.c"            /* 59 BS-MONO: Mono/Paraphonic Bass & Acid + K-WASUB */
 #include "unleashed/lote20/eng_grimm.c"          /* 60 GRIMM: Dark Ambient / Ghost-Choir / Cavernous FDN */
+#include "unleashed/lote22/ul_v100_serum2.h"     /* Wave 3A / v1.00 Serum 2 DSP Core & State */
+#include "unleashed/lote22/ul_v100_serum2.c"     /* Wave 3A / v1.00 Chaos, Path2D, DrawFlt, Convl/NN, SceneMat */
 #include "unleashed/lote20/eng_vitalis.c"        /* 61 VITALIS: Spectral Warping Wavetable (256-pt IFFT) */
 #include "unleashed/lote21/eng_fauna.c"          /* 62 FAUNA: Bioacoustic Synthesis (Avian Syrinx, Insects, Frogs, Wolf, Whale) */
+#include "unleashed/lote22/eng_userdsp.c"        /* 63 USER DSP: Programmable Micro-DSP Synthesizer */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -195,6 +198,7 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_GRIMM,                  /* 60 (ENGI_GRIMM) */
     &ENG_VITALIS,                /* 61 (ENGI_VITALIS) */
     &ENG_FAUNA,                  /* 62 (ENGI_FAUNA) */
+    &ENG_USERDSP,                /* 63 (ENGI_USERDSP) */
 #endif
 };
 
@@ -300,7 +304,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_PHYS2,                  /* PHYS 2 */
     ENGI_FRODHES,                /* FRODHES */
     ENGI_FAUNA,                  /* FAUNA */
-    /* Family 5: Samples, Granular, Vocal, Drone & Noise (12) */
+    /* Family 5: Samples, Granular, Vocal, Drone & Noise (13) */
     4,                           /* SAMPLE */
     14,                          /* ADPCM */
     13,                          /* SLICE */
@@ -313,6 +317,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_DRONE,                  /* DRONE */
     ENGI_GRIMM,                  /* GRIMM */
     11,                          /* NOISE */
+    ENGI_USERDSP,                /* USER DSP */
     /* Family 6: Drums & Percussion (3) */
     10,                          /* DRUM */
     ENGI_DRUMX,                  /* DRUM-X */

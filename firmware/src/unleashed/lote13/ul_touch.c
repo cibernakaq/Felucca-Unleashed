@@ -22,6 +22,7 @@ enum {
     TOUCH_Z_NONE = 0,
     TOUCH_Z_CONFIRM,
     TOUCH_Z_MENU,
+    TOUCH_Z_NAME,
     TOUCH_Z_CARD,
     TOUCH_Z_WIDE_MIX,
     TOUCH_Z_XYZ,
@@ -44,8 +45,15 @@ enum {
     TOUCH_Z_ARP,
     TOUCH_Z_LAYER,
     TOUCH_Z_FX,
-    TOUCH_Z_VITALIS
+    TOUCH_Z_VITALIS,
+    TOUCH_Z_DRAW_FLT,
+    TOUCH_Z_PATH2D,
+    TOUCH_Z_SCENE_MAT
 };
+
+static int16_t ul_draw_last_band = -1;
+static uint8_t ul_draw_last_val = 50u;
+static uint8_t ul_path2d_drag_node = 0u;
 
 static struct {
     uint8_t active;
@@ -197,6 +205,66 @@ static void ul_touch_wide_mix_drag(uint32_t ti, int32_t x)
     }
 }
 
+#ifdef UNLEASHED_UL_V100_SERUM2_H
+static void ul_touch_apply_draw_flt(uint32_t g, int32_t rx, int32_t ry, int32_t gh, int interpolate)
+{
+    uint32_t ti = song.sel % NTRK;
+    int32_t top = (g == GR_TWIN1) ? ((gh >= 150) ? 24 : 8) : ((gh >= 150) ? 8 : (8 * gh / 100));
+    int32_t bot = (g == GR_TWIN1) ? ((gh >= 150) ? (gh - 24) : (gh - 8)) : ((gh >= 150) ? 96 : (88 * gh / 100));
+    int32_t hgt = bot - top;
+    int32_t b1 = clamp(((rx - 14) * (int32_t)UL_DRAW_FLT_BANDS) / 212, 0, (int32_t)UL_DRAW_FLT_BANDS - 1);
+    int32_t v1 = clamp(100 - ((ry - top) * 100) / (hgt > 0 ? hgt : 1), 0, 100);
+    int32_t b0 = b1, v0 = v1, b;
+
+    ul_draw_flt_ensure(ti);
+    if (interpolate && ul_draw_last_band >= 0 && ul_draw_last_band < (int16_t)UL_DRAW_FLT_BANDS) {
+        b0 = ul_draw_last_band;
+        v0 = ul_draw_last_val;
+        if (b0 > b1) {
+            int32_t tb = b0, tv = v0;
+            b0 = b1; v0 = v1;
+            b1 = tb; v1 = tv;
+        }
+    }
+    for (b = b0; b <= b1; b++) {
+        int32_t span = b1 - b0;
+        int32_t gv = (span > 0) ? (v0 + ((v1 - v0) * (b - b0)) / span) : v1;
+        ul_draw_flt_set_band(ti, (uint32_t)b, (uint8_t)clamp(gv, 0, 100), ul_draw_flt[ti].q[b]);
+    }
+    ul_draw_last_band = (int16_t)clamp(((rx - 14) * (int32_t)UL_DRAW_FLT_BANDS) / 212, 0, (int32_t)UL_DRAW_FLT_BANDS - 1);
+    ul_draw_last_val = (uint8_t)v1;
+    ui.force = 1;
+}
+
+static void ul_touch_apply_path2d(int32_t lx, int32_t ry, int32_t gh, int is_down)
+{
+    uint32_t ti = song.sel % NTRK;
+    int32_t box_h = gh - 76;
+    int32_t x0 = 18, pw = 204, y0 = 34, ph_b = box_h - 12;
+    int32_t x100 = clamp(((lx - x0) * 100) / (pw > 0 ? pw : 1), 0, 100);
+    int32_t y100 = clamp(((y0 + ph_b - ry) * 100) / (ph_b > 0 ? ph_b : 1), 0, 100);
+    ul_lfo_v100_t *st = &ul_lfo_v100[ti][0];
+    ul_lfo_v100_ensure(ti, 0u);
+    if (is_down) {
+        uint32_t k, best = 0u;
+        int32_t best_d2 = 0x7FFFFFFF;
+        for (k = 0u; k < UL_PATH2D_NODES; k++) {
+            int32_t dx = (int32_t)st->x[k] - x100;
+            int32_t dy = (int32_t)st->y[k] - y100;
+            int32_t d2 = dx * dx + dy * dy;
+            if (d2 < best_d2) {
+                best_d2 = d2;
+                best = k;
+            }
+        }
+        ul_path2d_drag_node = (uint8_t)best;
+    }
+    st->x[ul_path2d_drag_node % UL_PATH2D_NODES] = (uint8_t)x100;
+    st->y[ul_path2d_drag_node % UL_PATH2D_NODES] = (uint8_t)y100;
+    ui.force = 1;
+}
+#endif
+
 static int ul_touch_list_pick(int32_t ry, int32_t y0, int32_t pitch, int32_t nrows,
                                 uint32_t cur, uint32_t total, uint32_t *out)
 {
@@ -334,6 +402,10 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
             else if (ul_touch_st.zone == TOUCH_Z_VITALIS)
                 ul_vitalis_ui_touch(kind, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
                                     (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h);
+            else if (ul_touch_st.zone == TOUCH_Z_MENU)
+                menu_touch((uint32_t)kind, x, y);
+            else if (ul_touch_st.zone == TOUCH_Z_NAME)
+                name_touch((uint32_t)kind, x, y);
         }
         ul_touch_st.active = 0u;
         ul_touch_st.zone = TOUCH_Z_NONE;
@@ -356,6 +428,13 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
         /* Settings / About / Info menu */
         if (ui.menu) {
             ul_touch_st.zone = TOUCH_Z_MENU;
+            menu_touch((uint32_t)kind, x, y);
+            return 1;
+        }
+        /* QWERTY Name Editor */
+        if (name_on() && !ui.uboot) {
+            ul_touch_st.zone = TOUCH_Z_NAME;
+            name_touch((uint32_t)kind, x, y);
             return 1;
         }
         if (ui.layer == LAYER_EDIT && !ui.uboot && !name_on()) {
@@ -497,9 +576,138 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                 return 1;
             }
             if (!ui.home && g == GR_FILT) {
+#ifdef UNLEASHED_UL_V100_SERUM2_H
+                int32_t rx = x - (int32_t)ul_lay.graph_x;
+                int32_t ry = y - (int32_t)ul_lay.graph_y;
+                int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u);
+                int wide = (gh >= 150);
+                uint32_t ti = song.sel % NTRK;
+                if ((wide && rx >= 172 && rx < 228 && ry >= 97 && ry < 114) ||
+                    (!wide && rx >= 172 && rx < 228 && ry >= 2 && ry < 18)) {
+                    ul_draw_flt_ensure(ti);
+                    ul_draw_flt[ti].on ^= 1u;
+                    ui.force = 1;
+                    ul_touch_st.zone = TOUCH_Z_SCENE_MAT;
+                    return 1;
+                }
+                if (ul_draw_flt[ti].on && rx >= 10 && rx < 230 &&
+                    ry >= 4 && ry <= (wide ? 100 : (88 * gh / 100 + 4))) {
+                    ul_draw_last_band = -1;
+                    ul_touch_st.zone = TOUCH_Z_DRAW_FLT;
+                    ul_touch_apply_draw_flt(g, rx, ry, gh, 0);
+                    return 1;
+                }
+#endif
                 ul_touch_st.zone = TOUCH_Z_FILT;
                 return 1;
             }
+#ifdef UNLEASHED_UL_V100_SERUM2_H
+            if (!ui.home && g == GR_TWIN1) {
+                int32_t rx = x - (int32_t)ul_lay.graph_x;
+                int32_t ry = y - (int32_t)ul_lay.graph_y;
+                int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u);
+                uint32_t ti = song.sel % NTRK;
+                if (gh >= 150 && rx >= 94 && rx < 142 && ry >= 0 && ry < 18) {
+                    ul_draw_flt_ensure(ti);
+                    ul_draw_flt[ti].on ^= 1u;
+                    ui.force = 1;
+                    ul_touch_st.zone = TOUCH_Z_SCENE_MAT;
+                    return 1;
+                }
+                if (ul_draw_flt[ti].on && rx >= 10 && rx < 230 && ry >= 20 && ry <= gh - 20) {
+                    ul_draw_last_band = -1;
+                    ul_touch_st.zone = TOUCH_Z_DRAW_FLT;
+                    ul_touch_apply_draw_flt(g, rx, ry, gh, 0);
+                    return 1;
+                }
+            }
+            if (!ui.home && g == GR_LFO && ul_view_full_panel_graph() && TSEL->p[P_LWAVE] == 10) {
+                int32_t rx = x - (int32_t)ul_lay.graph_x;
+                int32_t ry = y - (int32_t)ul_lay.graph_y;
+                int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u);
+                int32_t lx = rx - 240;
+                if (rx >= 240 && lx >= 10 && lx < 230) {
+                    if (ry >= 28 && ry < gh - 48) {
+                        ul_touch_st.zone = TOUCH_Z_PATH2D;
+                        ul_touch_apply_path2d(lx, ry, gh, 1);
+                        return 1;
+                    }
+                    if (ry >= gh - 40 && ry < gh - 8 && lx >= 140) {
+                        uint32_t ti = song.sel % NTRK;
+                        ul_lfo_v100_ensure(ti, 0u);
+                        ul_lfo_v100_set_preset(ti, 0u, (ul_lfo_v100[ti][0].preset + 1u) % UL_PATH2D_PRESETS);
+                        ui.force = 1;
+                        ul_touch_st.zone = TOUCH_Z_SCENE_MAT;
+                        return 1;
+                    }
+                }
+            }
+            if (!ui.home && ul_view_full_panel_graph() &&
+                (g == GR_PATS || g == GR_SONG || (g == GR_TS_MIX && ul_scene_mat_has_activity()))) {
+                int32_t rx = x - (int32_t)ul_lay.graph_x;
+                int32_t ry = y - (int32_t)ul_lay.graph_y;
+                int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u);
+                int32_t lx = rx - 240;
+                if (rx >= 240 && lx >= 0 && lx < 240) {
+                    int32_t pitch_y = clamp((gh - 86) / 4, 20, 30);
+                    int32_t cell_h = pitch_y - 4;
+                    ul_scene_mat_ensure();
+                    if (ry >= 28 && ry < 44 && lx >= 40 && lx < 232 && (lx - 40) % 48 < 44) {
+                        uint32_t col = (uint32_t)((lx - 40) / 48);
+                        if (col < UL_SMAT4_SCENES) {
+                            ul_scene_mat_launch_scene(col);
+                            if (ul_scene_mat.quant == 0u) {
+                                uint32_t r;
+                                for (r = 0u; r < NTRK; r++) {
+                                    uint32_t pat = ul_scene_mat.clip_pat[r][col];
+                                    if (pat >= 1u && pat <= NPATTERNS)
+                                        load_pat16(&trk[r], PATTERNS[pat - 1u].note, PATTERNS[pat - 1u].flags);
+                                }
+                            }
+                            ui.force = 1;
+                            ul_touch_st.zone = TOUCH_Z_SCENE_MAT;
+                            return 1;
+                        }
+                    }
+                    if (ry >= 48 && ry < 48 + 4 * pitch_y && lx >= 40 && lx < 232 &&
+                        (ry - 48) % pitch_y < cell_h && (lx - 40) % 48 < 44) {
+                        uint32_t row = (uint32_t)((ry - 48) / pitch_y);
+                        uint32_t col = (uint32_t)((lx - 40) / 48);
+                        if (row < NTRK && col < UL_SMAT4_SCENES) {
+                            if (ul_scene_mat.playing_col[row] == col) {
+                                ul_scene_mat_stop_trk(row);
+                            } else {
+                                ul_scene_mat_launch_clip(row, col);
+                                if (ul_scene_mat.quant == 0u) {
+                                    uint32_t pat = ul_scene_mat.clip_pat[row][col];
+                                    if (pat >= 1u && pat <= NPATTERNS)
+                                        load_pat16(&trk[row], PATTERNS[pat - 1u].note, PATTERNS[pat - 1u].flags);
+                                }
+                            }
+                            ui.force = 1;
+                            ul_touch_st.zone = TOUCH_Z_SCENE_MAT;
+                            return 1;
+                        }
+                    }
+                    if (ry >= gh - 34 && ry < gh - 8) {
+                        if (lx >= 10 && lx < 120) {
+                            ul_scene_mat.quant = (uint8_t)((ul_scene_mat.quant + 1u) % 5u);
+                            ui.force = 1;
+                            ul_touch_st.zone = TOUCH_Z_SCENE_MAT;
+                            return 1;
+                        }
+                        if (lx >= 160 && lx < 230) {
+                            ul_scene_mat_stop_trk(song.sel % NTRK);
+                            ui.force = 1;
+                            ul_touch_st.zone = TOUCH_Z_SCENE_MAT;
+                            return 1;
+                        }
+                    }
+                    ul_touch_st.zone = TOUCH_Z_SCENE_MAT;
+                    return 1;
+                }
+            }
+#endif
             if (!ui.home && g == GR_SHAPER) {
                 ul_touch_st.zone = TOUCH_Z_SHAPER;
                 ul_touch_apply_shaper(x, y);
@@ -600,6 +808,18 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
             if (sy != 0) { ul_touch_st.accum_y -= sy * 3; ul_touch_card_turn(0u, 2u, sy); }
             return 1;
         }
+#ifdef UNLEASHED_UL_V100_SERUM2_H
+        case TOUCH_Z_DRAW_FLT:
+            ul_touch_apply_draw_flt(g, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                                    (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u), 1);
+            return 1;
+        case TOUCH_Z_PATH2D:
+            ul_touch_apply_path2d(x - (int32_t)ul_lay.graph_x - 240, y - (int32_t)ul_lay.graph_y,
+                                  (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u), 0);
+            return 1;
+        case TOUCH_Z_SCENE_MAT:
+            return 1;
+#endif
         case TOUCH_Z_SHAPER:
             ul_touch_apply_shaper(x, y);
             return 1;
@@ -633,17 +853,24 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
             }
             return 1;
         }
+        case TOUCH_Z_NAME:
+            return name_touch((uint32_t)kind, x, y);
         case TOUCH_Z_MENU: {
+            if (sw >= 480)
+                menu_touch((uint32_t)kind, x, y);
             ul_touch_st.accum_y += -dy;
             ul_touch_st.accum_x += dx;
             int32_t sy = ul_touch_st.accum_y / 8;
             int32_t sx = ul_touch_st.accum_x / 8;
             if (sy != 0) {
                 ul_touch_st.accum_y -= sy * 8;
-                menu_move(sy);
+                if (ui.menu == 2)
+                    ui.menu_scroll = (uint16_t)clamp((int32_t)ui.menu_scroll - sy * 18, 0, menu_scroll_max());
+                else
+                    menu_move(sy);
                 ui.force = 1;
             }
-            if (sx != 0 && menu_valued(ui.menu_sel)) {
+            if (sx != 0 && ui.menu == 1 && menu_valued(ui.menu_sel)) {
                 ul_touch_st.accum_x -= sx * 8;
                 menu_put(ui.menu_sel, menu_step(ui.menu_sel, sx));
                 ui.force = 1;
@@ -706,6 +933,14 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
         if (zone == TOUCH_Z_VITALIS)
             return ul_vitalis_ui_touch(UL_TOUCH_UP, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
                                        (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h);
+        if (zone == TOUCH_Z_DRAW_FLT || zone == TOUCH_Z_PATH2D || zone == TOUCH_Z_SCENE_MAT) {
+            ul_draw_last_band = -1;
+            return 1;
+        }
+        if (zone == TOUCH_Z_MENU)
+            return menu_touch((uint32_t)kind, x, y) || dragged;
+        if (zone == TOUCH_Z_NAME)
+            return name_touch((uint32_t)kind, x, y);
         if (zone == TOUCH_Z_XYZ_HOLD && !dragged) {
             uint32_t ti = song.sel % NTRK;
             ul_xyz_cfg[ti].hold = (uint8_t)!ul_xyz_cfg[ti].hold;
@@ -785,9 +1020,17 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
             }
         }
         if (zone == TOUCH_Z_CONFIRM && !dragged) {
-            int32_t ox = (sw - 240) / 2;
-            uint32_t oct_btn = (x >= ox + 120) ? 2u : 1u; /* Right=YES, Left=NO */
-            ui_confirm_handle(oct_btn);
+            if (sw >= 480) {
+                int32_t dx = (sw - 396) / 2;
+                int32_t dy = H_HEAD + (sh - H_HEAD - 184) / 2;
+                int in_card = (x >= dx && x < dx + 396 && y >= dy && y < dy + 184);
+                uint32_t oct_btn = (in_card && x >= dx + 198) ? 2u : 1u; /* Right=YES, Left/Backdrop=NO */
+                ui_confirm_handle(oct_btn);
+            } else {
+                int32_t ox = (sw - 240) / 2;
+                uint32_t oct_btn = (x >= ox + 120) ? 2u : 1u; /* Right=YES, Left=NO */
+                ui_confirm_handle(oct_btn);
+            }
             return 1;
         }
         if (zone == TOUCH_Z_LIST && !dragged)

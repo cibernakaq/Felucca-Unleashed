@@ -6,13 +6,15 @@ on:
       - main
     paths:
       - 'site/**'
+      - 'web/emu/**'
+      - 'tools/build_web_emu.py'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
     inputs:
       enable_wasm_demo:
-        description: 'Reserved toggle for optional /demo/ Wasm build (requires web/emu Unleashed MI+fs1 integration)'
+        description: 'Build and publish live 480x360 Wasm browser synth at /demo/'
         required: false
-        default: false
+        default: true
         type: boolean
 
 permissions:
@@ -30,6 +32,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Verify static showcase assets
         run: |
@@ -38,13 +42,53 @@ jobs:
           test -f site/app.js
           test -f site/assets/frankenlucca-icon.svg
 
+      - name: Setup Python
+        if: github.event_name != 'workflow_dispatch' || inputs.enable_wasm_demo == true
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python build deps
+        if: github.event_name != 'workflow_dispatch' || inputs.enable_wasm_demo == true
+        run: python -m pip install --upgrade pillow
+
+      - name: Setup Node.js
+        if: github.event_name != 'workflow_dispatch' || inputs.enable_wasm_demo == true
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Emscripten
+        if: github.event_name != 'workflow_dispatch' || inputs.enable_wasm_demo == true
+        uses: mymindstorm/setup-emsdk@v14
+
+      - name: Build and test 480x360 Wasm demo
+        if: github.event_name != 'workflow_dispatch' || inputs.enable_wasm_demo == true
+        run: |
+          python tools/build_web_emu.py
+          node web/emu/emu_test.mjs build/emu/felucca.wasm
+
+      - name: Stage Pages site_dist artifact
+        run: |
+          rm -rf site_dist
+          mkdir -p site_dist
+          cp -R site/. site_dist/
+          if [ -d build/emu ]; then
+            mkdir -p site_dist/demo/fonts
+            cp build/emu/felucca.wasm site_dist/demo/
+            cp build/emu/index.html site_dist/demo/
+            cp build/emu/worklet.js site_dist/demo/
+            cp build/emu/fonts/DotGothic16-subset.woff site_dist/demo/fonts/
+            cp build/emu/fonts/OFL.txt site_dist/demo/fonts/
+          fi
+
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v5
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: 'site'
+          path: 'site_dist'
 
   deploy:
     environment:

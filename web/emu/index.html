@@ -6,24 +6,49 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Felucca</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22/%3E%3Crect x=%224%22 y=%224%22 width=%228%22 height=%228%22 fill=%22%23fff%22/%3E%3C/svg%3E">
-<meta name="description" content="Felucca, the multi-engine synth firmware for the FM-1, running in your browser: the same code the instrument runs.">
+<title>FrankenLucca Unleashed — Live 480×360 Browser Synth</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%230e1117%22/%3E%3Crect x=%224%22 y=%224%22 width=%228%22 height=%228%22 fill=%22%23ff7a33%22/%3E%3C/svg%3E">
+<meta name="description" content="FrankenLucca Unleashed running live in your browser at 480x360 via WebAssembly + AudioWorklet.">
 <style>
 /* DotGothic16 (SIL OFL 1.1, fonts/OFL.txt), cut to printable ASCII, for the knob labels */
 @font-face { font-family: "DotGothic16"; src: url("fonts/DotGothic16-subset.woff") format("woff"); font-display: swap; }
-:root { --bg: #8e8e93; --fg: #111; --dim: #2c2c2e; --rule: #5a5a5e;
-        --body: #1d1d1f; --tray: #141415; --part: #2a2a2d; --edge: #3a3a3e; --label: #d6d6d8;
-        --lit: #fff4d6; --green: #5fe08a; color-scheme: light; }
-html, body { background: var(--bg); }
-body { margin: 0; color: var(--fg); font: 13px/1.6 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; }
-main { position: relative; max-width: 1040px; margin: 0 auto; padding: 52px 16px 32px; }
-@media (orientation: portrait) and (max-width: 700px) { main { padding: 48px 8px 24px; } }
-a { color: inherit; }
-.device { position: relative; width: 100%; aspect-ratio: 1000 / 624; user-select: none; -webkit-user-select: none;
-          -webkit-touch-callout: none; touch-action: manipulation; }
+:root { --bg: #0e1117; --fg: #f3f6fb; --dim: #9aa7bd; --rule: #283142;
+        --body: #141923; --tray: #0b0f17; --part: #1b2230; --edge: #2c364a; --label: #d9e1ef;
+        --accent: #ff7a33; --accent-hi: #ff9436; --teal: #2dd4bf;
+        --lit: #ff9436; --green: #2dd4bf; color-scheme: dark; }
+html, body { background: var(--bg); min-height: 100%; }
+body { margin: 0; color: var(--fg); font: 13px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+       background: radial-gradient(1200px 600px at 80% -10%, rgba(255, 122, 51, 0.14), transparent 60%),
+                   radial-gradient(900px 500px at 10% 10%, rgba(45, 212, 191, 0.09), transparent 55%),
+                   var(--bg); }
+main { position: relative; max-width: 1120px; margin: 0 auto; padding: 14px 16px 32px; }
+@media (orientation: portrait) and (max-width: 700px) { main { padding: 12px 8px 24px; } }
+a { color: var(--teal); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
+          margin: 0 0 14px; padding: 10px 14px; background: rgba(23, 28, 38, 0.86);
+          border: 1px solid var(--rule); border-radius: 14px; backdrop-filter: blur(10px); }
+.topbar-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.back-link { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px;
+             background: rgba(45, 212, 191, 0.10); border: 1px solid rgba(45, 212, 191, 0.35);
+             color: var(--teal); font-weight: 600; font-size: 12px; }
+.back-link:hover { background: rgba(45, 212, 191, 0.18); text-decoration: none; }
+.brand-title { font-weight: 700; letter-spacing: .04em; font-size: 14px; color: var(--fg); }
+.brand-badge { font-size: 11px; color: var(--accent-hi); border: 1px solid rgba(255, 122, 51, 0.45);
+               background: rgba(255, 122, 51, 0.12); border-radius: 999px; padding: 1px 8px; }
+.quick-demos { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-right: 40px; }
+.quick-demos .qd-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin-right: 2px; }
+.qd-btn { font: inherit; font-size: 11.5px; font-weight: 600; padding: 5px 10px; border-radius: 8px;
+          background: var(--part); color: var(--label); border: 1px solid var(--edge); cursor: pointer;
+          transition: border-color .12s, background .12s, color .12s; }
+.qd-btn:hover { border-color: var(--accent); color: #fff; }
+.qd-btn.active { background: rgba(255, 122, 51, 0.18); border-color: var(--accent-hi); color: var(--accent-hi); }
+.device { position: relative; width: 100%; aspect-ratio: 1080 / 640; user-select: none; -webkit-user-select: none;
+          -webkit-touch-callout: none; touch-action: manipulation;
+          filter: drop-shadow(0 18px 42px rgba(0, 0, 0, .55)); }
 .device svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.device canvas { position: absolute; image-rendering: crisp-edges; image-rendering: pixelated; background: #000; }
+.device canvas { position: absolute; image-rendering: crisp-edges; image-rendering: pixelated; background: #000;
+                 touch-action: none; cursor: pointer; border-radius: 4px; }
 .hit { position: absolute; touch-action: none; cursor: pointer; -webkit-tap-highlight-color: transparent; border-radius: 10px; }
 .hit.knob { cursor: ns-resize; border-radius: 50%; }
 .hit:focus-visible { outline: 2px solid var(--lit); outline-offset: 2px; }
@@ -33,9 +58,9 @@ a { color: inherit; }
 .b text { fill: #6e6e73; transition: fill .05s; }
 .b.rec text { fill: #8c3a34; }
 .b.dim text { fill: #8e8a80; }
-.b.lit text { fill: var(--lit); filter: drop-shadow(0 0 4px rgba(255, 244, 214, .75)); }
+.b.lit text { fill: var(--lit); filter: drop-shadow(0 0 4px rgba(255, 148, 54, .75)); }
 .b.rec.lit text { fill: #ff453a; filter: drop-shadow(0 0 4px rgba(255, 69, 58, .75)); }
-.b.green text { fill: var(--green); filter: drop-shadow(0 0 4px rgba(95, 224, 138, .75)); }
+.b.green text { fill: var(--green); filter: drop-shadow(0 0 4px rgba(45, 212, 191, .75)); }
 .face.key { fill: #0c0c0d; stroke: var(--edge); stroke-width: 1.5; }
 .slit { fill: #3a3a3c; transition: fill .05s; }
 .dim .slit { fill: #77777b; }
@@ -59,18 +84,20 @@ a { color: inherit; }
 .mid .slit { fill: #9a9a9e; }
 .dimlo .mid .slit { fill: #8a8a8e; }
 .held .face { stroke: var(--lit); stroke-width: 3; }
-.latched .face { stroke: #79b8ff; stroke-width: 3; }
+.latched .face { stroke: var(--teal); stroke-width: 3; }
 .start { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px;
-         background: rgba(0, 0, 0, .5); border-radius: 4% / 6%; }
+         background: rgba(14, 17, 23, .72); backdrop-filter: blur(4px); border-radius: 4% / 6%; }
 .start[hidden] { display: none; }
-.start button { font: inherit; font-size: 18px; padding: 12px 28px; background: #fff; color: #000; border: 0; cursor: pointer; }
+.start button { font: inherit; font-size: 18px; font-weight: 700; padding: 12px 28px; background: var(--accent); color: #0e1117;
+                border: 0; border-radius: 10px; cursor: pointer; box-shadow: 0 8px 24px rgba(255, 122, 51, .35); }
+.start button:hover { background: var(--accent-hi); }
 .start button:disabled { opacity: .4; cursor: progress; }
-.start p { margin: 0; max-width: 32em; text-align: center; color: #fff; }
+.start p { margin: 0; max-width: 32em; text-align: center; color: var(--fg); }
 .keys { margin: 12px 0 0; color: var(--dim); text-align: center; }
-.keys select { font: inherit; font-size: 12px; }
+.keys select { font: inherit; font-size: 12px; background: var(--part); color: var(--fg); border: 1px solid var(--edge); border-radius: 6px; padding: 2px 6px; }
 .keys:not(:has(span:not([hidden]))) { display: none; }
-.info { position: absolute; top: 12px; right: 16px; width: 32px; height: 32px; border-radius: 50%; border: 0; cursor: pointer;
-        background: var(--body); color: var(--label); font: 600 italic 16px/32px Georgia, "Times New Roman", serif; padding: 0; z-index: 2; }
+.info { position: absolute; top: 22px; right: 24px; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--edge); cursor: pointer;
+        background: var(--part); color: var(--label); font: 600 italic 16px/30px Georgia, "Times New Roman", serif; padding: 0; z-index: 2; }
 .info:hover, .info:focus-visible { color: var(--lit); outline: none; box-shadow: 0 0 0 2px var(--lit); }
 dialog { max-width: min(34em, calc(100vw - 32px)); border: 0; border-radius: 14px; padding: 20px 24px;
          background: var(--body); color: var(--label); font-size: 13px; }
@@ -91,9 +118,23 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--rul
 </head>
 <body>
 <main>
+<header class="topbar">
+  <div class="topbar-left">
+    <a class="back-link" href="../">&#8592; Showcase</a>
+    <span class="brand-title">FrankenLucca Unleashed</span>
+    <span class="brand-badge">480×360 Wasm · FREAK</span>
+  </div>
+  <div class="quick-demos" role="group" aria-label="Engine quick demos">
+    <span class="qd-lbl">Engines:</span>
+    <button class="qd-btn" type="button" data-eng="56">#56 VA PRO Tri-VCO</button>
+    <button class="qd-btn" type="button" data-eng="61">#61 VITALIS</button>
+    <button class="qd-btn" type="button" data-eng="62">#62 FAUNA</button>
+    <button class="qd-btn" type="button" data-eng="64">#64 NOISE PRO</button>
+  </div>
+</header>
 <div class="device" id="device">
-  <svg id="panel" viewBox="0 0 1000 624" aria-hidden="true"></svg>
-  <canvas id="screen" width="240" height="240" role="img" aria-label="The screen"></canvas>
+  <svg id="panel" viewBox="0 0 1080 640" aria-hidden="true"></svg>
+  <canvas id="screen" width="480" height="360" role="img" aria-label="The 480x360 touchscreen"></canvas>
   <div class="start" id="start"><button id="go" type="button">Switch on</button><p id="status" hidden></p></div>
 </div>
 
@@ -110,8 +151,8 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--rul
 <button class="info" id="info" type="button" aria-label="About this page" aria-haspopup="dialog">i</button>
 <dialog id="about" aria-labelledby="about-h">
   <form method="dialog"><button class="close" aria-label="Close">×</button></form>
-  <h2 id="about-h">Felucca <small>@VERSION@@PREVIEW@</small></h2>
-  <p>A demo of the Felucca firmware for the FM-1, running in your browser. No FM-1 needed.</p>
+  <h2 id="about-h">FrankenLucca Unleashed <small>@VERSION@@PREVIEW@</small></h2>
+  <p>Live 480×360 touchscreen demo of FrankenLucca Unleashed running in your browser via WebAssembly + AudioWorklet.</p>
   <h3>Keys</h3>
   <p class="kb">
 <span><kbd>Z</kbd>–<kbd>'</kbd> <kbd>Q</kbd>–<kbd>O</kbd> keys</span>
@@ -122,10 +163,10 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--rul
   <span><kbd>Shift</kbd>-click holds a button</span>
   </p>
   <h3>Credits</h3>
-  <p>Felucca by Leo Kuroshita, Hügelton Instruments · <a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0</a><br>
+  <p>FrankenLucca Unleashed (based on Felucca by Leo Kuroshita, Hügelton Instruments) · <a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0</a><br>
   Browser build after charlesvestal's <a href="https://github.com/charlesvestal/fm1-x0x">X0X</a> · DotGothic16 font, <a href="fonts/OFL.txt">SIL OFL 1.1</a></p>
-  <nav><a href="../installer/">Install</a><a href="../editor/">Editor</a><a href="https://github.com/hugelton/Felucca">Source</a></nav>
-  <p><small>M-VAVE and FM-1 are trademarks of their respective owners. Felucca is not affiliated with or endorsed by them.</small></p>
+  <nav><a href="../">Showcase</a><a href="https://github.com/cibernakaq/Felucca-Unleashed">Source</a></nav>
+  <p><small>M-VAVE and FM-1 are trademarks of their respective owners. FrankenLucca Unleashed is not affiliated with or endorsed by them.</small></p>
 </dialog>
 </main>
 
@@ -158,14 +199,14 @@ const ROW1 = ["FX", "SCL", "ENV", "LFO", "EDIT", "GLO"], ROW2 = ["HOME", "SAVE",
 const KNOBS = ["MASTER", "SELECT", "PRESETS", "ALGORITHM", "KNOB 1", "KNOB 2", "KNOB 3", "KNOB 4"];
 const LAYOUTS = {
   wide: {
-    w: 1000, h: 624, screen: [292, 44, 256],
-    knobs: [[105, 100, 24], [215, 100, 24], [105, 205, 24], [215, 205, 24], [610, 100, 22], [714, 100, 22], [818, 100, 22], [922, 100, 22]],
-    trays: [[50, 250, 220, 50], [568, 160, 400, 140]],
-    oct: [[60, 258, 90, 34], [170, 258, 90, 34]],
-    grid: [582, 174, 54, 48, 63, 62], keybed: [36, 332, 928, 256],
+    w: 1080, h: 640, screen: [268, 28, 372, 284], inset: 10,
+    knobs: [[84, 96, 24], [194, 96, 24], [84, 200, 24], [194, 200, 24], [702, 100, 22], [806, 100, 22], [910, 100, 22], [1014, 100, 22]],
+    trays: [[34, 252, 212, 50], [660, 160, 400, 140]],
+    oct: [[44, 260, 88, 34], [146, 260, 88, 34]],
+    grid: [674, 174, 54, 48, 63, 62], keybed: [34, 336, 1012, 268],
   },
   tall: {
-    w: 600, h: 1070, screen: [130, 104, 340],
+    w: 600, h: 1070, screen: [86, 108, 428, 327], inset: 12,
     knobs: [[66, 64, 24], [186, 64, 24], [414, 64, 24], [534, 64, 24], [90, 512, 26], [230, 512, 26], [370, 512, 26], [510, 512, 26]],
     trays: [[14, 572, 572, 146], [150, 728, 300, 62]],
     oct: [[164, 737, 128, 44], [308, 737, 128, 44]],
@@ -189,12 +230,26 @@ function label(parent, x, y, s, size, font = SANS, ink = "var(--label)") {
 const KEYNAMES = ["F", "F♯", "G", "G♯", "A", "A♯", "B", "C", "C♯", "D", "D♯", "E"];
 const keyName = (k) => KEYNAMES[k % 12] + (3 + Math.floor((k + 5) / 12));
 
-let node = null, btnMask = 0, keyMask = 0, latched = 0, masterValue = 700, lastLeds = [0, 0, 0, 0, 0], layout = null;
+let node = null, btnMask = 0, keyMask = 0, latched = 0, masterValue = 700, lastLeds = [0, 0, 0, 0, 0], layout = null, screenW = 480, screenH = 360, pendingEngine = null;
 const angle = Object.fromEntries(KNOBS.map((n) => [n, 0]));
 angle.MASTER = -135 + 270 * masterValue / 1023;
 const knobs = [], buttons = [], keys = [];
 const btnBy = new Map(), keyBy = new Map();                   // pointer / key code -> label bit or key
 const send = (m) => { if (node) node.port.postMessage(m); };
+
+function placeCanvas() {
+  if (!layout) return;
+  const L = LAYOUTS[layout];
+  const [sx, sy, sw, sh] = L.screen;
+  const inset = L.inset || 10;
+  const maxW = sw - 2 * inset, maxH = sh - 2 * inset;
+  const aspect = screenW / (screenH || 1);
+  let cw = maxW, ch = maxW / aspect;
+  if (ch > maxH) { ch = maxH; cw = maxH * aspect; }
+  const cx = sx + inset + (maxW - cw) / 2, cy = sy + inset + (maxH - ch) / 2;
+  Object.assign(canvas.style, { left: `${cx / L.w * 100}%`, top: `${cy / L.h * 100}%`,
+                                width: `${cw / L.w * 100}%`, height: `${ch / L.h * 100}%` });
+}
 
 function build(name) {
   const L = LAYOUTS[name];
@@ -204,13 +259,11 @@ function build(name) {
   device.style.aspectRatio = `${L.w} / ${L.h}`;
   for (const d of device.querySelectorAll(".hit")) d.remove();
   knobs.length = buttons.length = keys.length = 0;
-  el("rect", { x: 4, y: 4, width: L.w - 8, height: L.h - 8, rx: 40, fill: "var(--body)" });
+  el("rect", { x: 4, y: 4, width: L.w - 8, height: L.h - 8, rx: 40, fill: "var(--body)", stroke: "var(--edge)", "stroke-width": 2 });
   for (const [x, y, w, h] of L.trays) el("rect", { x, y, width: w, height: h, rx: 14, fill: "var(--tray)" });
-  const [sx, sy, ss] = L.screen;
-  el("rect", { x: sx, y: sy, width: ss, height: ss, rx: 18, fill: "#0b0b0c" });
-  const inset = ss / 32;                                         // the 240 x 240 panel inside its bezel
-  Object.assign(canvas.style, { left: `${(sx + inset) / L.w * 100}%`, top: `${(sy + inset) / L.h * 100}%`,
-                                width: `${(ss - 2 * inset) / L.w * 100}%`, height: `${(ss - 2 * inset) / L.h * 100}%` });
+  const [sx, sy, sw, sh] = L.screen;
+  el("rect", { x: sx, y: sy, width: sw, height: sh, rx: 18, fill: "#07090d", stroke: "var(--edge)", "stroke-width": 1.5 });
+  placeCanvas();
   KNOBS.forEach((n, i) => {
     const [x, y, r] = L.knobs[i], g = el("g", {});
     el("circle", { cx: x, cy: y, r: r + 5, fill: "var(--tray)" }, g);
@@ -404,12 +457,22 @@ addEventListener("blur", () => {
   syncKeys();
 });
 
-// ------------------------------------------------------------------ screen and lights
-const ctx = document.getElementById("screen").getContext("2d");
-const img = ctx.createImageData(240, 240);
-function drawScreen(fb) {
-  const d = img.data;
-  for (let i = 0; i < 240 * 240; i++) {
+// ------------------------------------------------------------------ screen, touch and lights
+const ctx = canvas.getContext("2d");
+let img = ctx.createImageData(screenW, screenH);
+function resizeScreen(w, h) {
+  if (!w || !h || (w === screenW && h === screenH && canvas.width === w && canvas.height === h)) return;
+  screenW = w;
+  screenH = h;
+  canvas.width = w;
+  canvas.height = h;
+  img = ctx.createImageData(w, h);
+  placeCanvas();
+}
+function drawScreen(fb, w = screenW, h = screenH) {
+  resizeScreen(w, h);
+  const d = img.data, total = screenW * screenH;
+  for (let i = 0; i < total; i++) {
     const v = fb[i], p = ((v >> 8) | (v << 8)) & 0xFFFF;          // the panel's byte order -> RGB565
     d[i * 4] = ((p >> 11) & 31) * 255 / 31;
     d[i * 4 + 1] = ((p >> 5) & 63) * 255 / 63;
@@ -418,6 +481,47 @@ function drawScreen(fb) {
   }
   ctx.putImageData(img, 0, 0);
 }
+{
+  let touchPtr = null;
+  const coords = (e) => {
+    const r = canvas.getBoundingClientRect();
+    const x = Math.max(0, Math.min(screenW - 1, Math.floor((e.clientX - r.left) * screenW / (r.width || 1))));
+    const y = Math.max(0, Math.min(screenH - 1, Math.floor((e.clientY - r.top) * screenH / (r.height || 1))));
+    return [x, y];
+  };
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.button > 0) return;
+    e.preventDefault();
+    canvas.setPointerCapture(e.pointerId);
+    touchPtr = e.pointerId;
+    const [x, y] = coords(e);
+    send({ type: "touch", x, y, down: 1 });
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (touchPtr !== e.pointerId) return;
+    const [x, y] = coords(e);
+    send({ type: "touch", x, y, down: 1 });
+  });
+  const endTouch = (e) => {
+    if (touchPtr !== e.pointerId) return;
+    touchPtr = null;
+    const [x, y] = coords(e);
+    send({ type: "touch", x, y, down: e.type === "pointercancel" ? 3 : 0 });
+  };
+  canvas.addEventListener("pointerup", endTouch);
+  canvas.addEventListener("pointercancel", endTouch);
+  canvas.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+}
+const qdButtons = [...document.querySelectorAll(".qd-btn")];
+function selectDemoEngine(eng) {
+  qdButtons.forEach((b) => b.classList.toggle("active", Number(b.dataset.eng) === eng));
+  if (node) send({ type: "engine", eng, preset: 0 });
+  else {
+    pendingEngine = eng;
+    switchOn();
+  }
+}
+qdButtons.forEach((b) => b.addEventListener("click", () => selectDemoEngine(Number(b.dataset.eng))));
 // the power-on sweep (bsp/boards/fm1/fm1_led_anim.h): a level per LED, lit frames /64 (| 128: the glow under them), drawn as the
 // LED's share of lit between its dark (or glowing) colour and the lit one, mixed in linear light
 const lin = (h) => [1, 3, 5].map((i) => (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2);
@@ -534,10 +638,13 @@ async function switchOn() {
     await new Promise((res, rej) => {
       node.port.onmessage = (e) => {
         const m = e.data;
-        if (m.type === "ready") res();
+        if (m.type === "ready") {
+          if (m.w && m.h) resizeScreen(m.w, m.h);
+          res();
+        }
         else if (m.type === "error") rej(new Error(m.message));
         else if (m.type === "frame") {
-          if (m.fb) drawScreen(m.fb);
+          if (m.fb) drawScreen(m.fb, m.w || screenW, m.h || screenH);
           if (m.leds) drawLights(lastLeds = m.leds, m.anim);
           if (m.sectors && !saveFlash(m.sectors) && !warned) {
             warned = true;
@@ -554,6 +661,11 @@ async function switchOn() {
     syncButtons();
     syncKeys();
     send({ type: "visible", on: !document.hidden });
+    if (pendingEngine !== null) {
+      const eng = pendingEngine;
+      pendingEngine = null;
+      setTimeout(() => selectDemoEngine(eng), 500);
+    }
     midiOn();
   } catch (err) {
     node = null;

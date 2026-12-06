@@ -57,6 +57,15 @@ Switch pad modes directly above the **16 velocity-sensitive RGB pads**:
 | **7. Novation Launchpad X** | Launchpad X / Mini MK3 | `8×8` / `4×4` RGB scale & Punch-In FX grid, `T1..T4` mute/solo |
 | **8. Generic MIDI** | Any class-compliant keyboard | `ROUTE_FOLW` Ch 1, `CC 56..63` Macros, `CC 71/74` Filter, `CC 64/66` Pedals |
 
+### Novation Launchkey 49 MK4 Bidirectional DAW Feedback
+
+When a **Novation Launchkey MK4** (25/37/49/61 or Mini MK4) is connected to **FrankenLucca Studio `1.1.2+`**, the host opens the controller's dedicated **DAW port** while leaving the standalone MIDI port untouched for keys, pitch bend, and mod wheel:
+
+- **DAW Mode Handshake:** Sends `9F 0C 7F` on connect to enter DAW Mode and `9F 0C 00` cleanly on disconnect or disable.
+- **True 7-Bit RGB Pad SysEx:** Sends `F0 00 20 29 02 <modelId> 01 43 <padId> <R> <G> <B> F7` (`0x14` for regular MK4, `0x13` for Mini MK4) so the 16 pads mirror the active **Theme** (`Stellar Freak`, `Leviathan Teal`, `Titanium MK2`, etc.), **Active Track (`T1..T4`)**, and **Surface Mode** (`SCALE`, `DRUM`, `SMPL`, `FX`, `ARP`, `WP`).
+- **Live OLED Display Sync:** Sends `0x20` stationary updates for active Track, Engine, Preset, and Page, plus `0x21` temporary overlays when turning Macros or encoders.
+- **Toggle Anytime:** Enable or disable hardware LED & OLED feedback with **`Launchkey MK4 LEDs & OLED`** inside **MIDI & audio**.
+
 ---
 
 ## 5. 1-Tap `RST` Reset (`op 116`) & Tablet Stress Benchmark

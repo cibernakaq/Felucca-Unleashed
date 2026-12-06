@@ -2,17 +2,17 @@
 
 # FrankenLucca Unleashed
 
-[![Version: v1.11](https://img.shields.io/badge/version-v1.11-brightgreen.svg)](#development-status)
+[![Version: v1.12](https://img.shields.io/badge/version-v1.12-brightgreen.svg)](#development-status)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
-[![Target: Remote FM-1 v1.1.1+ / FrankenLucca Studio (Android)](https://img.shields.io/badge/target-FrankenLucca%20Studio%20v1.1.1%2B%20(Android)-brightgreen.svg)](#target-platform--requirements)
+[![Target: Remote FM-1 v1.1.2+ / FrankenLucca Studio (Android)](https://img.shields.io/badge/target-FrankenLucca%20Studio%20v1.1.2%2B%20(Android)-brightgreen.svg)](#target-platform--requirements)
 
-**FrankenLucca Unleashed** (`v1.11`) is an **Open Source fantasy custom firmware** and multi-engine workstation synthesizer forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments). It runs inside **FrankenLucca Studio** (`org.frankenlucca.studio`, supporting both **Hybrid Native ARM64 Multi-Core `NATIVE MC` `libfm1core_frankenlucca.so`** and portable **`.rfm1` WebAssembly cores**) on Android tablets and smartphones, as native **`VST3` / `CLAP` / `LV2`** DAW plugins (`daw/`), and targets standalone Linux ARM64 SBC hardware.
+**FrankenLucca Unleashed** (`v1.12`) is an **Open Source fantasy custom firmware** and multi-engine workstation synthesizer forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments). It runs inside **FrankenLucca Studio** (`org.frankenlucca.studio`, supporting both **Hybrid Native ARM64 Multi-Core `NATIVE MC` `libfm1core_frankenlucca.so`** and portable **`.rfm1` WebAssembly cores**), live in any modern browser at **[`480×360` WebAssembly Demo](https://cibernakaq.github.io/Felucca-Unleashed/demo/)**, as native **`VST3` / `CLAP` / `LV2`** DAW plugins (`daw/`), and targets standalone Linux ARM64 SBC hardware.
 
 > **Mission — The "Accessible Flagship" / Poor Man's Dream Workstation:**
 > Not every musician has the budget for multi-thousand-dollar boutique hardware flagships. **FrankenLucca Unleashed + FrankenLucca Studio** proves that anyone can build a deeply expressive, stage- and studio-ready multi-engine workstation using a capable **Android tablet** paired with a **value 3+ octave MIDI controller** (plug-and-play auto-mapping for **Novation Launchkey MK4**, **Arturia MiniLab 37 / KeyLab Essential**, **Akai MPK**, **M-Audio Oxygen Pro**, **Nektar Impact**, and **Launchpad X**), powered 100% by **Open Source DSP** (`GPL-3.0-only` / `MIT` / `MPL-2.0` / `Apache-2.0`) and AI-assisted DSP engineering.
 
-> **Documentation & Showcase:**
-> - Explore the **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)**, **[Showcase (`site/`)](site/index.html)**, **[User Manual](docs/MANUAL.md)**, **[`v1.11` Release Notes](docs/RELEASE-NOTES-v1.11.md)**, and **[Sound Design Cookbook Hub (`64` Engines × `3` Levels)](docs/tutorials/cookbook/00_sound_design_cookbook_hub.md)**
+> **Documentation, Live Browser Demo & Showcase:**
+> - Try the **[Live `480×360` WebAssembly Workstation Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)**, explore the **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)**, **[Showcase (`site/`)](site/index.html)**, **[Open-Source Sustainability & 4 Funding Modes (`#support`)](https://cibernakaq.github.io/Felucca-Unleashed/#support)**, **[User Manual](docs/MANUAL.md)**, **[`v1.12` Release Notes](docs/RELEASE-NOTES-v1.12.md)**, and **[Sound Design Cookbook Hub (`64` Engines × `3` Levels)](docs/tutorials/cookbook/00_sound_design_cookbook_hub.md)**
 > - Step-by-step **Tutorials (English)**:
 >   - [Tutorial 01 — Getting Started, General Controls, Navigation & DAW Plugins](docs/tutorials/01_getting_started_controls.md)
 >   - [Tutorial 02 — Synthesis Engines (Part 1): Classic Analog, FM/Organ & Wavetable](docs/tutorials/02_synthesis_engines_guide.md)
@@ -95,7 +95,10 @@ Every boot and every engine switch loads an expressive, clip-free showcase prese
 ### Signal-Flow UI, `Sound Lab`, Hardware Palettes & Workstation Controls
 - **Strict Left-to-Right Signal-Flow Navigation:** Turning `SELECT` steps cleanly across pages within each button group (`EDIT`, `ENV`, `LFO`, `FX`), while `GLO + SELECT` adjusts global `BPM` (`40..240`).
 - **21 Hardware-Inspired Palettes (`UI_PALETTES`) & `MENU > DISPLAY > TONE`:** Switch LCD intensity between `FULL`, `SOFT` (studio default), and `NIGHT`, with **`FREAK`** (`UI_DEFAULT_INDEX`: matte charcoal + signal orange/cyan), **`LEVIA`** (dark teal-slate + luminous turquoise + amber), **`TITAN`** (satin slate-gray + amber/silver), and **`SOFT SLATE`** (`UI_SLATE_INDEX = 17`), paired with `Stellar Freak`, `Leviathan Teal`, and `Titanium MK2` chassis themes in FrankenLucca Studio.
+### Voice, Master Loudness & Live Browser Wasm Workstation
 - **Voice, Modulation & Master Dynamics:** `23 ms` (`1024`-sample) soft voice steal crossfade + per-voice DC clamp, `VOICE ALLOC` (`STEAL` / `ACTIVE`), `VOICE SPREAD` (`0..100%`), continuous smooth **`PERLIN`** LFO gradient noise, and a **`peak-hold -2 dBFS`** C1 soft-saturation output limiter.
+- **All-64-Engine (`1,929`-Preset) RMS Balance Audit (`tests/test_all64_rms_audit.c`):** Every selectable engine and built-in preset is calibrated for consistent headroom (`0.2073` grand average RMS, `0` silent engines, `0` NaNs, `0` clipping, including normalized `#21 TERRAIN` at `0.2472` avg RMS and `#60 GRIMM` at `0.1866` avg RMS).
+- **Live `480×360` WebAssembly Workstation Demo (`web/emu/`):** Built with Emscripten (`-DFELUCCA_UNLEASHED=1 -msimd128`), running at **[`https://cibernakaq.github.io/Felucca-Unleashed/demo/`](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** with full `touch1` pointer input on the `480×360` screen, quick engine buttons (**`#56 VA PRO`**, **`#61 VITALIS`**, **`#62 FAUNA`**, **`#64 NOISE PRO`**), and `~6.3%` real-time PC benchmark CPU load.
 - **Stage & Studio Control:** `Bank Select (CC 0/32) + Program Change (30 ms debounce)`, bidirectional **`14-bit NRPN`** (`CC 99/98/6/38`), **`TAKEOVER`** (`JOIN` / `JUMP`), **`MANUAL`** live-knob snapshot, **`Quick Recall 1–4`**, **`GLOBAL > AUTOSAVE`** (`MENU > SYSTEM > AUTOSAVE`), **`ROUTE_FOLW`** default MIDI routing, and 1-tap preset reset (`[ENV] + [HOME]` / `ED_CRV op 116`).
 - **Full-Canvas `FX > FX` & `HOLD = FX` (`480×360`):**
   - **`FX > FX`:** Left pane renders 4 tall 24-segment vertical backlit LED faders (`DIST`, `CHOR`, `DLY`, `REV`) with touch drag; right pane displays the live **`FX SIGNAL CHAIN`** block diagram (`OSC -> INS1 -> INS2 -> INS3 -> SL/VC -> CHOR -> DLY -> REV -> AFTER -> MST`).
@@ -103,7 +106,7 @@ Every boot and every engine switch loads an expressive, clip-free showcase prese
 - **Space Echo `RE-201` Multi-Head Tape Curve (`FX > DLY 3`):** Physical 3-head spacing ratios (`1.00 : 1.94 : 2.91`), `12` head/spring combinations (`H1`..`ALL`), normalized multi-head gains, asymmetric tape saturation, and dual-rate flutter.
 
 ### Hybrid Native ARM64 Multi-Core (`NATIVE MC`) + `.rfm1` + Native DAW Plugins
-- **Android Workstation (`FrankenLucca Studio`, `org.frankenlucca.studio`):** Runs both the **Hybrid Native ARM64 Multi-Core (`NATIVE MC` `libfm1core_frankenlucca.so`, up to 6 futex workers + Big/Prime core pinning + ADPF)** for ultra-low-latency multi-core DSP on Android tablets/phones and portable **`.rfm1` WebAssembly cores** with shared `/data/frankenlucca_unleashed/` `fs1` storage, `WS | CTRL` faceplate modes, **`Sound Lab`** (live `MANUAL`, `Quick Recall 1–4`, `VITALIS` `Wave Lines` / `Harmonic Editor` / `Audio → WT`, `JUNO` & `VOICE ALLOC` controls over **`ED_CRV 112–124`**), `KEYS | 2ROW | PADS | SKIFF` playing surfaces, `4×4 RGB Pads`, 8 controller profiles, and built-in Tablet Stress Benchmarking.
+- **Android Workstation (`FrankenLucca Studio`, `org.frankenlucca.studio`):** Runs both the **Hybrid Native ARM64 Multi-Core (`NATIVE MC` `libfm1core_frankenlucca.so`, up to 6 futex workers + Big/Prime core pinning + ADPF)** for ultra-low-latency multi-core DSP on Android tablets/phones and portable **`.rfm1` WebAssembly cores** with shared `/data/frankenlucca_unleashed/` `fs1` storage, `WS | CTRL` faceplate modes, **`Sound Lab`** (live `MANUAL`, `Quick Recall 1–4`, `VITALIS` `Wave Lines` / `Harmonic Editor` / `Audio → WT`, `JUNO` & `VOICE ALLOC` controls over **`ED_CRV 112–124`**), `KEYS | 2ROW | PADS | SKIFF` playing surfaces, `4×4 RGB Pads`, 8 controller profiles (incl. **Novation Launchkey 49 MK4 bidirectional DAW feedback**: `9F 0C 7F`/`00` handshake, 7-bit RGB pad SysEx synced to Theme/Track/Surface Mode, and `0x20`/`0x21` OLED live Engine/Preset/Macro readouts), and built-in Tablet Stress Benchmarking.
 - **Native DAW Plugins (`daw/`):** Clean-room, zero-SDK-dependency C/C++ builds for **`FrankenLucca.vst3`**, **`FrankenLucca.clap`**, and **`frankenlucca.lv2`** on **Windows 11 (`x86_64-win`)** and **Linux (`x86_64-linux` / `aarch64-linux` Raspberry Pi 5)**. See [`daw/README.md`](daw/README.md).
 
 ---
@@ -133,14 +136,21 @@ FrankenLucca Unleashed curates, harmonizes, and builds atop breakthroughs pionee
 
 ## Development Status
 
-**FrankenLucca Unleashed** ships with **64 selectable synthesis engines (`65` total incl. `#1 DIGITAL`)**, **1,929 built-in browsable presets** (+ **611** external Surge XT `.u1p` presets, **177** `.wt` wavetables, and **14** EN/ES `data_pack/text/*.txt` lyric files), **`#56 VA PRO` Tri-VCO (`36` presets + `8` WDF/TPT filters)**, **19 Twin Filter modes**, **`DRAW FLT` 16-band EQ**, **50 Insert FX** (incl. `CONVL`, `MBSPLT`, `NNTUBE`, `USER`), **17 stereo Reverbs**, **26 ARP modes**, **512-step `Skiff + Tessera` hybrid sequencing + `SCENE MATRIX 4×4`**, **`480×360` widescreen `touch1` UI**, **21 hardware palettes (`FREAK` default, `LEVIA`, `TITAN`)**, **Hybrid Native ARM64 Multi-Core (`NATIVE MC`) + `.rfm1`**, **`Sound Lab`**, **`#63 USER DSP` + `dsp2felucca.py` `.wasm` ABI**, **`#64 NOISE PRO`**, and **native `VST3` / `CLAP` / `LV2` DAW plugins**.
+**FrankenLucca Unleashed** ships with **64 selectable synthesis engines (`65` total incl. `#1 DIGITAL`)**, **1,929 built-in browsable presets** audited to a **`0.2073` grand average RMS** (`0` silent, `0` NaN, `0` clipping) (+ **611** external Surge XT `.u1p` presets, **177** `.wt` wavetables, and **14** EN/ES `data_pack/text/*.txt` lyric files), **`#56 VA PRO` Tri-VCO (`36` presets + `8` WDF/TPT filters)**, **19 Twin Filter modes**, **`DRAW FLT` 16-band EQ**, **50 Insert FX** (incl. `CONVL`, `MBSPLT`, `NNTUBE`, `USER`), **17 stereo Reverbs**, **26 ARP modes**, **512-step `Skiff + Tessera` hybrid sequencing + `SCENE MATRIX 4×4`**, **`480×360` widescreen `touch1` UI**, **21 hardware palettes (`FREAK` default, `LEVIA`, `TITAN`)**, **Hybrid Native ARM64 Multi-Core (`NATIVE MC`) + `.rfm1`**, **`Sound Lab`**, **`#63 USER DSP` + `dsp2felucca.py` `.wasm` ABI**, **`#64 NOISE PRO`**, **live browser `480×360` Wasm demo (`/demo/`)**, **Launchkey 49 MK4 bidirectional DAW RGB/OLED sync** (with Studio `1.1.2`), and **native `VST3` / `CLAP` / `LV2` DAW plugins**.
 
-See the **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)**, [site/index.html](site/index.html) (GitHub Pages showcase), [docs/MANUAL.md](docs/MANUAL.md), [docs/RELEASE-NOTES-v1.11.md](docs/RELEASE-NOTES-v1.11.md), [Cookbook Hub](docs/tutorials/cookbook/00_sound_design_cookbook_hub.md), [daw/README.md](daw/README.md), and [`docs/tutorials/`](docs/tutorials/) for full user documentation.
+See the **[Live Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)**, **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)**, [site/index.html](site/index.html) (GitHub Pages showcase), [docs/MANUAL.md](docs/MANUAL.md), [docs/RELEASE-NOTES-v1.12.md](docs/RELEASE-NOTES-v1.12.md), [Cookbook Hub](docs/tutorials/cookbook/00_sound_design_cookbook_hub.md), [daw/README.md](daw/README.md), and [`docs/tutorials/`](docs/tutorials/) for full user documentation.
 
 ---
 
-## Credits & Licence
+## Open-Source Sustainability & Credits
 
-FrankenLucca Unleashed is free software licensed under **[GPL-3.0-only](LICENSE)**. Complete third-party notices, clean-room attributions, and licence texts are maintained in [CREDITS.md](CREDITS.md), [LICENSING.md](LICENSING.md), and [`LICENSES/`](LICENSES/).
+FrankenLucca Unleashed is free software licensed under **[GPL-3.0-only](LICENSE)** — 100% of firmware, Android Studio, and DAW code remains unlocked with zero paywalls or subscriptions. Support ongoing DSP work via the **[4 Funding Modes (`#support`)](https://cibernakaq.github.io/Felucca-Unleashed/#support)**:
+
+1. **Direct Patronage:** Monthly or one-time backing via [GitHub Sponsors](https://github.com/sponsors/cibernakaq).
+2. **Community Feature Bounties:** Transparent roadmap goals in [GitHub Discussions](https://github.com/cibernakaq/Felucca-Unleashed/discussions).
+3. **Optional Studio Sound Packs:** Curated banks & preset packs while keeping 100% of core code `GPL-3.0-only`.
+4. **Corporate / Hardware Sponsorship:** Bronze, Silver & Gold partner tiers (`Ko-fi` and `Polar.sh` remain gated until creator accounts are verified).
+
+Complete third-party notices, clean-room attributions, and licence texts are maintained in [CREDITS.md](CREDITS.md), [LICENSING.md](LICENSING.md), and [`LICENSES/`](LICENSES/).
 
 M-VAVE and FM-1 are trademarks of their respective owners. FrankenLucca Unleashed is an independent open-source project and is not affiliated with, endorsed by, or supported by M-VAVE or Hügelton Instruments.

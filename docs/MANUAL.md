@@ -1,9 +1,9 @@
-# FrankenLucca Unleashed — Complete User & Workstation Manual
+# FrankenLucca Unleashed `v1.12` — Complete User & Workstation Manual
 
-> **Accessible Open-Source Flagship:** **FrankenLucca Unleashed** is an open-source multi-engine workstation synthesizer forked from **Felucca 1.8.4**, designed to bring flagship multi-engine synthesis, deep per-voice modulation, integrated studio effects, and hybrid generative sequencing to anyone pairing a capable **Android tablet** with a **value 3+ octave MIDI controller** (or running natively inside desktop/SBC DAWs). It is **not compatible with physical M-VAVE FM-1 hardware** — it runs inside **FrankenLucca Studio** (`org.frankenlucca.studio`) via **Hybrid Native ARM64 Multi-Core (`libfm1core_frankenlucca.so`)** and portable **`.rfm1` WebAssembly** cores, and compiles natively as **`VST3` / `CLAP` / `LV2` DAW plugins** (`daw/` for Windows 11 & Linux `x86_64`/`aarch64` Raspberry Pi 5).
+> **Accessible Open-Source Flagship:** **FrankenLucca Unleashed** (`v1.12`) is an open-source multi-engine workstation synthesizer forked from **Felucca 1.8.4**, designed to bring flagship multi-engine synthesis, deep per-voice modulation, integrated studio effects, and hybrid generative sequencing to anyone pairing a capable **Android tablet** with a **value 3+ octave MIDI controller** (or running in a modern browser at **[`480×360` Live Wasm Demo](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** or natively inside desktop/SBC DAWs). It is **not compatible with physical M-VAVE FM-1 hardware** — it runs inside **FrankenLucca Studio `1.1.2+`** (`org.frankenlucca.studio`) via **Hybrid Native ARM64 Multi-Core (`libfm1core_frankenlucca.so`)** and portable **`.rfm1` WebAssembly** cores, and compiles natively as **`VST3` / `CLAP` / `LV2` DAW plugins** (`daw/` for Windows 11 & Linux `x86_64`/`aarch64` Raspberry Pi 5).
 
 > **Step-by-Step Tutorials & Cookbook (`docs/tutorials/`):**
-> - **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)** | **[Sound Design Cookbook Hub (`64` Engines × `3` Levels)](tutorials/cookbook/00_sound_design_cookbook_hub.md)** | **[`v1.11` Release Notes](RELEASE-NOTES-v1.11.md)**
+> - **[Live Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** | **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)** | **[Sound Design Cookbook Hub (`64` Engines × `3` Levels)](tutorials/cookbook/00_sound_design_cookbook_hub.md)** | **[`v1.12` Release Notes](RELEASE-NOTES-v1.12.md)**
 > 1. [Tutorial 01 — Getting Started, General Controls, Navigation & DAW Plugins](tutorials/01_getting_started_controls.md)
 > 2. [Tutorial 02 — Synthesis Engines (Part 1): Classic Analog, FM/Organ & Wavetable](tutorials/02_synthesis_engines_guide.md)
 > 2b. [Tutorial 02b — Synthesis Engines (Part 2): Physical, Bioacoustic, Sample/Vocal & Drums](tutorials/02b_synthesis_engines_physical_vocal_drums.md)
@@ -35,9 +35,10 @@
 
 ## 1. Platform Architecture, Hybrid Native Core & Virtual Cart `fs1`
 
-1. **Hybrid Dual-Runtime Execution (Android):**
+1. **Hybrid Dual-Runtime Execution (Android) & Live Browser Wasm Workstation (`/demo/`):**
    - **Hybrid Native ARM64 Multi-Core (`NATIVE MC` `libfm1core_frankenlucca.so`):** Compiles the full C/C++ synthesis, filter, MI DSP, and UI engine natively for `arm64-v8a` with a persistent lock-free/futex worker pool (up to 6 workers), Big/Prime core affinity pinning, and Android ADPF hints on flagship and mid-range Android tablets.
    - **Portable `.rfm1` WebAssembly Core (`frankenlucca_unleashed-<version>.rfm1`):** Identical 44.1 kHz DSP, `480×360` `fb1` framebuffer, `touch1` input, `ain1` host audio input, and `fs1` virtual storage over `fm1core` ABI 6 for universal host portability and PC verification (`rfm1_run`).
+   - **Live Browser Wasm Workstation (`web/emu/` → [`/demo/`](https://cibernakaq.github.io/Felucca-Unleashed/demo/)):** Built with Emscripten (`-DFELUCCA_UNLEASHED=1 -msimd128`), running the interactive `480×360` `touch1` interface directly in WebAudio + WebAssembly (`~6.3%` real-time PC benchmark CPU load) with quick engine buttons for **`#56 VA PRO`**, **`#61 VITALIS`**, **`#62 FAUNA`**, and **`#64 NOISE PRO`**.
 2. **Virtual Cart `fs1` Persistent Storage (`/data/frankenlucca_unleashed/`):**
    - Granting FrankenLucca Studio a Storage Access Framework (SAF) folder maps `/data/` to `RemoteFM1/data/frankenlucca_unleashed/` (while preserving and migrating legacy `/data/felucca_unleashed/` libraries).
    - On boot, the core initializes 9 categorized directories accessible in **`SAVE > FILES`**:
@@ -111,7 +112,7 @@ Inside **FrankenLucca Studio**, the faceplate adapts cleanly to studio sound des
   - **`2ROW`:** Dual-row 8-octave (`C0..C8`) keybed (`8..28` keys/row zoom) for two-handed chords and wide splits.
   - **`PADS` (`4×4 RGB Pads`):** 16 velocity-sensitive RGB pads operating either as scale-locked note/drum pads or as **16 Punch-In FX Pads** synchronized with `ED_CRV op 117`.
   - **`SKIFF`:** Hardware-style 27-key FM-1/Skiff faceplate with tactile step keys, octave buttons, and family navigation.
-- **8 Plug-and-Play External MIDI Controller Profiles:** Automatic zero-config transport, encoder, pot, fader, and pad mapping for **Novation Launchkey MK4**, **Arturia MiniLab 37**, **Arturia KeyLab Essential**, **Akai MPK**, **M-Audio Oxygen Pro**, **Nektar Impact**, **Novation Launchpad X**, and **Generic MIDI**.
+- **8 Plug-and-Play External MIDI Controller Profiles:** Automatic zero-config transport, encoder, pot, fader, and pad mapping for **Novation Launchkey MK4** (with bidirectional DAW RGB pad & OLED display SysEx feedback in Studio `1.1.2+`), **Arturia MiniLab 37**, **Arturia KeyLab Essential**, **Akai MPK**, **M-Audio Oxygen Pro**, **Nektar Impact**, **Novation Launchpad X**, and **Generic MIDI**.
 - **Built-in Tablet Stress Benchmark:** Measures sustained multi-core audio buffer headroom, DSP frame time, and zero-dropout polyphony across heavy 32-voice layered patches so you can verify your tablet's real-time performance margin.
 
 ---
@@ -274,6 +275,7 @@ Pair *any* of the 64 selectable engines (`ENG A`) with a polyphonic secondary en
 ![SAVE PRESETS 13-Row Browser](images/fw_save_presets.png)
 
 - **1,929 Built-In Browsable Presets + 611 External Surge XT Presets + 177 `.wt` Wavetables:** `SAVE > PRESETS` renders **13 visible rows** on `480×360` with `K1` scroll, `K2` engine selector, `K3` Favorite (`FAV`) toggle, `K4` category filter (`ALL`, `FAV`, `BASS`, `LEAD`, `PAD`, `PLUCK`, `KEYS`, `DRUM`, `FX`, `INIT`), and `OCT+` **`SORT: A-Z`** toggle.
+- **All-64-Engine (`1,929`-Preset) RMS Balance Calibration (`tests/test_all64_rms_audit.c`):** All `64` selectable engines and `1,929` built-in presets are gain-audited to a **`0.2073` grand average RMS** (`0` silent engines, `0` NaNs, `0` clipping), including normalized `#21 TERRAIN` (`0.2472` avg RMS) and `#60 GRIMM` (`0.1866` avg RMS).
 - **Zero Default `"INIT"` Policy (`first_showcase_preset()`):** Clean boot and every engine switch (`set_engine_of`) always load a musical, clip-free showcase preset (`RMS >= 0.04`, peak `< 0.90`). Neutral `"INIT"` slots (`PRESET_INIT_SLOT`) reside strictly in `CAT_INIT` (`LIST = INIT`) or explicit `SAVE > TOOLS > INIT` / `CLEAN INIT`.
 - **`SAVE > PRST FIND`:** Dial up to 4 characters (`K1..K4`, `A-Z` / `0-9` / space — try **`U L`** for the `"UL ..."` showcases or **`S X`** for Surge XT showcases) and clear with `OCT-`.
 - **Glitch-Free `Compare A/B` (`ED_CRV op 114`), `MANUAL` & `Quick Recall 1–4` (`op 118`):** `Compare A/B` snapshots the current track into slot `A` and toggles seamlessly against `B` edits. **`MANUAL`** snaps the active patch to your live physical/UI knob deck (`param_manual_snapshot`), while **`Quick Recall 1–4`** stores and recalls instant performance snapshots from `Sound Lab` or hardware.

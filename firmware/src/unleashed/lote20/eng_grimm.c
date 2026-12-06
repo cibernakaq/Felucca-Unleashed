@@ -319,8 +319,8 @@ static void grimm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         dc_x = filtered;
         dc_y = dc;
 
-        float y = grimm_tanhf(dc * 0.90f);
-        int32_t samp = (int32_t)(y * 23800.0f);
+        float y = grimm_tanhf(dc * 1.45f);
+        int32_t samp = (int32_t)(y * 29000.0f);
         out[i] += voice_amp(samp, m, i);
     }
 
@@ -442,8 +442,8 @@ static uint32_t grimm_post(track_t *t, int32_t *out, uint32_t n)
         float mid_wet  = 0.5f * (wet_l + wet_r);
         float side_wet = 0.5f * (wet_l - wet_r);
 
-        float mid_out  = grimm_tanhf(dry_tape * (1.0f - 0.25f * cav_mix) + mid_wet * cav_mix * 1.45f);
-        float side_out = grimm_tanhf(side_wet * cav_mix * 1.65f + (wow * 0.08f * wow01 * dry_tape));
+        float mid_out  = grimm_tanhf((dry_tape * (1.0f - 0.25f * cav_mix) + mid_wet * cav_mix * 1.45f) * 1.85f);
+        float side_out = grimm_tanhf((side_wet * cav_mix * 1.65f + (wow * 0.08f * wow01 * dry_tape)) * 1.85f);
 
         out[i] = (int32_t)(mid_out * 29000.0f);
         grimm_side[p_idx][i] = (int32_t)(side_out * 29000.0f);

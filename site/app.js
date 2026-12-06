@@ -82,4 +82,39 @@
       }
     });
   }
+
+  const tierTabs = document.querySelectorAll(".tier-tab");
+  const tierDetail = document.getElementById("tier-detail");
+  const tierCopy = {
+    bronze: {
+      label: "Bronze Tier:",
+      text: "Recognition in project CREDITS.md, release notes, and the showcase sponsor roster.",
+    },
+    silver: {
+      label: "Silver Tier:",
+      text: "Dedicated hardware/MIDI controller QA testing, showcase badge, and compatibility listing.",
+    },
+    gold: {
+      label: "Gold Tier:",
+      text: "Featured plug-and-play controller profile in FrankenLucca Studio plus prominent release-note partnership.",
+    },
+  };
+  tierTabs.forEach((tab) => {
+    tab.addEventListener("click", () => {
+      const key = tab.dataset.tier || "bronze";
+      tierTabs.forEach((t) => {
+        const active = t === tab;
+        t.classList.toggle("is-active", active);
+        t.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      const info = tierCopy[key];
+      if (tierDetail && info) {
+        tierDetail.textContent = "";
+        const strong = document.createElement("strong");
+        strong.textContent = info.label + " ";
+        tierDetail.appendChild(strong);
+        tierDetail.appendChild(document.createTextNode(info.text));
+      }
+    });
+  });
 })();

@@ -29,3 +29,14 @@ When the user asks to prepare or publish a release (or says to proceed with comm
 5. **Publish Both GitHub Releases (Mandatory):** Run `python tools/publish_releases.py --target all` (preview first with `--dry-run` if needed) to generate `build/SHA256SUMS.txt` and `FrankenLuccaStudio-<ver>.apk.sha256`, create & push tags `v<fw_ver>` and `v<host_ver>`, and create GitHub Releases on **both**:
    - `cibernakaq/Felucca-Unleashed` (`v<fw_ver>` with `frankenlucca_unleashed-<fw_ver>.rfm1`, `felucca_unleashed-surge_data_pack.zip`, `demo_sine.wasm`, `SHA256SUMS.txt`, and `docs/RELEASE-NOTES-v<fw_ver>.md`)
    - `cibernakaq/RemoteFM1Android` (`v<host_ver>` with `FrankenLuccaStudio-<host_ver>.apk`, `FrankenLuccaStudio-<host_ver>.apk.sha256`, and `docs/RELEASE-NOTES-v<host_ver>.md`)
+
+# Audio Loudness & RMS Balance Policy
+
+Whenever any synthesis engine, preset, or audio DSP gain path is added or modified:
+
+1. **Mandatory 64-Engine RMS Audit:** Compile and run `tests/test_all64_rms_audit.c` (linked against `build/host/mi_obj/mi_dsp.lib`) across all `64` selectable engines (`NENG_SHOWN`) and all `1,929+` built-in presets.
+2. **Loudness & Headroom Targets:** Every engine's average RMS must stay balanced within the `~0.10–0.28` target pocket (no engine `< 0.08` or `> 0.35` avg RMS), with `peak < 0.90`, `0` silent engines, `0` NaNs, and `0` clipping (`>= 0.98` / `> 32767`). Re-run affected engine unit tests after any gain adjustment.
+
+# Pending Author External Setup (Permanent Reminder)
+
+- `Polar.sh` (`https://polar.sh/cibernakaq`) returned HTTP `404` and `Ko-fi` (`https://ko-fi.com/cibernakaq`) returned HTTP `403`. The author/user still needs to create and verify those external creator accounts before uncommenting `.github/FUNDING.yml` and flipping `KOFI_ACTIVE` / `POLAR_ACTIVE` to `true` in `SupportCommunity.kt`.

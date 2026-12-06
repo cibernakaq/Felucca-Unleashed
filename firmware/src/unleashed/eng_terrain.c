@@ -65,7 +65,7 @@ static void terrain_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         int32_t amp = amp_at(m, i);
         if (v->stage != 3u && amp > 0 && amp < 32768)
             amp = clamp(amp + ((amp * (32768 - amp)) >> 14), 0, 32768);
-        out[i] += VOICE_OUT(x << 1, amp, 1);
+        out[i] += VOICE_OUT(x, amp, 1);
     }
     v->ph[0] = ph;
     v->s[0] = ic1;

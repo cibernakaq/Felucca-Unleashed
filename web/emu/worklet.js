@@ -5,10 +5,10 @@
 // between quanta the page's input goes in and, about 30 times a second (4 when the page is hidden), the screen,
 // the lights and any changed flash go out. After X0X's web/emu/worklet.js (charlesvestal/fm1-x0x, GPL-3.0).
 
-// The flash the page keeps: storage.c's areas (projects, user presets and their FM6 patches, the user sample
-// slots 0x97000..0xDFFFF; the autosave 0xE5000..0xE6FFF (1.2) and FM6's voice bank 0xE7000 (1.4.1); the settings and
-// the second FM6 copy 0xFC000..0xFFFFF), only the sectors that hold something (an erased sector is all 0xFF). {offset: bytes}
-export const STORE_AREAS = [[0x97000, 0xE0000], [0xE5000, 0xE8000], [0xFC000, 0x100000]];
+// The flash the page keeps: storage.c's areas (Unleashed projects 0x00000..0x7FFFF, P600 0x88000..0x89FFF,
+// legacy projects/user presets/FM6/sample slots 0x97000..0xDFFFF; autosave 0xE5000..0xF7FFF; settings and
+// second FM6 copy 0xFC000..0xFFFFF), only the sectors that hold something (an erased sector is all 0xFF). {offset: bytes}
+export const STORE_AREAS = [[0x00000, 0x80000], [0x88000, 0x8A000], [0x97000, 0xE0000], [0xE5000, 0xF8000], [0xFC000, 0x100000]];
 export function storeSectors(nor) {
   const out = {};
   for (const [a, b] of STORE_AREAS)
@@ -80,7 +80,7 @@ if (typeof registerProcessor === "function") {
           ex.web_boot();
           this.ex = ex;
           this.sentWrites = ex.web_flash_writes_count();
-          this.port.postMessage({ type: "ready", rate: ex.web_sample_rate() });
+          this.port.postMessage({ type: "ready", rate: ex.web_sample_rate(), w: ex.web_screen_w(), h: ex.web_screen_h() });
         } catch (err) {
           this.port.postMessage({ type: "error", message: String(err && err.message || err) });
         }
@@ -92,6 +92,8 @@ if (typeof registerProcessor === "function") {
       else if (m.type === "enc") ex.web_enc(m.role, m.n | 0);
       else if (m.type === "master") ex.web_master(m.value | 0);
       else if (m.type === "midi") ex.web_midi(m.data[0] | 0, m.data[1] | 0, m.data[2] | 0);
+      else if (m.type === "touch") ex.web_touch?.(m.x | 0, m.y | 0, m.down | 0);
+      else if (m.type === "engine") ex.web_select_engine?.(m.eng | 0, m.preset | 0);
       else if (m.type === "visible") this.period = m.on ? 1 / 30 : 1 / 4;
     }
 
@@ -116,7 +118,10 @@ if (typeof registerProcessor === "function") {
       const draws = ex.web_screen_draws();
       if (draws !== this.sentDraws) {
         this.sentDraws = draws;
-        msg.fb = new Uint16Array(mem, ex.web_screen(), 240 * 240).slice();
+        const w = ex.web_screen_w(), h = ex.web_screen_h();
+        msg.w = w;
+        msg.h = h;
+        msg.fb = new Uint16Array(mem, ex.web_screen(), w * h).slice();
         transfer.push(msg.fb.buffer);
       }
       const writes = ex.web_flash_writes_count();

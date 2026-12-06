@@ -21,6 +21,9 @@
 #include <stdint.h>
 
 #define FELUCCA_WEB 1
+#ifndef FELUCCA_UNLEASHED
+#define FELUCCA_UNLEASHED 1
+#endif
 #ifndef FELUCCA_CDC
 #define FELUCCA_CDC 1                    /* as src/felucca.c: MENU > USB SERIAL is there (nothing behind it) */
 #endif
@@ -215,7 +218,16 @@ static void fl_plain_window_init(void) {}
 #include "../../firmware/src/upreset.c"
 #include "../../firmware/src/project.c"
 #if FELUCCA_UNLEASHED
+/* Standalone Wasm demo has no rfm1_host_1 fs1 host syscalls: compile fs1_ul.c with its safe in-memory stubs */
+#ifdef FM1CORE_RFM1
+#undef FM1CORE_RFM1
+#define WEB_RESTORE_RFM1 1
+#endif
 #include "../../firmware/src/unleashed/fs1_ul.c"
+#ifdef WEB_RESTORE_RFM1
+#define FM1CORE_RFM1 1
+#undef WEB_RESTORE_RFM1
+#endif
 #include "../../firmware/src/unleashed/p600/p600_store.c"
 #endif
 
@@ -279,7 +291,13 @@ static void web_power_on(void)
     persist_boot();
     settings_init();
 #if FELUCCA_UNLEASHED
+    if (persist_saved.magic != PERSIST_MAGIC) {
+        settings.magic = SETTINGS_MAGIC;
+        settings.palette = UI_DEFAULT_INDEX; /* FREAK charcoal-obsidian studio default */
+        palette_apply();
+    }
     p600_boot();
+    ul_lay_sync();
 #endif
     usb_serial_apply();
     lcd_init();
@@ -525,6 +543,53 @@ EXPORT uint32_t web_test_cursor(void) { return ui.cursor; }
 EXPORT uint32_t web_test_step_note(uint32_t i, uint32_t k) { return i < NSTEP && k < TSEL->step[i].n ? TSEL->step[i].note[k] : 255u; }
 EXPORT uint32_t web_test_step_count(uint32_t i) { return i < NSTEP ? TSEL->step[i].n : 0; }
 EXPORT uint32_t web_test_seq_idx(void) { return TSEL->seq_idx; }
+
+#if FELUCCA_UNLEASHED
+static uint8_t web_touch_active;
+EXPORT void web_touch(uint32_t x, uint32_t y, uint32_t down)
+{
+    int32_t kind;
+    if (down == 3u) {
+        kind = UL_TOUCH_CANCEL;
+        web_touch_active = 0u;
+    } else if (down) {
+        kind = web_touch_active ? UL_TOUCH_MOVE : UL_TOUCH_DOWN;
+        web_touch_active = 1u;
+    } else {
+        if (!web_touch_active)
+            return;
+        kind = UL_TOUCH_UP;
+        web_touch_active = 0u;
+    }
+    if (ul_touch_event(kind, (int32_t)x, (int32_t)y, 0))
+        ui.force = 1;
+}
+#else
+EXPORT void web_touch(uint32_t x, uint32_t y, uint32_t down)
+{
+    (void)x; (void)y; (void)down;
+}
+#endif
+
+EXPORT void web_select_engine(uint32_t eng, uint32_t preset)
+{
+    uint32_t e = eng % NENGINES;
+    if (!eng_ok(e))
+        return;
+    select_engine(e);
+    if (preset > 0u) {
+        const engine_t *en = ENGINES[e];
+        if (en->npresets) {
+            apply_preset(preset % en->npresets);
+#if FELUCCA_UNLEASHED
+            ul_preset_base_capture(TSEL);
+#endif
+        }
+    }
+    ui.force = 1;
+}
+
+EXPORT uint32_t web_engine(void) { return TSEL->eng_req; }
 
 EXPORT uint16_t *web_screen(void) { return web_fb; }
 EXPORT uint32_t web_screen_w(void) { return web_fb_w; }

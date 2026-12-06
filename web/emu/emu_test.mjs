@@ -47,13 +47,15 @@ async function device(saved) {
   d.tap = (b) => { ex.web_buttons(1 << b); d.render(60); ex.web_buttons(0); d.render(60); };
   d.turn = (role, n) => { for (let i = 0; i < Math.abs(n); i++) { ex.web_enc(role, Math.sign(n)); d.render(40); } };
   Object.defineProperty(d, "samples", { get: () => new Float32Array(d.kept) });
-  d.screen = () => new Uint16Array(mem.buffer, ex.web_screen(), 240 * 240).slice();
+  d.screen = () => new Uint16Array(mem.buffer, ex.web_screen(), ex.web_screen_w() * ex.web_screen_h()).slice();
   return d;
 }
 const colours = (fb) => new Set(fb).size;
 
 // ---- boot, keys, screen, LEDs
 const a = await device(null);
+check(`480x360 widescreen framebuffer (${a.ex.web_screen_w()}x${a.ex.web_screen_h()})`,
+      a.ex.web_screen_w() === 480 && a.ex.web_screen_h() === 360);
 a.render(200);
 const splash = colours(a.screen());
 { // the power-on LED sweep (bsp/boards/fm1/fm1_led_anim.h) under the splash: at 200 ms its head on the middle of the keyboard, the
@@ -87,6 +89,30 @@ check(`a MIDI note in (USB-MIDI's queue) sounds (peak ${a.peak.toFixed(3)})`, a.
 const draws = a.ex.web_screen_draws();
 a.turn(EN.K1, 3);
 check("KNOB 1 redraws the screen", a.ex.web_screen_draws() > draws);
+{ // touch1 (web_touch): drag K1 card vertically on the 480x360 touchscreen
+  const td0 = a.ex.web_screen_draws();
+  a.ex.web_touch(30, 52, 1);
+  a.ex.web_touch(30, 22, 1);
+  a.ex.web_touch(30, 22, 0);
+  a.render(40);
+  check("web_touch: dragging K1 card redraws the 480x360 screen", a.ex.web_screen_draws() > td0);
+}
+{ // web_select_engine + polyphonic audio on Unleashed engines (#56 VA PRO, #61 VITALIS, #62 FAUNA, #64 NOISE PRO)
+  const e0 = a.ex.web_engine();
+  for (const [eng, label] of [[56, "VA PRO"], [61, "VITALIS"], [62, "FAUNA"], [64, "NOISE PRO"]]) {
+    a.ex.web_select_engine(eng, 0);
+    a.render(30);
+    a.peak = 0;
+    a.ex.web_keys((1 << 0) | (1 << 4) | (1 << 7) | (1 << 11));   // 4-voice polyphonic chord
+    a.render(220);
+    a.ex.web_keys(0);
+    a.render(160);
+    check(`web_select_engine #${eng} ${label}: switched (${a.ex.web_engine()}) & poly chord sounds (peak ${a.peak.toFixed(3)})`,
+          a.ex.web_engine() === eng && a.peak > 0.01);
+  }
+  a.ex.web_select_engine(e0, 0);
+  a.render(40);
+}
 a.tap(B.PLAY);
 a.render(1000);
 check("PLAY: the sequencer runs, PLAY's green LED", a.ex.web_playing() === 1 && (a.ex.web_lit_buttons() >> 14 & 1) === 1);

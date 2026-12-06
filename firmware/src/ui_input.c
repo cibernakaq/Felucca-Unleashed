@@ -2010,8 +2010,11 @@ static int ul_edit_row2_knob(uint32_t k, int32_t s)
     if (!ui.home && pg->graph == GR_H8_TMPL) {
         uint32_t ti = song.sel % NTRK;
         if (k == 0u) {
-            ul_h8_tmpl_ui_bank[ti] = (uint8_t)(s > 0 ? 1u : 0u);
+            int32_t dir = s > 0 ? 1 : -1;
+            ul_h8_tmpl_ui_bank[ti] = (uint8_t)((ul_h8_tmpl_ui_bank[ti] + 4 + dir) & 3u);
             ui.force = 1;
+        } else if ((ul_h8_tmpl_ui_bank[ti] & 3u) >= 2u) {
+            ul_h8_tmpl_ui_knob(GR_H8_TMPL, k, s);
         } else {
             uint8_t saved = ul_h8_tmpl_ui_bank[ti];
             ul_h8_tmpl_ui_bank[ti] = 1u;

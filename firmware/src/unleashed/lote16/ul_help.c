@@ -17,7 +17,7 @@ typedef struct {
     const char *pages;
 } ul_help_eng_t;
 
-/* Indexed 0..55 (or 0..56 with ENGI_VAPRO) matching ENGINES[] in engines.c */
+/* Indexed 0..57 matching ENGINES[] in engines.c */
 static const ul_help_eng_t UL_HELP_ENG[] = {
     /*  0 ANALOG  */ {"VIRTUAL ANALOG (48 OSS PRESETS)", "2x VA osc + sub/pwm + 6-mode VCF + 48 OSS presets.", "EDIT 1..2, FILTER, SUB, DUAL, TWIN, VOICE"},
     /*  1 DIGITAL */ {"4-OP FM (LEGACY)", "Classic 4-operator FM/PM synthesis.", "EDIT 1..2, OP1..4 ENV, OP LEVEL"},
@@ -82,7 +82,13 @@ static const ul_help_eng_t UL_HELP_ENG[] = {
 #ifdef ENGI_VAPRO
     /* 56 VA PRO  */ {"VA PRO (7 WDF/COMB/FORMNT)", "5 WDF/ZDF Ladder/SVF/K35 + COMB/FORMNT (7 models).", "EDIT 1..2, VA PRO+, TWIN FLT, VOICE"},
 #endif
+#ifdef ENGI_SEEDS
+    /* 57 SEEDS   */ {"4-SEED WAYPOINT MORPH SYNTH", "4-seed A->B->C->D morph, ADD/RM/FM/HYBRD, scatter & dust.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
 };
+#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && FELUCCA_SLICE && FELUCCA_ADPCM
+_Static_assert(NELEM(UL_HELP_ENG) == NENGINES, "UL_HELP_ENG matches NENGINES");
+#endif
 
 static int ul_help_streq(const char *a, const char *b)
 {

@@ -56,6 +56,10 @@ typedef struct {
     uint8_t env_lvl;   /* 0..127 envelope target level bias */
     uint8_t adsr[4];   /* A, D, S, R 0..127 */
     uint8_t vel_sens;  /* 0..127 */
+    uint8_t delay;     /* 0..127: 0..2s pre-attack delay */
+    uint8_t hold;      /* 0..127: 0..2s peak hold before decay */
+    uint8_t env_loop;  /* 0=OFF, 1=STAGE (D->A), 2=FULL (A..D while gate held) */
+    uint8_t env_quant; /* 0..15: 0=OFF, 1..15=step-quantize env to N discrete amplitude steps */
 } h8_op_t;
 
 typedef struct {

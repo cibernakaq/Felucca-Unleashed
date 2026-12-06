@@ -228,11 +228,10 @@ def gather_capabilities(repo_root: Path) -> RepoCapabilities:
 def build_about_description(cap: RepoCapabilities) -> str:
     desc = (
         f"FrankenLucca Unleashed v{cap.version}: Open-source {cap.voices}-voice, "
-        f"{cap.parts}-part fantasy synth CFW (WASM/RFM1) for FrankenLucca Studio (Android) & "
-        f"{cap.sbc_target}. {cap.selectable_engines} selectable engines, "
-        f"{cap.vapro_filters} VA PRO WDF/ZDF filters, {cap.inserts} insert FX, "
-        f"{cap.arp_modes} ARP modes, {cap.steps}-step sequencer & native "
-        f"{cap.width}x{cap.height} widescreen touch UI."
+        f"{cap.parts}-part synth CFW (WASM/RFM1) & VST3/CLAP/LV2 DAW plugins for FrankenLucca Studio "
+        f"(Android), Win11 & {cap.sbc_target}. {cap.selectable_engines} engines (SEEDS/VA PRO/HYPER8), "
+        f"{cap.vapro_filters} WDF/TPT filters, {cap.inserts} FX, {cap.arp_modes} ARP, "
+        f"{cap.steps}-step seq & {cap.width}x{cap.height} touch UI."
     )
     if len(desc) > GITHUB_ABOUT_MAX_LEN:
         raise CapabilityParseError(

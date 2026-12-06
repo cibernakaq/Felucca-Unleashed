@@ -1046,6 +1046,9 @@ static int ed_service(void)
     const uint8_t *p;
     uint32_t n;
     ed_sync();                                             /* v2 pushes (while watched) */
+#if FELUCCA_UNLEASHED
+    ed_crv_telem_poll();
+#endif
     if (!ota_frame_get(&p, &n))
         return 0;
 #if FELUCCA_UNLEASHED

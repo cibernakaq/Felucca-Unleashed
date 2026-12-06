@@ -1,0 +1,656 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Clean-room VST3 plugin wrapper for FrankenLucca Unleashed. */
+
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "vst3_abi.h"
+#include "fl_daw_core.h"
+
+namespace {
+
+using namespace vst3;
+
+static const TUID kProcessorCID = VST3_INLINE_UID(0x464C554Cu, 0x56535433u, 0x4652414Eu, 0x4B454E31u);
+
+static void copyAsciiTo16(char16 *dst, size_t cap, const char *src)
+{
+    size_t i = 0;
+    if (!dst || cap == 0)
+        return;
+    if (src) {
+        for (; i + 1 < cap && src[i]; ++i)
+            dst[i] = static_cast<char16>(static_cast<unsigned char>(src[i]));
+    }
+    dst[i] = u'\0';
+}
+
+static void copyAsciiBounded(char *dst, size_t cap, const char *src)
+{
+    if (!dst || cap == 0)
+        return;
+    if (!src) {
+        dst[0] = '\0';
+        return;
+    }
+    std::strncpy(dst, src, cap - 1);
+    dst[cap - 1] = '\0';
+}
+
+class FlVst3Plugin final
+    : public IComponent
+    , public IAudioProcessor
+    , public IEditController
+    , public IMidiMapping {
+public:
+    FlVst3Plugin() = default;
+    ~FlVst3Plugin()
+    {
+        if (core_) {
+            fl_daw_destroy(core_);
+            core_ = nullptr;
+        }
+    }
+
+    /* ---- FUnknown ---- */
+    tresult VST3_API queryInterface(const TUID iid_, void **obj) override
+    {
+        if (!obj)
+            return kInvalidArgument;
+        if (uidEqual(iid_, FUnknown::iid) || uidEqual(iid_, IPluginBase::iid) || uidEqual(iid_, IComponent::iid)) {
+            *obj = static_cast<IComponent *>(this);
+            addRef();
+            return kResultOk;
+        }
+        if (uidEqual(iid_, IAudioProcessor::iid)) {
+            *obj = static_cast<IAudioProcessor *>(this);
+            addRef();
+            return kResultOk;
+        }
+        if (uidEqual(iid_, IEditController::iid)) {
+            *obj = static_cast<IEditController *>(this);
+            addRef();
+            return kResultOk;
+        }
+        if (uidEqual(iid_, IMidiMapping::iid)) {
+            *obj = static_cast<IMidiMapping *>(this);
+            addRef();
+            return kResultOk;
+        }
+        *obj = nullptr;
+        return kNoInterface;
+    }
+
+    uint32 VST3_API addRef() override
+    {
+        return ++refCount_;
+    }
+
+    uint32 VST3_API release() override
+    {
+        uint32 r = --refCount_;
+        if (r == 0)
+            delete this;
+        return r;
+    }
+
+    /* ---- IPluginBase (shared by IComponent and IEditController) ---- */
+    tresult VST3_API initialize(FUnknown *context) override
+    {
+        (void)context;
+        if (!core_) {
+            core_ = fl_daw_create(sampleRate_);
+            if (!core_)
+                return kInternalError;
+        }
+        return kResultOk;
+    }
+
+    tresult VST3_API terminate() override
+    {
+        if (core_) {
+            fl_daw_destroy(core_);
+            core_ = nullptr;
+        }
+        handler_ = nullptr;
+        return kResultOk;
+    }
+
+    /* ---- IComponent ---- */
+    tresult VST3_API getControllerClassId(TUID classId) override
+    {
+        std::memcpy(classId, kProcessorCID, sizeof(TUID));
+        return kResultOk;
+    }
+
+    tresult VST3_API setIoMode(int32 mode) override
+    {
+        (void)mode;
+        return kResultOk;
+    }
+
+    int32 VST3_API getBusCount(int32 type, int32 dir) override
+    {
+        if (type == kAudio && dir == kOutput)
+            return 1;
+        if (type == kEvent && (dir == kInput || dir == kOutput))
+            return 1;
+        return 0;
+    }
+
+    tresult VST3_API getBusInfo(int32 type, int32 dir, int32 index, BusInfo &bus) override
+    {
+        if (index != 0)
+            return kInvalidArgument;
+        std::memset(&bus, 0, sizeof(bus));
+        if (type == kAudio && dir == kOutput) {
+            bus.mediaType = kAudio;
+            bus.direction = kOutput;
+            bus.channelCount = 2;
+            copyAsciiTo16(bus.name, 128, "Main Stereo Out");
+            bus.busType = kMain;
+            bus.flags = BusInfo::kDefaultActive;
+            return kResultOk;
+        }
+        if (type == kEvent && dir == kInput) {
+            bus.mediaType = kEvent;
+            bus.direction = kInput;
+            bus.channelCount = 16;
+            copyAsciiTo16(bus.name, 128, "MIDI In");
+            bus.busType = kMain;
+            bus.flags = BusInfo::kDefaultActive;
+            return kResultOk;
+        }
+        if (type == kEvent && dir == kOutput) {
+            bus.mediaType = kEvent;
+            bus.direction = kOutput;
+            bus.channelCount = 16;
+            copyAsciiTo16(bus.name, 128, "MIDI / SysEx Out");
+            bus.busType = kMain;
+            bus.flags = BusInfo::kDefaultActive;
+            return kResultOk;
+        }
+        return kInvalidArgument;
+    }
+
+    tresult VST3_API getRoutingInfo(RoutingInfo &inInfo, RoutingInfo &outInfo) override
+    {
+        (void)inInfo;
+        (void)outInfo;
+        return kNotImplemented;
+    }
+
+    tresult VST3_API activateBus(int32 type, int32 dir, int32 index, TBool state) override
+    {
+        (void)type;
+        (void)dir;
+        (void)index;
+        (void)state;
+        return kResultOk;
+    }
+
+    tresult VST3_API setActive(TBool state) override
+    {
+        if (!core_)
+            return kNotInitialized;
+        if (state)
+            fl_daw_activate(core_, sampleRate_);
+        else
+            fl_daw_deactivate(core_);
+        return kResultOk;
+    }
+
+    tresult VST3_API setState(IBStream *state) override
+    {
+        if (!core_ || !state)
+            return kInvalidArgument;
+        uint32 len = 0;
+        int32 nread = 0;
+        if (state->read(&len, sizeof(len), &nread) != kResultOk || nread != sizeof(len))
+            return kInternalError;
+        uint32 cap = fl_daw_state_max_bytes();
+        if (len == 0 || len > cap)
+            return kInvalidArgument;
+        uint8 *buf = static_cast<uint8 *>(std::malloc(len));
+        if (!buf)
+            return kOutOfMemory;
+        uint32 total = 0;
+        while (total < len) {
+            int32 got = 0;
+            tresult rc = state->read(buf + total, static_cast<int32>(len - total), &got);
+            if (rc != kResultOk || got <= 0)
+                break;
+            total += static_cast<uint32>(got);
+        }
+        int ok = (total == len) ? fl_daw_state_load_f11(core_, buf, len) : 0;
+        std::free(buf);
+        return ok ? kResultOk : kInternalError;
+    }
+
+    tresult VST3_API getState(IBStream *state) override
+    {
+        if (!core_ || !state)
+            return kInvalidArgument;
+        uint32 cap = fl_daw_state_max_bytes();
+        uint8 *buf = static_cast<uint8 *>(std::malloc(cap));
+        if (!buf)
+            return kOutOfMemory;
+        uint32 len = fl_daw_state_save_f11(core_, buf, cap);
+        if (len == 0) {
+            std::free(buf);
+            return kInternalError;
+        }
+        int32 written1 = 0, written2 = 0;
+        tresult r1 = state->write(&len, sizeof(len), &written1);
+        tresult r2 = (r1 == kResultOk && written1 == sizeof(len))
+            ? state->write(buf, static_cast<int32>(len), &written2)
+            : kInternalError;
+        std::free(buf);
+        return (r1 == kResultOk && r2 == kResultOk && written2 == static_cast<int32>(len))
+            ? kResultOk : kInternalError;
+    }
+
+    /* ---- IAudioProcessor ---- */
+    tresult VST3_API setBusArrangements(SpeakerArrangement *inputs, int32 numIns,
+                                        SpeakerArrangement *outputs, int32 numOuts) override
+    {
+        if (numIns == 0 && numOuts == 1 && outputs && outputs[0] == kStereo)
+            return kResultOk;
+        (void)inputs;
+        return kResultFalse;
+    }
+
+    tresult VST3_API getBusArrangement(int32 dir, int32 index, SpeakerArrangement &arr) override
+    {
+        if (dir == kOutput && index == 0) {
+            arr = kStereo;
+            return kResultOk;
+        }
+        return kInvalidArgument;
+    }
+
+    tresult VST3_API canProcessSampleSize(int32 symbolicSampleSize) override
+    {
+        return (symbolicSampleSize == kSample32 || symbolicSampleSize == kSample64)
+            ? kResultOk : kNotImplemented;
+    }
+
+    uint32 VST3_API getLatencySamples() override { return 0; }
+
+    tresult VST3_API setupProcessing(ProcessSetup &setup) override
+    {
+        sampleRate_ = setup.sampleRate > 1000.0 ? setup.sampleRate : 44100.0;
+        if (core_)
+            fl_daw_activate(core_, sampleRate_);
+        return kResultOk;
+    }
+
+    tresult VST3_API setProcessing(TBool state) override
+    {
+        if (core_ && !state)
+            fl_daw_reset(core_);
+        return kResultOk;
+    }
+
+    tresult VST3_API process(ProcessData &data) override
+    {
+        if (!core_)
+            return kNotInitialized;
+
+        if (data.processContext && (data.processContext->state & ProcessContext::kTempoValid))
+            fl_daw_set_param(core_, FL_DAW_PARAM_BPM, data.processContext->tempo);
+
+        if (data.inputParameterChanges) {
+            int32 pc = data.inputParameterChanges->getParameterCount();
+            for (int32 i = 0; i < pc; ++i) {
+                IParamValueQueue *q = data.inputParameterChanges->getParameterData(i);
+                if (!q) continue;
+                int32 npts = q->getPointCount();
+                if (npts <= 0) continue;
+                int32 offset = 0;
+                ParamValue val = 0.0;
+                if (q->getPoint(npts - 1, offset, val) == kResultOk) {
+                    ParamID pid = q->getParameterId();
+                    if (pid < FL_DAW_PARAM_COUNT)
+                        fl_daw_set_param(core_, pid, normalizedParamToPlain(pid, val));
+                }
+            }
+        }
+
+        if (data.inputEvents) {
+            int32 ec = data.inputEvents->getEventCount();
+            for (int32 i = 0; i < ec; ++i) {
+                Event ev{};
+                if (data.inputEvents->getEvent(i, ev) != kResultOk)
+                    continue;
+                switch (ev.type) {
+                case Event::kNoteOnEvent: {
+                    uint8 ch = static_cast<uint8>(ev.noteOn.channel & 15);
+                    uint8 key = static_cast<uint8>(ev.noteOn.pitch & 127);
+                    long vel = std::lround(ev.noteOn.velocity * 127.0f);
+                    if (vel < 1) vel = 1;
+                    if (vel > 127) vel = 127;
+                    fl_daw_midi_msg(core_, static_cast<uint8>(0x90u | ch), key, static_cast<uint8>(vel));
+                    break;
+                }
+                case Event::kNoteOffEvent: {
+                    uint8 ch = static_cast<uint8>(ev.noteOff.channel & 15);
+                    uint8 key = static_cast<uint8>(ev.noteOff.pitch & 127);
+                    fl_daw_midi_msg(core_, static_cast<uint8>(0x80u | ch), key, 0);
+                    break;
+                }
+                case Event::kPolyPressureEvent: {
+                    uint8 ch = static_cast<uint8>(ev.polyPressure.channel & 15);
+                    uint8 key = static_cast<uint8>(ev.polyPressure.pitch & 127);
+                    long pr = std::lround(ev.polyPressure.pressure * 127.0f);
+                    if (pr < 0) pr = 0;
+                    if (pr > 127) pr = 127;
+                    fl_daw_midi_msg(core_, static_cast<uint8>(0xA0u | ch), key, static_cast<uint8>(pr));
+                    break;
+                }
+                case Event::kDataEvent: {
+                    if (ev.data.type == DataEvent::kMidiSysEx && ev.data.bytes && ev.data.size > 0)
+                        fl_daw_sysex_in(core_, ev.data.bytes, ev.data.size);
+                    break;
+                }
+                case Event::kLegacyMIDICCOutEvent: {
+                    uint8 ch = static_cast<uint8>(ev.midiCCOut.channel & 15);
+                    uint8 cc = ev.midiCCOut.controlNumber;
+                    uint8 val = static_cast<uint8>(ev.midiCCOut.value & 127);
+                    fl_daw_midi_msg(core_, static_cast<uint8>(0xB0u | ch), cc, val);
+                    break;
+                }
+                default:
+                    break;
+                }
+            }
+        }
+
+        if (data.numOutputs > 0 && data.outputs && data.outputs[0].numChannels >= 2 && data.numSamples > 0) {
+            uint32 ns = static_cast<uint32>(data.numSamples);
+            if (data.symbolicSampleSize == kSample32 && data.outputs[0].channelBuffers32) {
+                fl_daw_process(core_,
+                               data.outputs[0].channelBuffers32[0],
+                               data.outputs[0].channelBuffers32[1],
+                               ns);
+            } else if (data.symbolicSampleSize == kSample64 && data.outputs[0].channelBuffers64) {
+                float *tmpL = static_cast<float *>(std::malloc(ns * sizeof(float)));
+                float *tmpR = static_cast<float *>(std::malloc(ns * sizeof(float)));
+                if (tmpL && tmpR) {
+                    fl_daw_process(core_, tmpL, tmpR, ns);
+                    for (uint32 k = 0; k < ns; ++k) {
+                        data.outputs[0].channelBuffers64[0][k] = static_cast<double>(tmpL[k]);
+                        data.outputs[0].channelBuffers64[1][k] = static_cast<double>(tmpR[k]);
+                    }
+                }
+                std::free(tmpL);
+                std::free(tmpR);
+            }
+        }
+
+        if (data.outputEvents) {
+            sxTxCount_ = 0;
+            uint32 sxLen = 0;
+            while (sxTxCount_ < kMaxSxOut &&
+                   (sxLen = fl_daw_pop_sysex(core_, sxTxBuf_[sxTxCount_], sizeof(sxTxBuf_[0]))) > 0u) {
+                Event ev{};
+                ev.busIndex = 0;
+                ev.sampleOffset = 0;
+                ev.type = Event::kDataEvent;
+                ev.data.size = sxLen;
+                ev.data.type = DataEvent::kMidiSysEx;
+                ev.data.bytes = sxTxBuf_[sxTxCount_];
+                data.outputEvents->addEvent(ev);
+                sxTxCount_++;
+            }
+        }
+
+        return kResultOk;
+    }
+
+    uint32 VST3_API getTailSamples() override { return kInfiniteTail; }
+
+    /* ---- IEditController ---- */
+    tresult VST3_API setComponentState(IBStream *state) override
+    {
+        return setState(state);
+    }
+
+    int32 VST3_API getParameterCount() override
+    {
+        return FL_DAW_PARAM_COUNT;
+    }
+
+    tresult VST3_API getParameterInfo(int32 paramIndex, ParameterInfo &info) override
+    {
+        if (paramIndex < 0 || paramIndex >= FL_DAW_PARAM_COUNT)
+            return kInvalidArgument;
+        std::memset(&info, 0, sizeof(info));
+        double lo = 0.0, hi = 1.0, def = 0.0;
+        fl_daw_param_bounds(static_cast<uint32>(paramIndex), &lo, &hi, &def);
+        info.id = static_cast<ParamID>(paramIndex);
+        copyAsciiTo16(info.title, 128, fl_daw_param_name(static_cast<uint32>(paramIndex)));
+        copyAsciiTo16(info.shortTitle, 128, fl_daw_param_name(static_cast<uint32>(paramIndex)));
+        info.stepCount = (paramIndex == FL_DAW_PARAM_TRACK || paramIndex == FL_DAW_PARAM_ENGINE || paramIndex == FL_DAW_PARAM_BPM)
+            ? static_cast<int32>(hi - lo) : 0;
+        info.defaultNormalizedValue = (hi > lo) ? (def - lo) / (hi - lo) : 0.0;
+        info.flags = ParameterInfo::kCanAutomate;
+        return kResultOk;
+    }
+
+    tresult VST3_API getParamStringByValue(ParamID id, ParamValue valueNormalized, String128 string) override
+    {
+        if (id >= FL_DAW_PARAM_COUNT)
+            return kInvalidArgument;
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "%.1f", normalizedParamToPlain(id, valueNormalized));
+        copyAsciiTo16(string, 128, buf);
+        return kResultOk;
+    }
+
+    tresult VST3_API getParamValueByString(ParamID id, char16 *string, ParamValue &valueNormalized) override
+    {
+        if (id >= FL_DAW_PARAM_COUNT || !string)
+            return kInvalidArgument;
+        char buf[64];
+        size_t i = 0;
+        for (; i + 1 < sizeof(buf) && string[i]; ++i)
+            buf[i] = static_cast<char>(string[i] & 0x7Fu);
+        buf[i] = '\0';
+        valueNormalized = plainParamToNormalized(id, std::atof(buf));
+        return kResultOk;
+    }
+
+    ParamValue VST3_API normalizedParamToPlain(ParamID id, ParamValue valueNormalized) override
+    {
+        double lo = 0.0, hi = 1.0, def = 0.0;
+        fl_daw_param_bounds(id, &lo, &hi, &def);
+        if (valueNormalized < 0.0) valueNormalized = 0.0;
+        if (valueNormalized > 1.0) valueNormalized = 1.0;
+        return lo + valueNormalized * (hi - lo);
+    }
+
+    ParamValue VST3_API plainParamToNormalized(ParamID id, ParamValue plainValue) override
+    {
+        double lo = 0.0, hi = 1.0, def = 0.0;
+        fl_daw_param_bounds(id, &lo, &hi, &def);
+        if (hi <= lo) return 0.0;
+        double n = (plainValue - lo) / (hi - lo);
+        if (n < 0.0) n = 0.0;
+        if (n > 1.0) n = 1.0;
+        return n;
+    }
+
+    ParamValue VST3_API getParamNormalized(ParamID id) override
+    {
+        if (!core_ || id >= FL_DAW_PARAM_COUNT)
+            return 0.0;
+        return plainParamToNormalized(id, fl_daw_get_param(core_, id));
+    }
+
+    tresult VST3_API setParamNormalized(ParamID id, ParamValue value) override
+    {
+        if (!core_ || id >= FL_DAW_PARAM_COUNT)
+            return kInvalidArgument;
+        fl_daw_set_param(core_, id, normalizedParamToPlain(id, value));
+        return kResultOk;
+    }
+
+    tresult VST3_API setComponentHandler(IComponentHandler *handler) override
+    {
+        handler_ = handler;
+        return kResultOk;
+    }
+
+    IPlugView *VST3_API createView(const char8 *name) override
+    {
+        (void)name;
+        return nullptr;
+    }
+
+    /* ---- IMidiMapping ---- */
+    tresult VST3_API getMidiControllerAssignment(int32 busIndex, int16 channel,
+                                                 CtrlNumber midiControllerNumber, ParamID &id) override
+    {
+        (void)channel;
+        if (busIndex != 0)
+            return kResultFalse;
+        if (midiControllerNumber >= 56 && midiControllerNumber <= 63) {
+            id = static_cast<ParamID>(FL_DAW_PARAM_MACRO0 + (midiControllerNumber - 56));
+            return kResultOk;
+        }
+        return kResultFalse;
+    }
+
+private:
+    static constexpr uint32 kMaxSxOut = 8;
+    std::atomic<uint32> refCount_{1};
+    fl_daw_t *core_{nullptr};
+    double sampleRate_{44100.0};
+    IComponentHandler *handler_{nullptr};
+    uint8 sxTxBuf_[kMaxSxOut][8192]{};
+    uint32 sxTxCount_{0};
+};
+
+class FlVst3Factory final : public IPluginFactory3 {
+public:
+    tresult VST3_API queryInterface(const TUID iid_, void **obj) override
+    {
+        if (!obj)
+            return kInvalidArgument;
+        if (uidEqual(iid_, FUnknown::iid) || uidEqual(iid_, IPluginFactory::iid) ||
+            uidEqual(iid_, IPluginFactory2::iid) || uidEqual(iid_, IPluginFactory3::iid)) {
+            *obj = static_cast<IPluginFactory3 *>(this);
+            addRef();
+            return kResultOk;
+        }
+        *obj = nullptr;
+        return kNoInterface;
+    }
+
+    uint32 VST3_API addRef() override { return 1; }
+    uint32 VST3_API release() override { return 1; }
+
+    tresult VST3_API getFactoryInfo(PFactoryInfo *info) override
+    {
+        if (!info)
+            return kInvalidArgument;
+        std::memset(info, 0, sizeof(*info));
+        copyAsciiBounded(info->vendor, sizeof(info->vendor), "Hugelton Instruments / Felucca Unleashed");
+        copyAsciiBounded(info->url, sizeof(info->url), "https://github.com/hugelton/felucca-unleashed");
+        copyAsciiBounded(info->email, sizeof(info->email), "dev@hugelton.org");
+        info->flags = PFactoryInfo::kUnicode;
+        return kResultOk;
+    }
+
+    int32 VST3_API countClasses() override { return 1; }
+
+    tresult VST3_API getClassInfo(int32 index, PClassInfo *info) override
+    {
+        if (index != 0 || !info)
+            return kInvalidArgument;
+        std::memset(info, 0, sizeof(*info));
+        std::memcpy(info->cid, kProcessorCID, sizeof(TUID));
+        info->cardinality = PClassInfo::kManyInstances;
+        copyAsciiBounded(info->category, sizeof(info->category), "Audio Module Class");
+        copyAsciiBounded(info->name, sizeof(info->name), "FrankenLucca Unleashed");
+        return kResultOk;
+    }
+
+    tresult VST3_API getClassInfo2(int32 index, PClassInfo2 *info) override
+    {
+        if (index != 0 || !info)
+            return kInvalidArgument;
+        std::memset(info, 0, sizeof(*info));
+        std::memcpy(info->cid, kProcessorCID, sizeof(TUID));
+        info->cardinality = PClassInfo::kManyInstances;
+        copyAsciiBounded(info->category, sizeof(info->category), "Audio Module Class");
+        copyAsciiBounded(info->name, sizeof(info->name), "FrankenLucca Unleashed");
+        info->classFlags = 1u; /* kDistributable */
+        copyAsciiBounded(info->subCategories, sizeof(info->subCategories), "Instrument|Synth");
+        copyAsciiBounded(info->vendor, sizeof(info->vendor), "Hugelton Instruments / Felucca Unleashed");
+        copyAsciiBounded(info->version, sizeof(info->version), "0.60.0");
+        copyAsciiBounded(info->sdkVersion, sizeof(info->sdkVersion), "VST 3.7.9");
+        return kResultOk;
+    }
+
+    tresult VST3_API getClassInfoW(int32 index, PClassInfoW *info) override
+    {
+        if (index != 0 || !info)
+            return kInvalidArgument;
+        std::memset(info, 0, sizeof(*info));
+        std::memcpy(info->cid, kProcessorCID, sizeof(TUID));
+        info->cardinality = PClassInfo::kManyInstances;
+        copyAsciiBounded(info->category, sizeof(info->category), "Audio Module Class");
+        copyAsciiTo16(info->name, PClassInfo::kNameSize, "FrankenLucca Unleashed");
+        info->classFlags = 1u;
+        copyAsciiBounded(info->subCategories, sizeof(info->subCategories), "Instrument|Synth");
+        copyAsciiTo16(info->vendor, PClassInfo2::kVendorSize, "Hugelton Instruments / Felucca Unleashed");
+        copyAsciiTo16(info->version, PClassInfo2::kVersionSize, "0.60.0");
+        copyAsciiTo16(info->sdkVersion, PClassInfo2::kVersionSize, "VST 3.7.9");
+        return kResultOk;
+    }
+
+    tresult VST3_API setHostContext(FUnknown *context) override
+    {
+        (void)context;
+        return kResultOk;
+    }
+
+    tresult VST3_API createInstance(const char8 *cid, const char8 *iid_, void **obj) override
+    {
+        if (!cid || !iid_ || !obj)
+            return kInvalidArgument;
+        *obj = nullptr;
+        if (std::memcmp(cid, kProcessorCID, sizeof(TUID)) != 0)
+            return kNoInterface;
+        FlVst3Plugin *plug = new FlVst3Plugin();
+        tresult rc = plug->queryInterface(reinterpret_cast<const int8 *>(iid_), obj);
+        plug->release();
+        return rc;
+    }
+};
+
+static FlVst3Factory g_vst3Factory;
+
+} /* namespace */
+
+VST3_EXPORT vst3::IPluginFactory *VST3_API GetPluginFactory()
+{
+    return &g_vst3Factory;
+}
+
+#if defined(_WIN32) || defined(__CYGWIN__)
+VST3_EXPORT bool VST3_API InitDll() { return true; }
+VST3_EXPORT bool VST3_API ExitDll() { return true; }
+#else
+VST3_EXPORT bool ModuleEntry(void *sharedLibraryHandle)
+{
+    (void)sharedLibraryHandle;
+    return true;
+}
+VST3_EXPORT bool ModuleExit() { return true; }
+#endif

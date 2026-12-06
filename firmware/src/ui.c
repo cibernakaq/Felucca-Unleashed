@@ -282,12 +282,12 @@ typedef struct { const char *short_name, *full_name; uint8_t start, count; } ul_
 static const ul_efam_t UL_ENG_FAM[UL_EFAM_N] = {
     {"VA/PLY", "VA & POLYSYNTH",  0u, 14u},
     {"FM/ORG", "FM / PD / ORGAN", 14u, (uint8_t)(7u + FELUCCA_FM4)},
-    {"WT/VEC", "WAVE & VECTOR",   (uint8_t)(21u + FELUCCA_FM4), 13u},
-    {"MI/PHY", "MI & PHYSICAL",   (uint8_t)(34u + FELUCCA_FM4), 8u},
-    {"SMP/VX", "SAMPLE & VOCAL",  (uint8_t)(42u + FELUCCA_FM4), 11u},
-    {"DRUMS",  "DRUMS & PERC",    (uint8_t)(53u + FELUCCA_FM4), 3u},
+    {"WT/VEC", "WAVE & VECTOR",   (uint8_t)(21u + FELUCCA_FM4), 14u},
+    {"MI/PHY", "MI & PHYSICAL",   (uint8_t)(35u + FELUCCA_FM4), 8u},
+    {"SMP/VX", "SAMPLE & VOCAL",  (uint8_t)(43u + FELUCCA_FM4), 11u},
+    {"DRUMS",  "DRUMS & PERC",    (uint8_t)(54u + FELUCCA_FM4), 3u},
 };
-typedef char ul_efam_fits[(56u + FELUCCA_FM4) == NENG_SHOWN ? 1 : -1];
+typedef char ul_efam_fits[(57u + FELUCCA_FM4) == NENG_SHOWN ? 1 : -1];
 static uint32_t ul_efam_of_eng(uint32_t eng)
 {
     uint32_t rk = eng_rank(eng), f;

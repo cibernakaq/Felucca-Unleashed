@@ -768,7 +768,8 @@ static void run_engine_sweep_suite(void)
         ENGI_PRISM, /* PRISM */
         ENGI_SURGE, /* SURGE */
         ENGI_HYPER8,/* HYPER8 */
-        ENGI_VAPRO  /* VAPRO */
+        ENGI_VAPRO, /* VAPRO */
+        ENGI_SEEDS  /* SEEDS */
     };
     const uint32_t neng = (uint32_t)(sizeof(SWEEP_ENG) / sizeof(SWEEP_ENG[0]));
     stress_stats_t st;
@@ -776,7 +777,7 @@ static void run_engine_sweep_suite(void)
 
     /* b.3: Rapid sweep across engines playing separated notes + dense chords + live set_engine() mid-note */
     reset_engine_state();
-    stats_init(&st, "Engine Sweep 12-eng + dense chords + live switch");
+    stats_init(&st, "Engine Sweep 13-eng + dense chords + live switch");
     for (ei = 0; ei < neng; ei++) {
         uint32_t eng = SWEEP_ENG[ei];
         uint32_t pi = (eng == ENGI_FM6) ? 4u : 0u;

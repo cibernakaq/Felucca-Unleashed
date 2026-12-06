@@ -19,8 +19,9 @@ enum {
     VP_FLT_K35,      /* 2: K35-SK   - WDF Sallen-Key Korg MS-20 K35 diode clipper */
     VP_FLT_OBOTA,    /* 3: OB-OTA   - 2p/4p OTA SVF (OB-Xd multi-pole/slope morph) */
     VP_FLT_LP12,     /* 4: WDF-LP12 - Fettweis WDF 2-pole LC/RC + transformer hysteresis */
-    VP_FLT_COMB,     /* 5: COMB     - Odin 2 damped interpolated resonator comb filter */
-    VP_FLT_FORMNT,   /* 6: FORMNT   - Odin 2 3-band parallel vocal formant filter (A-E-I-O-U) */
+    VP_FLT_COMB,       /* 5: COMB     - Odin 2 damped interpolated resonator comb filter */
+    VP_FLT_FORMNT,     /* 6: FORMNT   - Odin 2 3-band parallel vocal formant filter (A-E-I-O-U) */
+    VP_FLT_STATE_MRPH, /* 7: ST-MRPH  - Clean-room 2p/4p TPT SVF (LP -> BP -> HP -> NOTCH morph) */
     VP_FLT_N
 };
 
@@ -62,6 +63,11 @@ typedef struct {
     float   fmt_a1[3], fmt_a2[3], fmt_a3[3];
     float   fmt_k[3], fmt_amp[3];
     float   fmt_morph;
+    /* STATE-MRPH 2p/4p TPT SVF coefficients */
+    float   sm_a1[2], sm_a2[2], sm_a3[2];
+    float   sm_k[2];
+    float   sm_wlp, sm_wbp, sm_whp;
+    float   sm_morph;
 } ul_vapro_wdf_coef_t;
 
 static inline float vp_clampf(float x, float lo, float hi)
@@ -222,7 +228,7 @@ static void ul_vapro_wdf_setup(ul_vapro_wdf_coef_t *c, uint8_t model, uint8_t ft
         c->comb_damp  = 0.45f + 0.45f * (0.4f + 0.6f * c->slope);
         c->comb_fb    = (c->ftype == 2u) ? -fb : fb;
         c->res_k      = fb;
-    } else {
+    } else if (c->model == VP_FLT_FORMNT) {
         /* VP_FLT_FORMNT: Odin 2 3-band parallel vocal formant resonator (A -> E -> I -> O -> U) */
         static const float FMT_HZ[5][3] = {
             { 730.0f, 1090.0f, 2440.0f }, /* A */
@@ -259,6 +265,53 @@ static void ul_vapro_wdf_setup(ul_vapro_wdf_coef_t *c, uint8_t model, uint8_t ft
             c->fmt_a3[b]  = gb * gb * a1;
             c->fmt_k[b]   = kb;
             c->fmt_amp[b] = amp;
+        }
+    } else {
+        /* VP_FLT_STATE_MRPH: Clean-room 2p/4p TPT SVF with continuous LP->BP->HP->NOTCH morph */
+        float k1 = (r <= 0.85f) ? (1.41421356f - r * (1.422f / 0.85f))
+                                : (-0.00778644f - (r - 0.85f) * (0.042f / 0.15f));
+        float k2 = (k1 >= 0.35f) ? k1 : (0.35f + (k1 - 0.35f) * 0.12f);
+        float den1 = 1.0f + g * (g + k1);
+        float den2 = 1.0f + g * (g + k2);
+        float a1_1 = 1.0f / (den1 > 0.05f ? den1 : 0.05f);
+        float a1_2 = 1.0f / (den2 > 0.05f ? den2 : 0.05f);
+        c->sm_k[0]  = k1;
+        c->sm_k[1]  = k2;
+        c->sm_a1[0] = a1_1;
+        c->sm_a2[0] = g * a1_1;
+        c->sm_a3[0] = g * g * a1_1;
+        c->sm_a1[1] = a1_2;
+        c->sm_a2[1] = g * a1_2;
+        c->sm_a3[1] = g * g * a1_2;
+        c->res_k    = k1;
+
+        /* Continuous angular morph across LP (0) -> BP (1) -> HP (2) -> NOTCH (3) via wdf_bias */
+        float u = 1.5f * (vp_clampf(bias_bi, -1.0f, 1.0f) + 1.0f) + (float)c->ftype;
+        if (u >= 4.0f) u -= 4.0f;
+        if (u < 0.0f)  u = 0.0f;
+        c->sm_morph = u;
+
+        float half_pi = FM_PI * 0.5f;
+        if (u < 1.0f) {
+            float ang = u * half_pi;
+            c->sm_wlp = fm_cosf(ang);
+            c->sm_wbp = fm_sinf(ang);
+            c->sm_whp = 0.0f;
+        } else if (u < 2.0f) {
+            float ang = (u - 1.0f) * half_pi;
+            c->sm_wlp = 0.0f;
+            c->sm_wbp = fm_cosf(ang);
+            c->sm_whp = fm_sinf(ang);
+        } else if (u < 3.0f) {
+            float ang = (u - 2.0f) * half_pi;
+            c->sm_wlp = fm_sinf(ang);
+            c->sm_wbp = 0.0f;
+            c->sm_whp = 1.0f;
+        } else {
+            float ang = (u - 3.0f) * half_pi;
+            c->sm_wlp = 1.0f;
+            c->sm_wbp = 0.0f;
+            c->sm_whp = fm_cosf(ang);
         }
     }
 }
@@ -569,18 +622,57 @@ static inline float vp_tick_formnt(ul_vapro_wdf_state_t *st, const ul_vapro_wdf_
     return sum * 1.05f;
 }
 
+/* Model 7: Clean-Room 2p/4p TPT State-Variable Filter with Continuous LP->BP->HP->NOTCH Morph */
+static inline float vp_tick_state_mrph(ul_vapro_wdf_state_t *st, const ul_vapro_wdf_coef_t *c, float in)
+{
+    float *s = st->s;
+    float r_norm = vp_clampf((1.41421356f - c->sm_k[0]) * (1.0f / 1.422f), 0.0f, 1.0f);
+    float in_comp = in * (1.0f + c->bass * 0.25f * r_norm);
+    float drv = 0.55f + 0.50f * (c->drive - 1.0f);
+    float x = vp_tanhf(in_comp * drv) / drv;
+    float s_drv = 0.35f + 0.16f * (c->drive - 1.0f);
+
+    /* Stage 1 (2-pole TPT SVF) */
+    float v3_1 = x - s[1];
+    float v1_1 = c->sm_a1[0] * s[0] + c->sm_a2[0] * v3_1;
+    float v2_1 = s[1] + c->sm_a2[0] * s[0] + c->sm_a3[0] * v3_1;
+    float v0_1 = x - c->sm_k[0] * v1_1 - v2_1;
+    s[0] = vp_clampf(vp_tanhf((2.0f * v1_1 - s[0]) * s_drv) / s_drv, -4.0f, 4.0f);
+    s[1] = vp_clampf(vp_tanhf((2.0f * v2_1 - s[1]) * s_drv) / s_drv, -4.0f, 4.0f);
+    float y_1 = c->sm_wlp * v2_1 + c->sm_wbp * v1_1 + c->sm_whp * v0_1;
+
+    if (c->slope <= 0.002f) {
+        s[2] = 0.0f;
+        s[3] = 0.0f;
+        return y_1 * 0.72f;
+    }
+
+    /* Stage 2 (cascaded 2-pole TPT SVF -> 4-pole response) */
+    float v3_2 = y_1 - s[3];
+    float v1_2 = c->sm_a1[1] * s[2] + c->sm_a2[1] * v3_2;
+    float v2_2 = s[3] + c->sm_a2[1] * s[2] + c->sm_a3[1] * v3_2;
+    float v0_2 = y_1 - c->sm_k[1] * v1_2 - v2_2;
+    s[2] = vp_clampf(vp_tanhf((2.0f * v1_2 - s[2]) * s_drv) / s_drv, -4.0f, 4.0f);
+    s[3] = vp_clampf(vp_tanhf((2.0f * v2_2 - s[3]) * s_drv) / s_drv, -4.0f, 4.0f);
+    float y_2 = c->sm_wlp * v2_2 + c->sm_wbp * v1_2 + c->sm_whp * v0_2;
+
+    float y = y_1 + c->slope * (y_2 - y_1);
+    return y * 0.72f;
+}
+
 /* Unified per-sample WDF filter tick + soft post-limiting + zero-DC blocker */
 static inline float ul_vapro_wdf_tick(ul_vapro_wdf_state_t *st, const ul_vapro_wdf_coef_t *c, float in)
 {
     float y;
     switch (c->model) {
-    case VP_FLT_LAD:    y = vp_tick_lad(st, c, in);    break;
-    case VP_FLT_DIODE:  y = vp_tick_diode(st, c, in);  break;
-    case VP_FLT_K35:    y = vp_tick_k35(st, c, in);    break;
-    case VP_FLT_OBOTA:  y = vp_tick_obota(st, c, in);  break;
-    case VP_FLT_LP12:   y = vp_tick_lp12(st, c, in);   break;
-    case VP_FLT_COMB:   y = vp_tick_comb(st, c, in);   break;
-    default:            y = vp_tick_formnt(st, c, in); break;
+    case VP_FLT_LAD:        y = vp_tick_lad(st, c, in);        break;
+    case VP_FLT_DIODE:      y = vp_tick_diode(st, c, in);      break;
+    case VP_FLT_K35:        y = vp_tick_k35(st, c, in);        break;
+    case VP_FLT_OBOTA:      y = vp_tick_obota(st, c, in);      break;
+    case VP_FLT_LP12:       y = vp_tick_lp12(st, c, in);       break;
+    case VP_FLT_COMB:       y = vp_tick_comb(st, c, in);       break;
+    case VP_FLT_FORMNT:     y = vp_tick_formnt(st, c, in);     break;
+    default:                y = vp_tick_state_mrph(st, c, in); break;
     }
     /* Gentle 10 Hz DC blocker so asymmetric bias never introduces DC offset */
     float dc = y - st->dc_x + 0.9985f * st->dc_y;
@@ -599,17 +691,43 @@ static inline float ul_vapro_wdf_transfer_eval(uint8_t model, float x, uint8_t w
     case VP_FLT_K35:    return vp_asym_tanh(x * drv * 1.15f, 0.08f + bias);
     case VP_FLT_OBOTA:  return vp_atanf(x * drv * 0.85f + bias * 0.35f) * 0.85f;
     case VP_FLT_LP12:   return vp_asym_tanh(x * drv * 1.05f, bias);
-    case VP_FLT_COMB:   return vp_asym_tanh(x * drv * 0.85f, bias * 0.45f);
-    case VP_FLT_FORMNT: return vp_asym_tanh(x * drv * 0.75f, bias * 0.40f);
-    default:            return vp_asym_tanh(x * drv, bias * 0.5f);
+    case VP_FLT_COMB:       return vp_asym_tanh(x * drv * 0.85f, bias * 0.45f);
+    case VP_FLT_FORMNT:     return vp_asym_tanh(x * drv * 0.75f, bias * 0.40f);
+    case VP_FLT_STATE_MRPH: return vp_tanhf(x * drv * 0.90f);
+    default:                return vp_asym_tanh(x * drv, bias * 0.5f);
     }
 }
 
-/* Magnitude response approximation (0.0 .. 1.85) for GR_VAPRO_PRO Bode plot */
-static inline float ul_vapro_wdf_mag_eval(uint8_t model, float f_norm, float fc_norm,
-                                          float res01, uint8_t ftype, uint8_t bass_comp, uint8_t slope)
+/* Magnitude response approximation (0.0 .. 1.85) for GR_VAPRO_PRO Bode plot (with optional bias) */
+static inline float ul_vapro_wdf_mag_eval_ex(uint8_t model, float f_norm, float fc_norm,
+                                             float res01, uint8_t ftype, uint8_t bass_comp,
+                                             uint8_t slope, uint8_t wdf_bias)
 {
     uint8_t mdl = (uint8_t)(model % VP_FLT_N);
+    if (mdl == VP_FLT_STATE_MRPH) {
+        float r = f_norm / (fc_norm > 0.02f ? fc_norm : 0.02f);
+        float r2 = r * r;
+        float k = 1.41421356f - res01 * 1.38f;
+        if (k < 0.08f) k = 0.08f;
+        float d2 = (1.0f - r2) * (1.0f - r2) + (k * k) * r2;
+        float inv_d = 1.0f / fm_sqrtf(d2 > 0.02f ? d2 : 0.02f);
+        float bias_bi = ((float)wdf_bias - 64.0f) * (1.0f / 64.0f);
+        float u = 1.5f * (vp_clampf(bias_bi, -1.0f, 1.0f) + 1.0f) + (float)(ftype % 3u);
+        if (u >= 4.0f) u -= 4.0f;
+        float half_pi = FM_PI * 0.5f;
+        float wlp = 0.0f, wbp = 0.0f, whp = 0.0f;
+        if (u < 1.0f)      { float a = u * half_pi; wlp = fm_cosf(a); wbp = fm_sinf(a); }
+        else if (u < 2.0f) { float a = (u - 1.0f) * half_pi; wbp = fm_cosf(a); whp = fm_sinf(a); }
+        else if (u < 3.0f) { float a = (u - 2.0f) * half_pi; wlp = fm_sinf(a); whp = 1.0f; }
+        else               { float a = (u - 3.0f) * half_pi; wlp = 1.0f; whp = fm_cosf(a); }
+        /* Complex numerator |wlp - whp*r^2 + j*(wbp*r)| */
+        float re = wlp - whp * r2;
+        float im = wbp * r;
+        float mag1 = fm_sqrtf(re * re + im * im) * inv_d;
+        float slp = (float)slope * (1.0f / 127.0f);
+        float mag = mag1 + slp * (mag1 * mag1 - mag1);
+        return vp_clampf(mag, 0.0f, 1.85f);
+    }
     if (mdl == VP_FLT_COMB) {
         float fc = fc_norm > 0.04f ? fc_norm : 0.04f;
         float ph = (f_norm / fc) * FM_TWO_PI;
@@ -661,6 +779,12 @@ static inline float ul_vapro_wdf_mag_eval(uint8_t model, float f_norm, float fc_
         mag *= droop;
     }
     return vp_clampf(mag, 0.0f, 1.85f);
+}
+
+static inline float ul_vapro_wdf_mag_eval(uint8_t model, float f_norm, float fc_norm,
+                                          float res01, uint8_t ftype, uint8_t bass_comp, uint8_t slope)
+{
+    return ul_vapro_wdf_mag_eval_ex(model, f_norm, fc_norm, res01, ftype, bass_comp, slope, 64u);
 }
 
 #endif /* UNLEASHED_UL_VAPRO_WDF_H */

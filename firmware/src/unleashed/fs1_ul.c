@@ -237,6 +237,8 @@ static void fs1_build_path(char *out, uint32_t cap, uint32_t kind, const char *n
     int has_ext = nl >= el;
     if ((kind == FS1_KIND_WTAB || kind == FS1_KIND_SMP) && fs1_is_ext_ci(name, ".wav")) {
         has_ext = 1;
+    } else if (kind == FS1_KIND_SMP && fs1_is_ext_ci(name, ".sfz")) {
+        has_ext = 1;
     } else if (kind == FS1_KIND_TUN && fs1_is_ext_ci(name, ".kbm")) {
         has_ext = 1;
     } else if (has_ext && nl >= el && ext[2] != name[nl - 1]) {
@@ -474,6 +476,69 @@ static void fs1_on_auto_smp_done(int rc, uint32_t bytes)
 
 static void fs1_sync_tick(void);
 
+#ifdef UNLEASHED_UL_MULTISAMPLE_H
+static uint8_t  fs1_sfz_pump_active __attribute__((section(".pool")));
+static uint16_t fs1_sfz_pump_idx __attribute__((section(".pool")));
+
+static int fs1_sfz_start_wav_read(const char *rel_path, fs1_done_fn cb)
+{
+    uint32_t i = 0u, j = 0u, chunk;
+    const char *dir = FS1_DIRS[FS1_KIND_SMP];
+    if (fs1_busy()) return FS1_EBUSY;
+    while (dir[j] && i + 2u < sizeof(fs1.job_path)) fs1.job_path[i++] = dir[j++];
+    fs1.job_path[i++] = '/';
+    for (j = 0u; rel_path[j] && i + 1u < sizeof(fs1.job_path); j++) {
+        char c = rel_path[j];
+        if (c == '\\') c = '/';
+        if (c == '.' && rel_path[j + 1u] == '.') continue;
+        if (j == 0u && c == '/') continue;
+        fs1.job_path[i++] = c;
+    }
+    fs1.job_path[i] = 0;
+    fs1.job = FS1_JOB_READ;
+    fs1.job_kind = FS1_KIND_SMP;
+    fs1.job_off = 0;
+    fs1.cb = cb;
+    chunk = FS1_BUF_CAP > FS1_CHUNK_CAP ? FS1_CHUNK_CAP : FS1_BUF_CAP;
+    fs1.req_id = rfm1_fs_request(FS1_OP_READ, fs1.job_path, (int32_t)fs1_str_len(fs1.job_path),
+                                 0, fs1.buf, (int32_t)chunk);
+    if (fs1.req_id <= 0) {
+        int32_t rc = fs1.req_id;
+        if (rc == FS1_ENOFOLDER) fs1.available = 0;
+        fs1.job = FS1_JOB_NONE;
+        if (cb) cb(rc, 0);
+        return rc;
+    }
+    return 1;
+}
+
+static void fs1_on_sfz_wav_done(int rc, uint32_t bytes)
+{
+    if (rc == FS1_OK && bytes > 0u && fs1_sfz_pump_idx < ul_sfz_zone_count()) {
+        (void)ul_sfz_load_wav_memory((uint32_t)fs1_sfz_pump_idx, fs1.buf, bytes);
+        fs1.ui_ver++;
+        ui.force = 1;
+    }
+    fs1_sfz_pump_idx++;
+    if (fs1_sfz_pump_idx >= ul_sfz_zone_count())
+        fs1_sfz_pump_active = 0u;
+}
+
+static void fs1_sfz_pump_tick(void)
+{
+    if (!fs1_sfz_pump_active || fs1_busy()) return;
+    while (fs1_sfz_pump_idx < ul_sfz_zone_count()) {
+        const ul_sfz_zone_t *z = &ul_sfz_bank.zones[fs1_sfz_pump_idx];
+        if (!z->loaded && z->sample[0]) {
+            if (fs1_sfz_start_wav_read(z->sample, fs1_on_sfz_wav_done) > 0)
+                return;
+        }
+        fs1_sfz_pump_idx++;
+    }
+    fs1_sfz_pump_active = 0u;
+}
+#endif
+
 static void fs1_poll_tick(void)
 {
     int32_t chg = rfm1_fs_changed();
@@ -512,6 +577,10 @@ static void fs1_poll_tick(void)
             }
             if (!fs1_busy() && fs1.sync_active)
                 fs1_sync_tick();
+#ifdef UNLEASHED_UL_MULTISAMPLE_H
+            if (!fs1_busy() && fs1_sfz_pump_active)
+                fs1_sfz_pump_tick();
+#endif
         }
         return;
     }
@@ -1223,19 +1292,36 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
                 ui_message("WAVETABLE LOADED");
             }
         } else if (fs1.job_kind == FS1_KIND_SMP) {
-            uint32_t slot = (TSEL->eng_req % NENGINES == ENGI_GRNSM &&
-                             TSEL->p[P_E1] >= 8 && TSEL->p[P_E1] < 8 + (int32_t)UL_USR_SMP_SLOTS)
-                          ? ((uint32_t)TSEL->p[P_E1] - 8u) % UL_USR_SMP_SLOTS : 0u;
             const char *base = fs1.job_path, *q = fs1.job_path;
             while (*q) { if (*q == '/') base = q + 1; q++; }
-            if (ul_usr_import_wav(slot, fs1.buf, bytes, base)) {
-                if (TSEL->eng_req % NENGINES != ENGI_GRNSM) {
-                    set_engine(ENGI_GRNSM);
-                    TSEL->p[P_E0] = 0; /* SAMPLE mode */
+#ifdef UNLEASHED_UL_MULTISAMPLE_H
+            if (fs1_is_ext_ci(base, ".sfz")) {
+                if (ul_sfz_load_from_memory((const char *)fs1.buf, bytes, 0, 0) > 0) {
+                    fs1_sfz_pump_idx = 0u;
+                    fs1_sfz_pump_active = 1u;
+                    if (TSEL->eng_req % NENGINES != ENGI_GRNSM) {
+                        set_engine(ENGI_GRNSM);
+                        TSEL->p[P_E0] = 0; /* SAMPLE mode */
+                    }
+                    TSEL->p[P_E1] = 12; /* SFZ1 */
+                    ok = 1;
+                    ui_message("SFZ LOADED");
                 }
-                TSEL->p[P_E1] = (int16_t)(8u + slot);
-                ok = 1;
-                ui_message("SAMPLE LOADED");
+            } else
+#endif
+            {
+                uint32_t slot = (TSEL->eng_req % NENGINES == ENGI_GRNSM &&
+                                 TSEL->p[P_E1] >= 8 && TSEL->p[P_E1] < 8 + (int32_t)UL_USR_SMP_SLOTS)
+                              ? ((uint32_t)TSEL->p[P_E1] - 8u) % UL_USR_SMP_SLOTS : 0u;
+                if (ul_usr_import_wav(slot, fs1.buf, bytes, base)) {
+                    if (TSEL->eng_req % NENGINES != ENGI_GRNSM) {
+                        set_engine(ENGI_GRNSM);
+                        TSEL->p[P_E0] = 0; /* SAMPLE mode */
+                    }
+                    TSEL->p[P_E1] = (int16_t)(8u + slot);
+                    ok = 1;
+                    ui_message("SAMPLE LOADED");
+                }
             }
         } else if (fs1.job_kind == FS1_KIND_TXT) {
             uint32_t ti = trk_index(TSEL) % NTRK;

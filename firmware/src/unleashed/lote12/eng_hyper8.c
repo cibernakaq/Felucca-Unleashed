@@ -295,6 +295,7 @@ typedef struct {
     int32_t  env[H8_NOP];
     int32_t  g[H8_NOP];
     int16_t  y1[H8_NOP], y2[H8_NOP];
+    uint16_t env_tmr[H8_NOP];
     uint8_t  st[H8_NOP];
     uint8_t  prev_msb[H8_NOP];
     uint8_t  live;
@@ -473,9 +474,28 @@ static void h8_block(track_t *t)
     if (tr >= NPART) return;
     int16_t s = (int16_t)clamp(t->p[P_E0], 0, (int32_t)H8_NPRESET - 1);
     if (h8_preset_seen[tr] != s + 1) {
+        int initial_sync = (h8_preset_seen[tr] == 0);
+        uint8_t dly[H8_NOP], hld[H8_NOP], elp[H8_NOP], eq[H8_NOP];
+        if (initial_sync) {
+            for (k = 0; k < H8_NOP; k++) {
+                dly[k] = ul_h8_cfg[tr].op[k].delay;
+                hld[k] = ul_h8_cfg[tr].op[k].hold;
+                elp[k] = ul_h8_cfg[tr].op[k].env_loop;
+                eq[k]  = ul_h8_cfg[tr].op[k].env_quant;
+            }
+        }
         h8_preset_seen[tr] = (int16_t)(s + 1);
-        if (!ul_h8_cfg[tr].active_custom)
+        if (!ul_h8_cfg[tr].active_custom) {
             h8_load_preset(tr, (uint32_t)s);
+            if (initial_sync) {
+                for (k = 0; k < H8_NOP; k++) {
+                    ul_h8_cfg[tr].op[k].delay     = dly[k];
+                    ul_h8_cfg[tr].op[k].hold      = hld[k];
+                    ul_h8_cfg[tr].op[k].env_loop  = elp[k];
+                    ul_h8_cfg[tr].op[k].env_quant = eq[k];
+                }
+            }
+        }
         h8_eff[tr].ok = 0u;
     }
     int dirty = !h8_eff[tr].ok;
@@ -495,6 +515,115 @@ static inline h8_voice_t *h8_voice(track_t *t, voice_t *v)
     return P ? &P->v[(uint32_t)(v - t->v) % H8_POLY] : 0;
 }
 
+static inline uint16_t h8_dahdsr_blocks(uint8_t val)
+{
+    uint32_t v = val > 127u ? 127u : val;
+    if (!v) return 0u;
+    uint32_t max_blk = (2u * (uint32_t)FS) / (uint32_t)CTL;
+    uint32_t blk = (v * v * max_blk + 8064u) / (127u * 127u);
+    return (uint16_t)(blk ? blk : 1u);
+}
+
+static inline int32_t h8_env_tick(int32_t *e, uint8_t *st, uint16_t *tmr,
+                                    const uint8_t *adsr, const h8_op_t *op, int gate)
+{
+    uint8_t dly = op->delay;
+    uint8_t hld = op->hold;
+    uint8_t lp  = op->env_loop;
+    uint8_t qnt = op->env_quant;
+
+    if (!dly && !hld && !lp && !qnt && *st <= 3u)
+        return st_hy_env(e, st, adsr, gate);
+
+    int32_t sus = (int32_t)(adsr[2] & 127u) << 17;
+    uint16_t delay_blk = h8_dahdsr_blocks(dly);
+    uint16_t hold_blk  = h8_dahdsr_blocks(hld);
+
+    if (!gate && *st && *st != 3u)
+        *st = 3u;
+
+    switch (*st) {
+    case 4: /* Pre-attack Delay */
+        *e = 0;
+        if (*tmr < delay_blk) {
+            (*tmr)++;
+            if (*tmr >= delay_blk) {
+                *st = 1u;
+                *tmr = 0u;
+            }
+            break;
+        }
+        *st = 1u;
+        *tmr = 0u;
+        /* fall through if delay_blk == 0 */
+    case 1: /* Attack */
+        *e += (int32_t)ul_env_lin(adsr[0]);
+        if (*e >= (1 << 24)) {
+            *e = 1 << 24;
+            if (hold_blk > 0u) {
+                *st = 5u;
+                *tmr = 0u;
+            } else {
+                *st = 2u;
+                *tmr = 0u;
+            }
+        }
+        break;
+    case 5: /* Peak Hold */
+        *e = 1 << 24;
+        if (*tmr < hold_blk) {
+            (*tmr)++;
+            if (*tmr >= hold_blk) {
+                *st = 2u;
+                *tmr = 0u;
+            }
+        } else {
+            *st = 2u;
+            *tmr = 0u;
+        }
+        break;
+    case 2: /* Decay / Sustain (with optional Loop) */
+        if (lp == 1u) { /* STAGE D->A loop */
+            *e += mulq16(sus - *e, ul_env_exp(adsr[1]));
+            if (gate && *e <= sus + (1 << 16)) {
+                *st = 1u;
+                *tmr = 0u;
+            }
+        } else if (lp == 2u) { /* FULL A..D loop while gate held */
+            *e += mulq16(0 - *e, ul_env_exp(adsr[1]));
+            if (gate && *e <= (1 << 16)) {
+                *e = 0;
+                *tmr = 0u;
+                *st = (delay_blk > 0u) ? 4u : 1u;
+            }
+        } else {
+            *e += mulq16(sus - *e, ul_env_exp(adsr[1]));
+        }
+        break;
+    case 3: /* Release */
+        *e -= mulq16(*e, ul_env_exp(adsr[3]));
+        if (*e < (1 << 12)) {
+            *e = 0;
+            *st = 0u;
+            *tmr = 0u;
+        }
+        break;
+    default:
+        *e = 0;
+        *tmr = 0u;
+        break;
+    }
+
+    int32_t q = *e >> 9;
+    if (qnt > 0u) {
+        int32_t nq = (int32_t)(qnt > 15u ? 15u : qnt);
+        int32_t bin = (q * nq + 16384) >> 15;
+        if (bin > nq) bin = nq;
+        q = (bin << 15) / nq;
+    }
+    return q;
+}
+
 static void h8_note_on(track_t *t, voice_t *v)
 {
     h8_voice_t *x = h8_voice(t, v);
@@ -506,7 +635,16 @@ static void h8_note_on(track_t *t, voice_t *v)
         x->rnd = 0x5F3759DFu * ((uint32_t)v->note + 1u);
     }
     x->live = 1u;
-    for (k = 0; k < H8_NOP; k++) x->st[k] = 1u;
+    for (k = 0; k < H8_NOP; k++) {
+        uint8_t dly = (tr < NPART) ? ul_h8_cfg[tr].op[k].delay : 0u;
+        x->env_tmr[k] = 0u;
+        if (dly > 0u) {
+            x->env[k] = 0;
+            x->st[k] = 4u;
+        } else {
+            x->st[k] = 1u;
+        }
+    }
 }
 
 static int h8_done(track_t *t, voice_t *v)
@@ -622,7 +760,7 @@ static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
 
     for (k = 0; k < H8_NOP; k++) {
         const h8_op_t *op = &cfg->op[k];
-        int32_t e = st_hy_env(&x->env[k], &x->st[k], f->adsr[k], v->gate);
+        int32_t e = h8_env_tick(&x->env[k], &x->st[k], &x->env_tmr[k], f->adsr[k], op, v->gate);
         uint32_t j;
         for (j = 0; j < f->n[k]; j++) {
             amt[k][j] = (int16_t)(f->src[k][j] == k || !shp ? f->amt[k][j] :
@@ -786,3 +924,384 @@ static const engine_t ENG_HYPER8 = {
 };
 
 #endif /* UNLEASHED_ENG_HYPER8_C */
+
+/* ---------------------------------------------------------------------------
+ * HYPER8 Operator DAHDSR / Loop / Quantize UI (hosted inside GR_H8_TMPL banks 2..3)
+ * --------------------------------------------------------------------------- */
+#if defined(T_SURF) && !defined(UNLEASHED_H8_UI_DONE)
+#define UNLEASHED_H8_UI_DONE
+
+static uint8_t h8_ui_sel_op[NTRK];
+static const char *const H8_LOOP_NAMES[3] = {"OFF", "STAGE", "FULL"};
+static const char *const H8_LOOP_SHORT[3] = {"OFF", "STG", "FUL"};
+
+static void h8_ui_sync_preset(uint32_t ti)
+{
+    ti %= NTRK;
+    if (h8_preset_seen[ti] == 0 && !ul_h8_cfg[ti].active_custom) {
+        uint32_t any = 0u, k;
+        for (k = 0u; k < H8_NOP; k++)
+            if (ul_h8_cfg[ti].op[k].level) { any = 1u; break; }
+        if (!any) {
+            int16_t s = (int16_t)clamp(trk[ti].p[P_E0], 0, (int32_t)H8_NPRESET - 1);
+            uint8_t dly[H8_NOP], hld[H8_NOP], elp[H8_NOP], eq[H8_NOP];
+            for (k = 0u; k < H8_NOP; k++) {
+                dly[k] = ul_h8_cfg[ti].op[k].delay;
+                hld[k] = ul_h8_cfg[ti].op[k].hold;
+                elp[k] = ul_h8_cfg[ti].op[k].env_loop;
+                eq[k]  = ul_h8_cfg[ti].op[k].env_quant;
+            }
+            h8_load_preset(ti, (uint32_t)s);
+            for (k = 0u; k < H8_NOP; k++) {
+                ul_h8_cfg[ti].op[k].delay     = dly[k];
+                ul_h8_cfg[ti].op[k].hold      = hld[k];
+                ul_h8_cfg[ti].op[k].env_loop  = elp[k];
+                ul_h8_cfg[ti].op[k].env_quant = eq[k];
+            }
+            h8_preset_seen[ti] = (int16_t)(s + 1);
+            h8_eff[ti].ok = 0u;
+        }
+    }
+}
+
+static uint32_t h8_ui_sig(uint32_t ti)
+{
+    const h8_op_t *op = &ul_h8_cfg[ti % NTRK].op[h8_ui_sel_op[ti % NTRK] % H8_NOP];
+    return ((uint32_t)h8_ui_sel_op[ti % NTRK] << 4) ^
+           ((uint32_t)op->delay << 8) ^ ((uint32_t)op->hold << 16) ^
+           ((uint32_t)op->env_loop << 24) ^ ((uint32_t)op->env_quant << 26) ^
+           ((uint32_t)op->adsr[0] << 1) ^ ((uint32_t)op->adsr[1] << 12);
+}
+
+static int h8_ui_card(uint32_t ti, uint32_t bank, uint32_t c, const char **lb, char *val, const char **unit, int32_t *ratio)
+{
+    ti %= NTRK;
+    c &= 3u;
+    h8_ui_sync_preset(ti);
+    uint32_t oi = h8_ui_sel_op[ti] % H8_NOP;
+    const h8_op_t *op = &ul_h8_cfg[ti].op[oi];
+    *lb = "";
+    *unit = "";
+    *ratio = -1;
+    val[0] = 0;
+
+    if (c == 0u) {
+        *lb = "OP";
+        val[0] = 'O';
+        val[1] = 'P';
+        val[2] = ' ';
+        val[3] = (char)('1' + oi);
+        val[4] = 0;
+        *ratio = (int32_t)oi * 1000 / (int32_t)(H8_NOP - 1u);
+        return 1;
+    }
+    if (bank == 2u) {
+        if (c == 1u) {
+            *lb = "DELAY";
+            fmt_int(val, op->delay);
+            *ratio = (int32_t)op->delay * 1000 / 127;
+            return op->delay > 0u;
+        }
+        if (c == 2u) {
+            *lb = "HOLD";
+            fmt_int(val, op->hold);
+            *ratio = (int32_t)op->hold * 1000 / 127;
+            return op->hold > 0u;
+        }
+        *lb = "LOOP";
+        str_cpy(val, H8_LOOP_NAMES[op->env_loop % 3u], 7);
+        *ratio = (int32_t)(op->env_loop % 3u) * 500;
+        return op->env_loop > 0u;
+    }
+    if (c == 1u) {
+        *lb = "QUANT";
+        if (op->env_quant) fmt_int(val, op->env_quant);
+        else str_cpy(val, "OFF", 7);
+        *ratio = (int32_t)(op->env_quant > 15u ? 15u : op->env_quant) * 1000 / 15;
+        return op->env_quant > 0u;
+    }
+    if (c == 2u) {
+        *lb = "ATK";
+        fmt_int(val, op->adsr[0]);
+        *ratio = (int32_t)op->adsr[0] * 1000 / 127;
+        return op->adsr[0] > 0u;
+    }
+    *lb = "DEC";
+    fmt_int(val, op->adsr[1]);
+    *ratio = (int32_t)op->adsr[1] * 1000 / 127;
+    return 1;
+}
+
+static void h8_ui_knob(uint32_t ti, uint32_t bank, uint32_t c, int32_t s)
+{
+    ti %= NTRK;
+    c &= 3u;
+    if (!s) return;
+    h8_ui_sync_preset(ti);
+    if (c == 0u) {
+        int32_t next_op = ((int32_t)h8_ui_sel_op[ti] + s) % (int32_t)H8_NOP;
+        if (next_op < 0) next_op += (int32_t)H8_NOP;
+        h8_ui_sel_op[ti] = (uint8_t)next_op;
+        ui.force = 1;
+        return;
+    }
+    h8_op_t *op = &ul_h8_cfg[ti].op[h8_ui_sel_op[ti] % H8_NOP];
+    if (bank == 2u) {
+        if (c == 1u)      op->delay    = (uint8_t)clamp((int32_t)op->delay + s * 4, 0, 127);
+        else if (c == 2u) op->hold     = (uint8_t)clamp((int32_t)op->hold + s * 4, 0, 127);
+        else {
+            int32_t next_lp = ((int32_t)op->env_loop + s) % 3;
+            if (next_lp < 0) next_lp += 3;
+            op->env_loop = (uint8_t)next_lp;
+        }
+    } else {
+        if (c == 1u)      op->env_quant = (uint8_t)clamp((int32_t)op->env_quant + s, 0, 15);
+        else if (c == 2u) op->adsr[0]   = (uint8_t)clamp((int32_t)op->adsr[0] + s * 3, 0, 127);
+        else              op->adsr[1]   = (uint8_t)clamp((int32_t)op->adsr[1] + s * 3, 0, 127);
+    }
+    h8_eff[ti].ok = 0u;
+    ui.force = 1;
+}
+
+static int32_t h8_ui_quant_y(int32_t y_bot, int32_t y_top, int32_t amp_q10, uint8_t qnt)
+{
+    if (qnt > 0u) {
+        int32_t nq = (int32_t)(qnt > 15u ? 15u : qnt);
+        int32_t bin = (amp_q10 * nq + 512) >> 10;
+        if (bin > nq) bin = nq;
+        amp_q10 = (bin << 10) / nq;
+    }
+    return y_bot - ((amp_q10 * (y_bot - y_top)) >> 10);
+}
+
+static void h8_ui_graph(uint32_t ti, uint32_t bank, uint32_t c)
+{
+    ti %= NTRK;
+    h8_ui_sync_preset(ti);
+    uint32_t oi = h8_ui_sel_op[ti] % H8_NOP, i;
+    const h8_op_t *op = &ul_h8_cfg[ti].op[oi];
+    uint16_t tc = T_TRK(ti);
+    int32_t h = (int32_t)graph_h();
+    int32_t ph = (h >= 190) ? 86 : clamp(h - 76, 36, 72);
+    char b[20], num[8];
+    (void)c;
+    cv_oy = 0;
+
+    cv_text_on(10, 4, &AF_S, "H8 OP DAHDSR", T_THEME, T_SURF);
+    str_cpy(b, bank == 2u ? "BNK 3/4" : "BNK 4/4", sizeof b);
+    cv_rrect(164, 3, 66, 15, 3, T_ACCENT, T_SURF);
+    cv_text_in(164, 5, 66, &AF_S, b, T_INK, T_ACCENT);
+
+    /* 8 Operator Selector Pills */
+    for (i = 0u; i < H8_NOP; i++) {
+        int32_t px = 10 + (int32_t)i * 28;
+        int sel = (i == oi);
+        int mod = (ul_h8_cfg[ti].op[i].delay || ul_h8_cfg[ti].op[i].hold ||
+                   ul_h8_cfg[ti].op[i].env_loop || ul_h8_cfg[ti].op[i].env_quant);
+        num[0] = (char)('1' + i);
+        num[1] = 0;
+        cv_rrect(px, 22, 26, 15, 3, sel ? T_ACCENT : T_BG, T_SURF);
+        cv_text_in(px, 24, 26, &AF_S, num, sel ? T_INK : (mod ? T_THEME : T_MID), sel ? T_ACCENT : T_BG);
+    }
+
+    /* DAHDSR + Loop + Env Quantize Curve Plot */
+    cv_rrect(10, 42, 220, ph, 3, T_BG, T_SURF);
+    {
+        int32_t x0 = 16, x_end = 224, w = x_end - x0;
+        int32_t y_top = 47, y_bot = 42 + ph - 5;
+        int32_t wd = 8 + ((int32_t)op->delay * 32) / 127;
+        int32_t wa = 14 + ((int32_t)op->adsr[0] * 38) / 127;
+        int32_t wh = op->hold ? (8 + ((int32_t)op->hold * 32) / 127) : 0;
+        int32_t wdec = 16 + ((int32_t)op->adsr[1] * 42) / 127;
+        int32_t wr = 14 + ((int32_t)op->adsr[3] * 30) / 127;
+        int32_t ws = 24;
+        int32_t tot = wd + wa + wh + wdec + ws + wr;
+        int32_t xd = x0 + (wd * w) / tot;
+        int32_t xa = xd + (wa * w) / tot;
+        int32_t xh = xa + (wh * w) / tot;
+        int32_t xdec = xh + (wdec * w) / tot;
+        int32_t xs = xdec + (ws * w) / tot;
+        int32_t sus_q10 = (op->env_loop == 2u) ? 0 : (((int32_t)(op->adsr[2] & 127u) << 10) / 127);
+        int32_t ys = h8_ui_quant_y(y_bot, y_top, sus_q10, op->env_quant);
+        int32_t px = x0, py = y_bot, s_i;
+
+        /* Delay plateau at 0 */
+        if (xd > x0) {
+            cv_line(x0, y_bot, xd, y_bot, op->delay ? T_ACCENT : T_DIM);
+            px = xd;
+        }
+        /* Attack slope (quantized if env_quant > 0) */
+        for (s_i = 1; s_i <= 16; s_i++) {
+            int32_t nx = xd + ((xa - xd) * s_i) / 16;
+            int32_t ny = h8_ui_quant_y(y_bot, y_top, (s_i * 1024) / 16, op->env_quant);
+            cv_line(px, py, nx, ny, tc);
+            px = nx; py = ny;
+        }
+        /* Hold plateau at peak */
+        if (xh > xa) {
+            cv_line(px, py, xh, y_top, T_ACCENT);
+            px = xh; py = y_top;
+        }
+        /* Decay slope */
+        for (s_i = 1; s_i <= 16; s_i++) {
+            int32_t nx = xh + ((xdec - xh) * s_i) / 16;
+            int32_t amp = 1024 - (((1024 - sus_q10) * s_i) / 16);
+            int32_t ny = h8_ui_quant_y(y_bot, y_top, amp, op->env_quant);
+            cv_line(px, py, nx, ny, tc);
+            px = nx; py = ny;
+        }
+        /* Sustain + Loop indicator or Release */
+        if (op->env_loop > 0u) {
+            int32_t lx_tgt = (op->env_loop == 2u) ? x0 : xd;
+            cv_line(px, py, lx_tgt, py, T_ACCENT);
+            cv_line(lx_tgt, py, lx_tgt, y_bot, T_ACCENT);
+        } else {
+            cv_line(px, py, xs, ys, tc);
+        }
+        cv_line(xs, ys, x_end, y_bot, T_MID);
+    }
+
+    if (h >= 164) {
+        int32_t by = 42 + ph + 6;
+        const char *const L[4] = {"DLY:", "HLD:", "LP:", "QNT:"};
+        for (i = 0u; i < 4u; i++) {
+            int32_t bx = 10 + (int32_t)i * 56;
+            int act = (i == 0u && op->delay > 0u) || (i == 1u && op->hold > 0u) ||
+                      (i == 2u && op->env_loop > 0u) || (i == 3u && op->env_quant > 0u);
+            str_cpy(b, L[i], sizeof b);
+            if (i == 0u) fmt_int(b + str_len(b), op->delay);
+            else if (i == 1u) fmt_int(b + str_len(b), op->hold);
+            else if (i == 2u) str_cpy(b + str_len(b), H8_LOOP_SHORT[op->env_loop % 3u], sizeof b - str_len(b));
+            else if (op->env_quant) fmt_int(b + str_len(b), op->env_quant);
+            else str_cpy(b + str_len(b), "OFF", sizeof b - str_len(b));
+            cv_rrect(bx, by, 52, 16, 3, act ? T_RAISE : T_BG, T_SURF);
+            cv_text_in(bx, by + 2, 52, &AF_S, b, act ? T_ACCENT : T_MID, act ? T_RAISE : T_BG);
+        }
+    }
+    if (h >= 196) {
+        str_cpy(b, "A:", sizeof b); fmt_int(b + str_len(b), op->adsr[0]);
+        str_cpy(b + str_len(b), " D:", sizeof b - str_len(b)); fmt_int(b + str_len(b), op->adsr[1]);
+        str_cpy(b + str_len(b), " S:", sizeof b - str_len(b)); fmt_int(b + str_len(b), op->adsr[2]);
+        str_cpy(b + str_len(b), " R:", sizeof b - str_len(b)); fmt_int(b + str_len(b), op->adsr[3]);
+        cv_text_on(12, h - 14, &AF_S, b, T_DIM, T_SURF);
+    }
+}
+
+static void h8_ui_graph_right(uint32_t ti, uint32_t bank, uint32_t c)
+{
+    ti %= NTRK;
+    h8_ui_sync_preset(ti);
+    uint32_t oi = h8_ui_sel_op[ti] % H8_NOP, i;
+    int32_t h = (int32_t)graph_h();
+    uint16_t tc = T_TRK(ti);
+    char b[28], num[8];
+    (void)bank;
+    (void)c;
+    cv_oy = 0;
+
+    cv_text_on(10, 4, &AF_S, "ALL 8 OPS DAHDSR", T_THEME, T_SURF);
+    str_cpy(b, "OP ", sizeof b);
+    b[3] = (char)('1' + oi);
+    b[4] = 0;
+    cv_text_r(228, 4, &AF_S, b, T_ACCENT, T_SURF);
+    cv_rect(10, 20, 220, 1, T_RAISE);
+
+    for (i = 0u; i < H8_NOP; i++) {
+        const h8_op_t *op = &ul_h8_cfg[ti].op[i];
+        int32_t ry = 24 + (int32_t)i * 21;
+        int sel = (i == oi);
+        if (ry + 18 > h - 16) break;
+        cv_rrect(10, ry, 220, 18, 3, T_BG, T_SURF);
+        if (sel) cv_frame(10, ry, 220, 18, T_ACCENT);
+
+        str_cpy(b, "O", sizeof b);
+        b[1] = (char)('1' + i);
+        b[2] = ' ';
+        b[3] = 'D';
+        b[4] = ':';
+        b[5] = 0;
+        fmt_int(num, op->delay); str_cpy(b + str_len(b), num, sizeof b - str_len(b));
+        str_cpy(b + str_len(b), " H:", sizeof b - str_len(b));
+        fmt_int(num, op->hold); str_cpy(b + str_len(b), num, sizeof b - str_len(b));
+        cv_text_on(16, ry + 3, &AF_S, b, sel ? T_ACCENT : T_TEXT, T_BG);
+
+        str_cpy(b, H8_LOOP_SHORT[op->env_loop % 3u], sizeof b);
+        str_cpy(b + str_len(b), " Q:", sizeof b - str_len(b));
+        if (op->env_quant) { fmt_int(num, op->env_quant); str_cpy(b + str_len(b), num, sizeof b - str_len(b)); }
+        else str_cpy(b + str_len(b), "-", sizeof b - str_len(b));
+        cv_text_r(176, ry + 3, &AF_S, b, (op->env_loop || op->env_quant) ? T_ACCENT : T_MID, T_BG);
+
+        {
+            int32_t bw = clamp((int32_t)op->level * 40 / 127, 2, 40);
+            cv_rrect(184, ry + 5, 40, 7, 2, T_RAISE, T_BG);
+            cv_rrect(184, ry + 5, bw, 7, 2, sel ? T_ACCENT : tc, T_RAISE);
+        }
+    }
+    if (h >= 200)
+        cv_text_on(10, h - 14, &AF_S, "K1:OP  K2-4:DELAY/HOLD/LOOP/QNT", T_DIM, T_SURF);
+}
+
+static int h8_ui_touch(uint32_t ti, uint32_t bank, uint32_t kind, int32_t rx, int32_t ry, int32_t gw, int32_t gh)
+{
+    uint32_t i;
+    (void)gw;
+    ti %= NTRK;
+    h8_ui_sync_preset(ti);
+
+    if (rx >= 240 && rx < 480) {
+        if (kind == 0u) {
+            for (i = 0u; i < H8_NOP; i++) {
+                int32_t row_y = 24 + (int32_t)i * 21;
+                if (ry >= row_y && ry < row_y + 19) {
+                    h8_ui_sel_op[ti] = (uint8_t)i;
+                    ui.force = 1;
+                    return 1;
+                }
+            }
+        }
+        return 1;
+    }
+    if (rx < 0 || rx >= 240 || ry < 0 || ry >= gh)
+        return 0;
+
+    /* Top-right Bank Pill */
+    if (kind == 0u && ry >= 2 && ry <= 20 && rx >= 160 && rx <= 234) {
+        ul_h8_tmpl_ui_bank[ti] = (uint8_t)((bank + 1u) & 3u);
+        ui.force = 1;
+        return 1;
+    }
+    /* OP 1..8 selector pills */
+    if (kind == 0u && ry >= 20 && ry <= 39) {
+        for (i = 0u; i < H8_NOP; i++) {
+            int32_t px = 10 + (int32_t)i * 28;
+            if (rx >= px && rx < px + 26) {
+                h8_ui_sel_op[ti] = (uint8_t)i;
+                ui.force = 1;
+                return 1;
+            }
+        }
+    }
+    /* Parameter badge taps */
+    {
+        int32_t ph = (gh >= 190) ? 86 : clamp(gh - 76, 36, 72);
+        int32_t by = 42 + ph + 6;
+        h8_op_t *op = &ul_h8_cfg[ti].op[h8_ui_sel_op[ti] % H8_NOP];
+        if (kind == 0u && gh >= 164 && ry >= by && ry <= by + 18) {
+            for (i = 0u; i < 4u; i++) {
+                int32_t bx = 10 + (int32_t)i * 56;
+                if (rx >= bx && rx < bx + 52) {
+                    if (i == 0u)      op->delay     = (uint8_t)((op->delay + 16u) % 128u);
+                    else if (i == 1u) op->hold      = (uint8_t)((op->hold + 16u) % 128u);
+                    else if (i == 2u) op->env_loop  = (uint8_t)((op->env_loop + 1u) % 3u);
+                    else              op->env_quant = (uint8_t)((op->env_quant + 1u) % 16u);
+                    h8_eff[ti].ok = 0u;
+                    ui.force = 1;
+                    return 1;
+                }
+            }
+        }
+    }
+    return 1;
+}
+
+#endif /* T_SURF && !UNLEASHED_H8_UI_DONE */

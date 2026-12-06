@@ -6,7 +6,7 @@
  *   and Runge-Kutta / trapezoidal ZDF differential-equation circuit models:
  *     - 2 PolyBLEP / PolyBLAMP analog VCOs per voice (TRI -> SAW -> PULSE + PWM, Hard-Sync, -24..+24 st)
  *     - Sub-oscillator (-1 oct TRI->SQR) + 3-pole Pink/White analog noise + per-voice thermal drift
- *     - 7 Nonlinear WDF/ZDF & Odin 2 Filter Topologies:
+ *     - 8 Nonlinear WDF/ZDF, Odin 2 & TPT Filter Topologies:
  *         0 WDF-LAD  : 4-stage RK2 nonlinear transistor ladder (self-osc > ~85% res)
  *         1 DIODE    : WDF/ZDF 4-stage diode ladder (asymmetric clipping + bass comp)
  *         2 K35-SK   : WDF Sallen-Key Korg MS-20 K35 filter with diode clipper
@@ -14,6 +14,7 @@
  *         4 WDF-LP12 : Fettweis WDF 2-pole LC/RC ladder + transformer hysteresis
  *         5 COMB     : Odin 2 damped interpolated resonator comb filter
  *         6 FORMNT   : Odin 2 3-band parallel vocal formant filter (A -> E -> I -> O -> U)
+ *         7 ST-MRPH  : Clean-room 2p/4p TPT SVF (continuous LP -> BP -> HP -> NOTCH morph)
  *     - Per-track extended state ul_vapro_cfg[NTRK] + GR_VAPRO_PRO UI + ED_CRV op 106 SysEx
  *     - 24 calibrated open-source presets
  *
@@ -29,15 +30,17 @@
 #endif
 
 static const char *const N_VAPRO_MODEL[VP_FLT_N] = {
-    "WDF-LAD", "DIODE", "K35-SK", "OB-OTA", "WDF-12", "COMB", "FORMNT"
+    "WDF-LAD", "DIODE", "K35-SK", "OB-OTA", "WDF-12", "COMB", "FORMNT", "ST-MRPH"
 };
 
 static const char *const N_VAPRO_FULL[VP_FLT_N] = {
-    "WDF-LAD", "DIODE", "K35-SK", "OB-OTA", "WDF-LP12", "COMB", "FORMNT"
+    "WDF-LAD", "DIODE", "K35-SK", "OB-OTA", "WDF-LP12", "COMB", "FORMNT", "ST-MRPH"
 };
 
+_Static_assert(VP_FLT_STATE_MRPH == 7 && VP_FLT_N == 8, "VP_FLT_STATE_MRPH must be #7 (VP_FLT_N=8)");
+
 typedef struct {
-    uint8_t flt_model;  /* 0..6: WDF-LAD, DIODE, K35-SK, OB-OTA, WDF-LP12, COMB, FORMNT */
+    uint8_t flt_model;  /* 0..7: WDF-LAD, DIODE, K35-SK, OB-OTA, WDF-LP12, COMB, FORMNT, ST-MRPH */
     uint8_t wdf_drive;  /* 0..127: extra nonlinear WDF stage saturation */
     uint8_t wdf_bias;   /* 0..127: 64 = symmetric, <64 / >64 = asymmetric bias */
     uint8_t drift;      /* 0..127: analog VCO pitch + filter thermal drift */
@@ -397,7 +400,7 @@ static int ul_vapro_ui_card(uint32_t c, const char **lb, char *val, const char *
 
     if (c == 0u) {
         *lb = "MODEL";
-        str_cpy(val, N_VAPRO_MODEL[mdl], 7);
+        str_cpy(val, N_VAPRO_MODEL[mdl], 8);
         *ratio = (int32_t)mdl * 1000 / (VP_FLT_N - 1);
         return 1;
     }
@@ -410,10 +413,10 @@ static int ul_vapro_ui_card(uint32_t c, const char **lb, char *val, const char *
         }
         if (c == 2u) {
             int32_t b = (int32_t)cfg->wdf_bias - 64;
-            *lb = "BIAS";
+            *lb = (mdl == VP_FLT_STATE_MRPH) ? "MORPH" : "BIAS";
             vp_fmt_signed(val, b);
             *ratio = (int32_t)cfg->wdf_bias * 1000 / 127;
-            return b != 0;
+            return (mdl == VP_FLT_STATE_MRPH) ? 1 : (b != 0);
         }
         *lb = "DRIFT";
         fmt_int(val, cfg->drift);
@@ -430,7 +433,7 @@ static int ul_vapro_ui_card(uint32_t c, const char **lb, char *val, const char *
             *lb = "SLOPE";
             fmt_int(val, cfg->slope);
             *ratio = (int32_t)cfg->slope * 1000 / 127;
-            return mdl == VP_FLT_OBOTA;
+            return (mdl == VP_FLT_OBOTA) || (mdl == VP_FLT_STATE_MRPH);
         }
         *lb = "DRIFT";
         fmt_int(val, cfg->drift);
@@ -600,7 +603,8 @@ static void ul_vapro_ui_graph(uint32_t c)
         cv_rect(cut_x, by + 3, 1, bh - 6, T_DIM);
         for (i = 0; i <= 32u; i++) {
             float fn = 0.03f + 0.94f * ((float)i * (1.0f / 32.0f));
-            float mag = ul_vapro_wdf_mag_eval(mdl, fn, fc_norm, res01, ftype, cfg->bass_comp, cfg->slope);
+            float mag = ul_vapro_wdf_mag_eval_ex(mdl, fn, fc_norm, res01, ftype,
+                                                 cfg->bass_comp, cfg->slope, cfg->wdf_bias);
             int32_t x = bx + 4 + (int32_t)((i * (uint32_t)(bw - 8)) / 32u);
             int32_t y = by + bh - 5 - (int32_t)(vp_clampf(mag * 0.54f, 0.0f, 1.0f) * (float)(bh - 10));
             if (i > 0u) cv_line(px, py, x, y, tc);
@@ -631,9 +635,9 @@ static void ul_vapro_ui_graph(uint32_t c)
 
     /* 3. Active WDF Topology Diagram */
     {
-        static const char *const B1[VP_FLT_N] = {"VCO", "VCO", "VCO", "VCO", "XFMR", "VCO", "VCO"};
-        static const char *const B2[VP_FLT_N] = {"4xTH", "DIOD", "LP1", "OTA4", "WDF-L", "DLY", "F1-3"};
-        static const char *const B3[VP_FLT_N] = {"RK2", "ZDF", "K35", "POLE", "WDF-C", "COMB", "VOWL"};
+        static const char *const B1[VP_FLT_N] = {"VCO", "VCO", "VCO", "VCO", "XFMR", "VCO", "VCO", "VCO"};
+        static const char *const B2[VP_FLT_N] = {"4xTH", "DIOD", "LP1", "OTA4", "WDF-L", "DLY", "F1-3", "TPT-M"};
+        static const char *const B3[VP_FLT_N] = {"RK2", "ZDF", "K35", "POLE", "WDF-C", "COMB", "VOWL", "MRPH"};
         int32_t dy = wide ? 114 : (h - 22);
         int32_t bh = wide ? 24 : 18;
         int32_t ty = dy + (bh - 12) / 2;

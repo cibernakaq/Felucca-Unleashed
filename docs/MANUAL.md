@@ -1,10 +1,10 @@
-# FrankenLucca Unleashed — User Manual (`v0.60`)
+# FrankenLucca Unleashed — User Manual (`v0.70`)
 
-> **Target Platform:** **FrankenLucca Unleashed (`v0.60`)** is an **Open Source fantasy custom firmware** forked from **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak / MiniFreak 49**, **Waldorf Iridium MK2**, and **ASM Leviasynth** using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and currently runs as a `.rfm1` core inside **FrankenLucca Studio (`0.6.0+`, `org.frankenlucca.studio`, formerly Remote FM-1 — [`RemoteFM1Android v0.6.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.6.0)) on Android tablets and smartphones** (with `/data/frankenlucca_unleashed/` `fs1` storage, native `480×360` `fb1` 4:3 widescreen display support, `touch1` direct canvas control, `ED_CRV 112` workstation controls, and optional host `ain1` audio-in support), alongside medium- and long-term hardware targets on **Raspberry Pi 5** and **DIY MIDI Hardware Synthesizer** SBC builds.
+> **Target Platform:** **FrankenLucca Unleashed (`v0.70`)** is an **Open Source fantasy custom firmware** forked from **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak / MiniFreak 49**, **Waldorf Iridium MK2**, and **ASM Leviasynth** using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs as a `.rfm1` core inside **FrankenLucca Studio (`0.7.0+`, `org.frankenlucca.studio`, formerly Remote FM-1 — [`RemoteFM1Android v0.7.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.7.0)) on Android tablets and smartphones** (with `/data/frankenlucca_unleashed/` `fs1` storage, native `480×360` `fb1` 4:3 widescreen display support, `touch1` direct canvas control, `ED_CRV 112–115` workstation controls, and optional host `ain1` audio-in support), as native cross-platform **`VST3` / `CLAP` / `LV2` DAW plugins** (`daw/` for Windows 11 & Linux `x86_64`/`aarch64` Raspberry Pi 5), and toward standalone **Raspberry Pi 5** and **DIY MIDI Hardware Synthesizer** SBC builds.
 
 > **Step-by-Step Tutorials (`docs/tutorials/`):**
-> 1. [Tutorial 01 — Getting Started, General Controls & Navigation](tutorials/01_getting_started_controls.md)
-> 2. [Tutorial 02 — Master Guide to All 56 Synthesis Engines](tutorials/02_synthesis_engines_guide.md)
+> 1. [Tutorial 01 — Getting Started, General Controls, Navigation & DAW Plugins](tutorials/01_getting_started_controls.md)
+> 2. [Tutorial 02 — Master Guide to All 57 Synthesis Engines](tutorials/02_synthesis_engines_guide.md)
 > 3. [Tutorial 03 — Sound Sculpting: ZDF Filters, Envelopes, LFOs & Super-Matrix](tutorials/03_sound_sculpting_filters_mod.md)
 > 4. [Tutorial 04 — Effects Chain (`FX`): Triple Inserts 1→2→3, Reverbs, Delays & Master](tutorials/04_effects_audio_chain.md)
 > 5. [Tutorial 05 — Hybrid `Skiff + Tessera` Sequencer, Modern Arpeggiator & Live](tutorials/05_hybrid_sequencer_arp_live.md)
@@ -51,13 +51,14 @@
 35. [Waves 1–4 (`v0.40`): `480×360` Native UI, `#56 VA PRO` WDF, Super-`WAVE` PPG+, `WAYPNTS`, `H8 MACRO` & `SMAT 40`](#35-waves-14-v040-480360-native-ui-56-va-pro-wdf-super-wave-ppg-waypnts-h8-macro--smat-40)
 36. [Lotes 3 & 5 (`v0.50`): `48` ANALOG Presets, `26` ARP Modes, `WaveDraw`/`SpecDraw`, `7` VA PRO Filters, `TAPE MOT`, `FAVS 1-8` & `HYPER8 Kernel`](#36-lotes-3--5-v050-48-analog-presets-26-arp-modes-wavedrawspecdraw-7-va-pro-filters-tape-mot-favs-1-8--hyper8-kernel)
 37. [FrankenLucca Unleashed v0.60: Workstation ED_CRV 112, Anti-Click DSP & SBC Roadmap](#37-frankenlucca-unleashed-v060-workstation-ed_crv-112-anti-click-dsp--sbc-roadmap)
+38. [FrankenLucca Unleashed v0.70: `#57 SEEDS`, `HYPER8 DAHDSR`, `VA PRO ST-MRPH`, `GRNSM SFZ1`, `ED_CRV 113–115` & Native DAW Plugins](#38-frankenlucca-unleashed-v070-57-seeds-hyper8-dahdsr-va-pro-st-mrph-grnsm-sfz1-ed_crv-113115--native-daw-plugins)
 
 ---
 
 ## 1. Getting Started on FrankenLucca Studio
 
-1. Download the latest `frankenlucca_unleashed-0.60.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **FrankenLucca Studio (`0.6.0+` / `org.frankenlucca.studio`, formerly Remote FM-1 — [`RemoteFM1Android v0.6.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.6.0))** and import `frankenlucca_unleashed-0.60.rfm1` (granting/attaching the `/data/frankenlucca_unleashed/` folder for `fs1` storage — existing `/data/felucca_unleashed/` libraries migrate cleanly — and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`; FrankenLucca Unleashed boots directly into its **`480×360` (4:3)** dual-pane widescreen canvas with full `touch1` interaction and `ED_CRV 112` workstation controls).
+1. Download the latest `frankenlucca_unleashed-0.70.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone (or build the native `VST3`/`CLAP`/`LV2` DAW plugins from `daw/` — see [Section 38.5](#385-cross-platform-native-daw-plugins-vst3--clap--lv2-daw)).
+2. Open **FrankenLucca Studio (`0.7.0+` / `org.frankenlucca.studio`, formerly Remote FM-1 — [`RemoteFM1Android v0.7.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.7.0))** and import `frankenlucca_unleashed-0.70.rfm1` (granting/attaching the `/data/frankenlucca_unleashed/` folder for `fs1` storage — existing `/data/felucca_unleashed/` libraries migrate cleanly — and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`; FrankenLucca Unleashed boots directly into its **`480×360` (4:3)** dual-pane widescreen canvas with full `touch1` interaction and `ED_CRV 112–115` workstation controls).
 3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)**, **one-handed `SELECT` page navigation**, **`GLO + SELECT` global `BPM` adjustment**, and **family-color footer indicators**:
    - **`SELECT` & `GLO + SELECT` (`v0.25`):** Turning **`SELECT`** steps smoothly across pages inside the active button group without changing tempo; hold **`GLO` + turn `SELECT`** anywhere to adjust global **`BPM`** (`40..240`).
    - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `PARTS 2` → `HOME`**.
@@ -67,7 +68,7 @@
    - **`SCL` cycle:** tap `SCL` for **`SCL`** → **`CHORD`** (`CHRD`, `VOIC`, **`LATCH`** `OFF`/`NEW`/`STACK`, **`MEM`** `LEARN`/`KEEP`) → **`EXT`** (`CHORD EXT`) → **`TUNING`** (`TEMPER`/`DEPTH`/`A4`/`FINE`) → **`MICRO`** (`USER` ±50 ct) → **`STRUM`** → **`FOLLOW`** → **`MICRO 61`** (incl. imported Scala `.scl` tunings).
    - **`ENV` cycle (Signal-Flow Order):** tap `ENV` through **`ENV` → `ENV DEST` → `CYCLE` → `CYCLE 2` → `ENV 2` → `TIDES 2` → `MSEG`**.
    - **`LFO` cycle (Signal-Flow Order):** tap `LFO` through **`LFO` → `LFO 2` → `LFO DEST` → `LFO 2A` → `LFO 2B` → `SHAPER` → `CORDS` → `TIDE SWM` → `MOD` → `MOD 24` → `MOD ADV` → `LFO STEP`**.
-   - **`SAVE` cycle:** tap `SAVE` repeatedly to step through **`USER` → `PRESETS` → `PRST FIND` (`4-char find` + `OCT+ A-Z sort`) → `PHRASES` → `PROJECT` → `TOOLS` → `FILES` (`9` `/data/` tabs, incl. `WTAB`, `SAMP`, `PRST`, `TXT`, `TUNE`) → `MORPH` → `MACROS` → `MACROS 2` → `MACROS 3` → `XYZ PAD` → `XYZ MAP` → `WAYPNTS` (`FAVS 1-8`) → `TAPE MOT`**, browsing all **56 selectable engines**, **1,655 built-in browsable presets (incl. `48` `#0 ANALOG`, `61` `#29 WAVE`, `24` `#56 VA PRO` & `120` `#53 SURGE`)** + **611 Surge XT Factory patches (`SX_*.u1p`)**, **34 `"UL ..."` + 10 `"SX ..."` Showcase patches**, and **56/56 universal `INIT`** patches (`LIST = INIT`).
+   - **`SAVE` cycle:** tap `SAVE` repeatedly to step through **`USER` → `PRESETS` → `PRST FIND` (`4-char find` + `OCT+ A-Z sort`) → `PHRASES` → `PROJECT` → `TOOLS` → `FILES` (`9` `/data/` tabs, incl. `WTAB`, `SAMP`, `PRST`, `TXT`, `TUNE`) → `MORPH` → `MACROS` → `MACROS 2` → `MACROS 3` → `XYZ PAD` → `XYZ MAP` → `WAYPNTS` (`FAVS 1-8`) → `TAPE MOT`**, browsing all **57 selectable engines**, **1,679 built-in browsable presets (incl. `48` `#0 ANALOG`, `61` `#29 WAVE`, `24` `#56 VA PRO`, `24` `#57 SEEDS` & `120` `#53 SURGE`)** + **611 Surge XT Factory patches (`SX_*.u1p`)**, **34 `"UL ..."` + 10 `"SX ..."` Showcase patches**, and **57/57 universal `INIT`** patches (`LIST = INIT`).
    - **`EDIT` cycle (Signal-Flow Order):** tap `EDIT` to access **`EDIT 1`**, **`EDIT 2`**, engine-specific pages (e.g., **`FILTER` live Bode curve**, `LANES`, `SLICES`, `OPERATOR`, `P5` pages, `P600` pages), **`DUAL ENG` → `DUAL MOD` → `SUB OSC` → `AUDIO FM` → `TWIN FLT` → `TWIN 2/2` → `VOICE` → `VOICE 2` → `VOICE 3` → `VOICE 4` → `FUMI ART` → `FUMI BND`**.
 
 > **Performance Tip:** Because FrankenLucca Unleashed runs inside `wasm3` with up to 32 simultaneous voices, 4-timbral layering, and stereo algorithmic reverbs, flagship Android devices (such as Snapdragon 8 Elite / 8-series tablets and phones) are strongly recommended.
@@ -88,7 +89,7 @@ When a track's `VOICE` mode (`EDIT → VOICE → VOICE`) is set to **`UNISON`**,
 | Polyphony Cap | Engines | Notes |
 | --- | --- | --- |
 | **32 voices** | `ANALOG`, `PHASE`, `LOFI`, `SAMPLE`, `TRIO`, `WHEEL`, `NOISE`, `SLICE`, `ADPCM`, `VPS`, `STRINGS`, `WSEQ`, `SUPER`, `TERRAIN`, `VECTOR`, `CZ`, `WAVE`, `TONE`, **`ADDTV`**, **`SEM`**, **`HADES`**, **`RODEO`**, **`DWAVE`**, **`GRNSM`** | Full shared pool available on a single track or spread across tracks. |
-| **16 voices** | `FM6`, `VOICE`, `CS80`, `JUNO`, `PROPHET`, **`P5 REV4`**, **`ENSEMB`**, **`MARE`**, **`FMX`**, **`HYBRID`** | Plenty of headroom for two-handed chords with long sustain/release tails. `ENSEMB` includes a built-in 6-tap stereo ensemble. |
+| **16 voices** | `FM6`, `VOICE`, `CS80`, `JUNO`, `PROPHET`, **`P5 REV4`**, **`ENSEMB`**, **`MARE`**, **`FMX`**, **`HYBRID`**, **`SURGE`**, **`VOX SING`**, **`HYPER8`**, **`VA PRO`**, **`SEEDS`** | Plenty of headroom for two-handed chords with long sustain/release tails. `ENSEMB` includes a built-in 6-tap stereo ensemble. |
 | **12 voices** | `PLAITS`, `SID`, **`PRISM`**, **`MACRO`** | `PRISM` runs 8–12 voices across all 24 MI Plaits models (including `6OP A/B/C`, `STRMC`, `SPECH`, `PARTC`); `MACRO` runs 12 voices across all 48 MI Braids shapes at 2× oversampling. |
 | **8 voices** | `GRAIN` (24 grains), `STRETCH`, **`ELEM`**, **`BEADS`**, **`P600`**, `DRUM`, **`DRUM-X`** & **`HEX`** (8 GM lanes) | `ELEM` runs 8 polyphonic voices on all 5 MI Elements models; `BEADS` runs 8 polyphonic wavetable granular voices + stereo reverb; **`P600`** runs 8 voices per track (`UNISON` 8v, expanded from original 6v); `DRUM`/`DRUM-X`/`HEX` provide 8 dedicated GM lanes each. |
 | **6 voices** | `PHYS` | Each physical-model voice holds full delay-line resonators (`MODAL`, `STRNG`, `MEMB`, `SYMP`). |
@@ -181,7 +182,7 @@ All channel performance messages automatically broadcast to every track owned by
 
 ## 5. Unleashed Synthesis Engines (+ ADPCM)
 
-Browse engines via **`SAVE` → `PRESETS`** (or turn Knob 1 / `PRESETS` on the browser page). In addition to all **13 stock Felucca 1.8.4 engines**, Felucca Unleashed enables **`ADPCM`** by default and adds **39 new synthesis engines** (**53 selectable total**, including `#44–#47` from Stallion 1.1 in [Section 10](#10-stallion-integration-preset-browser-overhaul--universal-init-v09v011), `#48 P600` in [Section 12.2](#122-48-p600-prophet-600-engine--sequentialgligli-syx-importexport), `#49 DWAVE` in [Section 13.1](#131-engine-49-dwave--band-limited-additive-wavetable-synth-32v-16-presets-tag-dwav), `#50 GRNSM` in [Section 22.1](#221-engine-50-grnsm-grainsampler-edit--edit-12), `#51 PHYS 2` & `#52 VOX PRO` in [Section 26](#26-batch-c-51-phys-2-waveguide--52-vox-pro-fof-vocal-engines-v027), and `#53 SURGE` in [Section 28](#28-batches-s1s5-surge-xt-integration-suite-v029v033)):
+Browse engines via **`SAVE` → `PRESETS`** (or turn Knob 1 / `PRESETS` on the browser page). In addition to all **13 stock Felucca 1.8.4 engines**, FrankenLucca Unleashed enables **`ADPCM`** by default and adds **43 new synthesis engines** (**57 selectable total**, including `#44–#47` from Stallion 1.1 in [Section 10](#10-stallion-integration-preset-browser-overhaul--universal-init-v09v011), `#48 P600` in [Section 12.2](#122-48-p600-prophet-600-engine--sequentialgligli-syx-importexport), `#49 DWAVE` in [Section 13.1](#131-engine-49-dwave--band-limited-additive-wavetable-synth-32v-16-presets-tag-dwav), `#50 GRNSM` in [Section 22.1](#221-engine-50-grnsm-grainsampler-edit--edit-12), `#51 PHYS 2` & `#52 VOX PRO` in [Section 26](#26-batch-c-51-phys-2-waveguide--52-vox-pro-fof-vocal-engines-v027), `#53 SURGE` in [Section 28](#28-batches-s1s6-surge-xt-integration-suite-auto-sync--visual-overhaul-v029v034), `#54 VOX SING` & `#55 HYPER8` in [Section 29](#29-lotes-l1l5-seqarp-54-vox-sing-55-hyper8-voice-pro--lfo-step-v035), `#56 VA PRO` in [Section 35](#35-waves-14-v040-480360-native-ui-56-va-pro-wdf-super-wave-ppg-waypnts-h8-macro--smat-40), and `#57 SEEDS` in [Section 38](#38-frankenlucca-unleashed-v070-57-seeds-hyper8-dahdsr-va-pro-st-mrph-grnsm-sfz1-ed_crv-113115--native-daw-plugins)):
 
 | Engine | Poly | `EDIT 1` (Knobs 1–4) | `EDIT 2` (Knobs 1–4) | Character / Architecture |
 | --- | --- | --- | --- | --- |
@@ -221,10 +222,14 @@ Browse engines via **`SAVE` → `PRESETS`** (or turn Knob 1 / `PRESETS` on the b
 | **`HYBRID`** | 16 | See Section 10 | See Section 10 | **Stallion 3-Osc + Dual-Filter Synth** w/ 16-slot matrix & 4 macros `M1..M4` (32 presets). |
 | **`P600`** | 8 | `A WAV`, `A FRQ`, `B WAV`, `B FRQ` | `CUT`, `RES`, `MIX`, `FENV` | **Guru-600 Sequential Prophet-600** dual-VCO CEM3340 + Curtis CEM3372 4-pole LP + Poly-Mod + Unison + **255 factory slots**, 8 dedicated pages, and Sequential/GliGli `.syx` import/export (see [Section 12.2](#122-48-p600-prophet-600-engine--sequentialgligli-syx-importexport)). |
 | **`DWAVE`** | 32 | `TBL`, `POS`, `BEND`, `SYNC` | `STEPS`, `DTN`, `CUT`, `RES` | **DUELL Harmonic Wavetable Synth**: 26 mathematical multi-frame tables (19 × 64 harmonics across 5 band-limited levels) + 3 user `.wt`/`.wav` slots (`/data/wavetables/`), phase warp, PolyBLEP hard sync, staircase scan & 2-pole SVF (16 presets, see [Section 13.1](#131-engine-49-dwave--band-limited-additive-wavetable-synth-32v-16-presets-tag-dwav)). |
-| **`GRNSM`** | 32 | `MODE`, `SRC`, `START`, `SIZE` | `DENS`, `CUT`, `RES`, `FBK` | **Lote 06 GrainSampler**: 8-mode polyphonic Sample / `SCAN` / `CLOUD` / `HIT` / `FREEZE` / `SPLAT` / `STRTCH` (WSOLA) / `LIVEIN` (host `ain1` granular sampler) across 7 ROM banks + `USR1..4` (`/data/samples/*.wav`), per-voice ZDF resonant SVF & 18 presets (see [Section 22.1](#221-engine-50-grnsm-grainsampler-edit--edit-12)). |
+| **`GRNSM`** | 32 | `MODE`, `SRC`, `START`, `SIZE` | `DENS`, `CUT`, `RES`, `FBK` | **Lote 06 GrainSampler**: 8-mode polyphonic Sample / `SCAN` / `CLOUD` / `HIT` / `FREEZE` / `SPLAT` / `STRTCH` (WSOLA) / `LIVEIN` (host `ain1` granular sampler) across 7 ROM banks + `USR1..4` (`/data/samples/*.wav`) + **`SFZ1`** clean-room `.sfz` multi-sampling (up to 32 key/velocity zones), per-voice ZDF resonant SVF & 18 presets (see [Section 22.1](#221-engine-50-grnsm-grainsampler-edit--edit-12) & [Section 38.3](#383-50-grnsm-clean-room-sfz-multi-sampling-sfz1)). |
 | **`PHYS 2`** | 8 | `MODL`, `EXCT`, `DAMP`, `POS` | `SYMP`, `BODY`, `BRIG`, `VEL` | **Batch C Waveguide (`#51`)**: continuous stick-slip `STRBOW`, non-linear `AIRJET`, dispersive stiff `PLUCK+`, coupled modal `BARBEL` + acoustic `BODY` & `SYMP` resonators (26 presets, see [Section 26](#26-batch-c-51-phys-2-waveguide--52-vox-pro-fof-vocal-engines-v027)). |
 | **`VOX PRO`** | 12 | `TRCT`, `VOWL`, `GLDE`, `CONS` | `NASL`, `GRWL`, `CHOR`, `BRTH` | **Batch C Vocal FOF (`#52`)**: pitch-synchronous FOF wavelets + 5-formant vocal tract bank (`SOPRAN..CYBRG`), automatic diphthong `GLIDE`, nasal/consonant/throat synthesis & stereo choir (26 presets, see [Section 26](#26-batch-c-51-phys-2-waveguide--52-vox-pro-fof-vocal-engines-v027)). |
-| **`SURGE`** | 16 | `MODE`, `SHAPE`, `SUB`, `UNIS` | `CUT`, `RES`, `DRIVE`, `FLT` | **Surge XT Hybrid Engine (`#53`)**: 6 synthesis modes (`CLAS`, `MODRN`, `WINDW`, `ALIAS`, `FM3`, `WTBL`) + Simper ZDF SVF filter + **120 built-in presets** incl. 92 audio-audited Surge XT Factory patches (see [Section 28](#28-batches-s1s5-surge-xt-integration-suite-v029v033)). |
+| **`SURGE`** | 16 | `MODE`, `SHAPE`, `SUB`, `UNIS` | `CUT`, `RES`, `DRIVE`, `FLT` | **Surge XT Hybrid Engine (`#53`)**: 6 synthesis modes (`CLAS`, `MODRN`, `WINDW`, `ALIAS`, `FM3`, `WTBL`) + Simper ZDF SVF filter + **120 built-in presets** incl. 92 audio-audited Surge XT Factory patches (see [Section 28](#28-batches-s1s6-surge-xt-integration-suite-auto-sync--visual-overhaul-v029v034)). |
+| **`VOX SING`** | 16 | `MODE`, `TRCT`, `RATE`, `CHOR` | `CONS`, `NASL`, `BRTH`, `GLDE` | **Text-to-Singing (`#54`)**: Bilingual ES/EN G2P singing synthesizer (`<= 60` chars, `/data/text/*.txt`, 10 presets, see [Section 29](#29-lotes-l1l5-seqarp-54-vox-sing-55-hyper8-voice-pro--lfo-step-v035)). |
+| **`HYPER8`** | 16 | `MORPH`, `MOD`, `FB`, `PW` | `E.LVL`, `E.TIM`, `DTN`, `KERN` | **8-Op Hybrid FM/PM/PD (`#55`)**: 32 algos, 8-slot `Algo Morph`, `K-FOLD`/`K-HYPR` kernel, per-op **`DAHDSR`** (`Delay`, `Hold`, `STAGE`/`FULL` loop, `1..15` `Quantize`), `H8 MACRO` rigs & `8×8` grid (24 presets, see [Section 29](#29-lotes-l1l5-seqarp-54-vox-sing-55-hyper8-voice-pro--lfo-step-v035) & [Section 38.2](#382-55-hyper8-per-operator-dahdsr--56-va-pro-st-mrph-filter)). |
+| **`VA PRO`** | 16 | `SHAPE`, `OSC2`, `DET/SY`, `SUB/NZ` | `CUT`, `RES`, `DRIVE`, `MODEL` | **Nonlinear WDF/TPT Analog (`#56`)**: 2 PolyBLEP/BLAMP VCOs + Sub + Pink/White noise + **8 filter models** (`WDF-LAD`, `DIODE`, `K35-SK`, `OB-OTA`, `WDF-LP12`, `COMB`, `FORMNT`, **`ST-MRPH`** 2p/4p TPT SVF), 24 presets (see [Section 35](#35-waves-14-v040-480360-native-ui-56-va-pro-wdf-super-wave-ppg-waypnts-h8-macro--smat-40) & [Section 38.2](#382-55-hyper8-per-operator-dahdsr--56-va-pro-st-mrph-filter)). |
+| **`SEEDS`** | 16 | `MORPH`, `TOPO`, `SCATTR`, `DUST` | `TONE`, `RES`, `FEEDB`, `WAVE` | **4-Seed Waypoint Morph (`#57`)**: 4 sub-oscillator seeds (`S0..S3`) scanned smoothly across `A -> B -> C -> D` waypoints via `ADD`/`RM`/`FM`/`HYBRD` topologies, `SCATTR`, `DUST` sparkle excitation, key-tracked ZDF SVF, DC-blocked `FEEDB`, 4 waves (`SINE`/`TRI`/`SSAW`/`HARM`), 24 presets (see [Section 38.1](#381-engine-57-seeds--4-seed-waypoint-morph-synthesizer)). |
 
 ### 5.1 Deep Dive: `P5 REV4` Engine, Deep-Edit Pages & Raw SysEx
 
@@ -926,8 +931,8 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 
 ## Tutorials (`docs/tutorials/`)
 
-1. [01 — Getting Started, General Controls & Navigation](tutorials/01_getting_started_controls.md)
-2. [02 — Master Guide to All 56 Synthesis Engines](tutorials/02_synthesis_engines_guide.md)
+1. [01 — Getting Started, General Controls, Navigation & DAW Plugins](tutorials/01_getting_started_controls.md)
+2. [02 — Master Guide to All 57 Synthesis Engines](tutorials/02_synthesis_engines_guide.md)
 3. [03 — Sound Sculpting: ZDF Filters, Envelopes, LFOs & Super-Matrix](tutorials/03_sound_sculpting_filters_mod.md)
 4. [04 — Effects Chain (`FX`): Triple Inserts 1→2→3, Reverbs, Delays & Master](tutorials/04_effects_audio_chain.md)
 5. [05 — Hybrid `Skiff + Tessera` Sequencer, Modern Arpeggiator & Live](tutorials/05_hybrid_sequencer_arp_live.md)
@@ -967,3 +972,48 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
   - **Medium Term (`Raspberry Pi 5` Native Target):** Port FrankenLucca Unleashed's real-time C/DSP engine directly to native Linux ARM64 on **Raspberry Pi 5** paired with a dedicated I2S/USB **DAC audio module** and **USB/UART DIN MIDI** interface.
   - **Long Term (`DIY Community MIDI Hardware Synthesizer`):** Evolve the firmware into the core OS/firmware of an open-hardware **DIY MIDI Hardware Synthesizer** built around Raspberry Pi or another community-supported SBC (physical encoders, high-res 4:3 screen, tactile keybed/pads, studio DAC, DIN MIDI I/O).
   - **GitHub `About` Sync (`tools/sync_github_about.py`):** Automatically parses `versions.lock.json`, `core.h`, `fx.c`, `seq.c`, `ul_vapro_wdf.h`, and `ul_view.h` to keep repository capability telemetry synchronized.
+
+---
+
+## 38. FrankenLucca Unleashed v0.70: `#57 SEEDS`, `HYPER8 DAHDSR`, `VA PRO ST-MRPH`, `GRNSM SFZ1`, `ED_CRV 113–115` & Native DAW Plugins
+
+### 38.1 Engine `#57 SEEDS` — 4-Seed Waypoint Morph Synthesizer
+Clean-room 16-voice polyphonic sub-oscillator synthesizer (`eng_seeds.c`, `ENGI_SEEDS = 57u`, bringing FrankenLucca Unleashed to **`57` selectable / `58` total engines** and **`57/57` Universal `INIT`**):
+- **4 Waypoint States (`A -> B -> C -> D`) Scanned by `MORPH` (`K1`):** Smoothly interpolates seed frequency ratios, partial amplitudes, modulation depth, and filter color across 4 topological waypoints per voice.
+- **4 Modulation Topologies (`TOPO`, `K2`):** **`ADD`** (harmonic partial additive blend), **`RM`** (ring-modulated seed pairs `S0*S1` & `S2*S3` + fundamental anchor), **`FM`** (exponential/phase FM cascade `S3 -> S2 -> S1 -> S0`), and **`HYBRD`** (coupled RM + FM + phase-sync hybrid matrix).
+- **Sculpting & Sparkle Controls (`EDIT 1/2`):** **`SCATTR`** (`K3`, per-seed pitch/ratio scatter), **`DUST`** (`K4`, deterministic micro-impulse & noise sparkle resonator excitation), **`TONE`** (`K5`, key-tracked ZDF state-variable filter), **`RES`** (`K6`, nonlinear-damped resonance), **`FEEDB`** (`K7`, DC-blocked cross-seed feedback), and **`WAVE`** (`K8`, `SINE` / `TRI` / `SSAW` / `HARM` seed bank), paired with **`24` built-in musical presets** (`PAD`, `LEAD`, `PLUCK`, `KEYS`, `FX`, `BASS`, verified in `tests/test_seeds_unit.c`).
+
+### 38.2 `#55 HYPER8` Per-Operator `DAHDSR` & `#56 VA PRO` `ST-MRPH` Filter
+- **`#55 HYPER8` Per-Operator `DAHDSR`, Env Loop & Staircase Quantize (`eng_hyper8.c`, `ul_hyper8_state.h`):**
+  - Inside `GR_H8_TMPL` Banks `3/4` & `4/4` (`H8 OP DAHDSR` / `ALL 8 OPS DAHDSR`), every one of the 8 operators gains **`DELAY`** (`0..127` → `0..2s` pre-attack silence gate), peak **`HOLD`** (`0..127` → `0..2s` sustain plateau before decay), **`ENV LOOP`** (`OFF`, **`STAGE`** `D -> A` loop, **`FULL`** `A..D` incl. Delay+Hold while gate is held), and **`ENV QUANT`** (`0 = OFF`, **`1..15`** discrete amplitude staircase steps). Legacy presets (`delay=0, hold=0, loop=0, quant=0`) remain bit-identical (`tests/test_hyper8_dahdsr.c`).
+- **`#56 VA PRO` Filter #8 — `ST-MRPH` (`VP_FLT_STATE_MRPH`, `VP_FLT_N = 8`):**
+  - Clean-room **2-pole / 4-pole TPT State-Variable Filter** (`ul_vapro_wdf.h`) with continuous angular morphing across **`LP -> BP -> HP -> NOTCH`** controlled by `wdf_bias` & `ftype` inside `VA PRO+` (`tests/test_vapro_unit.c`).
+
+### 38.3 `#50 GRNSM` Clean-Room `.sfz` Multi-Sampling (`SFZ1`)
+- **`.sfz` Multi-Sample Parser & WAV RIFF PCM Loader (`ul_multisample.h` / `ul_multisample.c`):**
+  - Supports `<control> default_path=`, `<global>`, `<group>`, `<region>`, `sample=`, `lokey=`, `hikey=`, `pitch_keycenter=`, `lovel=`, `hivel=`, `loop_mode=` (`no_loop`, `loop_continuous`, `loop_sustain`, `one_shot`), `loop_start=`, `loop_end=`, `offset=`, `tune=` (cents), and `key=`.
+  - Indexes up to **`32` key/velocity zones (`UL_SFZ_MAX_ZONES = 32`)** into a **`4 MiB` `.pool` PCM buffer** (`UL_SFZ_POOL_SAMPLES = 2,097,152` on host/RFM1/DAW/WASM; `64 KiB` safe fallback on embedded targets).
+  - Load any `.sfz` instrument from `/data/frankenlucca_unleashed/samples/` in **`SAVE > FILES > SAMP`**: it asynchronously streams referenced WAV zones and selects **`SFZ1`** (`#12`, `GRN_SRC_N = 13`) inside **`#50 GRNSM`** across all 8 granular/sampler/stretch modes (`tests/test_lote3_sfz_smat.c`).
+
+### 38.4 Workstation Telemetry, Compare A/B & Bulk SMAT (`ED_CRV ops 113–115`)
+- **`ED_CRV op 113` (Active 8-Slot Telemetry):** Streams live track index, active engine, `ARP LATCH`, `Compare A/B` state, and the **8 active knob values + 6-char labels** (`ul_ws_telem_t`, 61-byte payload / 67-byte 7-bit SysEx framing) with `mode 0` (arm auto-push + query), `mode 1` (single query), and `mode 2` (disarm) via `ed_crv_telem_poll()`.
+- **`ED_CRV op 114` (`Compare A/B` Per-Track Snapshot & Glitch-Free Toggle):** Stores an independent `.pool`-backed `A` snapshot per track (`p[]`, `eng_req`, `preset`, `duell`, `h8`, `vapro`, `fm6`, `lfo2`, `crv_filt`) via `mode 1` (save), `mode 2` (glitch-free A↔B swap with `panic_req` when engine/voice changes), and `mode 3` (discard), verified in `tests/test_lote1_telemetry_compare.c`.
+- **`ED_CRV op 115` (`SMAT 40` Bulk Read/Write/Clear/Meta):** Exposes sub-ops `0 READ_RANGE` (`trk`, `start 0..39`, `count 1..40`), `1 WRITE_SLOT` (7-bit wire framing for `src`, `dst`, `curve`, `pol`, `amt_mag 0..100`, `amt_neg`, `bypass`), `2 CLEAR_TRK`, and `3 META_INFO` (`UL_SMAT_SLOTS`, `SM_SRC_N`, `SM_DST_N`, `SM_CRV_N`, `SM_POL_N`), verified in `tests/test_lote3_sfz_smat.c`.
+
+### 38.5 Cross-Platform Native DAW Plugins (`VST3` + `CLAP` + `LV2`, `daw/`)
+FrankenLucca Unleashed `v0.70` includes clean-room, zero-SDK-dependency native C/C++ plugin wrappers in [`daw/`](../daw/README.md) compiling the real-time 44.1 kHz DSP engine (`daw/src/fl_daw_core.c` + Mutable Instruments `mi_dsp`) without Emscripten:
+- **Supported Plugin Formats & Output Bundles:**
+  - **VST3 (`GPL-3.0-only` COM ABI):** `build/daw/FrankenLucca.vst3/Contents/<arch>-<os>/FrankenLucca.<vst3|so>` + `Contents/Resources/moduleinfo.json`.
+  - **CLAP (`MIT` ABI + `GPL-3.0-only` core):** `build/daw/FrankenLucca.clap`.
+  - **LV2 (`ISC` ABI + `GPL-3.0-only` core):** `build/daw/frankenlucca.lv2/frankenlucca.<dll|so>` + `manifest.ttl` + `frankenlucca.ttl`.
+- **Target Platforms:** **Windows 11 (`x86_64-win`)** and **Linux (`x86_64-linux` & `aarch64-linux` Raspberry Pi 5)**.
+- **DAW Integration Features:**
+  - Automatic linear sample-rate resampling when the DAW runs at non-44.1 kHz rates (e.g., `48 kHz`, `96 kHz`).
+  - **12 Host-Automatable Parameters (`fl_daw_core.h`):** 8 Hardware Macros (`MACRO0..MACRO7` mapped to `CC 56..63`), `TRACK` (`0..3`), `ENGINE` (`0..57`), `MASTER` (`0..1023`), and `BPM` (`40..240`).
+  - Full MIDI Note On/Off, Polyphonic Aftertouch, Pitch Bend, full `ED_CRV` SysEx routing (including `ops 112–115`), full `.f11` project & `.u1p` preset state serialization, and `240×180` / `480×360` RGB565 framebuffer render hook.
+- **Build & Validate:**
+  ```sh
+  cmake -S daw -B build/daw
+  cmake --build build/daw
+  ctest --test-dir build/daw --output-on-failure
+  ```

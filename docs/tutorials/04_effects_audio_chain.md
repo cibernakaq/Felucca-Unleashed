@@ -1,6 +1,6 @@
 # Tutorial 04 — Effects Chain (`FX`): Triple Inserts 1→2→3, Reverbs, Delays & Master Bus
 
-Pressing **`FX`** in **FrankenLucca Unleashed (`v0.60`)** (on **FrankenLucca Studio `0.6.0+`**, `org.frankenlucca.studio`) steps strictly down the physical audio path with no repeated labels or awkward jumps (with enlarged curves, **`128`-pt `FFT SPEC`**, `#46 ORBIT360` spatial panner, **`SLICER` `USER` 16-bar draw**, `v0.60` soft-knee Chorus/Delay/`BBD` headroom & `voice_steal_fade`/`xf_snap` anti-click protection, and 4-track peak mixer docks in native **`480×360`** widescreen mode):
+Pressing **`FX`** in **FrankenLucca Unleashed (`v0.70`)** (on **FrankenLucca Studio `0.7.0+`**, `org.frankenlucca.studio`, and native **VST3 / CLAP / LV2** DAW plugins) steps strictly down the physical audio path with no repeated labels or awkward jumps (with enlarged curves, **`128`-pt `FFT SPEC`**, `#46 ORBIT360` spatial panner, **`SLICER` `USER` 16-bar draw**, soft-knee Chorus/Delay/`BBD` headroom & `voice_steal_fade`/`xf_snap` anti-click protection, and 4-track peak mixer docks in native **`480×360`** widescreen mode):
 
 ```text
 FX (Sends) ─▶ SLICER ─▶ INSERT 1 ─▶ INSRT 1M ─▶ INSERT 2 ─▶ INSRT 2M ─▶ INSERT 3 ─▶ INSRT 3M ─▶ DLY ─▶ DLY 2 ─▶ DLY 3 ─▶ REVERB ─▶ CHORUS ─▶ MI FX ─▶ VOCODER ─▶ MASTER ─▶ MASTER 2 ─▶ AFTER

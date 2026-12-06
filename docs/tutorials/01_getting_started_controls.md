@@ -1,6 +1,6 @@
-# Tutorial 01 — Getting Started, General Controls & Fast Navigation
+# Tutorial 01 — Getting Started, General Controls, Navigation & DAW Plugins
 
-Welcome to **FrankenLucca Unleashed (`v0.60`)**, a **32-voice**, **4-part multitimbral**, **56-engine** open-source workstation synthesizer designed for **FrankenLucca Studio (`v0.6.0+`, `org.frankenlucca.studio`, formerly Remote FM-1 — [`RemoteFM1Android v0.6.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.6.0))** Workstation Android host (with a medium/long-term roadmap to native **Raspberry Pi 5** & **DIY MIDI Hardware Synthesizer** SBC builds) — booting out of the box with the vibrant **`PRISM`** spectrum theme, **native `480×360` (4:3) `fb1` dual-pane widescreen visuals** (`1×..2×` Settings scale, default `1.50×`), **8 under-LCD rotary Workstation knobs (`KN1..K8` / Row 1 `K1..K4` + Row 2 `K5..K8`)**, **`< ENG | ENGINE | ENG >` + 56-engine picker**, **direct `T1..T4` track switching**, **`LATCH` / `TAP` / `MUTATE` / `UNDO`** workstation controls (`ED_CRV op 112`), **sculpted synthesizer keybed + `KeybedTheme`**, **direct touchscreen canvas control (`touch1`)**, **1-tap `HELP` (`GLO + EDIT`) & `PANIC` (`CC 123`)**, and **Novation Launchkey 49 MK4 Plug & Play auto-mapping**!
+Welcome to **FrankenLucca Unleashed (`v0.70`)**, a **32-voice**, **4-part multitimbral**, **57-engine** open-source workstation synthesizer designed for **FrankenLucca Studio (`v0.7.0+`, `org.frankenlucca.studio`, formerly Remote FM-1 — [`RemoteFM1Android v0.7.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.7.0))** Android host and native **VST3 / CLAP / LV2** DAW builds (with a medium/long-term roadmap to standalone **Raspberry Pi 5** & **DIY MIDI Hardware Synthesizer** SBC hardware) — booting out of the box with the vibrant **`PRISM`** spectrum theme, **native `480×360` (4:3) `fb1` dual-pane widescreen visuals** (`1×..2×` Settings scale, default `1.50×`), **8 under-LCD rotary Workstation knobs (`KN1..K8` / Row 1 `K1..K4` + Row 2 `K5..K8` with live `op 113` 8-slot telemetry)**, **`< ENG | ENGINE | ENG >` + 57-engine picker**, **direct `T1..T4` track switching**, **`LATCH` / `TAP` / `MUTATE` / `UNDO` / `Compare A/B`** workstation controls (`ED_CRV ops 112–115`), **sculpted synthesizer keybed + `KeybedTheme`**, **direct touchscreen canvas control (`touch1`)**, **1-tap `HELP` (`GLO + EDIT`) & `PANIC` (`CC 123`)**, and **Novation Launchkey 49 MK4 Plug & Play auto-mapping**!
 
 ---
 
@@ -10,9 +10,9 @@ Since `v0.25`, the panel follows the natural audio signal flow with effortless o
 
 1. **`SELECT` knob (default):** Turns directly between pages inside the active button group without accidentally altering tempo.
 2. **`GLO` + `SELECT`:** Hold **`GLO`** and turn **`SELECT`** to adjust global **`BPM`** (`40..240`) from *anywhere*. (You can also dial `BPM` directly on `HOME → CLOCK` with `K1`).
-3. **Native `480×360` Widescreen, `8` Under-LCD Knobs (`KN1..K8`), Workstation Strip & Sculpted Keybed (`v0.60`):**
-   - FrankenLucca Unleashed renders natively at **`480×360` (4:3)** with **13 visible rows** in list browsers (`SAVE > PRESETS`, `USER`, `PHRASES`, `AUTOMATION`), **`Settings → Display → Screen scale` (`1×..2×`, default `1.50×`)**, and **8 under-LCD Workstation knobs (`KN1..K8`)** directly mapped via **`ED_CRV op 112`**: **`KN1..K4`** drive Row 1 (`K1..K4`), while **`KN5..K8`** drive companion Row 2 (`K5..K8`, mirroring physical `[ARP] + K1..K4`), or switch seamlessly to **`MACROS 1–8` (`CC 56..63`)**.
-   - **Workstation Control Strip (`ED_CRV op 112`):** Use **`< ENG | ENGINE | ENG >`** to step engines cleanly or tap the center **`ENGINE`** pill to open the **56-engine picker**; tap **`T1..T4`** directly to switch the active synth part (`song.sel`), and use **`LATCH`** (`ARP LATCH`), **`TAP`** (`TAP TEMPO`), **`MUTATE`**, and **`UNDO`** for instant performance and sound-design iteration without menu diving.
+3. **Native `480×360` Widescreen, `8` Under-LCD Knobs (`KN1..K8`), Workstation Telemetry & `Compare A/B` (`v0.60–v0.70`):**
+   - FrankenLucca Unleashed renders natively at **`480×360` (4:3)** with **13 visible rows** in list browsers (`SAVE > PRESETS`, `USER`, `PHRASES`, `AUTOMATION`), **`Settings → Display → Screen scale` (`1×..2×`, default `1.50×`)**, and **8 under-LCD Workstation knobs (`KN1..K8`)** directly mapped via **`ED_CRV op 112`** with live **8-slot parameter labels & values streamed via `ED_CRV op 113`**: **`KN1..K4`** drive Row 1 (`K1..K4`), while **`KN5..K8`** drive companion Row 2 (`K5..K8`, mirroring physical `[ARP] + K1..K4`), or switch seamlessly to **`MACROS 1–8` (`CC 56..63`)**.
+   - **Workstation Control Strip (`ED_CRV ops 112–115`):** Use **`< ENG | ENGINE | ENG >`** to step engines cleanly or tap the center **`ENGINE`** pill to open the **57-engine picker**; tap **`T1..T4`** directly to switch the active synth part (`song.sel`), use **`LATCH`** (`ARP LATCH`), **`TAP`** (`TAP TEMPO`), **`MUTATE`**, and **`UNDO`** for instant sound-design iteration, snapshot and glitch-free audition **`Compare A/B`** (`op 114`), and bulk-sync all 40 Super-Matrix slots (`op 115`).
    - **Sculpted Synthesizer Keybed & `KeybedTheme`:** Play directly on the sculpted hardware-style synthesizer keybed with selectable **`KeybedTheme`** visual styles (`Compact Test` or `2-Row 8-Oct` `C0..C8`, zoom `8..28` keys/row) paired with left-side Pitch Bend & Mod wheels.
    - **Direct Canvas Touch (`touch1`) & Help (`GLO + EDIT`):** Touch and drag directly on screen across parameter cards (`Row 1` & `Row 2`), lower-right `T1..T4` mixer faders, `WAYPNTS` 4-corner pad, `WAVE+` waterfall/scrub, `XYZ PAD`, `FILTER`, `SHAPER`, `MSEG`, `STEP` steps, `PARTS`, lists, and menus — and press **`GLO + EDIT`** anywhere to open the **Contextual Help Overlay** (`ENG`, `FX`, `KEYS`)!
 4. **Bottom Family Color Bar:** Every button group (`ENV`, `LFO`, `FX`, `SCL`, `EDIT`, `SAVE`, `ARP`, `SEQ`, `HOME`) displays a themed color stripe above the footer so you always know which family you are editing.
@@ -38,7 +38,7 @@ Since `v0.25`, the panel follows the natural audio signal flow with effortless o
 
 ## 3. Advanced Preset Finder (`SAVE > PRESETS`, `PRST FIND` & `FILES > PRST`)
 
-With **1,655 built-in browsable presets** (including **`48`** OSS presets in `#0 ANALOG`, `61` in `#29 WAVE`, `24` in `#56 VA PRO`, `120` in `#53 SURGE` + **611** external Surge XT presets via `/data/presets/`), finding the right sound across **13 visible browser rows** takes seconds:
+With **1,679 built-in browsable presets** (including **`48`** OSS presets in `#0 ANALOG`, `61` in `#29 WAVE`, `24` in `#56 VA PRO`, `24` in `#57 SEEDS`, `120` in `#53 SURGE` + **611** external Surge XT presets via `/data/presets/`), finding the right sound across **13 visible browser rows** takes seconds:
 
 ### Step A: Browse by Engine or Category (`SAVE > PRESETS`)
 - `K1`: Scrolls filtered presets.
@@ -69,3 +69,21 @@ Tap `HOME` to reach **`PARTS`**:
 ## 5. Perceptual Parameter Curves (`MENU > AUDIO > CURVE`)
 
 **`PRO`** mode is active by default: `LEVEL`, `DIST`, `FX` sends, resonance `RES`, and `ADSR` envelopes follow smooth musical logarithmic/quadratic response curves. Switch to **`STOCK`** at any time if loading legacy projects requiring raw linear math.
+
+---
+
+## 6. Native DAW Plugins (`VST3` + `CLAP` + `LV2`, `v0.70`)
+
+Since **`v0.70`**, FrankenLucca Unleashed also compiles natively into clean-room, zero-SDK-dependency DAW plugins (`daw/`) for **Windows 11 (`x86_64-win`)** and **Linux (`x86_64-linux` & `aarch64-linux` Raspberry Pi 5)**:
+
+1. **Build & Validate:**
+   ```sh
+   cmake -S daw -B build/daw
+   cmake --build build/daw
+   ctest --test-dir build/daw --output-on-failure
+   ```
+2. **Generated Bundles:**
+   - **VST3:** `build/daw/FrankenLucca.vst3` (loadable on Windows 11 & Linux DAWs such as Reaper, Bitwig Studio, Ableton Live, Cubase, Ardour).
+   - **CLAP:** `build/daw/FrankenLucca.clap` (Bitwig Studio, Reaper, FL Studio).
+   - **LV2:** `build/daw/frankenlucca.lv2` (Ardour, Carla, Zynthian / Raspberry Pi 5 Linux `aarch64`).
+3. **DAW Features:** Runs the exact 44.1 kHz C/C++ DSP engine with automatic host sample-rate resampling (`48 kHz`, `96 kHz`, etc.), Polyphonic Aftertouch, Pitch Bend, 12 automatable host parameters (`MACRO0..MACRO7` / `CC 56..63`, `TRACK`, `ENGINE`, `MASTER`, `BPM`), full `ED_CRV` SysEx control (`ops 112–115`), `.f11`/`.u1p` project & preset state recall, and `240×180` / `480×360` RGB565 framebuffer rendering. See [`daw/README.md`](../../daw/README.md) for details.

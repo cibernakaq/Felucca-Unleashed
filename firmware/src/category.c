@@ -144,8 +144,14 @@ static const char *const PRESET_CAT[] = {
     "OPPPPOOPPP",                    /* 54 VOX SING (10, 0=INIT) */
     "OPLPKPBUKKPB"
     "KKBBBUULLUPP",              /* 55 HYPER8 (24 presets, 0=INIT) */
+    "OBBBBBLLLLPPPPKKUUFBLBKB",  /* 56 VA PRO (24 presets) */
+    "PUBLKFPLUBKFPLUBKFPLUBKF",  /* 57 SEEDS (24 presets) */
 #endif
 };
+#if FELUCCA_UNLEASHED
+_Static_assert(sizeof(PRESET_CAT) / sizeof(PRESET_CAT[0]) == NENGINES, "PRESET_CAT matches NENGINES");
+_Static_assert(sizeof("PUBLKFPLUBKFPLUBKFPLUBKF") - 1u == 24u, "SEEDS category string == 24 presets");
+#endif
 static uint32_t preset_cat(uint32_t e, uint32_t k)    /* factory preset k of engine e */
 {
     static const char L[] = "?BLPUKDFO";               /* (a letter's index is its CAT_*) */

@@ -94,6 +94,7 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "unleashed/stallion/eng_hybrid_st.c"    /* 47 HYBRID: 3-osc + 2-filter + 16-slot matrix + 4 macros */
 #include "unleashed/p600/eng_p600.c"             /* 48 P600: Prophet-600 voice + 255 presets + SysEx (Guru-600) */
 #include "unleashed/eng_dwave.c"                 /* 49 DWAVE: DUELL band-limited wavetable engine + USR1..3 */
+#include "unleashed/lote06/ul_multisample.c"     /* Lote 3 Carril 3A: Clean-room .sfz multi-sample & WAV loader */
 #include "unleashed/lote06/eng_grnsm.c"          /* 50 GRNSM: Lote 06 8-mode polyphonic Sample / Grain / Stretch / Live-In */
 #include "unleashed/lote09/eng_wguide.c"         /* 51 PHYS 2: Waveguide + Modal + Body Physical Modeling */
 #include "unleashed/lote09/eng_voxpro.c"         /* 52 VOX PRO: Extended FOF + 5-Formant Vocal Tract */
@@ -101,6 +102,7 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "unleashed/lote12/eng_voxsing.c"        /* 54 VOX SING: Bilingual Text-to-Singing Formant & FOF */
 #include "unleashed/lote12/eng_hyper8.c"         /* 55 HYPER8: 8-Op PM/FM/PW-Mod/HTE-Sync/PD1-3/Algo-Morph */
 #include "unleashed/lote18/eng_vapro.c"          /* 56 VA PRO: 5-Model WDF/RK2 Nonlinear Virtual Analog */
+#include "unleashed/lote19/eng_seeds.c"          /* 57 SEEDS: 4-Seed Waypoint Morph Synthesizer */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -175,6 +177,7 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_VOXSING,                /* 54 (ENGI_VOXSING) */
     &ENG_HYPER8,                 /* 55 (ENGI_HYPER8) */
     &ENG_VAPRO,                  /* 56 (ENGI_VAPRO) */
+    &ENG_SEEDS,                  /* 57 (ENGI_SEEDS) */
 #endif
 };
 
@@ -252,13 +255,14 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_CZ,                     /* CZ */
     2,                           /* PHASE */
     7,                           /* WHEEL */
-    /* Family 3: Wavetable, Hybrid, String Ensemble, Vector, Additive & Chiptune (13) */
+    /* Family 3: Wavetable, Hybrid, String Ensemble, Vector, Additive & Chiptune (14) */
     ENGI_WAVE,                   /* WAVE */
     ENGI_DWAVE,                  /* DWAVE */
     ENGI_SURGE,                  /* SURGE */
     ENGI_HYBRID,                 /* HYBRID */
     ENGI_WSEQ,                   /* WSEQ */
     ENGI_VECTOR,                 /* VECTOR */
+    ENGI_SEEDS,                  /* SEEDS */
     ENGI_VPS,                    /* VPS */
     ENGI_TERRAIN,                /* TERRAIN */
     ENGI_STRINGS,                /* STRINGS */

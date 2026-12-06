@@ -1,17 +1,17 @@
 # Tutorial 06 — Loading & Using the Surge XT Data Pack on FrankenLucca Studio (Android)
 
-Starting in **`v0.33`** (with automatic bulk deduplication since **`v0.34`**, **Scala `.scl` microtunings in `v0.38+`**, and **`/data/frankenlucca_unleashed/` storage migration in `v0.60`**), **FrankenLucca Unleashed (`v0.60`)** ships with a complete external **`Surge Data Pack`** (`felucca_unleashed-surge_data_pack.zip` attached to Releases, or [`data_pack/`](../../data_pack/README.md) in this repository) containing:
+Starting in **`v0.33`** (with automatic bulk deduplication since **`v0.34`**, **Scala `.scl` microtunings in `v0.38+`**, **`/data/frankenlucca_unleashed/` storage migration in `v0.60`**, and **`.sfz` multi-sampling in `v0.70`**), **FrankenLucca Unleashed (`v0.70`)** ships with a complete external **`Surge Data Pack`** (`felucca_unleashed-surge_data_pack.zip` attached to Releases, or [`data_pack/`](../../data_pack/README.md) in this repository) containing:
 - **611 compatible Surge XT Factory presets** organized into **`15` category `.u1p` (`ULB1`) banks** (`SX_BASSES`, `SX_BRASS`, `SX_CHORDS`, `SX_FX`, `SX_KEYS`, `SX_LEADS`, `SX_MPE`, `SX_PADS`, `SX_PERCUSSI`, `SX_PLUCKS`, `SX_POLYSYNT`, `SX_SEQUENCE`, `SX_SPLITS`, `SX_VOCODER`, `SX_WINDS`).
 - **177 Surge XT `.wt` (`"vawt"`) multi-frame wavetables** compatible with `#49 DWAVE`.
 - **4 starter Scala `.scl` + 2 `.kbm` microtunings** (`tunings/*.scl` + `432hz_a4.kbm`, `white_keys_7.kbm`) loaded automatically into `SCL > MICRO 61` (`K1` scale + `K4 KBM`).
 
-> **Important Distinction:** **`120` curated Surge XT presets** (including the 92 audio-audited factory patches + `"SX ..."` showcases) are **already embedded** inside `frankenlucca_unleashed-0.60.rfm1` under **`#53 SURGE`**. Installing the Data Pack expands your **FrankenLucca Studio** shared storage with the **full 611-patch library + all 177 `.wt` wavetables**!
+> **Important Distinction:** **`120` curated Surge XT presets** (including the 92 audio-audited factory patches + `"SX ..."` showcases) are **already embedded** inside `frankenlucca_unleashed-0.70.rfm1` under **`#53 SURGE`**. Installing the Data Pack expands your **FrankenLucca Studio** shared storage with the **full 611-patch library + all 177 `.wt` wavetables**!
 
 ---
 
 ## 1. Where FrankenLucca Studio Maps `/data/` on Android
 
-Under the **FrankenLucca Studio (`0.6.0+`, `org.frankenlucca.studio`, formerly Remote FM-1)** `fs1` virtual storage specification (`VIRTUAL-CARTS.md`), the shared Storage Access Framework (SAF) folder you pick on Android maps the core's `/data/` to `/data/frankenlucca_unleashed/` (and **automatically migrates** existing `/data/felucca_unleashed/` libraries from `v0.50` and earlier):
+Under the **FrankenLucca Studio (`0.7.0+`, `org.frankenlucca.studio`, formerly Remote FM-1)** `fs1` virtual storage specification (`VIRTUAL-CARTS.md`), the shared Storage Access Framework (SAF) folder you pick on Android maps the core's `/data/` to `/data/frankenlucca_unleashed/` (and **automatically migrates** existing `/data/felucca_unleashed/` libraries from `v0.50` and earlier):
 
 ```text
 <Your_Selected_Android_Folder>/RemoteFM1/data/frankenlucca_unleashed/
@@ -23,16 +23,16 @@ Under the **FrankenLucca Studio (`0.6.0+`, `org.frankenlucca.studio`, formerly R
   ├── patterns/     <-- Saved .fpt patterns
   ├── songs/        <-- Saved .fsg song chains
   ├── p600/         <-- Prophet-600 .syx patches
-  └── samples/      <-- User .wav samples for #50 GRNSM (USR1..USR4)
+  └── samples/      <-- User .wav samples & .sfz instruments for #50 GRNSM (USR1..USR4 / SFZ1)
 ```
 
-> **Legacy Upgrade Note:** If you previously installed presets, wavetables, tunings, or projects under `.../data/felucca_unleashed/`, FrankenLucca Studio `0.6.0+` preserves compatibility and migrates your `/data/felucca_unleashed/` files cleanly to `/data/frankenlucca_unleashed/`.
+> **Legacy Upgrade Note:** If you previously installed presets, wavetables, tunings, or projects under `.../data/felucca_unleashed/`, FrankenLucca Studio `0.7.0+` preserves compatibility and migrates your `/data/felucca_unleashed/` files cleanly to `/data/frankenlucca_unleashed/`.
 
 ---
 
 ## 2. Step-by-Step Installation on Android
 
-1. **Boot FrankenLucca Unleashed (`frankenlucca_unleashed-0.60.rfm1`) once inside FrankenLucca Studio (`0.6.0+` / `org.frankenlucca.studio` — [`RemoteFM1Android v0.6.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.6.0)):**
+1. **Boot FrankenLucca Unleashed (`frankenlucca_unleashed-0.70.rfm1`) once inside FrankenLucca Studio (`0.7.0+` / `org.frankenlucca.studio` — [`RemoteFM1Android v0.7.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.7.0)):**
    - Make sure you have granted FrankenLucca Studio your shared folder.
    - On first boot, FrankenLucca Unleashed **automatically creates** all 9 folders (`presets`, `wavetables`, `tunings`, `text`, `projects`, `patterns`, `songs`, `p600`, `samples`) inside `RemoteFM1/data/frankenlucca_unleashed/`.
 2. **Extract `felucca_unleashed-surge_data_pack.zip`** from the latest Release onto your tablet, phone, or PC.

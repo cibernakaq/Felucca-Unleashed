@@ -134,6 +134,400 @@ static int ed_crv_workstation_op112(const uint8_t *a, uint32_t n)
     return 1;
 }
 
+#ifndef UL_WS_TELEM_DEFINED
+typedef struct {
+    char lbl[7];
+    uint8_t val7;
+} ul_ws_telem_slot_t;
+
+typedef struct {
+    ul_ws_telem_slot_t slot[8];
+    uint32_t hash;
+    uint8_t dirty;
+} ul_ws_telem_t;
+
+static ul_ws_telem_t ul_ws_telem;
+#endif
+
+typedef struct {
+    int16_t p[P_COUNT];
+    uint8_t eng_req, preset, user, trk_init;
+    uint8_t has_a, showing_a;
+    ul_duell_trk_t duell;
+    ul_ins2_cfg_t ins2;
+    ul_p6_cfg_t p6;
+    ul_fumi_trk_t fumi;
+    ul_skiff_trk_t sk;
+    int8_t crv_filt;
+    lfo2_cfg_t lfo2;
+    uint8_t fm6[FP_SIZE];
+    uint8_t fm6_slot;
+#ifdef UNLEASHED_UL_HYPER8_STATE_H
+    ul_h8_trk_t h8;
+#endif
+#ifdef UNLEASHED_VAPRO_DSP_DONE
+    ul_vapro_cfg_t vapro;
+#endif
+} ul_cmp_slot_t;
+
+static ul_cmp_slot_t cmp_buf[NTRK] __attribute__((section(".pool")));
+static uint8_t crv_telem_armed;
+static uint32_t crv_telem_resets;
+
+static uint32_t ed_crv_cmp_state(uint32_t ti)
+{
+    const ul_cmp_slot_t *c = &cmp_buf[ti % NTRK];
+    return (c->has_a ? 1u : 0u) | (c->showing_a ? 2u : 0u);
+}
+
+static void ed_crv_cmp_save(uint32_t ti)
+{
+    track_t *t = &trk[ti];
+    ul_cmp_slot_t *c = &cmp_buf[ti];
+    memcpy(c->p, t->p, sizeof c->p);
+    c->eng_req = t->eng_req;
+    c->preset = t->preset;
+    c->user = t->user;
+    c->trk_init = trk_init_flag[ti];
+    c->duell = ul_ext.duell[ti];
+    c->ins2 = ul_ext.ins2[ti];
+    c->p6 = ul_ext.p6[ti];
+    c->fumi = ul_ext.fumi[ti];
+    c->sk = ul_ext.sk[ti];
+    c->crv_filt = crv_filt[ti];
+    c->lfo2 = lfo2_cfg[ti];
+    memcpy(c->fm6, fm6_patch[ti], FP_SIZE);
+    c->fm6_slot = fm6_slot[ti];
+#ifdef UNLEASHED_UL_HYPER8_STATE_H
+    c->h8 = ul_h8_cfg[ti];
+#endif
+#ifdef UNLEASHED_VAPRO_DSP_DONE
+    c->vapro = ul_vapro_cfg[ti];
+#endif
+    c->has_a = 1u;
+    c->showing_a = 0u;
+}
+
+static void ed_crv_cmp_swap(uint32_t ti)
+{
+    track_t *t = &trk[ti];
+    ul_cmp_slot_t *c = &cmp_buf[ti];
+    uint8_t old_eng = t->eng_req;
+    int16_t old_voice = t->p[P_VOICE];
+    uint32_t i;
+
+    fm1_irq_off();
+    for (i = 0; i < P_COUNT; i++) {
+        int16_t v = t->p[i];
+        t->p[i] = c->p[i];
+        c->p[i] = v;
+    }
+    {
+        uint8_t e = t->eng_req, pr = t->preset, u = t->user, init = trk_init_flag[ti];
+        t->eng_req = c->eng_req;
+        t->preset = c->preset;
+        t->user = c->user;
+        trk_init_flag[ti] = c->trk_init;
+        c->eng_req = e;
+        c->preset = pr;
+        c->user = u;
+        c->trk_init = init;
+    }
+    {
+        ul_duell_trk_t d = ul_ext.duell[ti];
+        ul_ins2_cfg_t ins = ul_ext.ins2[ti];
+        ul_p6_cfg_t p6 = ul_ext.p6[ti];
+        ul_fumi_trk_t fm = ul_ext.fumi[ti];
+        ul_skiff_trk_t sk = ul_ext.sk[ti];
+        int8_t cf = crv_filt[ti];
+        lfo2_cfg_t l2 = lfo2_cfg[ti];
+        ul_ext.duell[ti] = c->duell;
+        ul_ext.ins2[ti] = c->ins2;
+        ul_ext.p6[ti] = c->p6;
+        ul_ext.fumi[ti] = c->fumi;
+        ul_ext.sk[ti] = c->sk;
+        crv_filt[ti] = c->crv_filt;
+        lfo2_cfg[ti] = c->lfo2;
+        c->duell = d;
+        c->ins2 = ins;
+        c->p6 = p6;
+        c->fumi = fm;
+        c->sk = sk;
+        c->crv_filt = cf;
+        c->lfo2 = l2;
+    }
+#ifdef UNLEASHED_UL_HYPER8_STATE_H
+    {
+        ul_h8_trk_t h8 = ul_h8_cfg[ti];
+        ul_h8_cfg[ti] = c->h8;
+        c->h8 = h8;
+        h8_eff[ti].ok = 0u;
+    }
+#endif
+#ifdef UNLEASHED_VAPRO_DSP_DONE
+    {
+        ul_vapro_cfg_t vp = ul_vapro_cfg[ti];
+        ul_vapro_cfg[ti] = c->vapro;
+        c->vapro = vp;
+        ul_vapro_dirty = 1u;
+    }
+#endif
+    if (t->eng_req != old_eng || t->p[P_VOICE] != old_voice)
+        panic_req |= (uint8_t)(1u << ti);
+    fm1_irq_on();
+
+    {
+        uint8_t v[FP_SIZE];
+        uint8_t sl = fm6_slot[ti];
+        memcpy(v, fm6_patch[ti], FP_SIZE);
+        fm6_set_patch(ti, c->fm6);
+        fm6_slot[ti] = c->fm6_slot;
+        fm6_own_ok &= (uint8_t)~(1u << ti);
+        memcpy(c->fm6, v, FP_SIZE);
+        c->fm6_slot = sl;
+    }
+    if (t == TSEL)
+        sync_reload = 1;
+}
+
+static void ed_crv_emit_telem(void)
+{
+    uint32_t ti = song.sel % NTRK;
+    uint32_t k, j;
+    ed_b(113u);
+    ed_b(ti & 0x7Fu);
+    ed_b(trk[ti].eng_req & 0x7Fu);
+    ed_b(trk[ti].p[P_AHOLD] ? 1u : 0u);
+    ed_b(ed_crv_cmp_state(ti) & 0x03u);
+    for (k = 0; k < 8u; k++) {
+        const char *lbl = ul_ws_telem.slot[k].lbl;
+        int ended = 0;
+        ed_b(ul_ws_telem.slot[k].val7 & 0x7Fu);
+        for (j = 0; j < 6u; j++) {
+            uint8_t ch = ' ';
+            if (!ended) {
+                uint8_t c = (uint8_t)lbl[j];
+                if (c == 0u)
+                    ended = 1;
+                else if (c >= 0x20u && c <= 0x7Eu)
+                    ch = c;
+            }
+            ed_b(ch);
+        }
+    }
+}
+
+static void ed_crv_telem_poll(void)
+{
+    if (!crv_telem_armed)
+        return;
+    if (!usb.config || usb.resets != crv_telem_resets) {
+        crv_telem_armed = 0u;
+        return;
+    }
+#ifdef UL_WS_TELEM_DEFINED
+    {
+        uint32_t h = ul_ws_telem_state_hash();
+        if (h != ul_ws_telem.hash) {
+            ul_ws_telem.hash = h;
+            ul_ws_telem.dirty = 1u;
+        }
+    }
+#endif
+    if (!ul_ws_telem.dirty)
+        return;
+    if (so_w - so_r + 24u > SXQ)
+        return;
+    ul_ws_telem.dirty = 0u;
+    ed_begin(ED_CRV);
+    ed_crv_emit_telem();
+    ed_send();
+}
+
+static int ed_crv_workstation_op113(const uint8_t *a, uint32_t n)
+{
+    uint32_t mode = n >= 2u ? a[1] : 0u;
+    if (mode == 0u) {
+        crv_telem_armed = 1u;
+        crv_telem_resets = usb.resets;
+#ifdef UL_WS_TELEM_DEFINED
+        ul_ws_telem.hash = ul_ws_telem_state_hash();
+#endif
+        ul_ws_telem.dirty = 0u;
+    } else if (mode == 2u) {
+        crv_telem_armed = 0u;
+    }
+    ed_crv_emit_telem();
+    return 1;
+}
+
+static int ed_crv_workstation_op114(const uint8_t *a, uint32_t n)
+{
+    uint32_t mode = n >= 2u ? a[1] : 0u;
+    uint32_t ti = song.sel % NTRK;
+    uint32_t rc = 0u;
+
+    switch (mode) {
+    case 0u:
+        break;
+    case 1u:
+        ed_crv_cmp_save(ti);
+        ul_ws_telem.dirty = 1u;
+        ui.force = 1;
+        break;
+    case 2u:
+        if (!cmp_buf[ti].has_a) {
+            rc = 1u;
+        } else {
+            ed_crv_cmp_swap(ti);
+            cmp_buf[ti].showing_a ^= 1u;
+            ul_ws_telem.dirty = 1u;
+            ui.force = 1;
+        }
+        break;
+    case 3u:
+        if (cmp_buf[ti].has_a && cmp_buf[ti].showing_a)
+            ed_crv_cmp_swap(ti);
+        cmp_buf[ti].has_a = 0u;
+        cmp_buf[ti].showing_a = 0u;
+        ul_ws_telem.dirty = 1u;
+        ui.force = 1;
+        break;
+    default:
+        rc = 1u;
+        break;
+    }
+
+    ed_b(114u);
+    ed_b(ti & 0x7Fu);
+    ed_b(cmp_buf[ti].has_a ? 1u : 0u);
+    ed_b(cmp_buf[ti].showing_a ? 1u : 0u);
+    ed_b(rc & 0x7Fu);
+    return 1;
+}
+
+_Static_assert(SM_SRC_N <= 127u && SM_DST_N <= 127u, "ED_CRV op 115 requires 7-bit SM_SRC_N and SM_DST_N");
+_Static_assert(UL_SMAT_SLOTS <= 127u && SM_CRV_N <= 127u && SM_POL_N <= 127u, "ED_CRV op 115 meta counts must fit in 7-bit");
+
+static int ed_crv_smat_bulk_op115(const uint8_t *a, uint32_t n)
+{
+    uint32_t sub = n >= 2u ? a[1] : 127u;
+
+    switch (sub) {
+    case 0u: { /* READ_RANGE: [115, 0, trk(0..3), start(0..39), count(1..40)] */
+        uint32_t ti = (n >= 3u) ? a[2] : (song.sel % NTRK);
+        uint32_t start = (n >= 4u) ? a[3] : 0u;
+        uint32_t req_cnt = (n >= 5u) ? a[4] : UL_SMAT_SLOTS;
+        uint32_t actual = 0u, i;
+
+        if (ti < NTRK && start < UL_SMAT_SLOTS && req_cnt > 0u) {
+            uint32_t avail = UL_SMAT_SLOTS - start;
+            uint32_t room = (sizeof(ed_out) > ed_n + 6u) ? ((sizeof(ed_out) - 1u - (ed_n + 5u)) / 7u) : 0u;
+            actual = req_cnt < avail ? req_cnt : avail;
+            if (actual > room) actual = room;
+            if (actual > 127u) actual = 127u;
+        }
+        ed_b(115u);
+        ed_b(0u);
+        ed_b(ti & 0x7Fu);
+        ed_b(start & 0x7Fu);
+        ed_b(actual & 0x7Fu);
+        for (i = 0u; i < actual; i++) {
+            const ul_smod_slot_t *sl = &ul_smat[ti][start + i];
+            int32_t av = sl->amt;
+            uint32_t mag = (uint32_t)(av < 0 ? -av : av);
+            if (mag > 100u) mag = 100u;
+            ed_b((sl->src < SM_SRC_N ? sl->src : 0u) & 0x7Fu);
+            ed_b((sl->dst < SM_DST_N ? sl->dst : 0u) & 0x7Fu);
+            ed_b((sl->curve < SM_CRV_N ? sl->curve : 0u) & 0x7Fu);
+            ed_b((sl->pol < SM_POL_N ? sl->pol : 0u) & 0x7Fu);
+            ed_b(mag & 0x7Fu);
+            ed_b(av < 0 ? 1u : 0u);
+            ed_b((sl->flags & SM_FLG_BYPASS) ? 1u : 0u);
+        }
+        return 1;
+    }
+    case 1u: { /* WRITE_SLOT: [115, 1, trk, slot(0..39), src, dst, curve, pol, amt_mag(0..100), amt_neg(0|1), bypass(0|1)] */
+        uint32_t ti = n >= 3u ? a[2] : 0u;
+        uint32_t si = n >= 4u ? a[3] : 0u;
+        if (n >= 11u && ti < NTRK && si < UL_SMAT_SLOTS) {
+            ul_smod_slot_t *sl = &ul_smat[ti][si];
+            uint32_t src = a[4] < SM_SRC_N ? a[4] : 0u;
+            uint32_t dst = a[5] < SM_DST_N ? a[5] : 0u;
+            uint32_t crv = a[6] < SM_CRV_N ? a[6] : 0u;
+            uint32_t pol = a[7] < SM_POL_N ? a[7] : 0u;
+            int32_t  mag = a[8] > 100u ? 100 : (int32_t)a[8];
+            uint32_t neg = a[9] ? 1u : 0u;
+            uint32_t byp = a[10] ? 1u : 0u;
+
+            sl->src   = (uint8_t)src;
+            sl->dst   = (uint8_t)dst;
+            sl->curve = (uint8_t)crv;
+            sl->pol   = (uint8_t)pol;
+            sl->amt   = (int8_t)(neg ? -mag : mag);
+            if (byp) sl->flags |= SM_FLG_BYPASS;
+            else     sl->flags &= (uint8_t)~SM_FLG_BYPASS;
+            ul_smat_refresh_flags(ti);
+            ui.force = 1;
+
+            ed_b(115u);
+            ed_b(1u);
+            ed_b(ti & 0x7Fu);
+            ed_b(si & 0x7Fu);
+            ed_b(sl->src & 0x7Fu);
+            ed_b(sl->dst & 0x7Fu);
+            ed_b(sl->curve & 0x7Fu);
+            ed_b(sl->pol & 0x7Fu);
+            ed_b((uint32_t)mag & 0x7Fu);
+            ed_b(sl->amt < 0 ? 1u : 0u);
+            ed_b(byp);
+            ed_b(0u);
+        } else {
+            ed_b(115u);
+            ed_b(1u);
+            ed_b(ti & 0x7Fu);
+            ed_b(si & 0x7Fu);
+            ed_b(0u); ed_b(0u); ed_b(0u); ed_b(0u);
+            ed_b(0u); ed_b(0u); ed_b(0u); ed_b(1u);
+        }
+        return 1;
+    }
+    case 2u: { /* CLEAR_TRK: [115, 2, trk] */
+        uint32_t ti = n >= 3u ? a[2] : (song.sel % NTRK);
+        if (ti < NTRK) {
+            memset(ul_smat[ti], 0, sizeof(ul_smat[ti]));
+            ul_smat_refresh_flags(ti);
+            ui.force = 1;
+            ed_b(115u);
+            ed_b(2u);
+            ed_b(ti & 0x7Fu);
+            ed_b(0u);
+        } else {
+            ed_b(115u);
+            ed_b(2u);
+            ed_b(ti & 0x7Fu);
+            ed_b(1u);
+        }
+        return 1;
+    }
+    case 3u: { /* META_INFO: [115, 3] */
+        ed_b(115u);
+        ed_b(3u);
+        ed_b(UL_SMAT_SLOTS & 0x7Fu);
+        ed_b(SM_SRC_N & 0x7Fu);
+        ed_b(SM_DST_N & 0x7Fu);
+        ed_b(SM_CRV_N & 0x7Fu);
+        ed_b(SM_POL_N & 0x7Fu);
+        return 1;
+    }
+    default:
+        ed_b(115u);
+        ed_b(sub & 0x7Fu);
+        ed_b(1u);
+        return 1;
+    }
+}
+
 static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
 {
     uint32_t op;
@@ -175,6 +569,12 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
     }
     if (op == 112u)
         return ed_crv_workstation_op112(a, n);
+    if (op == 113u)
+        return ed_crv_workstation_op113(a, n);
+    if (op == 114u)
+        return ed_crv_workstation_op114(a, n);
+    if (op == 115u)
+        return ed_crv_smat_bulk_op115(a, n);
 
     if (op == 0u) {
         ed_b(0u);

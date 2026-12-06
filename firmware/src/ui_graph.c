@@ -1634,7 +1634,8 @@ static uint32_t graph_signature(void)
     if (pg->scope == SC_ENGINE && trk[song.sel % NTRK].eng_req % NENGINES == ENGI_HYPER8)
         h ^= ((uint32_t)trk[song.sel % NTRK].p[P_E1] << 16) ^
              ((uint32_t)trk[song.sel % NTRK].p[P_E4] << 8) ^
-             ((uint32_t)ul_h8_cfg[song.sel % NTRK].active_custom << 24);
+             ((uint32_t)ul_h8_cfg[song.sel % NTRK].active_custom << 24) ^
+             h8_ui_sig(song.sel % NTRK);
     if (pg->graph == GR_SK_NOTES || pg->graph == GR_SK_FEEL || pg->graph == GR_SK_TAKE)
         h ^= ((uint32_t)sk_ui_note_slot << 12) ^ ((uint32_t)sk_take_cnt << 16) ^
              ((uint32_t)sk_free_bpm << 20) ^ steps_hash(t);
@@ -1671,6 +1672,7 @@ static uint32_t graph_signature(void)
         h ^= ((uint32_t)ul_wpt_cfg[ti].eff_x << 4) ^ ((uint32_t)ul_wpt_cfg[ti].eff_y << 12) ^
              ((uint32_t)ul_wpt_cfg[ti].sel_corner << 20) ^ ((uint32_t)ul_wpt_cfg[ti].orbit_on << 24) ^
              ((uint32_t)ul_h8_tmpl_cfg[ti].tmpl << 26) ^ ((uint32_t)(uint8_t)ul_h8_tmpl_cfg[ti].pot[0] << 1) ^
+             ((uint32_t)ul_h8_tmpl_ui_bank[ti] << 28) ^ h8_ui_sig(ti) ^
              (ui.frame / 2u);
     }
     if (pg->graph == GR_TAPE_MOT)
@@ -2188,8 +2190,10 @@ static void graph_hyper8(const track_t *t, uint16_t col)
         ln[1] = ':';
         str_cpy(ln + 2, MD[md], 4);
         cv_text(106, ry, &AF_S, ln, is_car ? T_ACCENT : T_MID);
-        int32_t bw = clamp((int32_t)c->op[d].level * 76 / 127, 2, 76);
+        int32_t bw = clamp((int32_t)c->op[d].level * 70 / 127, 2, 70);
         cv_rrect(146, ry + 1, bw, 6, 1, is_car ? col : T_DIM, T_SURF);
+        if (c->op[d].delay || c->op[d].hold || c->op[d].env_loop || c->op[d].env_quant)
+            cv_rrect(220, ry + 1, 8, 6, 1, T_ACCENT, T_SURF);
     }
     if (gh >= 150) {
         int32_t y0 = 114, y_bot = gh - 16, mh = y_bot - y0;

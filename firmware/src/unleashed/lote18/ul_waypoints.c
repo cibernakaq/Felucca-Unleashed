@@ -1027,6 +1027,8 @@ static int ul_wp_sysex_emit(uint32_t op, const uint8_t *d, uint32_t len, void (*
 #if defined(T_SURF) && !defined(UL_WAYPOINTS_UI_DONE)
 #define UL_WAYPOINTS_UI_DONE
 
+#include "../lote12/eng_hyper8.c"
+
 #ifndef UL_WAYPOINTS_PAGES_IN_PARAMS
 enum ul_waypoints_graph_id {
     GR_WAYPNTS = GR_BRAIDS_PRO + 1,
@@ -1617,8 +1619,11 @@ static int ul_h8_tmpl_ui_card(uint32_t g, uint32_t c, const char **lb, char *val
 {
     uint32_t ti = song.sel % NTRK;
     const ul_h8_tmpl_trk_t *cfg = &ul_h8_tmpl_cfg[ti];
+    uint32_t bank = ul_h8_tmpl_ui_bank[ti] & 3u;
     if (g != GR_H8_TMPL)
         return 0;
+    if (bank >= 2u)
+        return h8_ui_card(ti, bank, c, lb, val, unit, ratio);
     *lb = "";
     *unit = "";
     *ratio = -1;
@@ -1631,7 +1636,7 @@ static int ul_h8_tmpl_ui_card(uint32_t g, uint32_t c, const char **lb, char *val
         *ratio = (int32_t)(cfg->tmpl % UL_H8_TMPL_N) * 1000 / (UL_H8_TMPL_N - 1u);
         return cfg->tmpl != 0u;
     }
-    if (ul_h8_tmpl_ui_bank[ti] == 0u) {
+    if (bank == 0u) {
         uint32_t pi = c - 1u; /* 0..2: TIMBR, BITE, SPACE */
         int32_t v = cfg->pot[pi];
         *lb = UL_H8_POT_NAMES[pi];
@@ -1661,14 +1666,19 @@ static void ul_h8_tmpl_ui_knob(uint32_t g, uint32_t c, int32_t s)
     uint32_t ti = song.sel % NTRK;
     ul_h8_tmpl_trk_t *cfg = &ul_h8_tmpl_cfg[ti];
     int32_t dir = s > 0 ? 1 : -1;
+    uint32_t bank = ul_h8_tmpl_ui_bank[ti] & 3u;
     if (g != GR_H8_TMPL || !s)
         return;
+    if (bank >= 2u) {
+        h8_ui_knob(ti, bank, c, s);
+        return;
+    }
     c &= 3u;
 
     if (c == 0u) {
         cfg->tmpl = (uint8_t)((cfg->tmpl + UL_H8_TMPL_N + dir) % UL_H8_TMPL_N);
         ul_h8_tmpl_apply(ti);
-    } else if (ul_h8_tmpl_ui_bank[ti] == 0u) {
+    } else if (bank == 0u) {
         uint32_t pi = c - 1u;
         cfg->pot[pi] = (int8_t)clamp((int32_t)cfg->pot[pi] + s * 3, -64, 63);
         cfg->sel_pot = (uint8_t)pi;
@@ -1691,17 +1701,22 @@ static void ul_h8_tmpl_ui_graph(uint32_t g, uint32_t c)
 {
     uint32_t ti = song.sel % NTRK, i;
     const ul_h8_tmpl_trk_t *cfg = &ul_h8_tmpl_cfg[ti];
+    uint32_t bank = ul_h8_tmpl_ui_bank[ti] & 3u;
     uint16_t tc = T_TRK(ti);
     int32_t h = (int32_t)graph_h();
     char b[32];
+    if (bank >= 2u) {
+        h8_ui_graph(ti, bank, c);
+        return;
+    }
     (void)g;
     (void)c;
     cv_oy = 0;
 
     cv_text_on(10, 4, &AF_S, "H8 MACRO TEMPLATES", T_THEME, T_SURF);
-    cv_rrect(164, 3, 66, 15, 3, ul_h8_tmpl_ui_bank[ti] ? T_ACCENT : T_RAISE, T_SURF);
-    cv_text_in(164, 5, 66, &AF_S, ul_h8_tmpl_ui_bank[ti] ? "BNK 2/2" : "BNK 1/2",
-               ul_h8_tmpl_ui_bank[ti] ? T_INK : T_TEXT, ul_h8_tmpl_ui_bank[ti] ? T_ACCENT : T_RAISE);
+    cv_rrect(164, 3, 66, 15, 3, bank ? T_ACCENT : T_RAISE, T_SURF);
+    cv_text_in(164, 5, 66, &AF_S, bank ? "BNK 2/4" : "BNK 1/4",
+               bank ? T_INK : T_TEXT, bank ? T_ACCENT : T_RAISE);
 
     /* 8 Template Pills (2 rows x 4 cols) */
     for (i = 0u; i < UL_H8_TMPL_N; i++) {
@@ -1739,6 +1754,11 @@ static void ul_h8_tmpl_ui_graph_right(uint32_t g, uint32_t c)
     uint32_t ti = song.sel % NTRK, i;
     const track_t *t = &trk[ti];
     const ul_h8_tmpl_trk_t *cfg = &ul_h8_tmpl_cfg[ti];
+    uint32_t bank = ul_h8_tmpl_ui_bank[ti] & 3u;
+    if (bank >= 2u) {
+        h8_ui_graph_right(ti, bank, c);
+        return;
+    }
     static const char *const E_LBL[7] = {"MORPH", "MOD", "FB", "PW/PD", "E.LVL", "E.TIM", "DETUN"};
     uint16_t tc = T_TRK(ti);
     int32_t h = (int32_t)graph_h();
@@ -1959,11 +1979,14 @@ static int ul_wp_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int32_
 
     if (g == GR_H8_TMPL) {
         ul_h8_tmpl_trk_t *cfg = &ul_h8_tmpl_cfg[ti];
+        uint32_t bank = ul_h8_tmpl_ui_bank[ti] & 3u;
+        if (bank >= 2u)
+            return h8_ui_touch(ti, bank, kind, rx, ry, gw, gh);
         if (rx < 0 || rx >= 240 || ry < 0 || ry >= gh)
             return rx >= 240 && rx < 480;
 
         if (kind == 0u && ry >= 2 && ry <= 20 && rx >= 160 && rx <= 232) {
-            ul_h8_tmpl_ui_bank[ti] ^= 1u;
+            ul_h8_tmpl_ui_bank[ti] = (uint8_t)((bank + 1u) & 3u);
             ui.force = 1;
             return 1;
         }

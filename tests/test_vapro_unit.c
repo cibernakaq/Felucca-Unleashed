@@ -414,6 +414,16 @@ static void test_sysex_and_ui(void)
     uint8_t m_req[2] = {106u, 3u};
     check("SysEx op 106 MASK", ul_vapro_sysex(106u, m_req, 2u, rep, sizeof rep, &rlen) == 1 && rep[2] == 0x0Fu && rep[5] == 3u);
 
+    /* SET on track 3 with model = VP_FLT_STATE_MRPH (7) */
+    uint8_t set_sm[10] = {106u, 1u, 3u, VP_FLT_STATE_MRPH, 60u, 0u, 16u, 32u, 127u, 1u};
+    check("SysEx op 106 SET model 7 (ST-MRPH)", ul_vapro_sysex(106u, set_sm, 10u, rep, sizeof rep, &rlen) == 1 &&
+          rep[2] == VP_FLT_STATE_MRPH && trk[3].p[P_E7] == VP_FLT_STATE_MRPH);
+    song.sel = 3u;
+    check("UI card 0 shows ST-MRPH", ul_vapro_ui_card(0u, &lb, val, &unit, &ratio) == 1 &&
+          strcmp(lb, "MODEL") == 0 && strcmp(val, "ST-MRPH") == 0 && ratio == 1000);
+    check("UI card 2 on sub_pg=1 SLOPE active for ST-MRPH",
+          ul_vapro_ui_card(2u, &lb, val, &unit, &ratio) == 1 && strcmp(lb, "SLOPE") == 0);
+
     /* RESET (sub 2) */
     uint8_t r_req[3] = {106u, 2u, 2u};
     check("SysEx op 106 RESET", ul_vapro_sysex(106u, r_req, 3u, rep, sizeof rep, &rlen) == 1 &&
@@ -539,6 +549,174 @@ static void test_all_24_presets(void)
     }
 }
 
+/* Helper: measure steady-state RMS of a sine wave through VP_FLT_STATE_MRPH */
+static float measure_sm_sine_rms(float freq_hz, int32_t cut_q8, float res01, float drv01,
+                                 float bias_bi, float slope01, int *nan_cnt)
+{
+    ul_vapro_wdf_state_t st;
+    ul_vapro_wdf_coef_t cf;
+    uint32_t i;
+    double sq = 0.0;
+    float ph = 0.0f;
+    float dph = 6.28318530718f * freq_hz / (float)FS;
+
+    ul_vapro_wdf_reset(&st);
+    ul_vapro_wdf_setup(&cf, VP_FLT_STATE_MRPH, 0u, cut_q8, res01, drv01, bias_bi, 0.0f, slope01, (float)FS);
+
+    for (i = 0; i < 4096u; i++) {
+        float x = sinf(ph) * 0.35f;
+        ph += dph;
+        if (ph >= 6.28318530718f) ph -= 6.28318530718f;
+        float y = ul_vapro_wdf_tick(&st, &cf, x);
+        if (!isfinite(y)) (*nan_cnt)++;
+        if (i >= 2048u)
+            sq += (double)y * (double)y;
+    }
+    return (float)sqrt(sq / 2048.0);
+}
+
+/* 8. VP_FLT_STATE_MRPH: LP/BP/HP/Notch, 2p/4p Slope, Continuous Morph, Self-Oscillation */
+static void test_state_mrph(void)
+{
+    printf("=== 8. VP_FLT_STATE_MRPH (2p/4p TPT SVF Morph) ===\n");
+    int nan_cnt = 0;
+    /* cut_q8 = 80 << 8 (~1435 Hz at 44.1 kHz): low=180 Hz, mid=1435 Hz, high=9000 Hz */
+    const int32_t cut_q8 = 80 << 8;
+    const float f_lo = 180.0f, f_hi = 9000.0f;
+    ul_vapro_wdf_coef_t tmp_c;
+    ul_vapro_wdf_setup(&tmp_c, VP_FLT_STATE_MRPH, 0u, cut_q8, 0.35f, 0.0f, 0.0f, 0.0f, 0.0f, (float)FS);
+    const float f_mid = tmp_c.fc_hz;
+
+    /* A. 2-pole (slope=0.0) and 4-pole (slope=1.0) LP / BP / HP / NOTCH frequency responses */
+    for (uint32_t pmode = 0; pmode < 2u; pmode++) {
+        float slp = (pmode == 0u) ? 0.0f : 1.0f;
+        float lp_lo  = measure_sm_sine_rms(f_lo,  cut_q8, 0.20f, 0.0f, -1.0f,        slp, &nan_cnt);
+        float lp_mid = measure_sm_sine_rms(f_mid, cut_q8, 0.20f, 0.0f, -1.0f,        slp, &nan_cnt);
+        float lp_hi  = measure_sm_sine_rms(f_hi,  cut_q8, 0.20f, 0.0f, -1.0f,        slp, &nan_cnt);
+
+        float bp_lo  = measure_sm_sine_rms(f_lo,  cut_q8, 0.35f, 0.0f, -1.0f / 3.0f, slp, &nan_cnt);
+        float bp_mid = measure_sm_sine_rms(f_mid, cut_q8, 0.35f, 0.0f, -1.0f / 3.0f, slp, &nan_cnt);
+        float bp_hi  = measure_sm_sine_rms(f_hi,  cut_q8, 0.35f, 0.0f, -1.0f / 3.0f, slp, &nan_cnt);
+
+        float hp_lo  = measure_sm_sine_rms(f_lo,  cut_q8, 0.20f, 0.0f,  1.0f / 3.0f, slp, &nan_cnt);
+        float hp_mid = measure_sm_sine_rms(f_mid, cut_q8, 0.20f, 0.0f,  1.0f / 3.0f, slp, &nan_cnt);
+        float hp_hi  = measure_sm_sine_rms(f_hi,  cut_q8, 0.20f, 0.0f,  1.0f / 3.0f, slp, &nan_cnt);
+
+        float nt_lo  = measure_sm_sine_rms(f_lo,  cut_q8, 0.20f, 0.0f,  1.0f,        slp, &nan_cnt);
+        float nt_mid = measure_sm_sine_rms(f_mid, cut_q8, 0.20f, 0.0f,  1.0f,        slp, &nan_cnt);
+        float nt_hi  = measure_sm_sine_rms(f_hi,  cut_q8, 0.20f, 0.0f,  1.0f,        slp, &nan_cnt);
+
+        printf("  %up LP: lo=%.4f mid=%.4f hi=%.4f\n", pmode ? 4u : 2u, lp_lo, lp_mid, lp_hi);
+        printf("  %up BP: lo=%.4f mid=%.4f hi=%.4f\n", pmode ? 4u : 2u, bp_lo, bp_mid, bp_hi);
+        printf("  %up HP: lo=%.4f mid=%.4f hi=%.4f\n", pmode ? 4u : 2u, hp_lo, hp_mid, hp_hi);
+        printf("  %up NT: lo=%.4f mid=%.4f hi=%.4f\n", pmode ? 4u : 2u, nt_lo, nt_mid, nt_hi);
+
+        check("ST-MRPH LP passes low, cuts high", lp_lo > lp_hi * 4.0f && lp_lo > 0.12f);
+        check("ST-MRPH BP peaks at fc",           bp_mid > bp_lo * 2.5f && bp_mid > bp_hi * 2.5f);
+        check("ST-MRPH HP passes high, cuts low", hp_hi > hp_lo * 4.0f && hp_hi > 0.12f);
+        check("ST-MRPH NOTCH dips at fc",         nt_lo > nt_mid * 4.0f && nt_hi > nt_mid * 4.0f);
+        (void)lp_mid;
+        (void)hp_mid;
+    }
+
+    /* Verify 4-pole has steeper stopband rejection than 2-pole */
+    {
+        float lp2_hi = measure_sm_sine_rms(f_hi, cut_q8, 0.15f, 0.0f, -1.0f,       0.0f, &nan_cnt);
+        float lp4_hi = measure_sm_sine_rms(f_hi, cut_q8, 0.15f, 0.0f, -1.0f,       1.0f, &nan_cnt);
+        float hp2_lo = measure_sm_sine_rms(f_lo, cut_q8, 0.15f, 0.0f, 1.0f / 3.0f, 0.0f, &nan_cnt);
+        float hp4_lo = measure_sm_sine_rms(f_lo, cut_q8, 0.15f, 0.0f, 1.0f / 3.0f, 1.0f, &nan_cnt);
+        check("ST-MRPH 4p LP steeper than 2p", lp4_hi < lp2_hi * 0.25f);
+        check("ST-MRPH 4p HP steeper than 2p", hp4_lo < hp2_lo * 0.25f);
+    }
+
+    /* B. Morph continuity across full wdf_bias sweep (-1.0 -> +1.0) */
+    {
+        ul_vapro_wdf_state_t st;
+        ul_vapro_wdf_coef_t cf;
+        uint32_t i;
+        float ph = 0.0f, prev_y = 0.0f, max_step = 0.0f;
+        int jump_bad = 0;
+
+        ul_vapro_wdf_reset(&st);
+        for (i = 0; i < 8192u; i++) {
+            float bias_bi = -1.0f + 2.0f * ((float)i / 8191.0f);
+            if ((i & 31u) == 0u) {
+                ul_vapro_wdf_setup(&cf, VP_FLT_STATE_MRPH, 0u, cut_q8, 0.45f, 0.5f, bias_bi, 0.3f, 0.75f, (float)FS);
+            }
+            float x = 0.30f * sinf(ph) + 0.18f * sinf(3.0f * ph) + 0.10f * sinf(7.0f * ph);
+            ph += 6.28318530718f * 320.0f / (float)FS;
+            if (ph >= 6.28318530718f) ph -= 6.28318530718f;
+            float y = ul_vapro_wdf_tick(&st, &cf, x);
+            if (!isfinite(y)) nan_cnt++;
+            if (i > 64u) {
+                float d = fabsf(y - prev_y);
+                if (d > max_step) max_step = d;
+                if (d > 0.35f) jump_bad++;
+            }
+            prev_y = y;
+        }
+        printf("  Morph sweep max sample-to-sample step=%.4f jumps=%d\n", max_step, jump_bad);
+        check("ST-MRPH morph continuous (no clicks)", jump_bad == 0 && max_step < 0.35f);
+    }
+
+    /* C. Self-oscillation stability & cutoff tracking in both 2p and 4p */
+    for (uint32_t pmode = 0; pmode < 2u; pmode++) {
+        float slp = (pmode == 0u) ? 0.0f : 1.0f;
+        ul_vapro_wdf_state_t st;
+        ul_vapro_wdf_coef_t cf;
+        uint32_t i;
+        double sq_tail = 0.0;
+        float pk = 0.0f, prev = 0.0f;
+        int zc_low = 0, zc_high = 0;
+
+        ul_vapro_wdf_reset(&st);
+        ul_vapro_wdf_setup(&cf, VP_FLT_STATE_MRPH, 0u, 56 << 8, 0.94f, 0.25f, -1.0f, 0.3f, slp, (float)FS);
+        for (i = 0; i < 22050u; i++) {
+            float inp = (i == 0u) ? 0.05f : (((i & 1u) ? 1.0f : -1.0f) * 1e-4f);
+            float y = ul_vapro_wdf_tick(&st, &cf, inp);
+            if (!isfinite(y)) nan_cnt++;
+            if (fabsf(y) > pk) pk = fabsf(y);
+            if (i >= 11025u) {
+                sq_tail += (double)y * (double)y;
+                if (prev <= 0.0f && y > 0.0f) zc_low++;
+            }
+            prev = y;
+        }
+        float rms_tail = (float)sqrt(sq_tail / 11025.0);
+
+        ul_vapro_wdf_reset(&st);
+        ul_vapro_wdf_setup(&cf, VP_FLT_STATE_MRPH, 0u, 78 << 8, 0.94f, 0.25f, -1.0f, 0.3f, slp, (float)FS);
+        prev = 0.0f;
+        for (i = 0; i < 22050u; i++) {
+            float inp = (i == 0u) ? 0.05f : (((i & 1u) ? 1.0f : -1.0f) * 1e-4f);
+            float y = ul_vapro_wdf_tick(&st, &cf, inp);
+            if (!isfinite(y)) nan_cnt++;
+            if (fabsf(y) > pk) pk = fabsf(y);
+            if (i >= 11025u && prev <= 0.0f && y > 0.0f) zc_high++;
+            prev = y;
+        }
+        printf("  ST-MRPH %up self-osc: tail_rms=%.4f pk=%.4f zc(56)=%d zc(78)=%d\n",
+               pmode ? 4u : 2u, rms_tail, pk, zc_low, zc_high);
+        check("ST-MRPH self-osc sustained & bounded", rms_tail > 0.05f && pk <= 1.50f);
+        check("ST-MRPH self-osc tracks cutoff",       zc_high > zc_low * 2);
+    }
+
+    /* D. Extreme drive + max Q + high cutoff stress (0 NaNs) */
+    {
+        ul_vapro_wdf_state_t st;
+        ul_vapro_wdf_coef_t cf;
+        uint32_t i;
+        ul_vapro_wdf_reset(&st);
+        ul_vapro_wdf_setup(&cf, VP_FLT_STATE_MRPH, 0u, 127 << 8, 1.0f, 1.35f, -0.5f, 1.0f, 1.0f, (float)FS);
+        for (i = 0; i < 16384u; i++) {
+            float x = sinf((float)i * 0.37f) * 1.2f;
+            float y = ul_vapro_wdf_tick(&st, &cf, x);
+            if (!isfinite(y) || fabsf(y) > 2.5f) nan_cnt++;
+        }
+        check("ST-MRPH 0 NaNs across all tests", nan_cnt == 0);
+    }
+}
+
 int main(void)
 {
     test_metadata();
@@ -548,6 +726,7 @@ int main(void)
     test_sysex_and_ui();
     test_16voice_poly_stress();
     test_all_24_presets();
+    test_state_mrph();
 
     printf("\nSUMMARY: %u passed, %u failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

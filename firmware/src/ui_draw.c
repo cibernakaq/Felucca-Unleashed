@@ -715,6 +715,70 @@ static void draw_column_tall(uint32_t c, const char *label, const char *val, con
  * a label with no room for it at all (or FELUCCA_ICONS=0): the label in the theme colour.
  * vc: the value's colour (T_THEME, T_DIM inactive, T_ACCENT the knob just turned) */
 #if FELUCCA_UNLEASHED
+/* Workstation 8-slot telemetry mirror updated during ui_draw() (zero audio DSP overhead). */
+#define UL_WS_TELEM_DEFINED 1
+typedef struct {
+    char lbl[7];
+    uint8_t val7;
+} ul_ws_telem_slot_t;
+
+typedef struct {
+    ul_ws_telem_slot_t slot[8];
+    uint32_t hash;
+    uint8_t dirty;
+} ul_ws_telem_t;
+
+static ul_ws_telem_t ul_ws_telem;
+static uint8_t ul_ws_row2_drawn;
+
+static void ul_ws_telem_record(uint32_t idx, const char *label, int32_t ratio)
+{
+    char buf[7];
+    uint32_t i;
+    uint8_t v7;
+    if (idx >= 8u)
+        return;
+    if (idx >= 4u)
+        ul_ws_row2_drawn = 1u;
+    for (i = 0; i < 6u && label && label[i]; i++) {
+        uint8_t ch = (uint8_t)label[i];
+        buf[i] = (ch >= 0x20u && ch <= 0x7Eu) ? (char)ch : ' ';
+    }
+    buf[i] = 0;
+    v7 = (ratio <= 0) ? 0u : (uint8_t)clamp((ratio * 127 + 500) / 1000, 0, 127);
+    if (ul_ws_telem.slot[idx].val7 != v7 || !str_eq(ul_ws_telem.slot[idx].lbl, buf)) {
+        str_cpy(ul_ws_telem.slot[idx].lbl, buf, 7);
+        ul_ws_telem.slot[idx].val7 = v7;
+        ul_ws_telem.dirty = 1u;
+    }
+}
+
+static void ul_ws_telem_clear_row2(void)
+{
+    uint32_t idx;
+    for (idx = 4u; idx < 8u; idx++) {
+        if (ul_ws_telem.slot[idx].lbl[0] || ul_ws_telem.slot[idx].val7) {
+            ul_ws_telem.slot[idx].lbl[0] = 0;
+            ul_ws_telem.slot[idx].val7 = 0u;
+            ul_ws_telem.dirty = 1u;
+        }
+    }
+}
+
+static uint32_t ul_ws_telem_state_hash(void)
+{
+    uint32_t ti = song.sel % NTRK;
+    uint32_t h = 2166136261u;
+    h = (h ^ (uint32_t)ui.home) * 16777619u;
+    h = (h ^ (uint32_t)ui.page) * 16777619u;
+    h = (h ^ (uint32_t)ui.layer) * 16777619u;
+    h = (h ^ (uint32_t)ul_lay.comp_page) * 16777619u;
+    h = (h ^ ti) * 16777619u;
+    h = (h ^ (uint32_t)trk[ti].eng_req) * 16777619u;
+    h = (h ^ (trk[ti].p[P_AHOLD] ? 1u : 0u)) * 16777619u;
+    return h;
+}
+
 /* True when the currently displayed page edits TSEL and TSEL is PART OFF (dim cards, keep visible). */
 static int page_track_locked(void)
 {
@@ -782,6 +846,9 @@ static void draw_column_ex(uint32_t cache_idx, uint32_t c, uint32_t cy_box, uint
     if (kind == LK_TALL || compact)
         ui.roll[cache_idx].from[0] = 0;                 /* (a tall/compact card: no rolling digits) */
     strip = !snap && str_eq(key, ui.col[cache_idx]);
+#if FELUCCA_UNLEASHED
+    ul_ws_telem_record(cache_idx, label, ratio);
+#endif
     if (strip && !ui.roll[cache_idx].from[0])
         return;
     if (strip) {                                        /* rolling: the value strip only */
@@ -1768,6 +1835,7 @@ static void draw_columns_row(void)
 static void draw_columns(void)
 {
 #if FELUCCA_UNLEASHED
+    ul_ws_row2_drawn = 0u;
     col_dest_base = 0u;
     col_dest_x = ul_lay.card_x;
     col_dest_y = ul_lay.card_y ? ul_lay.card_y : Y_LABEL;
@@ -1818,6 +1886,8 @@ static void draw_columns(void)
         char l1[36], l2[36];
         if (!ui.force && top_sig == prev_top_sig) {
             col_dest_x = 0u;
+            if (!ul_ws_row2_drawn)
+                ul_ws_telem_clear_row2();
             return;
         }
         prev_top_sig = top_sig;
@@ -1855,6 +1925,8 @@ static void draw_columns(void)
     } else {
         col_dest_x = 0u;
     }
+    if (!ul_ws_row2_drawn)
+        ul_ws_telem_clear_row2();
 #else
     col_dest_base = 0u;
     col_dest_y = Y_LABEL;
@@ -2284,6 +2356,15 @@ static void ui_draw(void)
     if (!scr_frame())                                   /* MENU > SCREEN OFF: dark (or waking), nothing drawn */
         return;
     ui_draw_page(counting);
+#if FELUCCA_UNLEASHED
+    {
+        uint32_t h = ul_ws_telem_state_hash();
+        if (h != ul_ws_telem.hash) {
+            ul_ws_telem.hash = h;
+            ul_ws_telem.dirty = 1u;
+        }
+    }
+#endif
     scr_shown();
 }
 static void ui_draw_page(uint32_t counting)
@@ -2336,7 +2417,14 @@ static void ui_draw_page(uint32_t counting)
         if (ui.force)
             draw_frame();
         draw_head();
+#if FELUCCA_UNLEASHED
+        ul_ws_row2_drawn = 0u;
+#endif
         draw_layer();
+#if FELUCCA_UNLEASHED
+        if (!ul_ws_row2_drawn)
+            ul_ws_telem_clear_row2();
+#endif
         if (ui.msg_t && !--ui.msg_t && ui.msg2[0]) {
             str_cpy(ui.msg, ui.msg2, sizeof ui.msg);
             ui.msg2[0] = 0;

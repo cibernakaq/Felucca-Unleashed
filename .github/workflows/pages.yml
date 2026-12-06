@@ -50,7 +50,7 @@ jobs:
 
       - name: Install Python build deps
         if: github.event_name != 'workflow_dispatch' || inputs.enable_wasm_demo == true
-        run: python -m pip install --upgrade pillow
+        run: python -m pip install --upgrade pillow fonttools
 
       - name: Setup Node.js
         if: github.event_name != 'workflow_dispatch' || inputs.enable_wasm_demo == true

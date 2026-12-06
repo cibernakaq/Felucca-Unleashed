@@ -7,7 +7,7 @@ Eight classic and nonlinear virtual-analog polysynths from `VA/PLY` (`ANALOG`, `
 | Engine | Poly | Signature Character | Deep Pages & Highlights |
 | --- | --- | --- | --- |
 | **`#0 ANALOG`** | 32 | Dual VA osc + sub/PWM + 6-mode VCF | `EDIT > FILTER` (`LP`/`BP`/`HP`), 48 OSS presets |
-| **`#56 VA PRO`** | 16 | Nonlinear WDF/TPT VA + 8 filter models | `VA PRO+` (`wdf_drive`, `bias`, `drift`, `ST-MRPH`) |
+| **`#56 VA PRO`** | 16 | Nonlinear WDF/TPT Tri-VCO VA + 8 filter models | `VA PRO+` **`PG 1..4`** (`1:WDF`, `2:FLT`, `3:VCO3`, `4:TRIO`), **36 presets** |
 | **`#32 P5 REV4`** | 16 | Switchable `SSI` (Rev 1/2) vs `CURTIS` (Rev 3/4) | `P5 OSC`, `P5 FLT`, `P5 ENV`, `P5 MOD` |
 | **`#48 P600`** | 8 | Dual CEM3340 + Curtis CEM3372 ladder | `OSC2`, `POLYMOD` (`PM D2`), `LFO B`, `EXTRAS 2` (`12/24 dB`) |
 | **`#24 PROPHET`** | 16 | Dual-osc Poly-Mod + hard sync | Curtis 4-pole ladder, 14 presets |
@@ -24,12 +24,12 @@ Eight classic and nonlinear virtual-analog polysynths from `VA/PLY` (`ANALOG`, `
 - 🎛️ **Moderate (Breathing PWM Pad):** Load **`PWM STR`**; raise `ENV: ATK 34 / REL 76`, route `LFO` (`PERLIN`, `LFO DELAY TIME = 35%`) → `CUT`, add `INSERT 1: JUNO (I+II)` and `HALL` reverb.
 - 🚀 **Complex (Dual-Slope Bode Stack):** Layer `ENG B: SAWS` (`LYR`, `COAR +12`), enable `TWIN FLT: OBX24` (`PARA`, `LINK TWIN`), map `MOD 40: MSEG → CUT2`, and latch `ARP: STRUM`.
 
-## 2. `#56 VA PRO` — Nonlinear WDF / TPT VA (16v)
-**`EDIT 1:`** `SHAPE`, `OSC2`, `DET/SY`, `SUB/NZ` | **`EDIT 2:`** `CUT`, `RES`, `DRIVE`, `MODEL`
+## 2. `#56 VA PRO` — Nonlinear WDF / TPT Tri-VCO VA (16v)
+**`EDIT 1:`** `SHAPE`, `OSC2`, `DET/SY`, `SUB/NZ` | **`EDIT 2:`** `CUT`, `RES`, `DRIVE`, `MODEL` | **`VA PRO+` (`PG 1..4`):** `1:WDF`, `2:FLT`, `3:VCO3`, `4:TRIO`
 
-- 🌱 **Simple (Liquid Morph Poly):** Load **`OB SAW`**; switch `MODEL = ST-MRPH`, dial `SHAPE = 58%`, `DET/SY = +12`, and `DRIVE = 36%`.
-- 🎛️ **Moderate (K35 Scream Lead):** Load **`K35 SCRM`**; set `MODEL = K35-SK`, route `LFO 2` (`SHAP`) → `CUT` and `AFTT` → `DRIVE` in `MOD 40`, and add `INSERT 1: TAPE+` + `DLY (1/8D)`.
-- 🚀 **Complex (Formant Comb Morph):** Set `MODEL = FORMNT` (`VA PRO+` bias `78`), stack `TWIN FLT: COMBB` (`SERI`), cross-mod `MOD 40: VCA (LFO1 × VEL) → E1`, and record 2 bars in `TAPE MOT`.
+- 🌱 **Simple (Thick 3-Osc Mono Bass):** Load **`MINI 3X`**; keep `MODEL = WDF-LAD`, nudge `VA PRO+ > 2:FLT > BASS` (`68`) and `1:WDF > WDFDRV` (`32`), and sweep `CUT` for weighty Minimoog-style three-oscillator punch.
+- 🎛️ **Moderate (Liquid Morph Tri-Pad):** Load **`OB TRIAD`** (`MODEL = ST-MRPH`); in `VA PRO+` set `1:WDF > MORPH = -48`, `4:TRIO > V2 SHP = 88`, `3:VCO3 > V3 ST = +12` (`V3 DTN = +10`), route `LFO 2` (`PERLIN`) → `CUT` in `MOD 40`, and add `INSERT 1: JUNO (I+II)` + `HALL`.
+- 🚀 **Complex (Ring-Mod WDF Bell Matrix):** Load **`RING WDF`** (`MODEL = K35-SK`, `4:TRIO > X-MOD = RM 52`, `3:VCO3 > V3 ST = +19`); stack `TWIN FLT: COMBB` (`SERI`), map `MOD 40: AFTT → WDFDRV` and `VCA (LFO1 × VEL) → E1`, and record 2 bars in `TAPE MOT`.
 
 ## 3. `#32 P5 REV4` — Saadet Prophet-5 Rev 4 (16v)
 **`EDIT 1:`** `CUT`, `RES`, `TUNA`, `TUNB` | **`EDIT 2:`** `PWA`, `PWB`, `MIXA`, `MIXB`

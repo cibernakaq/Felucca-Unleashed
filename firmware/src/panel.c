@@ -128,7 +128,7 @@ static void settings_init(void)
     }
     if (settings.magic != SETTINGS_MAGIC || settings.palette >= NPALETTES) {
         settings.magic = SETTINGS_MAGIC;
-        settings.palette = UI_DEFAULT_INDEX;   /* PRISM vibrant multi-color default (v0.34) */
+        settings.palette = UI_DEFAULT_INDEX;   /* FREAK charcoal-obsidian studio default */
         settings.lowcut = 0;
         settings.zoom = 0;                     /* (retired: the LEDS setting, settings_persist.c) */
     }

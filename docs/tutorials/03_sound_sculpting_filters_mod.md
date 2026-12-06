@@ -10,8 +10,15 @@ Every track in **FrankenLucca Unleashed** shares a unified modulation architectu
 
 ## 1. Filters, `VOICE ALLOC`, `VOICE SPREAD` & Audio-Rate Waveshaping
 
-### Primary Engine Filter (`EDIT > FILTER`) & Universal Twin Filter (`TWIN FLT`)
+### Primary Engine Filter (`EDIT > FILTER`), `VA PRO+` (`PG 1..4`) & Universal Twin Filter (`TWIN FLT`)
 - **Live Interactive Bode Curve (`EDIT > FILTER`):** Engines with dedicated filters (`VA PRO` with **8 WDF/TPT models incl. `ST-MRPH`**, `ANALOG`, `P5 REV4`, `P600`, `RODEO`, `MARE`, `JUNO`, `BS-MONO`, `VITALIS`, `SEEDS`, `SURGE`, `DWAVE`, `GRNSM`) plot a live F1 + Twin F2 Bode magnitude curve (`LP` / `BP` / `HP`).
+- **`#56 VA PRO` Nonlinear Circuit & Tri-VCO Stage (`EDIT > VA PRO+`, `PG 1..4`):**
+  ![VA PRO+ PG 1..4 WDF Bode & Transfer Curves](../images/vapro_pro_480.png)
+  Renders live WDF Bode magnitude + nonlinear saturation transfer curves alongside an active WDF topology diagram (`VCO -> 4xTH/DIOD/TPT-M -> RK2/ZDF/MRPH`), `3VCO` mix/X-Mod bars, and **4 touch/encoder sub-pages (`PG 1..4`)**:
+  - **`1:WDF`:** `MODEL` (`WDF-LAD`..`ST-MRPH`), `WDFDRV` (stage saturation), `BIAS` / `MORPH` (asymmetric bias or `ST-MRPH` `LP->BP->HP->NOTCH`), and `DRIFT` (analog thermal drift).
+  - **`2:FLT`:** `MODEL`, `BASS` (resonance bass compensation), `SLOPE` (`OB-OTA` / `ST-MRPH` pole/slope morph), and `DRIFT`.
+  - **`3:VCO3`:** `V3 ST` (`-24..+24` st or `LK` when sub-locked), `V3 SHP` (`TRI -> SAW -> PLS`), `V3 LVL`, and `V3 DTN`.
+  - **`4:TRIO`:** `V2 SHP` (`LINK` or independent `0..127`), `NOISE` (independent Pink/White level), `X-MOD` (`OFF` / `FM` `<64` / `RM` `>64`), and `V3 MOD` (`FREE`, `SUB-1`, `SUB-2`).
 - **Universal Twin Filter (`EDIT > TWIN FLT` & `TWIN 2/2`):** Available **on all 64 selectable engines** with **19 modes**:
   - `OFF`, `LP`, `BP`, `HP`, `NOTCH`, `LADDR` (4-pole Moog), `COMB`, `OBX12`, `OBX24` (Oberheim ZDF), `K35` (MS-20 Sallen-Key), `DIODE`, `ZPLAN`, `COMBB`, `CWARP`, `RWARP`, `TRIPL`, `VOWEL`, `V.LPG`, and 8-pole 48 dB/oct **`8P-48`**.
   - Choose **`SERI`** or **`PARA`** routing and toggle **`LINK ON`** to track primary cutoff moves proportionally.

@@ -24,6 +24,7 @@
         <a href="#pillars">Architecture</a>
         <a href="#gallery">Visual Tour</a>
         <a href="#compare">Compare</a>
+        <a href="#docs">Manuals &amp; Docs</a>
         <a href="#download">Download &amp; Build</a>
         <a class="nav-cta" href="https://github.com/cibernakaq/Felucca-Unleashed/releases" target="_blank" rel="noopener">Releases</a>
       </nav>
@@ -36,7 +37,7 @@
       <div class="container hero-grid">
         <div class="hero-copy">
           <div class="pill-row">
-            <span class="pill pill-accent">v1.10 Flagship</span>
+            <span class="pill pill-accent">v1.11 Flagship</span>
             <span class="pill">GPL-3.0-only</span>
             <span class="pill">Android &bull; Win11 &bull; Linux &bull; RPi 5</span>
           </div>
@@ -113,15 +114,16 @@
         <div class="pillars-grid">
           <article class="card">
             <div class="card-tag">Synthesis Core</div>
-            <h3>64 Selectable Engines + <code>#64 NOISE PRO</code></h3>
+            <h3>64 Selectable Engines + <code>#56 VA PRO</code> Tri-VCO</h3>
             <p>
-              Six complete synthesis families: <code>NOISE PRO</code> (8 procedural noise algos), <code>FAUNA</code> (16 bioacoustic species / 32 presets),
-              <code>VITALIS</code> (256-pt IFFT + Dual-Warp), <code>VA PRO</code> (8 WDF/TPT filters),
-              <code>SEEDS</code>, <code>VOX PRO</code> (11 vocal tracts), <code>VOX SING</code> (12v + EN/ES <code>text/*.txt</code>), <code>FRODHES</code>, <code>BS-MONO</code>, <code>GRIMM</code>,
+              Six complete synthesis families: <strong><code>#56 VA PRO</code> Tri-VCO</strong> (<code>3 VCO + Pink/White Noise + FM/Ring X-Mod + 8 WDF Filters</code>),
+              <code>NOISE PRO</code> (8 procedural noise algos), <code>FAUNA</code> (16 bioacoustic species / 32 presets),
+              <code>VITALIS</code> (256-pt IFFT + Dual-Warp), <code>SEEDS</code>, <code>VOX PRO</code> (11 vocal tracts),
+              <code>VOX SING</code> (12v + EN/ES <code>text/*.txt</code>), <code>FRODHES</code>, <code>BS-MONO</code>, <code>GRIMM</code>,
               <code>MI PRISM/MACRO/ELEM/RINGS/BEADS</code>, plus programmable <code>#63 USER DSP</code> Faust &amp; Plugdata <code>.wasm</code>.
             </p>
             <ul class="mini-list">
-              <li>1,917 built-in presets + 611 Surge XT <code>.u1p</code> banks</li>
+              <li>1,929 built-in presets (36 <code>VA PRO</code> Tri-VCO presets) + 611 Surge XT <code>.u1p</code> banks</li>
               <li>177 <code>.wt</code> wavetables + 14 EN/ES <code>text/*.txt</code> + Universal <code>INIT</code></li>
             </ul>
           </article>
@@ -165,6 +167,7 @@
               zero-SDK <code>VST3</code> / <code>CLAP</code> / <code>LV2</code> plugins.
             </p>
             <ul class="mini-list">
+              <li>3 Studio &amp; Firmware hardware palettes: <code>Stellar Freak</code> (<code>FREAK</code> default), <code>Leviathan Teal</code> (<code>LEVIA</code>) &amp; <code>Titanium MK2</code> (<code>TITAN</code>)</li>
               <li>Bi-directional 14-bit NRPN, MPE &amp; Poly-Aftertouch</li>
               <li>100% open source: no subscriptions, no iLok, no cloud lock-in</li>
             </ul>
@@ -209,6 +212,14 @@
           <figure class="shot" data-cat="engines">
             <img src="assets/img/fw_noisepro.png" alt="NOISE PRO procedural noise synthesizer screen" loading="lazy" />
             <figcaption><strong>#64 NOISE PRO</strong><span>VELVET, PERLIN, RESO-3 &amp; 8 Procedural Noise Engines</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="engines">
+            <img src="assets/img/fw_vapro.png" alt="VA PRO Tri-VCO 480x360 main oscillator and filter screen" loading="lazy" />
+            <figcaption><strong>#56 VA PRO Tri-VCO</strong><span>3 VCO + Pink/White Noise, FM/Ring X-Mod &amp; 8 WDF Filters</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="engines">
+            <img src="assets/img/vapro_pro_480.png" alt="VA PRO Tri-VCO cross-modulation and WDF filter detail screen" loading="lazy" />
+            <figcaption><strong>#56 VA PRO &bull; Pro View</strong><span>Tri-VCO Cross-Mod, Sub/Noise Mix &amp; 36 Factory Presets</span></figcaption>
           </figure>
           <figure class="shot" data-cat="engines">
             <img src="assets/img/fw_frodhes.png" alt="FRODHES physical electric piano screen" loading="lazy" />
@@ -276,12 +287,12 @@
               <tr>
                 <td><strong>Synthesis Engines</strong></td>
                 <td>15–22 fixed oscillator modes</td>
-                <td><strong>64 selectable engines</strong> (<code>FAUNA</code>, <code>NOISE PRO</code>, <code>VITALIS</code>, <code>VA PRO</code>, <code>MI</code>, <code>#63 USER DSP</code>)</td>
+                <td><strong>64 selectable engines</strong> (<code>#56 VA PRO</code> Tri-VCO, <code>FAUNA</code>, <code>NOISE PRO</code>, <code>VITALIS</code>, <code>MI</code>, <code>#63 USER DSP</code>)</td>
               </tr>
               <tr>
                 <td><strong>Factory &amp; Expansion</strong></td>
                 <td>256–512 closed presets</td>
-                <td><strong>1,917 built-in</strong> + <strong>611 Surge XT</strong> presets + <strong>177 <code>.wt</code></strong> wavetables + <code>text/*.txt</code> + Scala <code>.scl</code>/<code>.kbm</code></td>
+                <td><strong>1,929 built-in</strong> (incl. <strong>36 <code>VA PRO</code> Tri-VCO</strong>) + <strong>611 Surge XT</strong> presets + <strong>177 <code>.wt</code></strong> wavetables + <code>text/*.txt</code> + Scala <code>.scl</code>/<code>.kbm</code></td>
               </tr>
               <tr>
                 <td><strong>Modulation &amp; Seq</strong></td>
@@ -299,8 +310,315 @@
       </div>
     </section>
 
+    <!-- Manuals, Tutorials & Sound Design Cookbook -->
+    <section id="docs" class="section section-alt">
+      <div class="container">
+        <div class="section-head docs-head">
+          <div>
+            <p class="eyebrow">Documentation &amp; Knowledge Base</p>
+            <h2>Manuals, Tutorials &amp; Sound Design Cookbook</h2>
+            <p class="section-sub">
+              Complete firmware &amp; Android workstation manuals, step-by-step tutorials (01–09), and 64-engine progressive sound design recipes.
+            </p>
+          </div>
+          <div class="docs-filter-bar" role="group" aria-label="Filter documentation">
+            <button type="button" class="docs-filter-btn is-active" data-docs-filter="all" aria-pressed="true">All</button>
+            <button type="button" class="docs-filter-btn" data-docs-filter="manuals" aria-pressed="false">Core Manuals</button>
+            <button type="button" class="docs-filter-btn" data-docs-filter="tutorials" aria-pressed="false">Tutorials 01–09</button>
+            <button type="button" class="docs-filter-btn" data-docs-filter="cookbook" aria-pressed="false">Cookbook (64 Engines)</button>
+            <button type="button" class="docs-filter-btn" data-docs-filter="android-daw" aria-pressed="false">Android &amp; DAW</button>
+          </div>
+        </div>
+
+        <div class="docs-grid" id="docs-grid">
+          <!-- Core Manuals -->
+          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/MANUAL.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--manual">Core Manual</span>
+              <span class="doc-meta">Firmware</span>
+            </div>
+            <h3>Complete Firmware User Manual</h3>
+            <p>Full reference for all 64 engines, 480&times;360 dual-pane UI, SMAT 40, Skiff + Tessera, FX chain, and virtual cart <code>fs1</code>.</p>
+            <span class="doc-link-hint">docs/MANUAL.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/RemoteFM1Android/blob/main/docs/WORKSTATION-MANUAL.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--manual">Core Manual</span>
+              <span class="doc-meta">Android Host</span>
+            </div>
+            <h3>Tablet Workstation Manual</h3>
+            <p>FrankenLucca Studio guide: <code>WS</code>/<code>CTRL</code> views, Sound Lab, 4&times;4 RGB Pads, <code>NATIVE MC</code>, and USB MIDI rigs.</p>
+            <span class="doc-link-hint">RemoteFM1Android/docs/WORKSTATION-MANUAL.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/README.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--manual">Core Manual</span>
+              <span class="doc-meta">Architecture</span>
+            </div>
+            <h3>Firmware README &amp; Architecture</h3>
+            <p>Project overview, dual-runtime <code>NATIVE MC</code> &amp; <code>.rfm1</code> architecture, visual tour, and cross-platform build guide.</p>
+            <span class="doc-link-hint">Felucca-Unleashed/README.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/RemoteFM1Android/blob/main/README.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--manual">Core Manual</span>
+              <span class="doc-meta">Android Host</span>
+            </div>
+            <h3>Android Host README &amp; Install Guide</h3>
+            <p>APK setup, SAF <code>/data/</code> storage mapping, Studio hardware palettes, and Android tablet compatibility guide.</p>
+            <span class="doc-link-hint">RemoteFM1Android/README.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/RELEASE-NOTES-v1.11.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--manual">Release Notes</span>
+              <span class="doc-meta">v1.11</span>
+            </div>
+            <h3>Firmware Release Notes (v1.11)</h3>
+            <p>What&rsquo;s new in v1.11: <code>#56 VA PRO</code> Tri-VCO (36 presets), 1,929 factory presets, <code>FREAK</code>/<code>LEVIA</code>/<code>TITAN</code> palettes &amp; DSP updates.</p>
+            <span class="doc-link-hint">docs/RELEASE-NOTES-v1.11.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/RemoteFM1Android/blob/main/docs/RELEASE-NOTES-v1.1.1.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--manual">Release Notes</span>
+              <span class="doc-meta">v1.1.1</span>
+            </div>
+            <h3>Android Host Release Notes (v1.1.1)</h3>
+            <p>FrankenLucca Studio v1.1.1 updates: Stellar Freak, Leviathan Teal &amp; Titanium MK2 themes, plus NATIVE MC polish.</p>
+            <span class="doc-link-hint">RemoteFM1Android/docs/RELEASE-NOTES-v1.1.1.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/DESIGN_GUIDELINES.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--manual">Architecture</span>
+              <span class="doc-meta">Spec</span>
+            </div>
+            <h3>Design Guidelines &amp; UX Spec</h3>
+            <p>Normative engineering specification for DSP, 480&times;360 layout geometry, MIDI routing, presets, and Studio UX.</p>
+            <span class="doc-link-hint">docs/DESIGN_GUIDELINES.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/signed-audio-arithmetic.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--manual">DSP Notes</span>
+              <span class="doc-meta">Core</span>
+            </div>
+            <h3>Signed Audio Arithmetic &amp; Phase</h3>
+            <p>Signed audio scaling, phase wrapping, and fixed/float headroom guarantees across the core synthesis pipeline.</p>
+            <span class="doc-link-hint">docs/signed-audio-arithmetic.md &nearr;</span>
+          </a>
+
+          <!-- Step-by-Step Interactive Tutorials 01–09 -->
+          <a class="doc-card" data-docs-cat="tutorials android-daw" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/01_getting_started_controls.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--tutorial">Tutorial 01</span>
+              <span class="doc-meta">Android &amp; DAW</span>
+            </div>
+            <h3>Hardware, Touch Controls &amp; DAW Plugins</h3>
+            <p>Getting started with 480&times;360 navigation, quick overlays, and building native <code>VST3</code> / <code>CLAP</code> / <code>LV2</code> plugins.</p>
+            <span class="doc-link-hint">01_getting_started_controls.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="tutorials" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/02_synthesis_engines_guide.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--tutorial">Tutorial 02</span>
+              <span class="doc-meta">Part 1</span>
+            </div>
+            <h3>Synthesis Families Pt. 1: VA, FM &amp; WT</h3>
+            <p>Classic analog polysynths (incl. <code>#56 VA PRO</code> Tri-VCO), FM/Phase Distortion, Organs, and Wavetable synthesis.</p>
+            <span class="doc-link-hint">02_synthesis_engines_guide.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="tutorials" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/02b_synthesis_engines_physical_vocal_drums.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--tutorial">Tutorial 02b</span>
+              <span class="doc-meta">Part 2</span>
+            </div>
+            <h3>Physical, Bioacoustic, Vocal &amp; Drums</h3>
+            <p>Mutable Instruments engines, <code>FAUNA</code>, <code>FRODHES</code>, <code>VOX PRO</code>/<code>SING</code>, granular samplers, and drum synthesis.</p>
+            <span class="doc-link-hint">02b_synthesis_engines_physical_vocal_drums.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="tutorials" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/03_sound_sculpting_filters_mod.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--tutorial">Tutorial 03</span>
+              <span class="doc-meta">Modulation</span>
+            </div>
+            <h3>Filters, Twin FLT &amp; <code>SMAT 40</code></h3>
+            <p>ZDF &amp; WDF filters, 16-band drawable <code>DRAW FLT</code> EQ, shaded envelopes, chaos LFOs, and the 40-slot matrix.</p>
+            <span class="doc-link-hint">03_sound_sculpting_filters_mod.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="tutorials" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/04_effects_audio_chain.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--tutorial">Tutorial 04</span>
+              <span class="doc-meta">FX Bus</span>
+            </div>
+            <h3>50 Inserts, <code>RE-201</code> &amp; Master Bus</h3>
+            <p>3 serial inserts (<code>CONVL</code>, <code>MBSPLT</code>, <code>NNTUBE</code>, <code>ORBIT360</code>), Dual-BBD Chorus, 17 reverbs, and C1 master limiter.</p>
+            <span class="doc-link-hint">04_effects_audio_chain.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="tutorials" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/05_hybrid_sequencer_arp_live.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--tutorial">Tutorial 05</span>
+              <span class="doc-meta">Seq &amp; Live</span>
+            </div>
+            <h3>512-Step Skiff, Tessera &amp; Scenes</h3>
+            <p>Step + free-take recording, 13 <code>Tessera</code> generative algorithms, 26 ARP modes, and quantized <code>SCENE MATRIX</code>.</p>
+            <span class="doc-link-hint">05_hybrid_sequencer_arp_live.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="tutorials android-daw" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/06_surge_data_pack_guide.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--tutorial">Tutorial 06</span>
+              <span class="doc-meta">Android Pack</span>
+            </div>
+            <h3>Surge XT Presets, <code>.wt</code>, <code>.scl</code> &amp; Text Pack</h3>
+            <p>Loading 611 Surge XT <code>.u1p</code> banks, 177 <code>.wt</code> wavetables, Scala microtunings, and 14 EN/ES singing lyric packs.</p>
+            <span class="doc-link-hint">06_surge_data_pack_guide.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="tutorials" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/07_spectral_wavetables_physical_dark_engines.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--tutorial">Tutorial 07</span>
+              <span class="doc-meta">Flagship</span>
+            </div>
+            <h3>VITALIS, SEEDS, FRODHES, GRIMM &amp; FAUNA</h3>
+            <p>Deep sound design for spectral IFFT wavetables, physical electric pianos, acid bass, dark ambient, and bioacoustics.</p>
+            <span class="doc-link-hint">07_spectral_wavetables_physical_dark_engines.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="tutorials android-daw" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/08_workstation_controllers_pads_reset_benchmark.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--tutorial">Tutorial 08</span>
+              <span class="doc-meta">Android Rig</span>
+            </div>
+            <h3>8 MIDI Controllers, 4&times;4 Pads &amp; Diagnostics</h3>
+            <p>Auto-mapped Launchkey/MiniLab/MPK/Launchpad profiles, 4&times;4 RGB Pads, 1-tap reset, and tablet benchmarks.</p>
+            <span class="doc-link-hint">08_workstation_controllers_pads_reset_benchmark.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="tutorials android-daw" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/09_sound_lab_vitalis_fauna_live_workflow.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--tutorial">Tutorial 09</span>
+              <span class="doc-meta">Stage Flow</span>
+            </div>
+            <h3>Sound Lab &amp; Live Workflow</h3>
+            <p>Hands-on <code>MANUAL</code> Snapshot, Quick Recall 1&ndash;4, custom <code>VITALIS</code> wavetable creation, and live performance sets.</p>
+            <span class="doc-link-hint">09_sound_lab_vitalis_fauna_live_workflow.md &nearr;</span>
+          </a>
+
+          <!-- Sound Design Cookbook (64 Engines x 3 Progressive Examples) -->
+          <a class="doc-card" data-docs-cat="cookbook" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/cookbook/00_sound_design_cookbook_hub.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--cookbook">Cookbook Hub</span>
+              <span class="doc-meta">64 &times; 3</span>
+            </div>
+            <h3>Sound Design Cookbook Hub</h3>
+            <p>Master index of all 64 engines &times; 3 progressive recipes (Beginner, Intermediate, Master) across 9 volumes.</p>
+            <span class="doc-link-hint">cookbook/00_sound_design_cookbook_hub.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="cookbook" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/cookbook/01a_va_polysynths_cookbook.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--cookbook">Vol 1A</span>
+              <span class="doc-meta">8 Engines</span>
+            </div>
+            <h3>VA Polysynths (incl. <code>#56 VA PRO</code>)</h3>
+            <p>24 progressive analog poly recipes covering <code>VA PRO</code> Tri-VCO, <code>P600</code>, <code>JUNO</code>, and multi-oscillator pads &amp; brass.</p>
+            <span class="doc-link-hint">cookbook/01a_va_polysynths_cookbook.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="cookbook" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/cookbook/01b_va_bass_acid_cookbook.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--cookbook">Vol 1B</span>
+              <span class="doc-meta">7 Engines</span>
+            </div>
+            <h3>VA Bass, Acid &amp; Supers</h3>
+            <p>21 recipes for <code>BS-MONO</code> dual-DCO acid squelches, <code>K-WASUB</code> sub-bass, supersaws, and mono synth leads.</p>
+            <span class="doc-link-hint">cookbook/01b_va_bass_acid_cookbook.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="cookbook" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/cookbook/02_fm_pd_organ_cookbook.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--cookbook">Vol 2</span>
+              <span class="doc-meta">7 Engines</span>
+            </div>
+            <h3>FM, Phase Distortion &amp; Organ</h3>
+            <p>21 recipes spanning 4/6-op FM bells, CZ phase distortion plucks, and <code>B3</code> drawbar tonewheel organs.</p>
+            <span class="doc-link-hint">cookbook/02_fm_pd_organ_cookbook.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="cookbook" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/cookbook/03a_wavetable_vitalis_surge_cookbook.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--cookbook">Vol 3A</span>
+              <span class="doc-meta">8 Engines</span>
+            </div>
+            <h3>Wavetable, VITALIS &amp; Surge</h3>
+            <p>24 spectral morphing recipes for <code>VITALIS</code> Dual-Warp, 192-slot <code>DWAVE</code> wavetables, and Surge XT tables.</p>
+            <span class="doc-link-hint">cookbook/03a_wavetable_vitalis_surge_cookbook.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="cookbook" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/cookbook/03b_vector_strings_chip_cookbook.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--cookbook">Vol 3B</span>
+              <span class="doc-meta">7 Engines</span>
+            </div>
+            <h3>Vector, Strings, Additive &amp; Chip</h3>
+            <p>21 recipes for joystick vector pads, BBD string ensembles, additive harmonic organs, and chiptune arps.</p>
+            <span class="doc-link-hint">cookbook/03b_vector_strings_chip_cookbook.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="cookbook" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/cookbook/04_mutable_physical_fauna_cookbook.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--cookbook">Vol 4</span>
+              <span class="doc-meta">10 Engines</span>
+            </div>
+            <h3>Mutable, Physical &amp; FAUNA</h3>
+            <p>30 recipes for <code>FRODHES</code> tines, <code>PRISM</code>/<code>MACRO</code>/<code>ELEM</code>/<code>RINGS</code>/<code>BEADS</code>, <code>SEEDS</code>, and 16-species <code>FAUNA</code>.</p>
+            <span class="doc-link-hint">cookbook/04_mutable_physical_fauna_cookbook.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="cookbook" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/cookbook/05a_samples_granular_slicer_cookbook.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--cookbook">Vol 5A</span>
+              <span class="doc-meta">6 Engines</span>
+            </div>
+            <h3>Samples, Granular &amp; Slicer</h3>
+            <p>18 recipes for <code>GRNSM</code> SFZ instruments, <code>USR1</code>&ndash;<code>4</code> sample playback, granular clouds, and beat slicing.</p>
+            <span class="doc-link-hint">cookbook/05a_samples_granular_slicer_cookbook.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="cookbook" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/cookbook/05b_vocal_drone_grimm_noise_cookbook.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--cookbook">Vol 5B</span>
+              <span class="doc-meta">8 Engines</span>
+            </div>
+            <h3>Vocal, Drone, GRIMM &amp; Noise</h3>
+            <p>24 recipes for <code>VOX PRO</code>/<code>SING</code>, <code>GRIMM</code> ghost choirs, <code>#63 USER DSP</code> WASM, and <code>#64 NOISE PRO</code>.</p>
+            <span class="doc-link-hint">cookbook/05b_vocal_drone_grimm_noise_cookbook.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="cookbook" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/cookbook/06_drums_percussion_cookbook.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--cookbook">Vol 6</span>
+              <span class="doc-meta">3 Engines</span>
+            </div>
+            <h3>Drums &amp; Percussion</h3>
+            <p>9 progressive drum-kit, analog kick/snare/hat, and physical percussion synthesis recipes.</p>
+            <span class="doc-link-hint">cookbook/06_drums_percussion_cookbook.md &nearr;</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
     <!-- Download / Build / Community -->
-    <section id="download" class="section section-alt">
+    <section id="download" class="section">
       <div class="container">
         <div class="section-head">
           <p class="eyebrow">Deploy Anywhere</p>

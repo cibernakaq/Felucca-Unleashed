@@ -2,7 +2,7 @@
 
 [Manual Hub](../../MANUAL.md) | **Cookbook Hub** | Next: [Vol 1A — VA Polysynths](01a_va_polysynths_cookbook.md)
 
-Welcome to the **FrankenLucca Unleashed Sound Design Cookbook**—192 progressive recipes across **all `64` selectable engines (`65` total incl. `#1 DIGITAL`)**, including **`#63 USER DSP`** and **`#64 NOISE PRO`**. Every engine section builds from a 10-second musical patch to studio-polished modulation and flagship multi-engine architectures.
+Welcome to the **FrankenLucca Unleashed Sound Design Cookbook**—192 progressive recipes across **all `64` selectable engines (`65` total incl. `#1 DIGITAL`)** and **1,929 built-in browsable presets**, including **`#56 VA PRO` Tri-VCO (`36` presets)**, **`#63 USER DSP`**, and **`#64 NOISE PRO`**. Every engine section builds from a 10-second musical patch to studio-polished modulation and flagship multi-engine architectures.
 
 > **Try this right now:** Pick any track (`T1..T4`), load a starting preset in `SAVE > PRESETS` (or `< ENG | ENGINE | ENG >`), and toggle **`Compare A/B`** (`op 114`) anytime while sculpting—press **`[ENV] + [HOME]`** (`RST`) to reset the active page cleanly.
 
@@ -12,7 +12,7 @@ Welcome to the **FrankenLucca Unleashed Sound Design Cookbook**—192 progressiv
 
 | Volume | Sonic Family & Focus | Engines Covered |
 | --- | --- | --- |
-| **[Vol 1A — VA Polysynths](01a_va_polysynths_cookbook.md)** | `VA/PLY` Classic & WDF Polysynths (**8**) | `ANALOG`, `VA PRO`, `P5 REV4`, `P600`, `PROPHET`, `RODEO`, `MARE`, `JUNO` |
+| **[Vol 1A — VA Polysynths](01a_va_polysynths_cookbook.md)** | `VA/PLY` Classic & WDF Polysynths (**8**) | `ANALOG`, `VA PRO` (Tri-VCO · `36` presets), `P5 REV4`, `P600`, `PROPHET`, `RODEO`, `MARE`, `JUNO` |
 | **[Vol 1B — VA Bass & Acid](01b_va_bass_acid_cookbook.md)** | `VA/PLY` Mono/Poly Bass, Acid & Supers (**7**) | `SEM`, `HADES`, `CS80`, `ACID`, `BS-MONO`, `SUPER`, `TRIO` |
 | **[Vol 2 — FM, PD & Organ](02_fm_pd_organ_cookbook.md)** | `FM/ORG` FM, Phase Distortion & B3 (**7**) | `FM6`, `FMX`, `HYPER8`, `TONE`, `CZ`, `PHASE`, `WHEEL` |
 | **[Vol 3A — Wavetable, Vitalis & Surge](03a_wavetable_vitalis_surge_cookbook.md)** | `WT/VEC` Spectral & Hybrid Wavetables (**8**) | `WAVE`, `DWAVE`, `SURGE`, `VITALIS`, `HYBRID`, `WSEQ`, `VECTOR`, `SEEDS` |

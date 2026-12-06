@@ -190,6 +190,27 @@ DEFAULT_SHOTS: tuple[ScreenShotSpec, ...] = (
         seconds=0.35,
         expect_ui="VITALIS",
     ),
+    ScreenShotSpec(
+        slug="fw_vapro",
+        title="Engine #56 VA PRO TRI CHORD (EDIT 1)",
+        sysex_hex=("f07d464c63700238f7", "f07d464c083819f7"),
+        presses=("EDIT@2050+45",),
+        midi=("903c6e@2150", "904064@2150", "904364@2150"),
+        settle_ms=2300,
+        seconds=0.35,
+        expect_ui="EDIT 1",
+    ),
+    ScreenShotSpec(
+        slug="vapro_pro_480",
+        title="Engine #56 VA PRO+ (GR_VAPRO_PRO Tri-VCO + WDF Dual Pane)",
+        sysex_hex=("f07d464c63700238f7", "f07d464c083819f7"),
+        presses=("EDIT@2050+45",),
+        turns=("SELECT@2180:1", "SELECT@2220:1", "SELECT@2260:1", "SELECT@2300:1", "SELECT@2340:1", "SELECT@2380:1"),
+        midi=("903c6e@2400", "904064@2400", "904364@2400"),
+        settle_ms=2450,
+        seconds=0.35,
+        expect_ui="VA PRO+",
+    ),
 )
 
 

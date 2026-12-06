@@ -2006,10 +2006,15 @@ static uint32_t graph_signature(void)
         h ^= mi_pro_ui_sig(song.sel % NTRK);
     if (pg->graph == GR_VAPRO_PRO) {
         uint32_t ti = song.sel % NTRK;
-        h ^= ((uint32_t)ul_vapro_cfg[ti].flt_model << 4) ^ ((uint32_t)ul_vapro_cfg[ti].wdf_drive << 8) ^
-             ((uint32_t)ul_vapro_cfg[ti].wdf_bias << 16) ^ ((uint32_t)ul_vapro_cfg[ti].drift << 24) ^
-             ((uint32_t)ul_vapro_cfg[ti].bass_comp << 1) ^ ((uint32_t)ul_vapro_cfg[ti].slope << 12) ^
-             ((uint32_t)ul_vapro_cfg[ti].sub_pg << 28);
+        const ul_vapro_cfg_t *vc = &ul_vapro_cfg[ti];
+        h ^= ((uint32_t)vc->flt_model << 4) ^ ((uint32_t)vc->wdf_drive << 8) ^
+             ((uint32_t)vc->wdf_bias << 16) ^ ((uint32_t)vc->drift << 24) ^
+             ((uint32_t)vc->bass_comp << 1) ^ ((uint32_t)vc->slope << 12) ^
+             ((uint32_t)vc->sub_pg << 28) ^
+             ((uint32_t)vc->vco2_shape << 3) ^ ((uint32_t)vc->vco3_shape << 10) ^
+             ((uint32_t)(uint8_t)vc->vco3_semi << 17) ^ ((uint32_t)vc->vco3_detune << 25) ^
+             ((uint32_t)vc->vco3_level << 6) ^ ((uint32_t)vc->noise_level << 14) ^
+             ((uint32_t)vc->xmod << 21) ^ ((uint32_t)vc->vco3_mode << 30);
     }
     if (pg->graph == GR_WAVE_PRO)
         h ^= ul_wave_pro_ui_sig(song.sel % NTRK);
@@ -5753,23 +5758,49 @@ static void draw_graph_right_480(const page_t *pg, const track_t *t, uint16_t c)
     case GR_VAPRO_PRO: {
         uint8_t mdl = vapro_sync_model((track_t *)t, ti);
         const ul_vapro_cfg_t *cfg = &ul_vapro_cfg[ti];
-        const char *const L[5] = {"WDF DRV", "ASYM BS", "DRIFT", "BASS CP", "OB SLOP"};
-        const int32_t V[5] = {cfg->wdf_drive, cfg->wdf_bias, cfg->drift, cfg->bass_comp, cfg->slope};
-        cv_text_on(10, 5, &AF_S, "WDF CIRCUIT SPEC", T_THEME, T_SURF);
-        cv_text_r(228, 5, &AF_S, N_VAPRO_FULL[mdl], T_ACCENT, T_SURF);
-        cv_rect(10, 20, 220, 1, T_RAISE);
-        for (i = 0u; i < 5u; i++) {
-            int32_t ry = 28 + (int32_t)i * 28;
-            int32_t bw = clamp(V[i] * 108 / 127, 2, 108);
-            if (ry + 22 > h - 22) break;
-            cv_rrect(10, ry, 220, 22, 3, T_BG, T_SURF);
-            cv_text_on(16, ry + 4, &AF_S, L[i], T_MID, T_BG);
-            cv_rrect(74, ry + 7, 108, 7, 2, T_RAISE, T_BG);
-            cv_rrect(74, ry + 7, bw, 7, 2, (i == 0u || i == 3u) ? T_ACCENT : tc, T_RAISE);
-            fmt_int(b, V[i]);
-            cv_text_r(224, ry + 4, &AF_S, b, T_TEXT, T_BG);
+        uint8_t sub = cfg->sub_pg & 3u;
+        static const char *const FOOT[4] = {
+            "PG 1/4: WDF DRV/BIAS", "PG 2/4: BASS/SLOPE",
+            "PG 3/4: VCO3 TUN/LVL", "PG 4/4: TRIO/X-MOD"
+        };
+        if (sub <= 1u) {
+            const char *const L[5] = {"WDF DRV", "ASYM BS", "DRIFT", "BASS CP", "OB SLOP"};
+            const int32_t V[5] = {cfg->wdf_drive, cfg->wdf_bias, cfg->drift, cfg->bass_comp, cfg->slope};
+            cv_text_on(10, 5, &AF_S, "WDF CIRCUIT SPEC", T_THEME, T_SURF);
+            cv_text_r(228, 5, &AF_S, N_VAPRO_FULL[mdl], T_ACCENT, T_SURF);
+            cv_rect(10, 20, 220, 1, T_RAISE);
+            for (i = 0u; i < 5u; i++) {
+                int32_t ry = 28 + (int32_t)i * 28;
+                int32_t bw = clamp(V[i] * 108 / 127, 2, 108);
+                if (ry + 22 > h - 22) break;
+                cv_rrect(10, ry, 220, 22, 3, T_BG, T_SURF);
+                cv_text_on(16, ry + 4, &AF_S, L[i], T_MID, T_BG);
+                cv_rrect(74, ry + 7, 108, 7, 2, T_RAISE, T_BG);
+                cv_rrect(74, ry + 7, bw, 7, 2, (i == 0u || i == 3u) ? T_ACCENT : tc, T_RAISE);
+                fmt_int(b, V[i]);
+                cv_text_r(224, ry + 4, &AF_S, b, T_TEXT, T_BG);
+            }
+        } else {
+            static const char *const L3[5] = {"V2 SHP", "V3 LVL", "V3 SHP", "NOISE", "X-MOD"};
+            const int32_t v2v = (cfg->vco2_shape > 127u) ? t->p[P_E0] : cfg->vco2_shape;
+            const int32_t V3[5] = {v2v, cfg->vco3_level, cfg->vco3_shape, cfg->noise_level, cfg->xmod};
+            cv_text_on(10, 5, &AF_S, "TRI-VCO & X-MOD", T_THEME, T_SURF);
+            cv_text_r(228, 5, &AF_S, N_VAPRO_FULL[mdl], T_ACCENT, T_SURF);
+            cv_rect(10, 20, 220, 1, T_RAISE);
+            for (i = 0u; i < 5u; i++) {
+                int32_t ry = 28 + (int32_t)i * 28;
+                int32_t bw = clamp(V3[i] * 108 / 127, 2, 108);
+                if (ry + 22 > h - 22) break;
+                cv_rrect(10, ry, 220, 22, 3, T_BG, T_SURF);
+                cv_text_on(16, ry + 4, &AF_S, L3[i], T_MID, T_BG);
+                cv_rrect(74, ry + 7, 108, 7, 2, T_RAISE, T_BG);
+                cv_rrect(74, ry + 7, bw, 7, 2, (i == 1u || i == 4u) ? T_ACCENT : tc, T_RAISE);
+                if (i == 0u && cfg->vco2_shape > 127u) str_cpy(b, "LINK", sizeof b);
+                else fmt_int(b, V3[i]);
+                cv_text_r(224, ry + 4, &AF_S, b, T_TEXT, T_BG);
+            }
         }
-        cv_text_on(10, h - 16, &AF_S, (cfg->sub_pg & 1u) ? "PAGE 2/2: BASS/SLOPE" : "PAGE 1/2: DRV/BIAS", T_DIM, T_SURF);
+        cv_text_on(10, h - 16, &AF_S, FOOT[sub], T_DIM, T_SURF);
         break;
     }
     case GR_PARTS:

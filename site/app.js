@@ -37,6 +37,24 @@
     });
   });
 
+  const docsFilterBtns = document.querySelectorAll(".docs-filter-btn");
+  const docCards = document.querySelectorAll(".doc-card");
+  docsFilterBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const cat = btn.dataset.docsFilter || "all";
+      docsFilterBtns.forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle("is-active", active);
+        b.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+      docCards.forEach((card) => {
+        const cats = (card.dataset.docsCat || "").split(/\s+/).filter(Boolean);
+        const show = cat === "all" || cats.includes(cat);
+        card.classList.toggle("is-hidden", !show);
+      });
+    });
+  });
+
   const dlg = document.getElementById("lightbox");
   const dlgImg = document.getElementById("lightbox-img");
   const dlgCap = document.getElementById("lightbox-cap");

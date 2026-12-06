@@ -1772,6 +1772,10 @@ static void apply_preset_to(track_t *t, uint32_t pi)
 #if FELUCCA_UNLEASHED
     if (t->eng_req % NENGINES == ENGI_P5)
         p5s_load_preset(trk_index(t), pi);
+#ifdef UNLEASHED_VAPRO_DSP_DONE
+    if (t->eng_req % NENGINES == ENGI_VAPRO)
+        vapro_apply_preset(trk_index(t), pi);
+#endif
     ul_showcase_apply(t, trk_index(t), t->eng_req % NENGINES, pi);
     ul_preset_base_capture(t);
 #endif
@@ -1866,6 +1870,14 @@ static void clean_engine_of(track_t *t)
         t->p[P_M4AMT] = 63;
     }
     memset(&ul_ext.duell[trk_index(t)], 0, sizeof ul_ext.duell[0]);
+#ifdef UNLEASHED_VAPRO_DSP_DONE
+    if (ei == ENGI_VAPRO) {
+        memset(&ul_vapro_cfg[trk_index(t)], 0, sizeof ul_vapro_cfg[0]);
+        vp_rt[trk_index(t)].synced = 0u;
+        ul_vapro_ensure_defaults();
+        ul_vapro_dirty = 1u;
+    }
+#endif
     if (duell_mph_trk == trk_index(t) + 1u)
         duell_mph_trk = 0;
 #endif
@@ -1982,7 +1994,11 @@ static void ul_reset_page_fields(track_t *t, uint32_t pg_idx, const ul_preset_ba
 #ifdef UNLEASHED_VAPRO_DSP_DONE
         case GR_VAPRO_PRO:
             if (b && b->valid) ul_vapro_cfg[ti] = b->vapro;
-            else memset(&ul_vapro_cfg[ti], 0, sizeof ul_vapro_cfg[ti]);
+            else {
+                memset(&ul_vapro_cfg[ti], 0, sizeof ul_vapro_cfg[ti]);
+                vp_rt[ti].synced = 0u;
+                ul_vapro_ensure_defaults();
+            }
             ul_vapro_dirty = 1u;
             break;
 #endif

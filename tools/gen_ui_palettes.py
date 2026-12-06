@@ -65,6 +65,10 @@ PALETTES = [
     ("AURORA", (6, 16, 16),     (88, 244, 148),  (236, 252, 248), RED,       (255, 118, 218)),
     ("SOLAR",  (20, 8, 18),     (255, 186, 56),  (252, 242, 232), RED,       (64, 224, 255)),
     ("SOFT SLATE", (18, 22, 28), (124, 174, 198), (206, 216, 224), (218, 86, 86), (222, 174, 92)),
+    # hardware-inspired studio palettes (FREAK is default)
+    ("FREAK",  (14, 16, 20),    (255, 132, 48),  (238, 242, 248), RED,       (52, 224, 255)),
+    ("LEVIA",  (12, 20, 24),    (44, 226, 208),  (236, 248, 250), RED,       (255, 186, 52)),
+    ("TITAN",  (18, 20, 25),    (200, 210, 224), (240, 244, 250), RED,       (255, 162, 48)),
 ]
 UI_NTRK = 4
 TRACK_COLORS = {
@@ -79,6 +83,9 @@ TRACK_COLORS = {
     "AURORA": [(88, 244, 148),  (255, 118, 218), (64, 212, 255),  (255, 220, 80)],
     "SOLAR":  [(255, 96, 68),   (255, 198, 52),  (64, 224, 255),  (210, 124, 255)],
     "SOFT SLATE": [(216, 202, 148), (110, 174, 182), (218, 176, 144), (138, 154, 184)],
+    "FREAK":  [(255, 132, 48),  (52, 224, 255),  (226, 232, 242), (140, 236, 168)],
+    "LEVIA":  [(44, 226, 208),  (255, 186, 52),  (120, 218, 255), (124, 242, 180)],
+    "TITAN":  [(200, 210, 224), (255, 162, 48),  (72, 216, 244),  (236, 204, 118)],
 }
 DEFAULT_TRACKS = [(255, 96, 64), (48, 206, 192), (255, 196, 44), (156, 132, 255)]
 BW = "MONO"
@@ -230,7 +237,10 @@ def main():
                 f"#define UI_AURORA_INDEX {names.index('AURORA')}u",
                 f"#define UI_SOLAR_INDEX {names.index('SOLAR')}u",
                 f"#define UI_SLATE_INDEX {names.index('SOFT SLATE')}u",
-                "#define UI_DEFAULT_INDEX UI_PRISM_INDEX",
+                f"#define UI_FREAK_INDEX {names.index('FREAK')}u",
+                f"#define UI_LEVIA_INDEX {names.index('LEVIA')}u",
+                f"#define UI_TITAN_INDEX {names.index('TITAN')}u",
+                "#define UI_DEFAULT_INDEX UI_FREAK_INDEX",
                 f"#define UI_BW_GREY 0x{to565(BW_GREY):04x}u          /* MONO's one grey: DIM LINE RAISE LANE */",
                 "static const uint16_t UI_TRACKS[UI_NPALETTES][UI_NTRK] = {"]
         for p in PALETTES:

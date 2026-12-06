@@ -152,7 +152,8 @@ static const char *const PRESET_CAT[] = {
     "OPPPPOOPPPPPPPFF",              /* 54 VOX SING (10 + 6 Lote B = 16, 0=INIT) */
     "OPLPKPBUKKPB"
     "KKBBBUULLUPP",              /* 55 HYPER8 (24 presets, 0=INIT) */
-    "OBBBBBLLLLPPPPKKUUFBLBKB",  /* 56 VA PRO (24 presets) */
+    "OBBBBBLLLLPPPPKKUUFBLBKB"
+    "BKLPFLBPBPKU",              /* 56 VA PRO (36 presets: 24 + 12 Tri-VCO) */
     "PUBLKFPLUBKFPLUBKFPLUBKF",  /* 57 SEEDS (24 presets) */
     "KKKKKKKKKKKKKKKUUUUUUUUK",  /* 58 FRODHES (24 presets) */
     "BBBBBBBBBBBBBBBBBBBBLBLB",  /* 59 BS-MONO (24 presets) */
@@ -178,6 +179,7 @@ _Static_assert(sizeof("PFFUFFFPDPPUFFFPDPLFPDLP") - 1u == 24u, "NOISE PRO catego
 _Static_assert(sizeof("PLBFPPPPPPPPPPPPPPPPPPPLLLLLLLLLPPPPFF") - 1u == 38u, "VOICE category string == 38 presets");
 _Static_assert(sizeof("OPPPPKLLPLBPPKPPLPPPKPPLPPLPPPBLPPPFF") - 1u == 37u, "VOX PRO category string == 37 presets");
 _Static_assert(sizeof("OPPPPOOPPPPPPPFF") - 1u == 16u, "VOX SING category string == 16 presets");
+_Static_assert(sizeof("OBBBBBLLLLPPPPKKUUFBLBKBBKLPFLBPBPKU") - 1u == 36u, "VA PRO category string == 36 presets");
 #endif
 static uint32_t preset_cat(uint32_t e, uint32_t k)    /* factory preset k of engine e */
 {

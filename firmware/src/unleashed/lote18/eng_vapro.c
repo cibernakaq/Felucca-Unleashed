@@ -4,8 +4,9 @@
  * Engine #56 VA PRO (ENG_VAPRO, ENGI_VAPRO = 56u):
  *   16-voice nonlinear Virtual Analog Synthesizer powered by Wave Digital Filter (WDF)
  *   and Runge-Kutta / trapezoidal ZDF differential-equation circuit models:
- *     - 2 PolyBLEP / PolyBLAMP analog VCOs per voice (TRI -> SAW -> PULSE + PWM, Hard-Sync, -24..+24 st)
- *     - Sub-oscillator (-1 oct TRI->SQR) + 3-pole Pink/White analog noise + per-voice thermal drift
+ *     - 3 PolyBLEP / PolyBLAMP analog VCOs per voice (VCO1/VCO2/VCO3: TRI -> SAW -> PULSE + PWM,
+ *       Hard-Sync, independent VCO2 shape or LINK, VCO3 -24..+24 st / SUB-1 / SUB-2 Lock, X-Mod FM & Ring)
+ *     - Sub-oscillator (-1 oct TRI->SQR) + simultaneous 3-pole Pink/White analog noise + thermal drift
  *     - 8 Nonlinear WDF/ZDF, Odin 2 & TPT Filter Topologies:
  *         0 WDF-LAD  : 4-stage RK2 nonlinear transistor ladder (self-osc > ~85% res)
  *         1 DIODE    : WDF/ZDF 4-stage diode ladder (asymmetric clipping + bass comp)
@@ -15,8 +16,8 @@
  *         5 COMB     : Odin 2 damped interpolated resonator comb filter
  *         6 FORMNT   : Odin 2 3-band parallel vocal formant filter (A -> E -> I -> O -> U)
  *         7 ST-MRPH  : Clean-room 2p/4p TPT SVF (continuous LP -> BP -> HP -> NOTCH morph)
- *     - Per-track extended state ul_vapro_cfg[NTRK] + GR_VAPRO_PRO UI + ED_CRV op 106 SysEx
- *     - 24 calibrated open-source presets
+ *     - Per-track extended state ul_vapro_cfg[NTRK] + GR_VAPRO_PRO UI (PG 1..4) + ED_CRV op 106 SysEx
+ *     - 36 calibrated open-source presets (0..23 bit-exact + 24..35 Tri-VCO)
  *
  * Zero heap allocations, zero malloc, safe fp32 NaN/denormal flushing.
  */
@@ -46,15 +47,23 @@ typedef struct {
     uint8_t drift;      /* 0..127: analog VCO pitch + filter thermal drift */
     uint8_t bass_comp;  /* 0..127: resonance bass compensation */
     uint8_t slope;      /* 0..127: OB-OTA multi-pole morph / WDF slope */
-    uint8_t sub_pg;     /* 0..1: GR_VAPRO_PRO sub-page */
+    uint8_t sub_pg;     /* 0..3: GR_VAPRO_PRO sub-page */
     uint8_t inited;     /* 1 = defaults initialized */
+    uint8_t vco2_shape; /* 0..127 independent TRI->SAW->PLS, 128 = LINK to P_E0 SHAPE */
+    uint8_t vco3_shape; /* 0..127 TRI->SAW->PLS (default 64 = SAW) */
+    int8_t  vco3_semi;  /* -24..+24 semitones (default -12) */
+    uint8_t vco3_detune;/* 0..127: bias 64 = 0 ct */
+    uint8_t vco3_level; /* 0..127: default 0 for 0..23 compat */
+    uint8_t noise_level;/* 0..127: independent Pink/White noise level */
+    uint8_t xmod;       /* 0..127: bias 64 (<64 = VCO3->VCO1 linear FM, >64 = VCO1*VCO3 Ring Mod) */
+    uint8_t vco3_mode;  /* 0=FREE -24..+24st, 1=SUB-1 LOCK, 2=SUB-2 LOCK */
 } ul_vapro_cfg_t;
 
 typedef struct {
-    uint32_t ph1, ph2, sub_ph;
+    uint32_t ph1, ph2, ph3, sub_ph;
     uint32_t rng;
     float    pink_b0, pink_b1, pink_b2;
-    float    drift_pit1, drift_pit2, drift_cut;
+    float    drift_pit1, drift_pit2, drift_pit3, drift_cut;
     float    sync_next_blep;
     float    rms_sq;
     float    agc_g;
@@ -62,6 +71,10 @@ typedef struct {
     float    dc_x, dc_y;
     ul_vapro_wdf_state_t wdf;
 } vp_vstate_t;
+
+#ifdef ENG_MEM_PART
+_Static_assert(sizeof(vp_vstate_t) <= ENG_MEM_PART, "vp_vstate_t fits ENG_MEM_PART");
+#endif
 
 typedef struct {
     int16_t  last_pe7;
@@ -80,14 +93,22 @@ static void ul_vapro_ensure_defaults(void)
     for (ti = 0; ti < NTRK; ti++) {
         ul_vapro_cfg_t *c = &ul_vapro_cfg[ti];
         if (!c->inited) {
-            c->flt_model = (uint8_t)clamp(trk[ti].p[P_E7], 0, VP_FLT_N - 1);
-            c->wdf_drive = 28u;
-            c->wdf_bias  = 64u;
-            c->drift     = 24u;
-            c->bass_comp = 48u;
-            c->slope     = 96u; /* 18-24dB OB-OTA default */
-            c->sub_pg    = 0u;
-            c->inited    = 1u;
+            c->flt_model   = (uint8_t)clamp(trk[ti].p[P_E7], 0, VP_FLT_N - 1);
+            c->wdf_drive   = 28u;
+            c->wdf_bias    = 64u;
+            c->drift       = 24u;
+            c->bass_comp   = 48u;
+            c->slope       = 96u; /* 18-24dB OB-OTA default */
+            c->sub_pg      = 0u;
+            c->inited      = 1u;
+            c->vco2_shape  = 128u; /* LINK to P_E0 SHAPE */
+            c->vco3_shape  = 64u;  /* SAW */
+            c->vco3_semi   = -12;
+            c->vco3_detune = 64u;  /* 0 ct */
+            c->vco3_level  = 0u;
+            c->noise_level = 0u;
+            c->xmod        = 64u;  /* OFF */
+            c->vco3_mode   = 0u;   /* FREE */
             vp_rt[ti].last_pe7 = (int16_t)c->flt_model;
             vp_rt[ti].synced = 1u;
         }
@@ -199,6 +220,7 @@ static void vapro_note_on(track_t *t, voice_t *v)
     memset(vs, 0, sizeof *vs);
     vs->ph1 = v->ph[0];
     vs->ph2 = v->ph[0] + 0x40000000u; /* 90 deg analog offset prevents comb dip at unison */
+    vs->ph3 = v->ph[0] + 0x80000000u; /* 180 deg offset for Tri-VCO phase spread */
     vs->sub_ph = v->ph[0] >> 1;
     vs->rng = (v->age * 2654435761u) ^ ((ti + 1u) * 0x9E3779B9u) ^ ((vi + 1u) * 0x85EBCA6Bu) ^ 0xA5123457u;
     if (!vs->rng) vs->rng = 0x12345679u;
@@ -225,14 +247,27 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     float shp01 = shp_p * (1.0f / 127.0f);
     float pw = (shp01 > 0.5f) ? vp_clampf(0.50f - (shp01 - 0.5f) * 0.84f, 0.08f, 0.50f) : 0.50f;
 
+    uint8_t v2_raw = cfg->vco2_shape;
+    float shp2_01 = (v2_raw <= 127u)
+        ? vp_clampf(((float)v2_raw + (float)(m->shape - (64 << 8)) * (1.0f / 256.0f)) * (1.0f / 127.0f), 0.0f, 1.0f)
+        : shp01;
+    float pw2 = (v2_raw <= 127u)
+        ? ((shp2_01 > 0.5f) ? vp_clampf(0.50f - (shp2_01 - 0.5f) * 0.84f, 0.08f, 0.50f) : 0.50f)
+        : pw;
+
     int32_t osc2_semi = clamp(p[P_E1], -24, 24);
     int32_t det_sy    = clamp(p[P_E2], -64, 63);
     int32_t sub_nz    = clamp(p[P_E3], -64, 63);
     int32_t res_i     = clamp(p[P_E5], 0, 127);
     int32_t drv_i     = clamp(p[P_E6], 0, 127);
 
+    uint8_t v3_lvl_u  = (uint8_t)clamp((int32_t)cfg->vco3_level, 0, 127);
+    uint8_t xmod_u    = (uint8_t)clamp((int32_t)cfg->xmod, 0, 127);
+    int32_t xmod_bi   = (int32_t)xmod_u - 64;
+    int vco3_active   = (v3_lvl_u > 0u) || (xmod_bi != 0);
+
     /* Per-voice thermal pitch & filter drift (0 when cfg->drift == 0) */
-    int32_t d_fine1 = 0, d_fine2 = 0, d_cut = 0;
+    int32_t d_fine1 = 0, d_fine2 = 0, d_fine3 = 0, d_cut = 0;
     if (cfg->drift > 0u) {
         float da = (float)cfg->drift * (1.0f / 127.0f);
         float r1 = ((int32_t)(vp_rng(&vs->rng) >> 16) - 32768) * (1.0f / 32768.0f);
@@ -245,11 +280,18 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         d_fine1 = (int32_t)(vs->drift_pit1 * da * 24.0f);
         d_fine2 = (int32_t)(vs->drift_pit2 * da * 24.0f);
         d_cut   = (int32_t)(vs->drift_cut  * da * 640.0f);
+        if (vco3_active) {
+            float r4 = ((int32_t)(vp_rng(&vs->rng) >> 16) - 32768) * (1.0f / 32768.0f);
+            vs->drift_pit3 = vp_clampf(vs->drift_pit3 * 0.996f + r4 * 0.036f, -1.0f, 1.0f);
+            d_fine3 = (int32_t)(vs->drift_pit3 * da * 24.0f);
+        } else {
+            vs->drift_pit3 = 0.0f;
+        }
     } else {
-        vs->drift_pit1 = vs->drift_pit2 = vs->drift_cut = 0.0f;
+        vs->drift_pit1 = vs->drift_pit2 = vs->drift_pit3 = vs->drift_cut = 0.0f;
     }
 
-    /* VCO1, VCO2, and Sub increments */
+    /* VCO1, VCO2, VCO3, and Sub increments */
     uint32_t inc1 = fine_inc(m->inc ? m->inc : 1u, d_fine1);
     uint32_t sub_inc = inc1 >> 1;
 
@@ -271,6 +313,31 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     uint32_t inc2 = fine_inc(pitch_inc((uint32_t)o2_pitch16), o2_fine);
     if (inc1 < 1u) inc1 = 1u;
     if (inc2 < 1u) inc2 = 1u;
+
+    uint32_t inc3 = 1u;
+    float dt3 = 0.0f, shp3_01 = 0.5f, pw3 = 0.5f;
+    if (vco3_active) {
+        uint8_t v3_mode = cfg->vco3_mode % 3u;
+        if (v3_mode == 1u) {
+            inc3 = inc1 >> 1;
+        } else if (v3_mode == 2u) {
+            inc3 = inc1 >> 2;
+        } else {
+            int32_t v3_semi = clamp((int32_t)cfg->vco3_semi, -24, 24);
+            int32_t det3_bi = (int32_t)clamp((int32_t)cfg->vco3_detune, 0, 127) - 64;
+            int32_t det3_ct = (det3_bi * 48) / 63;
+            int32_t det3_num = det3_ct * 16;
+            int32_t d3_16 = det3_num / 100;
+            int32_t rem3  = det3_num - d3_16 * 100;
+            int32_t o3_pitch16 = clamp(m->pitch16 + v3_semi * 16 + d3_16, 0, 2047);
+            int32_t o3_fine = m->fine + d_fine3 + (rem3 * 2367) / 16000;
+            inc3 = fine_inc(pitch_inc((uint32_t)o3_pitch16), o3_fine);
+        }
+        if (inc3 < 1u) inc3 = 1u;
+        dt3 = (float)inc3 * (1.0f / 4294967296.0f);
+        shp3_01 = (float)clamp((int32_t)cfg->vco3_shape, 0, 127) * (1.0f / 127.0f);
+        pw3 = (shp3_01 > 0.5f) ? vp_clampf(0.50f - (shp3_01 - 0.5f) * 0.84f, 0.08f, 0.50f) : 0.50f;
+    }
 
     /* Key-tracking + env/LFO filter cutoff + thermal drift */
     int32_t cut_q8 = (p[P_E4] << 8) + m->cutoff + ((v->pitch16 - 60 * 16) << 3) + d_cut;
@@ -301,6 +368,11 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         nz_lvl = n01 * 0.45f;
         if (sub_nz < -48) sub_lvl = (float)(-sub_nz - 48) * (0.28f / 16.0f);
     }
+    {
+        float ind_nz = (float)clamp((int32_t)cfg->noise_level, 0, 127) * (0.45f / 127.0f);
+        if (ind_nz > nz_lvl)
+            nz_lvl = ind_nz;
+    }
 
     static const float VP_MDL_GAIN[VP_FLT_N] = {
         1.15f, 1.60f, 1.00f, 1.35f, 1.32f, 1.45f, 1.68f, 1.45f
@@ -314,6 +386,10 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
 
     float v1_w = sync_on ? 0.36f : 0.48f;
     float v2_w = sync_on ? 0.68f : 0.48f;
+    float v3_w = ((float)v3_lvl_u * (1.0f / 127.0f)) * 0.48f;
+    float tri_norm = (v3_w > 0.0f) ? (1.0f / (1.0f + v3_w * 0.65f)) : 1.0f;
+    float fm_amt = (xmod_bi < 0) ? ((float)(-xmod_bi) * (1.0f / 64.0f)) : 0.0f;
+    float rm_amt = (xmod_bi > 0) ? ((float)xmod_bi * (1.0f / 63.0f)) : 0.0f;
     float pre_drv = 0.85f + drv01 * 1.15f;
     int seed_res = (res_i >= 100);
 
@@ -324,14 +400,30 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         float p1 = (float)ph1_cur * (1.0f / 4294967296.0f);
         float p2 = (float)ph2_cur * (1.0f / 4294967296.0f);
 
-        float vco1 = vp_eval_vco(p1, dt1, shp01, pw);
+        float vco3 = 0.0f;
+        if (vco3_active) {
+            float p3 = (float)vs->ph3 * (1.0f / 4294967296.0f);
+            vco3 = vp_eval_vco(p3, dt3, shp3_01, pw3);
+            vs->ph3 += inc3;
+        }
+
+        float p1_eff = p1;
+        if (fm_amt > 0.0f) {
+            p1_eff += vco3 * (fm_amt * 0.42f);
+            if (p1_eff < 0.0f) p1_eff += 1.0f;
+            if (p1_eff >= 1.0f) p1_eff -= 1.0f;
+        }
+        float vco1 = vp_eval_vco(p1_eff, dt1, shp01, pw);
+        if (rm_amt > 0.0f)
+            vco1 = vco1 + rm_amt * (vco1 * vco3 - vco1);
+
         float vco2;
         if (sync_on) {
             /* Hard-synced VCO2 with sub-sample PolyBLEP restart correction */
-            vco2 = vp_eval_vco(p2, dt2, shp01, pw) + vs->sync_next_blep;
+            vco2 = vp_eval_vco(p2, dt2, shp2_01, pw2) + vs->sync_next_blep;
             vs->sync_next_blep = 0.0f;
         } else {
-            vco2 = vp_eval_vco(p2, dt2, shp01, pw);
+            vco2 = vp_eval_vco(p2, dt2, shp2_01, pw2);
         }
 
         uint32_t ph1_next = ph1_cur + inc1;
@@ -352,7 +444,7 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         vs->ph1 = ph1_next;
         vs->ph2 = ph2_next;
 
-        float sig = v1_w * vco1 + v2_w * vco2;
+        float sig = (v1_w * vco1 + v2_w * vco2 + v3_w * vco3) * tri_norm;
 
         if (sub_lvl > 0.001f) {
             float ps = (float)vs->sub_ph * (1.0f / 4294967296.0f);
@@ -426,6 +518,7 @@ static int ul_vapro_ui_card(uint32_t c, const char **lb, char *val, const char *
     uint32_t ti = song.sel % NTRK;
     uint8_t mdl = vapro_sync_model(&trk[ti], ti);
     const ul_vapro_cfg_t *cfg = &ul_vapro_cfg[ti];
+    uint8_t sub = cfg->sub_pg & 3u;
 
     *lb = "";
     *unit = "";
@@ -433,13 +526,13 @@ static int ul_vapro_ui_card(uint32_t c, const char **lb, char *val, const char *
     val[0] = 0;
     c &= 3u;
 
-    if (c == 0u) {
-        *lb = "MODEL";
-        str_cpy(val, N_VAPRO_MODEL[mdl], 8);
-        *ratio = (int32_t)mdl * 1000 / (VP_FLT_N - 1);
-        return 1;
-    }
-    if ((cfg->sub_pg & 1u) == 0u) {
+    if (sub == 0u) {
+        if (c == 0u) {
+            *lb = "MODEL";
+            str_cpy(val, N_VAPRO_MODEL[mdl], 8);
+            *ratio = (int32_t)mdl * 1000 / (VP_FLT_N - 1);
+            return 1;
+        }
         if (c == 1u) {
             *lb = "WDFDRV";
             fmt_int(val, cfg->wdf_drive);
@@ -457,7 +550,13 @@ static int ul_vapro_ui_card(uint32_t c, const char **lb, char *val, const char *
         fmt_int(val, cfg->drift);
         *ratio = (int32_t)cfg->drift * 1000 / 127;
         return cfg->drift > 0u;
-    } else {
+    } else if (sub == 1u) {
+        if (c == 0u) {
+            *lb = "MODEL";
+            str_cpy(val, N_VAPRO_MODEL[mdl], 8);
+            *ratio = (int32_t)mdl * 1000 / (VP_FLT_N - 1);
+            return 1;
+        }
         if (c == 1u) {
             *lb = "BASS";
             fmt_int(val, cfg->bass_comp);
@@ -474,6 +573,74 @@ static int ul_vapro_ui_card(uint32_t c, const char **lb, char *val, const char *
         fmt_int(val, cfg->drift);
         *ratio = (int32_t)cfg->drift * 1000 / 127;
         return cfg->drift > 0u;
+    } else if (sub == 2u) {
+        if (c == 0u) {
+            uint8_t vm = cfg->vco3_mode % 3u;
+            int32_t st = (vm == 1u) ? -12 : (vm == 2u) ? -24 : clamp((int32_t)cfg->vco3_semi, -24, 24);
+            *lb = "V3 ST";
+            vp_fmt_signed(val, st);
+            if (vm != 0u) *unit = "LK";
+            *ratio = (st + 24) * 1000 / 48;
+            return (cfg->vco3_level > 0u) || (cfg->xmod != 64u);
+        }
+        if (c == 1u) {
+            *lb = "V3 SHP";
+            fmt_int(val, cfg->vco3_shape);
+            *ratio = (int32_t)cfg->vco3_shape * 1000 / 127;
+            return (cfg->vco3_level > 0u) || (cfg->xmod != 64u);
+        }
+        if (c == 2u) {
+            *lb = "V3 LVL";
+            fmt_int(val, cfg->vco3_level);
+            *ratio = (int32_t)cfg->vco3_level * 1000 / 127;
+            return cfg->vco3_level > 0u;
+        }
+        int32_t d = (int32_t)cfg->vco3_detune - 64;
+        *lb = "V3 DTN";
+        vp_fmt_signed(val, d);
+        *ratio = (int32_t)cfg->vco3_detune * 1000 / 127;
+        return d != 0;
+    } else {
+        static const char *const V3M[3] = {"FREE", "SUB-1", "SUB-2"};
+        if (c == 0u) {
+            *lb = "V2 SHP";
+            if (cfg->vco2_shape > 127u) {
+                str_cpy(val, "LINK", 8);
+                *ratio = -1;
+                return 0;
+            }
+            fmt_int(val, cfg->vco2_shape);
+            *ratio = (int32_t)cfg->vco2_shape * 1000 / 127;
+            return 1;
+        }
+        if (c == 1u) {
+            *lb = "NOISE";
+            fmt_int(val, cfg->noise_level);
+            *ratio = (int32_t)cfg->noise_level * 1000 / 127;
+            return cfg->noise_level > 0u;
+        }
+        if (c == 2u) {
+            int32_t xm = (int32_t)cfg->xmod - 64;
+            *lb = "X-MOD";
+            *ratio = (int32_t)cfg->xmod * 1000 / 127;
+            if (xm == 0) {
+                str_cpy(val, "OFF", 8);
+                return 0;
+            }
+            if (xm < 0) {
+                str_cpy(val, "FM", 8);
+                fmt_int(val + 2, -xm);
+            } else {
+                str_cpy(val, "RM", 8);
+                fmt_int(val + 2, xm);
+            }
+            return 1;
+        }
+        uint8_t vm = cfg->vco3_mode % 3u;
+        *lb = "V3 MOD";
+        str_cpy(val, V3M[vm], 8);
+        *ratio = (int32_t)vm * 1000 / 2;
+        return vm != 0u;
     }
 }
 
@@ -482,23 +649,35 @@ static void ul_vapro_ui_knob(uint32_t c, int32_t s)
     uint32_t ti = song.sel % NTRK;
     ul_vapro_cfg_t *cfg = &ul_vapro_cfg[ti];
     int32_t dir = s > 0 ? 1 : -1;
+    uint8_t sub;
     if (!s) return;
     ul_vapro_ensure_defaults();
     c &= 3u;
+    sub = cfg->sub_pg & 3u;
 
-    if (c == 0u) {
+    if (sub <= 1u && c == 0u) {
         cfg->flt_model = (uint8_t)((cfg->flt_model + VP_FLT_N + dir) % VP_FLT_N);
         trk[ti].p[P_E7] = (int16_t)cfg->flt_model;
         vp_rt[ti].last_pe7 = (int16_t)cfg->flt_model;
         vp_rt[ti].synced = 1u;
-    } else if ((cfg->sub_pg & 1u) == 0u) {
+    } else if (sub == 0u) {
         if (c == 1u)      cfg->wdf_drive = (uint8_t)clamp((int32_t)cfg->wdf_drive + s * 4, 0, 127);
         else if (c == 2u) cfg->wdf_bias  = (uint8_t)clamp((int32_t)cfg->wdf_bias  + s * 4, 0, 127);
         else              cfg->drift     = (uint8_t)clamp((int32_t)cfg->drift     + s * 4, 0, 127);
-    } else {
+    } else if (sub == 1u) {
         if (c == 1u)      cfg->bass_comp = (uint8_t)clamp((int32_t)cfg->bass_comp + s * 4, 0, 127);
         else if (c == 2u) cfg->slope     = (uint8_t)clamp((int32_t)cfg->slope     + s * 4, 0, 127);
         else              cfg->drift     = (uint8_t)clamp((int32_t)cfg->drift     + s * 4, 0, 127);
+    } else if (sub == 2u) {
+        if (c == 0u)      cfg->vco3_semi   = (int8_t)clamp((int32_t)cfg->vco3_semi + s, -24, 24);
+        else if (c == 1u) cfg->vco3_shape  = (uint8_t)clamp((int32_t)cfg->vco3_shape  + s * 4, 0, 127);
+        else if (c == 2u) cfg->vco3_level  = (uint8_t)clamp((int32_t)cfg->vco3_level  + s * 4, 0, 127);
+        else              cfg->vco3_detune = (uint8_t)clamp((int32_t)cfg->vco3_detune + s * 4, 0, 127);
+    } else {
+        if (c == 0u)      cfg->vco2_shape  = (uint8_t)clamp((int32_t)cfg->vco2_shape  + s * 4, 0, 128);
+        else if (c == 1u) cfg->noise_level = (uint8_t)clamp((int32_t)cfg->noise_level + s * 4, 0, 127);
+        else if (c == 2u) cfg->xmod        = (uint8_t)clamp((int32_t)cfg->xmod        + s * 4, 0, 127);
+        else              cfg->vco3_mode   = (uint8_t)((cfg->vco3_mode + 3u + dir) % 3u);
     }
     ul_vapro_dirty = 1u;
 }
@@ -540,6 +719,44 @@ static int ul_vapro_sysex(uint32_t op, const uint8_t *d, uint32_t len,
         return 1;
     }
 
+    if (sub == 4u || sub == 5u) {
+        if (sub == 4u && len >= 11u && d) {
+            uint8_t v2_link = (d[3] & 127u) ? 1u : 0u;
+            cfg->vco2_shape  = v2_link ? 128u : (uint8_t)clamp((int32_t)(d[2] & 127u), 0, 127);
+            cfg->vco3_shape  = (uint8_t)clamp((int32_t)(d[4] & 127u), 0, 127);
+            cfg->vco3_semi   = (int8_t)(clamp((int32_t)(d[5] & 127u), 0, 48) - 24);
+            cfg->vco3_detune = (uint8_t)clamp((int32_t)(d[6] & 127u), 0, 127);
+            cfg->vco3_level  = (uint8_t)clamp((int32_t)(d[7] & 127u), 0, 127);
+            cfg->noise_level = (uint8_t)clamp((int32_t)(d[8] & 127u), 0, 127);
+            cfg->xmod        = (uint8_t)clamp((int32_t)(d[9] & 127u), 0, 127);
+            cfg->vco3_mode   = (uint8_t)clamp((int32_t)(d[10] & 127u), 0, 2);
+            cfg->inited      = 1u;
+            ul_vapro_dirty   = 1u;
+        }
+        (void)vapro_sync_model(&trk[ti], ti);
+        vp_syx_push(out, max_out, &pos, 106u);
+        vp_syx_push(out, max_out, &pos, 5u);
+        vp_syx_push(out, max_out, &pos, ti);
+        vp_syx_push(out, max_out, &pos, cfg->flt_model % VP_FLT_N);
+        vp_syx_push(out, max_out, &pos, cfg->wdf_drive & 127u);
+        vp_syx_push(out, max_out, &pos, cfg->wdf_bias  & 127u);
+        vp_syx_push(out, max_out, &pos, cfg->drift     & 127u);
+        vp_syx_push(out, max_out, &pos, cfg->bass_comp & 127u);
+        vp_syx_push(out, max_out, &pos, cfg->slope     & 127u);
+        vp_syx_push(out, max_out, &pos, cfg->sub_pg    & 3u);
+        vp_syx_push(out, max_out, &pos, cfg->vco2_shape & 127u);
+        vp_syx_push(out, max_out, &pos, (cfg->vco2_shape > 127u) ? 1u : 0u);
+        vp_syx_push(out, max_out, &pos, cfg->vco3_shape & 127u);
+        vp_syx_push(out, max_out, &pos, (uint32_t)clamp((int32_t)cfg->vco3_semi + 24, 0, 48));
+        vp_syx_push(out, max_out, &pos, cfg->vco3_detune & 127u);
+        vp_syx_push(out, max_out, &pos, cfg->vco3_level  & 127u);
+        vp_syx_push(out, max_out, &pos, cfg->noise_level & 127u);
+        vp_syx_push(out, max_out, &pos, cfg->xmod        & 127u);
+        vp_syx_push(out, max_out, &pos, cfg->vco3_mode % 3u);
+        if (out_len) *out_len = pos;
+        return 1;
+    }
+
     if (sub == 1u && len >= 7u && d) {
         cfg->flt_model = (uint8_t)((d[2] & 127u) % VP_FLT_N);
         cfg->wdf_drive = (uint8_t)clamp((int32_t)(d[3] & 127u), 0, 127);
@@ -547,21 +764,29 @@ static int ul_vapro_sysex(uint32_t op, const uint8_t *d, uint32_t len,
         cfg->drift     = (uint8_t)clamp((int32_t)(d[5] & 127u), 0, 127);
         cfg->bass_comp = (uint8_t)clamp((int32_t)(d[6] & 127u), 0, 127);
         if (len >= 8u) cfg->slope  = (uint8_t)clamp((int32_t)(d[7] & 127u), 0, 127);
-        if (len >= 9u) cfg->sub_pg = (uint8_t)((d[8] & 127u) ? 1u : 0u);
+        if (len >= 9u) cfg->sub_pg = (uint8_t)clamp((int32_t)(d[8] & 127u), 0, 3);
         cfg->inited = 1u;
         trk[ti].p[P_E7] = (int16_t)cfg->flt_model;
         vp_rt[ti].last_pe7 = (int16_t)cfg->flt_model;
         vp_rt[ti].synced = 1u;
         ul_vapro_dirty = 1u;
     } else if (sub == 2u) {
-        cfg->flt_model = (uint8_t)clamp(trk[ti].p[P_E7], 0, VP_FLT_N - 1);
-        cfg->wdf_drive = 28u;
-        cfg->wdf_bias  = 64u;
-        cfg->drift     = 24u;
-        cfg->bass_comp = 48u;
-        cfg->slope     = 96u;
-        cfg->sub_pg    = 0u;
-        cfg->inited    = 1u;
+        cfg->flt_model   = (uint8_t)clamp(trk[ti].p[P_E7], 0, VP_FLT_N - 1);
+        cfg->wdf_drive   = 28u;
+        cfg->wdf_bias    = 64u;
+        cfg->drift       = 24u;
+        cfg->bass_comp   = 48u;
+        cfg->slope       = 96u;
+        cfg->sub_pg      = 0u;
+        cfg->inited      = 1u;
+        cfg->vco2_shape  = 128u;
+        cfg->vco3_shape  = 64u;
+        cfg->vco3_semi   = -12;
+        cfg->vco3_detune = 64u;
+        cfg->vco3_level  = 0u;
+        cfg->noise_level = 0u;
+        cfg->xmod        = 64u;
+        cfg->vco3_mode   = 0u;
         vp_rt[ti].last_pe7 = (int16_t)cfg->flt_model;
         vp_rt[ti].synced = 1u;
         ul_vapro_dirty = 1u;
@@ -577,7 +802,7 @@ static int ul_vapro_sysex(uint32_t op, const uint8_t *d, uint32_t len,
     vp_syx_push(out, max_out, &pos, cfg->drift     & 127u);
     vp_syx_push(out, max_out, &pos, cfg->bass_comp & 127u);
     vp_syx_push(out, max_out, &pos, cfg->slope     & 127u);
-    vp_syx_push(out, max_out, &pos, cfg->sub_pg    & 1u);
+    vp_syx_push(out, max_out, &pos, cfg->sub_pg    & 3u);
     vp_syx_push(out, max_out, &pos, (uint32_t)clamp(trk[ti].p[P_E4], 0, 127));
     vp_syx_push(out, max_out, &pos, (uint32_t)clamp(trk[ti].p[P_E5], 0, 127));
     vp_syx_push(out, max_out, &pos, (uint32_t)clamp(trk[ti].p[P_E6], 0, 127));
@@ -629,7 +854,7 @@ static void ul_vapro_ui_graph(uint32_t c)
 
     /* 1. Bode Frequency Response Plot (left pane) */
     {
-        int32_t bx = 8, by = 20, bw = 128, bh = wide ? 86 : (h - 46);
+        int32_t bx = 8, by = 20, bw = 128, bh = wide ? 80 : (h - 46);
         int32_t px = bx + 2, py = by + bh - 6;
         float fc_norm = 0.04f + 0.90f * ((float)cut_p * (1.0f / 127.0f));
         float res01 = (float)res_p * (1.0f / 127.0f);
@@ -650,7 +875,7 @@ static void ul_vapro_ui_graph(uint32_t c)
 
     /* 2. Nonlinear Saturation Transfer Curve (right pane) */
     {
-        int32_t sx = 142, sy = 20, sw = 90, sh = wide ? 86 : (h - 46);
+        int32_t sx = 142, sy = 20, sw = 90, sh = wide ? 80 : (h - 46);
         int32_t midx = sx + sw / 2, midy = sy + sh / 2;
         int32_t px = sx + 4, py = midy;
         uint8_t eff_drv = (uint8_t)clamp(drv_p + (int32_t)cfg->wdf_drive / 2, 0, 127);
@@ -668,13 +893,13 @@ static void ul_vapro_ui_graph(uint32_t c)
         }
     }
 
-    /* 3. Active WDF Topology Diagram */
+    /* 3. Active WDF Topology Diagram + Tri-VCO Mix Status + PG 1..4 Tabs */
     {
         static const char *const B1[VP_FLT_N] = {"VCO", "VCO", "VCO", "VCO", "XFMR", "VCO", "VCO", "VCO"};
         static const char *const B2[VP_FLT_N] = {"4xTH", "DIOD", "LP1", "OTA4", "WDF-L", "DLY", "F1-3", "TPT-M"};
         static const char *const B3[VP_FLT_N] = {"RK2", "ZDF", "K35", "POLE", "WDF-C", "COMB", "VOWL", "MRPH"};
-        int32_t dy = wide ? 114 : (h - 22);
-        int32_t bh = wide ? 24 : 18;
+        int32_t dy = wide ? 106 : (h - 22);
+        int32_t bh = wide ? 22 : 18;
         int32_t ty = dy + (bh - 12) / 2;
         cv_rrect(8, dy, 54, bh, 3, T_BG, T_SURF);
         cv_text_on(16, ty, &AF_S, B1[mdl], T_TEXT, T_BG);
@@ -684,8 +909,55 @@ static void ul_vapro_ui_graph(uint32_t c)
         cv_line(150, dy + bh / 2, 168, dy + bh / 2, T_THEME);
         cv_rrect(170, dy, 62, bh, 3, T_BG, T_SURF);
         cv_text_on(182, ty, &AF_S, B3[mdl], tc, T_BG);
+        if (wide && h >= 195) {
+            static const char *const PG_L[4] = {"1:WDF", "2:FLT", "3:VCO3", "4:TRIO"};
+            char v2s[10], v3s[10], xms[10];
+            uint8_t sub = cfg->sub_pg & 3u;
+            int32_t py = h - 38;
+            int32_t xm = (int32_t)cfg->xmod - 64;
+            int32_t v3w = clamp((int32_t)cfg->vco3_level * 42 / 127, 0, 42);
+            int32_t nzw = clamp((int32_t)cfg->noise_level * 42 / 127, 0, 42);
+            int32_t xmw = clamp((xm < 0 ? -xm : xm) * 56 / 64, 0, 56);
+
+            cv_rrect(8, 134, 224, 46, 3, T_BG, T_SURF);
+            cv_text_on(14, 139, &AF_S, "3VCO", T_THEME, T_BG);
+            if (cfg->vco2_shape > 127u) str_cpy(v2s, "V2:LNK", sizeof v2s);
+            else { str_cpy(v2s, "V2:", sizeof v2s); fmt_int(v2s + 3, cfg->vco2_shape); }
+            cv_text_on(52, 139, &AF_S, v2s, cfg->vco2_shape > 127u ? T_MID : T_TEXT, T_BG);
+
+            if ((cfg->vco3_mode % 3u) == 1u) str_cpy(v3s, "V3:S1", sizeof v3s);
+            else if ((cfg->vco3_mode % 3u) == 2u) str_cpy(v3s, "V3:S2", sizeof v3s);
+            else { str_cpy(v3s, "V3:", sizeof v3s); vp_fmt_signed(v3s + 3, cfg->vco3_semi); }
+            cv_text_on(110, 139, &AF_S, v3s, cfg->vco3_level > 0u ? T_ACCENT : T_DIM, T_BG);
+
+            if (xm == 0) str_cpy(xms, "XM:OFF", sizeof xms);
+            else if (xm < 0) { str_cpy(xms, "FM:", sizeof xms); fmt_int(xms + 3, -xm); }
+            else { str_cpy(xms, "RM:", sizeof xms); fmt_int(xms + 3, xm); }
+            cv_text_r(226, 139, &AF_S, xms, xm != 0 ? T_ACCENT : T_DIM, T_BG);
+
+            cv_text_on(14, 159, &AF_S, "V3", T_MID, T_BG);
+            cv_rrect(32, 162, 42, 7, 2, T_RAISE, T_BG);
+            if (v3w > 0) cv_rrect(32, 162, v3w, 7, 2, tc, T_RAISE);
+
+            cv_text_on(82, 159, &AF_S, "NZ", T_MID, T_BG);
+            cv_rrect(100, 162, 42, 7, 2, T_RAISE, T_BG);
+            if (nzw > 0) cv_rrect(100, 162, nzw, 7, 2, T_TEXT, T_RAISE);
+
+            cv_text_on(150, 159, &AF_S, "XM", T_MID, T_BG);
+            cv_rrect(170, 162, 56, 7, 2, T_RAISE, T_BG);
+            if (xmw > 0) cv_rrect(170, 162, xmw, 7, 2, T_ACCENT, T_RAISE);
+
+            for (i = 0u; i < 4u; i++) {
+                int32_t px = 8 + (int32_t)i * 57;
+                int act = (i == (uint32_t)sub);
+                uint16_t bgc = act ? T_THEME : T_RAISE;
+                uint16_t fgc = act ? T_INK : T_MID;
+                cv_rrect(px, py, 53, 17, 3, bgc, T_SURF);
+                cv_text_in(px, py + 3, 53, &AF_S, PG_L[i], fgc, bgc);
+            }
+        }
         if (wide)
-            cv_text_on(8, h - 16, &AF_S, res_p >= 108 ? "SELF-OSC ACTIVE (WDF LOOP)" : "ZDF / WDF NONLINEAR CIRCUIT",
+            cv_text_on(8, h - 15, &AF_S, res_p >= 108 ? "SELF-OSC ACTIVE (WDF LOOP)" : "TRI-VCO + ZDF/WDF CIRCUIT",
                        res_p >= 108 ? T_ACCENT : T_DIM, T_SURF);
     }
 }
@@ -695,10 +967,10 @@ static void ul_vapro_ui_graph(uint32_t c)
 #define UNLEASHED_ENG_VAPRO_PRESETS_DONE
 
 /* ---------------------------------------------------------------------------
- * 24 Calibrated Open-Source Presets
+ * 36 Calibrated Open-Source Presets (0..23 bit-exact + 24..35 Tri-VCO)
  * {SHAPE, OSC2, DET/SY, SUB/NZ, CUT, RES, DRIVE, MODEL}, {A,D,S,R}, fenv, mono, FX, PAT
  * --------------------------------------------------------------------------- */
-static const preset_t VAPRO_PRESETS[24] = {
+static const preset_t VAPRO_PRESETS[36] = {
     { "VA INIT",   { 64,   0,   8,   0, 108,  16,  16, VP_FLT_LAD   }, {  0,  64, 127,  36 },  0, 0, FX( 6,  0,  0,  0), PAT(4) },
     { "MOOG SUB",  { 62, -12,  12,  48,  46,  38,  44, VP_FLT_LAD   }, {  0,  76, 104,  24 }, 48, 1, FX(12, 18,  0,  0), PAT(2) },
     { "DIODE ACD", { 78,   0,   6,  28,  62,  92,  86, VP_FLT_DIODE }, {  0,  86, 108,  24 }, 54, 1, FX(12, 12, 12,  0), PAT(1) },
@@ -723,7 +995,86 @@ static const preset_t VAPRO_PRESETS[24] = {
     { "ACID SQR",  { 92,   0,   4,  32,  56,  96,  78, VP_FLT_DIODE }, {  0,  74,  62,  20 }, 52, 1, FX(14,  0, 14,  0), PAT(1) },
     { "OBX CHRD",  { 64,   7,  20,  12,  80,  28,  26, VP_FLT_OBOTA }, { 10,  84, 102,  58 }, 28, 0, FX( 6, 30, 24, 46), PAT(6) },
     { "SUB PULS",  {106, -12,  10,  48,  66,  38,  48, VP_FLT_LP12  }, {  0,  78,  98,  32 }, 40, 1, FX( 8, 16,  0,  0), PAT(2) },
+    /* 24..35: Curated Tri-VCO + Simultaneous Noise + X-Mod Presets */
+    { "TRIVCO BS", { 64, -12,  10,  20,  50,  42,  46, VP_FLT_LAD        }, {  0,  74, 106,  26 }, 44, 1, FX(12, 14,  0,  0), PAT(2) },
+    { "TRI CHORD", { 64,   7,  14,   0,  78,  30,  28, VP_FLT_OBOTA      }, {  2,  82, 102,  46 }, 28, 0, FX( 6, 26, 22, 40), PAT(6) },
+    { "SYNC SUB",  { 68,   7, -36,   0,  88,  38,  44, VP_FLT_LAD        }, {  0,  76, 114,  36 }, 30, 1, FX(14, 20, 24, 26), PAT(4) },
+    { "TRI DETUN", { 48,   0,  24,  16,  68,  26,  24, VP_FLT_LP12       }, { 22,  92, 116,  80 }, 22, 0, FX( 6, 36, 24, 50), PAT(5) },
+    { "RING WDF",  { 16,   7,  12,   0,  86,  62,  50, VP_FLT_K35        }, {  0,  88,  64,  58 }, 32, 0, FX(10, 22, 30, 48), PAT(7) },
+    { "K35 TRIO",  { 64,  12,  16,  28,  62,  74,  68, VP_FLT_K35        }, {  0,  76, 108,  30 }, 42, 1, FX(14, 16, 18, 22), PAT(3) },
+    { "MINI 3X",   { 64,   0,  14,  24,  48,  40,  46, VP_FLT_LAD        }, {  0,  74, 102,  24 }, 48, 1, FX(12, 16,  0,  0), PAT(2) },
+    { "OB TRIAD",  { 64,   7,  18,   0,  76,  28,  22, VP_FLT_STATE_MRPH }, { 20,  90, 114,  76 }, 24, 0, FX( 6, 32, 26, 48), PAT(5) },
+    { "DIODE 3X",  { 96, -12,   8,   0,  52,  82,  64, VP_FLT_DIODE      }, {  0,  76,  68,  22 }, 50, 1, FX(14, 10, 14,  0), PAT(1) },
+    { "SUB+AIR",   { 24,  12,  16,  40,  64,  58,  26, VP_FLT_FORMNT     }, { 24,  92, 116,  78 }, 20, 0, FX( 4, 34, 28, 52), PAT(5) },
+    { "5TH BRAS",  { 64,   7,  16,  12,  60,  30,  32, VP_FLT_OBOTA      }, { 16,  82, 108,  44 }, 38, 0, FX( 6, 24, 20, 36), PAT(5) },
+    { "WDF 3OSC",  { 56,  12,  14,   0,  74,  56,  36, VP_FLT_COMB       }, {  0,  82,  58,  46 }, 28, 0, FX( 8, 20, 26, 42), PAT(7) },
 };
+
+typedef struct {
+    uint8_t wdf_drive;
+    uint8_t wdf_bias;
+    uint8_t drift;
+    uint8_t bass_comp;
+    uint8_t slope;
+    uint8_t vco2_shape;
+    uint8_t vco3_shape;
+    int8_t  vco3_semi;
+    uint8_t vco3_detune;
+    uint8_t vco3_level;
+    uint8_t noise_level;
+    uint8_t xmod;
+    uint8_t vco3_mode;
+} ul_vapro_ext_preset_t;
+
+#define VP_EXT_DEF { 28, 64, 24, 48, 96, 128, 64, -12, 64, 0, 0, 64, 0 }
+static const ul_vapro_ext_preset_t VAPRO_EXT_PRESETS[36] = {
+    VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF,
+    VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF,
+    VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF,
+    VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF,
+    { 36, 68, 20, 64,  96, 104,  96, -24, 64,  92,  0,  64, 2 }, /* 24 TRIVCO BS */
+    { 24, 64, 24, 48,  96,  72,  84,   3, 68,  96,  0,  64, 0 }, /* 25 TRI CHORD */
+    { 34, 64, 18, 56,  96,  84,  80, -12, 64,  98, 32,  64, 1 }, /* 26 SYNC SUB  */
+    { 22, 60, 32, 48,  96, 108,  64,   0, 44, 100, 18,  64, 0 }, /* 27 TRI DETUN */
+    { 44, 72, 16, 40,  96,  48,   0,  19, 66,  70, 16, 116, 0 }, /* 28 RING WDF  */
+    { 48, 58, 26, 52,  96, 100,  24, -12, 60,  84, 36,  42, 0 }, /* 29 K35 TRIO  */
+    { 32, 64, 22, 68,  96,  76,  64, -12, 56, 106,  0,  64, 0 }, /* 30 MINI 3X   */
+    { 20, 16, 28, 48, 112,  88,  32,  12, 74,  88, 12,  64, 0 }, /* 31 OB TRIAD  */
+    { 32, 70, 18, 56,  96,  64, 112, -12, 64,  94,  0,  52, 1 }, /* 32 DIODE 3X  */
+    { 24, 64, 24, 48,  84,  16,   0, -24, 64, 104, 68,  64, 2 }, /* 33 SUB+AIR   */
+    { 28, 64, 26, 48,  96,  72,  64, -12, 72,  92,  0,  64, 0 }, /* 34 5TH BRAS  */
+    { 30, 64, 18, 48,  96, 110,  12,   7, 60,  82, 24,  38, 0 }, /* 35 WDF 3OSC  */
+};
+#undef VP_EXT_DEF
+
+static void vapro_apply_preset(uint32_t ti, uint32_t pi)
+{
+    uint32_t t_idx = ti % NTRK;
+    uint32_t p_idx = pi % NELEM(VAPRO_PRESETS);
+    ul_vapro_cfg_t *c = &ul_vapro_cfg[t_idx];
+    const ul_vapro_ext_preset_t *ex = &VAPRO_EXT_PRESETS[p_idx];
+    uint8_t prev_sub = c->sub_pg;
+
+    c->flt_model   = (uint8_t)((uint8_t)VAPRO_PRESETS[p_idx].e[7] % VP_FLT_N);
+    c->wdf_drive   = ex->wdf_drive;
+    c->wdf_bias    = ex->wdf_bias;
+    c->drift       = ex->drift;
+    c->bass_comp   = ex->bass_comp;
+    c->slope       = ex->slope;
+    c->sub_pg      = prev_sub & 3u;
+    c->inited      = 1u;
+    c->vco2_shape  = ex->vco2_shape;
+    c->vco3_shape  = ex->vco3_shape;
+    c->vco3_semi   = ex->vco3_semi;
+    c->vco3_detune = ex->vco3_detune;
+    c->vco3_level  = ex->vco3_level;
+    c->noise_level = ex->noise_level;
+    c->xmod        = ex->xmod;
+    c->vco3_mode   = ex->vco3_mode;
+    vp_rt[t_idx].last_pe7 = (int16_t)c->flt_model;
+    vp_rt[t_idx].synced = 1u;
+    ul_vapro_dirty = 1u;
+}
 
 static const engine_t ENG_VAPRO = {
     .name       = "VA PRO",

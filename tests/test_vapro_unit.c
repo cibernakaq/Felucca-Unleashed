@@ -138,7 +138,7 @@ static void test_metadata(void)
     printf("=== 1. Engine Metadata & Defaults ===\n");
     check("ENG_VAPRO name == VA PRO", strcmp(ENG_VAPRO.name, "VA PRO") == 0);
     check("ENG_VAPRO poly == 16", ENG_VAPRO.poly == 16u);
-    check("ENG_VAPRO npresets == 24", ENG_VAPRO.npresets == 24u);
+    check("ENG_VAPRO npresets == 36", ENG_VAPRO.npresets == 36u);
     check("ENG_VAPRO hooks non-null", ENG_VAPRO.note_on != NULL && ENG_VAPRO.render != NULL);
     check("ENG_VAPRO edit[4] == CUT", strcmp(ENG_VAPRO.edit[4].label, "CUT") == 0);
     check("ENG_VAPRO edit[5] == RES", strcmp(ENG_VAPRO.edit[5].label, "RES") == 0);

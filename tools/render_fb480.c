@@ -219,6 +219,19 @@ int main(int argc, char **argv)
     }
 
     pick_engine(ctx, ENGI_VAPRO);
+    apply_preset_to(&trk[0], 25u); /* 25: TRI CHORD (Tri-VCO OB-OTA) */
+    send_midi3(0x90u, 60u, 110u);
+    send_midi3(0x90u, 64u, 100u);
+    send_midi3(0x90u, 67u, 104u);
+    press_btn(ctx, B_EDIT, 45u);
+    go_page_title(ctx, "EDIT 1");
+    step_ms(ctx, 80u);
+    write_ppm(out_dir, "fw_vapro");
+
+    go_page_title(ctx, "VA PRO+");
+    ul_vapro_cfg[0].sub_pg = 2u; /* PG 3/4: VCO3 TUN/LVL + Tri-VCO + Bode/WDF */
+    step_ms(ctx, 80u);
+    write_ppm(out_dir, "vapro_pro_480");
 
     /* 5. ENV, LFO, FX > FX & HOLD = FX */
     press_btn(ctx, B_ENV, 45u);

@@ -504,7 +504,7 @@ static void test_vapro_comb_and_formnt(void)
     printf("=== 4. #56 VA PRO COMB & FORMNT (44100 samples) ===\n");
     uint32_t i, ft;
 
-    check("VP_FLT_N == 7", VP_FLT_N == 7);
+    check("VP_FLT_N == 8", VP_FLT_N == 8);
     check("Model 5 == COMB", strcmp(N_VAPRO_MODEL[VP_FLT_COMB], "COMB") == 0);
     check("Model 6 == FORMNT", strcmp(N_VAPRO_MODEL[VP_FLT_FORMNT], "FORMNT") == 0);
 

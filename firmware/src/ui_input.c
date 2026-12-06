@@ -1982,10 +1982,31 @@ static int ul_edit_row2_knob(uint32_t k, int32_t s)
     }
     if (!ui.home && pg->graph == GR_VAPRO_PRO) {
         uint32_t ti = song.sel % NTRK;
-        if (k == 0u) ul_vapro_cfg[ti].sub_pg = (uint8_t)(s > 0 ? 1u : 0u);
-        else if (k == 1u) ul_vapro_cfg[ti].bass_comp = (uint8_t)clamp((int32_t)ul_vapro_cfg[ti].bass_comp + s * 4, 0, 127);
-        else if (k == 2u) ul_vapro_cfg[ti].slope = (uint8_t)clamp((int32_t)ul_vapro_cfg[ti].slope + s * 4, 0, 127);
-        else ul_vapro_cfg[ti].wdf_bias = (uint8_t)clamp((int32_t)ul_vapro_cfg[ti].wdf_bias + s * 4, 0, 127);
+        ul_vapro_cfg_t *vc = &ul_vapro_cfg[ti];
+        int32_t dir = s > 0 ? 1 : -1;
+        ul_vapro_ensure_defaults();
+        if (k == 0u) {
+            vc->sub_pg = (uint8_t)((vc->sub_pg + 4u + (uint32_t)dir) & 3u);
+        } else {
+            uint8_t sub = vc->sub_pg & 3u;
+            if (sub == 0u) {
+                if (k == 1u) vc->bass_comp = (uint8_t)clamp((int32_t)vc->bass_comp + s * 4, 0, 127);
+                else if (k == 2u) vc->slope = (uint8_t)clamp((int32_t)vc->slope + s * 4, 0, 127);
+                else vc->wdf_bias = (uint8_t)clamp((int32_t)vc->wdf_bias + s * 4, 0, 127);
+            } else if (sub == 1u) {
+                if (k == 1u) vc->wdf_drive = (uint8_t)clamp((int32_t)vc->wdf_drive + s * 4, 0, 127);
+                else if (k == 2u) vc->wdf_bias = (uint8_t)clamp((int32_t)vc->wdf_bias + s * 4, 0, 127);
+                else vc->vco3_level = (uint8_t)clamp((int32_t)vc->vco3_level + s * 4, 0, 127);
+            } else if (sub == 2u) {
+                if (k == 1u) vc->vco2_shape = (uint8_t)clamp((int32_t)vc->vco2_shape + s * 4, 0, 128);
+                else if (k == 2u) vc->noise_level = (uint8_t)clamp((int32_t)vc->noise_level + s * 4, 0, 127);
+                else vc->xmod = (uint8_t)clamp((int32_t)vc->xmod + s * 4, 0, 127);
+            } else {
+                if (k == 1u) vc->vco3_semi = (int8_t)clamp((int32_t)vc->vco3_semi + s, -24, 24);
+                else if (k == 2u) vc->vco3_shape = (uint8_t)clamp((int32_t)vc->vco3_shape + s * 4, 0, 127);
+                else vc->vco3_level = (uint8_t)clamp((int32_t)vc->vco3_level + s * 4, 0, 127);
+            }
+        }
         ul_vapro_dirty = 1u;
         ui.force = 1;
         ui.hot_col = (uint8_t)(4u + k);

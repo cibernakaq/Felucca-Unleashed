@@ -2,7 +2,7 @@
 
 Prev: [01 — Getting Started](01_getting_started_controls.md) | [Manual Hub](../MANUAL.md) | Next: [02b — Synthesis Engines (Part 2)](02b_synthesis_engines_physical_vocal_drums.md)
 
-**FrankenLucca Unleashed** brings together **64 selectable synthesis engines (`65` total incl. `#1 DIGITAL`)** organized into **6 sonic families (`15 + 7 + 15 + 10 + 14 + 3 = 64`)** sharing a **32-voice dynamic pool**, plus per-voice **True Dual-Engine (`ENG B`)** layering. Part 1 covers the **37 engines** across Families 1–3; [Part 2](02b_synthesis_engines_physical_vocal_drums.md) covers Families 4–6 and `ENG B`.
+**FrankenLucca Unleashed** brings together **64 selectable synthesis engines (`65` total incl. `#1 DIGITAL`)** and **1,929 built-in browsable presets** organized into **6 sonic families (`15 + 7 + 15 + 10 + 14 + 3 = 64`)** sharing a **32-voice dynamic pool**, plus per-voice **True Dual-Engine (`ENG B`)** layering. Part 1 covers the **37 engines** across Families 1–3; [Part 2](02b_synthesis_engines_physical_vocal_drums.md) covers Families 4–6 and `ENG B`.
 
 > **Try this right now:** Tap **`< ENG | ENGINE | ENG >`** to jump straight to **`#61 VITALIS`** or **`#26 JUNO`**, play a chord, and sweep `K1`–`K4` while watching the live `480×360` visualizer respond.
 
@@ -12,7 +12,7 @@ Prev: [01 — Getting Started](01_getting_started_controls.md) | [Manual Hub](..
 
 | # | Engine | Poly | Signature Architecture & Sound-Design Highlights |
 | --- | --- | --- | --- |
-| **56** | **`VA PRO`** | 16 | Wave-digital (**WDF**), RK2/ZDF & TPT modeling with **8 switchable filter models** (`WDF-LAD`, `DIODE`, `K35-SK`, `OB-OTA`, `WDF-LP12`, `COMB`, `FORMNT`, `ST-MRPH` `LP->BP->HP->NOTCH`), thermal drift, `EDIT > VA PRO+`, 24 presets. |
+| **56** | **`VA PRO`** | 16 | **Tri-VCO** (`3` PolyBLEP/BLAMP VCOs w/ independent `VCO2` shape/link, `VCO3` `-24..+24` st / `SUB-1` / `SUB-2`, simultaneous Pink/White noise, `X-MOD` FM & Ring Mod) + **8 switchable WDF/TPT filter models** (`WDF-LAD`, `DIODE`, `K35-SK`, `OB-OTA`, `WDF-LP12`, `COMB`, `FORMNT`, `ST-MRPH` `LP->BP->HP->NOTCH`), `EDIT > VA PRO+` (`PG 1..4`), **36 presets**. |
 | **59** | **`BS-MONO`** | 8 | Mono/paraphonic Bass & Acid: dual PolyBLEP/BLAMP DCOs (`Tri/Saw/Pulse/PWM`, hard sync), **`K-WASUB`** (`-1/-2` oct `SIN/TRI/PLS/SAW`), audio-rate `FLT FM`, 12/24 dB OTA & Diode ladder overdrive, tempo-synced `LFO GRD`, 24 presets. |
 | **26** | **`JUNO`** | 16 | Calibrated DCO + sub + self-oscillating IR3109 OTA ladder + HPF, **`VCA ENV/GATE`**, **`VCF INV`**, **`LFO Delay`**, and **Dual-BBD Stereo Chorus (`I / II / I+II`)**. |
 | **48** | **`P600`** | 8 | Dual CEM3340 VCOs + Curtis CEM3372 ladder with **12 dB / 24 dB `SLOPE` switch**, secondary **`PM D2`** Poly-Mod (`RES`, `OSC B`, `NOISE`), `LFO B`, `HPF`/`SUB`, 255 factory slots & `.syx` I/O. |
@@ -25,11 +25,11 @@ Prev: [01 — Getting Started](01_getting_started_controls.md) | [Manual Hub](..
 | **24 / 18** | **`PROPHET` / `CS80`** | 16 | Dual-osc Poly-Mod + Curtis ladder (`PROPHET`), and dual-channel series HPF+LPF + ring mod (`CS80`). |
 | **20 / 28 / 6** | **`SUPER` / `ACID` / `TRIO`** | 32 / 1 / 32 | 7-saw superwave (`SUPER`), monophonic TB-303 diode bassline (`ACID`), and triple-osc chord/lead (`TRIO`). |
 
-### `#26 JUNO` Deep Controls (`Sound Lab > JN-80`)
-- **`VCA ENV / GATE`:** Choose contoured ADSR envelopes (`ENV`) or punchy organ-style `GATE` response.
-- **`VCF INV`:** Invert the filter envelope polarity for classic sweeping down-up brass and plucks.
-- **`LFO Delay` & Dual-BBD `I / II / I+II`:** Fade vibrato/PWM in gently after note-on, and widen any patch with authentic dual-BBD stereo chorus.
+### `#56 VA PRO` Tri-VCO & `#26 JUNO` Deep Controls
+- **`#56 VA PRO` Tri-VCO (`EDIT > VA PRO+` `PG 1..4` & `Sound Lab`):** Combines three PolyBLEP/PolyBLAMP VCOs per voice (independent `VCO2` shape or `LINK`, `VCO3` free `-24..+24` st or `SUB-1`/`SUB-2` lock), simultaneous Pink/White noise, linear `FM` / Ring `X-MOD`, and 8 nonlinear WDF/TPT filter topologies across **36 presets** (`24` classic + `12` Tri-VCO patches such as `TRIVCO BS`, `MINI 3X`, `OB TRIAD`, and `RING WDF`).
+- **`#26 JUNO` (`Sound Lab > JN-80`):** Choose contoured ADSR envelopes (`VCA ENV`) or punchy organ-style `GATE`, invert the filter envelope (`VCF INV`) for classic sweeping brass/plucks, ramp `LFO Delay`, and widen any patch with Dual-BBD stereo chorus (`I / II / I+II`).
 
+![Engine #56 VA PRO Tri-VCO](../images/fw_vapro.png)
 ![Engine #59 BS-MONO](../images/fw_bsmono.png)
 
 ---

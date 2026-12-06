@@ -2,16 +2,21 @@
  * Copyright (C) 2026 Felucca Unleashed Contributors
  * Engine #52 VOX PRO (FOF) — Lote C (v0.27):
  *   Extended Formant & FOF (Fonction d'Onde Formantique) Vocal Tract Synthesizer
- *   7 Distinct Vocal Tracts (SOPRAN, ALTO, TENOR, BASS, CHILD, ROBOT, CYBRG),
+ *   11 Distinct Vocal Tracts (SOPRAN..SPECTR),
  *   5-Formant Continuous Vowel Morphing, Diphthong Attack Glide, Nasal Antiresonance,
  *   Consonant/Plosive Onset, Subharmonic Throat Growl & Ensemble Choir. */
 #ifndef UNLEASHED_ENG_VOXPRO_C
 #define UNLEASHED_ENG_VOXPRO_C
 
 #define VXP_POLY 12u
-enum { VXT_SOPR = 0, VXT_ALTO, VXT_TENR, VXT_BASS, VXT_CHLD, VXT_ROBT, VXT_CYBG, VXT_N };
+enum {
+    VXT_SOPR = 0, VXT_ALTO, VXT_TENR, VXT_BASS, VXT_CHLD, VXT_ROBT, VXT_CYBG,
+    VXT_BARITN, VXT_CONTRL, VXT_MONSTR, VXT_SPECTR,
+    VXT_N
+};
 static const char *const N_VXP_TRACT[VXT_N] = {
-    "SOPRAN", "ALTO", "TENOR", "BASS", "CHILD", "ROBOT", "CYBRG"
+    "SOPRAN", "ALTO", "TENOR", "BASS", "CHILD", "ROBOT", "CYBRG",
+    "BARITN", "CONTRL", "MONSTR", "SPECTR"
 };
 
 /* 8 cardinal/color vowel targets: F1..F5 center freqs (Hz) & relative Q */
@@ -27,9 +32,18 @@ static const uint16_t VXP_F[8][5] = {
 };
 
 /* Per-tract formant frequency scaling Q8 (256 = 1.0x), bandwidth scaling Q8, and open quotient Q16 */
-static const uint16_t VXP_TRACT_SCL[VXT_N] = { 300u, 274u, 248u, 218u, 336u, 256u, 358u };
-static const uint16_t VXP_TRACT_BW[VXT_N]  = { 244u, 256u, 260u, 268u, 236u, 144u, 132u };
-static const uint16_t VXP_TRACT_OQ[VXT_N]  = { 38000u, 35400u, 31500u, 27600u, 40600u, 24000u, 21000u };
+static const uint16_t VXP_TRACT_SCL[VXT_N] = {
+    300u, 274u, 248u, 218u, 336u, 256u, 358u,
+    232u, 260u, 172u, 316u
+};
+static const uint16_t VXP_TRACT_BW[VXT_N]  = {
+    244u, 256u, 260u, 268u, 236u, 144u, 132u,
+    264u, 262u, 304u, 118u
+};
+static const uint16_t VXP_TRACT_OQ[VXT_N]  = {
+    38000u, 35400u, 31500u, 27600u, 40600u, 24000u, 21000u,
+    29400u, 33800u, 23600u, 43600u
+};
 static const uint16_t VXP_BASE_BW[5]     = { 68u, 96u, 138u, 200u, 280u };
 
 /* Simper trapezoidal SVF bandpass coefficients (Q13) for center freq hz and bandwidth bw_hz */
@@ -156,7 +170,8 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         vxp_svf_coef(scaled_hz, bw_hz, &fa1[k], &fa2[k], &fa3[k], &fkq[k]);
     }
     int32_t na1, na2, na3, nkq;
-    vxp_svf_coef(275, 75, &na1, &na2, &na3, &nkq);
+    int32_t eff_nasal = (tract == VXT_MONSTR) ? clamp(nasal + 44, 0, 127) : nasal;
+    vxp_svf_coef((tract == VXT_MONSTR) ? 185 : 275, (tract == VXT_MONSTR) ? 95 : 75, &na1, &na2, &na3, &nkq);
 
     /* FOF carrier increments (exact uint64 phase inc for F1 & F2) */
     uint32_t fof_inc1 = (uint32_t)(((uint64_t)(uint32_t)f_hz_tab[0] << 32) / FS);
@@ -170,12 +185,16 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
     int32_t rp = (int32_t)((1u << 30) / ((tp >> 16) | 1u));
     int32_t rn = (int32_t)((1u << 30) / (((te - tp) >> 16) | 1u));
     int32_t tilt = (tract == VXT_ROBT || tract == VXT_CYBG) ? 12800
+                 : (tract == VXT_MONSTR) ? clamp(3600 + growl * 56 + (fshft - 64) * 20, 2200, 12000)
+                 : (tract == VXT_SPECTR) ? clamp(1500 + (fshft - 64) * 18, 1000, 6800)
                  : clamp(2000 + growl * 52 + (fshft - 64) * 20 + (cons_p > 40 ? (cons_p - 40) * 16 : 0), 1400, 11200);
     int32_t gv = cons_p >= 112 ? 0
                : (cons_p > 76 ? clamp(32767 - (cons_p - 76) * (cons_p - 76) * 26, 0, 32767) : 32767);
     int32_t lp = clamp(v->s[0], -32768, 32768);
     uint32_t rob_ph = (uint32_t)v->s[1];
-    uint32_t rob_inc = (tract == VXT_ROBT) ? (uint32_t)(((uint64_t)96u << 32) / FS)
+    uint32_t rob_inc = (tract == VXT_ROBT)   ? (uint32_t)(((uint64_t)96u << 32) / FS)
+                     : (tract == VXT_MONSTR) ? (uint32_t)(((uint64_t)34u << 32) / FS)
+                     : (tract == VXT_SPECTR) ? (uint32_t)(((uint64_t)4u  << 32) / FS)
                      : (uint32_t)(((uint64_t)210u << 32) / FS);
 
     /* Pitch + built-in vocal vibrato from CHOIR */
@@ -225,13 +244,18 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
             int32_t saw = osc_saw(v->ph[0], inc);
             int32_t rmod = (saw * sine_i(rob_ph)) >> 15;
             glot = (glot >> 1) + (saw >> 2) + (rmod >> 1);
+        } else if (tract == VXT_MONSTR) {
+            /* Chest growl asymmetry + ventricular subharmonic diplophonia */
+            glot = glot > 0 ? glot + (glot >> 2) : (glot * 3) >> 2;
+            int32_t diplo = (sine_i(st->sub_ph) * (16384 + (sine_i(rob_ph) >> 1))) >> 15;
+            glot = clamp(glot + ((diplo * (56 + growl)) >> 8), -48000, 48000);
         }
         glot = (glot * gv) >> 15;
 
         /* Subharmonic vocal-fry growl */
         if (growl > 0) {
             int32_t sub = (osc_saw(st->sub_ph, inc >> 1) * 3) >> 2;
-            glot += (sub * growl) >> 8;
+            glot += (sub * ((tract == VXT_MONSTR) ? (growl + 32) : growl)) >> 8;
         }
         /* Consonant/plosive + pink-tilted breath aspiration noise */
         int32_t raw_nz = (int32_t)(vxp_rng(&st->rng) & 0xFFFFu) - 32768;
@@ -246,6 +270,11 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
                 br_lvl = 1450 + (cons_p - 112) * 35;
             glot += (st->br_lp * br_lvl) >> 9;
         }
+        if (tract == VXT_SPECTR) {
+            /* Airy high-band spectral whisper halo */
+            int32_t air_nz = raw_nz - st->br_lp;
+            glot += (air_nz * (24 + (cons_p >> 1))) >> 9;
+        }
 
         /* Parallel 5-formant Simper SVF vocal tract bank (unity peak gain per formant) */
         int32_t form_sum = 0;
@@ -258,8 +287,8 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
             st->s1[k] = clamp(2 * v1 - st->s1[k], -160000, 160000);
             st->s2[k] = clamp(2 * v2 - st->s2[k], -160000, 160000);
             int32_t bp = (v1 * fkq[k]) >> 12;
-            if (k == 0u && nasal > 0)
-                bp = (bp * (256 - ((nasal * 96) >> 7))) >> 8; /* nasal antiresonant F1 dip */
+            if (k == 0u && eff_nasal > 0)
+                bp = (bp * (256 - ((eff_nasal * 96) >> 7))) >> 8; /* nasal antiresonant F1 dip */
             form_sum += (bp * F_WT[k]) >> 4;
         }
 
@@ -267,16 +296,25 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         int32_t fof1 = (SINE[st->fof_p1 >> 22] * st->fof_e1) >> 17;
         int32_t fof2 = (SINE[st->fof_p2 >> 22] * st->fof_e2) >> 18;
         int32_t fof_mix = (((fof1 + fof2) >> 1) * gv) >> 15;
+        if (tract == VXT_BARITN)
+            fof_mix += (fof1 * gv) >> 17;
+        else if (tract == VXT_CONTRL)
+            fof_mix += (fof1 * gv) >> 18;
+        else if (tract == VXT_SPECTR) {
+            int32_t shim = (sine_i(rob_ph) + 32768) >> 1;
+            int32_t fof_hi = (SINE[(st->fof_p2 * 2u) >> 22] * st->fof_e2) >> 18;
+            fof_mix += (((fof_hi * shim) >> 15) * gv) >> 15;
+        }
         int32_t out_v = form_sum + fof_mix;
 
-        /* Nasal pole around ~275 Hz */
-        if (nasal > 0) {
+        /* Nasal / pharyngeal pole */
+        if (eff_nasal > 0) {
             int32_t nv3 = x_in - st->nas_s2;
             int32_t nv1 = (na1 * st->nas_s1 + na2 * nv3) >> 13;
             int32_t nv2 = st->nas_s2 + ((na2 * st->nas_s1 + na3 * nv3) >> 13);
             st->nas_s1 = clamp(2 * nv1 - st->nas_s1, -160000, 160000);
             st->nas_s2 = clamp(2 * nv2 - st->nas_s2, -160000, 160000);
-            out_v += (((nv1 * nkq) >> 12) * nasal) >> 7;
+            out_v += (((nv1 * nkq) >> 12) * eff_nasal) >> 7;
         }
         out_v = soft_knee((out_v * 11) >> 2, 19000);
         out[i] += voice_amp(out_v, m, i) << 1;
@@ -313,6 +351,17 @@ static const preset_t VOXPRO_PRESETS[] = {
     {"SOLO TENR", {VXT_TENR,   6, 40, 18, 64, 18,  6, 42}, {18, 84, 118, 46}, 20, 1, FX(0, 16, 20, 50), PAT(4)},
     {"UL VXPDUO", {VXT_SOPR,  38, 34, 18, 72, 16,  6, 88}, {28, 90, 120, 64}, 22, 0, FX(0, 32, 28, 68), PAT(5)},
     {"UL FRMNTP", {VXT_ALTO,  14, 78, 24, 66, 22, 14, 96}, {32, 92, 122, 70}, 20, 0, FX(0, 30, 34, 72), PAT(5)},
+    {"BARITN WL", {VXT_BARITN, 8, 34, 20, 62, 18, 10, 48}, {18, 86, 118, 48}, 20, 1, FX(0, 18, 22, 54), PAT(4)},
+    {"BARIARIA",  {VXT_BARITN,68, 44, 16, 66, 16, 14, 72}, {22, 90, 120, 58}, 22, 0, FX(0, 26, 26, 66), PAT(5)},
+    {"CONTRL OH", {VXT_CONTRL,74, 30, 16, 62, 16,  6, 56}, {24, 88, 120, 56}, 20, 0, FX(0, 24, 24, 62), PAT(5)},
+    {"CONTRL CH", {VXT_CONTRL,14, 38, 22, 60, 18,  8,104}, {36, 94, 122, 72}, 18, 0, FX(0, 36, 28, 74), PAT(5)},
+    {"BASSO PRO", {VXT_BASS,  72, 18, 28, 48, 16, 26, 64}, {26, 92, 120, 60}, 16, 0, FX(0, 20, 24, 68), PAT(8)},
+    {"SOPR COLO", {VXT_SOPR,  38, 52, 10, 76, 14,  0, 68}, {16, 86, 118, 54}, 24, 1, FX(0, 24, 28, 66), PAT(4)},
+    {"GREGO CHNT",{VXT_BARITN,78, 16, 24, 52, 14, 18, 96}, {44, 96, 122, 78}, 14, 0, FX(0, 32, 30, 86), PAT(5)},
+    {"SPECTRAL",  {VXT_SPECTR,86, 46, 14, 72, 56,  0, 88}, {42, 94, 118, 82}, 18, 0, FX(0, 34, 42, 84), PAT(5)},
+    {"PHANTM CH", {VXT_SPECTR,48, 60, 18, 68, 92,  0,112}, {52, 98, 116, 88}, 16, 0, FX(0, 40, 48, 90), PAT(5)},
+    {"GORILLA",   {VXT_MONSTR,108,28, 42, 54, 42, 96, 22}, { 6, 82, 112, 38}, 24, 1, FX(6, 10, 18, 44), PAT(8)},
+    {"ALIEN XEN", {VXT_MONSTR,52,108, 68, 96, 54, 68, 76}, {18, 86, 114, 62}, 30, 0, FX(4, 30, 44, 72), PAT(3)},
 };
 
 static const engine_t ENG_VOXPRO = {

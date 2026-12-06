@@ -36,10 +36,15 @@ static int32_t fm1_enc_take(uint32_t e)
 
 static void step_ms(fl_daw_t *ctx, uint32_t ms)
 {
+    static uint32_t ui_tick = 0u;
     uint32_t i;
     for (i = 0u; i < ms; i++) {
         daw_step_ms(ctx);
         ui_input();
+        if (++ui_tick >= 16u) {
+            ui_tick = 0u;
+            ui_draw();
+        }
     }
 }
 
@@ -51,7 +56,7 @@ static void press_btn(fl_daw_t *ctx, uint32_t role, uint32_t hold_ms)
     step_ms(ctx, hold_ms);
     fm1_in.buttons &= ~bit;
     r_released |= bit;
-    step_ms(ctx, 80u);
+    step_ms(ctx, 120u);
 }
 
 static void turn_enc(fl_daw_t *ctx, uint32_t role, int32_t steps)
@@ -71,6 +76,10 @@ static void write_ppm(const char *dir, const char *slug)
     FILE *f;
     uint32_t i, n = 480u * 360u;
     uint8_t *rgb;
+    /* Clear any transient first-tap or notice toast so manual captures stay clean. */
+    ui.msg_t = 0u;
+    ui.msg[0] = '\0';
+    ui.msg2[0] = '\0';
     lcd_fill(0u, 0u, 480u, 360u, T_BG);
     ui.force = 1u;
     ui_draw();
@@ -130,6 +139,8 @@ int main(int argc, char **argv)
     fl_daw_t *ctx = fl_daw_create(44100.0);
     if (!ctx) return 1;
     step_ms(ctx, 2000u);
+    /* Suppress first-time "HOLD [...] QUICK" onboarding toasts during automated captures. */
+    layer_seen = 0xFFu;
 
     send_midi3(0x90u, 60u, 108u);
     send_midi3(0x90u, 64u, 100u);
@@ -168,20 +179,36 @@ int main(int argc, char **argv)
     step_ms(ctx, 60u);
     write_ppm(out_dir, "userdsp_480");
 
-    /* 4. #58 FRODHES, #59 BS-MONO, #60 GRIMM home overviews */
+    /* 4. #58 FRODHES, #59 BS-MONO, #60 GRIMM, #62 FAUNA, #64 NOISE PRO dedicated EDIT 1 views */
     pick_engine(ctx, ENGI_FRODHES);
-    press_btn(ctx, B_HOME, 45u);
-    if (!ui.home) press_btn(ctx, B_HOME, 45u);
+    press_btn(ctx, B_EDIT, 45u);
+    go_page_title(ctx, "EDIT 1");
+    step_ms(ctx, 80u);
     write_ppm(out_dir, "fw_frodhes");
 
     pick_engine(ctx, ENGI_BSMONO);
+    press_btn(ctx, B_EDIT, 45u);
+    go_page_title(ctx, "EDIT 1");
+    step_ms(ctx, 80u);
     write_ppm(out_dir, "fw_bsmono");
 
     pick_engine(ctx, ENGI_GRIMM);
+    press_btn(ctx, B_EDIT, 45u);
+    go_page_title(ctx, "EDIT 1");
+    step_ms(ctx, 80u);
     write_ppm(out_dir, "fw_grimm");
 
     pick_engine(ctx, ENGI_FAUNA);
+    press_btn(ctx, B_EDIT, 45u);
+    go_page_title(ctx, "EDIT 1");
+    step_ms(ctx, 80u);
     write_ppm(out_dir, "fw_fauna");
+
+    pick_engine(ctx, ENGI_NOISEPRO);
+    press_btn(ctx, B_EDIT, 45u);
+    go_page_title(ctx, "EDIT 1");
+    step_ms(ctx, 80u);
+    write_ppm(out_dir, "fw_noisepro");
 
     {
         uint32_t total_presets = 0u, ei;
@@ -211,11 +238,11 @@ int main(int argc, char **argv)
 
     fm1_in.buttons |= (1u << panel.btn[B_FX]);
     r_pressed |= (1u << panel.btn[B_FX]);
-    step_ms(ctx, 520u);
+    step_ms(ctx, 650u);
     write_ppm(out_dir, "fw_hold_fx");
     fm1_in.buttons &= ~(1u << panel.btn[B_FX]);
     r_released |= (1u << panel.btn[B_FX]);
-    step_ms(ctx, 80u);
+    step_ms(ctx, 120u);
 
     /* 5b. Animated FX pages: DLY 3, VOCODER, MI FX, MASTER */
     go_page_title(ctx, "VOCODER");

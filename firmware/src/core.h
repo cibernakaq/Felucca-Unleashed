@@ -63,7 +63,7 @@ static uint32_t mc_parts_busy;             /* 1 while part workers are in flight
 #if FELUCCA_UNLEASHED && !FELUCCA_ADPCM
 #error "FELUCCA_UNLEASHED needs FELUCCA_ADPCM (Unleashed engines start at index 15, after ADPCM)"
 #endif
-#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 49 : 0)
+#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 50 : 0)
 #define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + UNLEASHED_NENG)
 #define PRESET_INIT_SLOT 0xFFFEu
 #define ENGI_ADPCM   14u
@@ -116,6 +116,7 @@ static uint32_t mc_parts_busy;             /* 1 while part workers are in flight
 #define ENGI_VITALIS  61u
 #define ENGI_FAUNA    62u
 #define ENGI_USERDSP  63u
+#define ENGI_NOISEPRO 64u
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */
 #define NENG_SHOWN (NENGINES - !FELUCCA_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
                                                 * in the display order of engines.c ENGINE_ORDER */

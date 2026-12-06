@@ -227,7 +227,7 @@ static void sing_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         vxp_svf_coef(scaled_hz, bw_hz, &fa1[k], &fa2[k], &fa3[k], &fkq[k]);
     }
     int32_t na1, na2, na3, nkq;
-    vxp_svf_coef(275, 75, &na1, &na2, &na3, &nkq);
+    vxp_svf_coef((tract == VXT_MONSTR) ? 185 : 275, (tract == VXT_MONSTR) ? 95 : 75, &na1, &na2, &na3, &nkq);
 
     uint32_t fof_inc1 = (uint32_t)(((uint64_t)(uint32_t)f_hz_tab[0] << 32) / FS);
     uint32_t fof_inc2 = (uint32_t)(((uint64_t)(uint32_t)f_hz_tab[1] << 32) / FS);
@@ -235,6 +235,8 @@ static void sing_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     int32_t det1 = 2 + ((choir * 26) >> 7);
     int32_t is_nasal = (ut->onset == SC_M || ut->onset == SC_N_CONS) ? (st->coart_q12 >> 5) :
                        ((coda == SC_M || coda == SC_N_CONS) && !v->gate ? 88 : 0);
+    if (tract == VXT_MONSTR)
+        is_nasal = clamp(is_nasal + 44, 0, 127);
     uint8_t act_cons = (!v->gate && st->coda_fired && coda) ? coda : ut->onset;
     int32_t c_decay = (act_cons >= SC_F && act_cons <= SC_H) ? (16180 + (127 - spd)) : 15800;
     int32_t unvoiced_cons = (act_cons >= SC_P && act_cons <= SC_K) || (act_cons >= SC_F && act_cons <= SC_H);
@@ -244,14 +246,19 @@ static void sing_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     uint32_t tp = (te >> 8) * 166u;
     int32_t rp = (int32_t)((1u << 30) / ((tp >> 16) | 1u));
     int32_t rn = (int32_t)((1u << 30) / (((te - tp) >> 16) | 1u));
-    int32_t tilt = (tract == VXT_ROBT || tract == VXT_CYBG) ? 12800 : clamp(5200 + growl * 34 + (fshft - 64) * 24, 2800, 12000);
+    int32_t tilt = (tract == VXT_ROBT || tract == VXT_CYBG) ? 12800
+                 : (tract == VXT_MONSTR) ? clamp(6200 + growl * 38 + (fshft - 64) * 24, 3400, 12400)
+                 : (tract == VXT_SPECTR) ? clamp(2400 + (fshft - 64) * 18, 1600, 7400)
+                 : clamp(5200 + growl * 34 + (fshft - 64) * 24, 2800, 12000);
     int32_t gv = breath > 80 ? clamp(32767 - (breath - 80) * (breath - 80) * 14, 1800, 32767) : 32767;
     int32_t lp = clamp(v->s[0], -32768, 32768);
     uint32_t rob_ph = (uint32_t)v->s[1];
-    uint32_t rob_inc = (tract == VXT_ROBT) ? (uint32_t)(((uint64_t)96u << 32) / FS)
+    uint32_t rob_inc = (tract == VXT_ROBT)   ? (uint32_t)(((uint64_t)96u << 32) / FS)
+                     : (tract == VXT_MONSTR) ? (uint32_t)(((uint64_t)34u << 32) / FS)
+                     : (tract == VXT_SPECTR) ? (uint32_t)(((uint64_t)4u  << 32) / FS)
                      : (uint32_t)(((uint64_t)210u << 32) / FS);
 
-    int has_rob = (tract == VXT_ROBT || tract == VXT_CYBG);
+    int has_rob = (tract == VXT_ROBT || tract == VXT_CYBG || tract == VXT_MONSTR || tract == VXT_SPECTR);
     for (i = 0; i < n; i++) {
         uint32_t inc = m->inc;
         if (choir > 0) {
@@ -267,7 +274,7 @@ static void sing_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
             v->ph[1] += inc + (uint32_t)((int32_t)(inc >> 11) * det1);
             v->ph[2] += inc - (uint32_t)((int32_t)(inc >> 11) * det1);
         }
-        if (growl > 0)
+        if (growl > 0 || tract == VXT_MONSTR)
             st->sub_ph += (inc >> 1);
         if (has_rob)
             rob_ph += rob_inc;
@@ -300,6 +307,10 @@ static void sing_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
             int32_t saw = osc_saw(v->ph[0], inc);
             int32_t rmod = (saw * sine_i(rob_ph)) >> 15;
             glot = (glot >> 1) + (saw >> 2) + (rmod >> 1);
+        } else if (tract == VXT_MONSTR) {
+            glot = glot > 0 ? glot + (glot >> 2) : (glot * 3) >> 2;
+            int32_t diplo = (sine_i(st->sub_ph) * (16384 + (sine_i(rob_ph) >> 1))) >> 15;
+            glot = clamp(glot + ((diplo * (56 + growl)) >> 8), -48000, 48000);
         }
         if (unvoiced_cons && st->cons_env > 1500) {
             int32_t vot = clamp(32767 - st->cons_env, 4096, 32767);
@@ -310,15 +321,16 @@ static void sing_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
 
         if (growl > 0) {
             int32_t sub = (osc_saw(st->sub_ph, inc >> 1) * 3) >> 2;
-            glot += (sub * growl) >> 8;
+            glot += (sub * ((tract == VXT_MONSTR) ? (growl + 32) : growl)) >> 8;
         }
 
         /* Articulated consonant noise shaping (highpass sibilants vs mid-band ch/sh vs plosive puff) */
         int32_t cons_nz = 0;
-        if (st->cons_env > 16 || breath > 12) {
+        if (st->cons_env > 16 || breath > 12 || tract == VXT_SPECTR) {
             int32_t raw_nz = (int32_t)(sing_rng(&st->rng) & 0xFFFFu) - 32768;
             int32_t hp_nz = raw_nz - st->fric_z;
             st->fric_z = (st->fric_z * 3 + raw_nz) >> 2;
+            st->fric_lp += (raw_nz - st->fric_lp) >> 1;
             if (st->cons_env > 16) {
                 st->cons_env = (st->cons_env * c_decay) >> 14;
                 int32_t shaped_nz = (act_cons == SC_S || act_cons == SC_T) ? hp_nz
@@ -330,6 +342,10 @@ static void sing_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
             if (breath > 12) {
                 int32_t br_lvl = breath <= 80 ? (breath - 12) : (68 + (breath - 80) * 7);
                 glot += (raw_nz * br_lvl) >> 9;
+            }
+            if (tract == VXT_SPECTR) {
+                int32_t air_nz = raw_nz - st->fric_lp;
+                glot += (air_nz * (24 + (breath >> 1))) >> 9;
             }
         }
 
@@ -352,6 +368,15 @@ static void sing_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         int32_t fof1 = (SINE[st->fof_p1 >> 22] * st->fof_e1) >> 17;
         int32_t fof2 = (SINE[st->fof_p2 >> 22] * st->fof_e2) >> 18;
         int32_t fof_mix = (((fof1 + fof2) >> 1) * gv) >> 15;
+        if (tract == VXT_BARITN)
+            fof_mix += (fof1 * gv) >> 17;
+        else if (tract == VXT_CONTRL)
+            fof_mix += (fof1 * gv) >> 18;
+        else if (tract == VXT_SPECTR) {
+            int32_t shim = (sine_i(rob_ph) + 32768) >> 1;
+            int32_t fof_hi = (SINE[(st->fof_p2 * 2u) >> 22] * st->fof_e2) >> 18;
+            fof_mix += (((fof_hi * shim) >> 15) * gv) >> 15;
+        }
         int32_t out_v = form_sum + fof_mix + (cons_nz >> 3);
 
         if (is_nasal > 0) {
@@ -382,6 +407,12 @@ static const preset_t VOXSING_PRESETS[] = {
     {"GREGO TXT", {VXT_BASS, SING_ADV_WORD, SING_LANG_ES, 44, 46, 14, 24, 88}, {16, 94, 122, 68}, 16, 0, FX(0, 36, 28, 74), PAT(5)},
     {"ANGEL SNG", {VXT_CHLD, SING_ADV_AUTO, SING_LANG_EN, 56, 68, 18,  0, 104},{14, 92, 122, 74}, 18, 0, FX(0, 38, 32, 78), PAT(5)},
     {"WHISP SNG", {VXT_SOPR, SING_ADV_SYLL, SING_LANG_ES, 76, 66, 108, 0, 64}, {16, 92, 114, 76}, 16, 0, FX(0, 30, 34, 70), PAT(5)},
+    {"BARITON ES",{VXT_BARITN, SING_ADV_WORD, SING_LANG_ES, 62, 62, 18, 12, 56},{10, 88, 120, 52}, 20, 0, FX(0, 24, 24, 58), PAT(5)},
+    {"CONTRALTO", {VXT_CONTRL, SING_ADV_SYLL, SING_LANG_ES, 58, 62, 20,  6, 76},{14, 90, 120, 60}, 18, 0, FX(0, 30, 26, 64), PAT(5)},
+    {"GREGO MONK",{VXT_BARITN, SING_ADV_WORD, SING_LANG_ES, 40, 52, 14, 18, 94},{24, 94, 122, 74}, 14, 0, FX(0, 34, 30, 84), PAT(5)},
+    {"SPECTR TXT",{VXT_SPECTR, SING_ADV_AUTO, SING_LANG_EN, 54, 68, 52,  0, 92},{28, 94, 118, 80}, 16, 0, FX(0, 36, 40, 82), PAT(5)},
+    {"GORILLA SG",{VXT_MONSTR, SING_ADV_SYLL, SING_LANG_EN, 68, 54, 36, 94, 20},{ 4, 82, 114, 38}, 24, 1, FX(6, 10, 16, 42), PAT(8)},
+    {"ALIEN MSG", {VXT_MONSTR, SING_ADV_PHON, SING_LANG_EN, 92, 92, 44, 64, 72},{ 6, 84, 114, 52}, 28, 0, FX(4, 28, 42, 68), PAT(3)},
 };
 
 static const engine_t ENG_VOXSING = {

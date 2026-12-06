@@ -29,9 +29,9 @@ This guide walks through sound design across FrankenLucca Unleashed's flagship s
 ![Engine #62 FAUNA](../images/fw_fauna.png)
 
 **`#62 FAUNA`** is a 16-voice clean-room **Bioacoustic Physical Modeling** engine built on dynamical syrinx (`Mindlin-Laje` ODE) and tracheal waveguide resonators:
-- **8 Species (`EDIT 1 > K1 SPECIES`):** `SONGBIRD`, `CICADA`, `CRICKET`, `TREEFROG`, `BULLFROG`, `WOLF HWL`, `GROWL`, and `CETACEAN`.
-- **`PLAY` Mode (`TUNED` vs `BIO-CALL`):** Switch between **`TUNED`** (plays every species chromatically in tune as an expressive flute, horn, or mallet lead) and **`BIO-CALL`** (triggers natural self-articulated trills, chirps, calls, and howls).
-- **Sculpting (`EDIT 1` / `EDIT 2`):** Dial **`EXCIT`** (airflow/impulse pressure), **`TENSION`** (syrinx tension), **`TRACHEA`** (waveguide length), **`RATE`**, **`SPREAD`**, and **`DAMP`** across **16 curated presets** (`DAWN WREN`, `CICADA SUM`, `WHALE SONG`).
+- **16 Species (`EDIT 1 > K1 SPECIES`):** `SONGBIRD`, `CICADA`, `CRICKET`, `TREEFROG`, `BULLFROG`, `WOLF HWL`, `GROWL`, `CETACEAN`, `AYAYMAMA`, `OWL HOOT`, `BARN OWL`, `LION ROAR`, `BELLOW`, `BOVINE MOO`, `CANID BARK`, and `BEE BUZZ`.
+- **`PLAY` Mode (`TUNED` vs `BIO-CALL`):** Switch between **`TUNED`** (plays every species chromatically in tune as an expressive flute, horn, or mallet lead) and **`BIO-CALL`** (triggers natural self-articulated trills, chirps, calls, hoots, roars, and howls).
+- **Sculpting (`EDIT 1` / `EDIT 2`):** Dial **`EXCIT`** (airflow/impulse pressure), **`TENSION`** (syrinx tension), **`TRACHEA`** (waveguide length), **`RATE`**, **`SPREAD`**, and **`DAMP`** across **32 curated presets** (`DAWN WREN`, `AYAYMAMA`, `OWL HOOT`, `LECHUZA`, `LION ROAR`, `HORNET BZZ`).
 
 > **Try this right now:** Load **`#62 FAUNA`**, try `BIO-CALL` to hear natural bird phrases, then flip `PLAY = TUNED` and play a fifth chord into `REVERB = CLOUD`!
 

@@ -10,7 +10,7 @@ Prev: [08 — Workstation, Pads & Benchmark](08_workstation_controllers_pads_res
 
 ![Sound Lab JN-80 and Voice Controls](../images/tablet_sound_lab.png)
 
-1. Confirm the green **`NATIVE 2C`** badge at the top-left of **FrankenLucca Studio** so multi-core DSP headroom is ready for 4-track layering.
+1. Confirm the green **`NATIVE MC`** badge at the top-left of **FrankenLucca Studio** so multi-core DSP headroom is ready for 4-track layering.
 2. In Studio Settings, choose **`Dark Slate`** (or **`Warm Graphite` / `Nocturne Ash`**) for a low-eye-strain chassis.
 3. Tap **`LAB`** (top-left) to open **`Sound Lab`**, then dial in your dark-room defaults under **`JN-80 / VOICE`**:
    - **LCD Tone:** Select **`Soft`** (or **`Night`** for dim stages) to match **`MENU > DISPLAY > TONE`** (`SOFT SLATE`).

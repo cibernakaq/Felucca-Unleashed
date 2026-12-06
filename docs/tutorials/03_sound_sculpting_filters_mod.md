@@ -12,7 +12,7 @@ Every track in **FrankenLucca Unleashed** shares a unified modulation architectu
 
 ### Primary Engine Filter (`EDIT > FILTER`) & Universal Twin Filter (`TWIN FLT`)
 - **Live Interactive Bode Curve (`EDIT > FILTER`):** Engines with dedicated filters (`VA PRO` with **8 WDF/TPT models incl. `ST-MRPH`**, `ANALOG`, `P5 REV4`, `P600`, `RODEO`, `MARE`, `JUNO`, `BS-MONO`, `VITALIS`, `SEEDS`, `SURGE`, `DWAVE`, `GRNSM`) plot a live F1 + Twin F2 Bode magnitude curve (`LP` / `BP` / `HP`).
-- **Universal Twin Filter (`EDIT > TWIN FLT` & `TWIN 2/2`):** Available **on all 62 engines** with **19 modes**:
+- **Universal Twin Filter (`EDIT > TWIN FLT` & `TWIN 2/2`):** Available **on all 64 selectable engines** with **19 modes**:
   - `OFF`, `LP`, `BP`, `HP`, `NOTCH`, `LADDR` (4-pole Moog), `COMB`, `OBX12`, `OBX24` (Oberheim ZDF), `K35` (MS-20 Sallen-Key), `DIODE`, `ZPLAN`, `COMBB`, `CWARP`, `RWARP`, `TRIPL`, `VOWEL`, `V.LPG`, and 8-pole 48 dB/oct **`8P-48`**.
   - Choose **`SERI`** or **`PARA`** routing and toggle **`LINK ON`** to track primary cutoff moves proportionally.
 

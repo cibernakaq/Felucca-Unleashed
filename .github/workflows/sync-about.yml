@@ -6,6 +6,7 @@ on:
       - main
   release:
     types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -22,7 +23,23 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Sync GitHub About description
+      - name: Verify generated about_meta.h is synchronized
+        run: |
+          python tools/sync_github_about.py --target all --sync-in-app --local-only
+          git diff --exit-code firmware/src/generated/about_meta.h
+
+      - name: Sync Felucca-Unleashed About description
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python tools/sync_github_about.py --repo "${{ github.repository }}"
+        run: python tools/sync_github_about.py --target firmware --repo "${{ github.repository }}"
+
+      - name: Sync RemoteFM1Android About description (if cross-repo token is configured)
+        env:
+          GH_TOKEN: ${{ secrets.REMOTE_FM1_ABOUT_TOKEN }}
+        run: |
+          if [ -n "$GH_TOKEN" ]; then
+            python tools/sync_github_about.py --target host --host-repo cibernakaq/RemoteFM1Android
+          else
+            echo "Skipping RemoteFM1Android About sync (REMOTE_FM1_ABOUT_TOKEN not configured)."
+            python tools/sync_github_about.py --target host --host-repo cibernakaq/RemoteFM1Android --dry-run
+          fi

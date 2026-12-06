@@ -31,6 +31,8 @@
 #include <sys/syscall.h>
 #endif
 
+#include "../../firmware/src/generated/about_meta.h"
+
 #ifndef FM1CORE_ID
 #define FM1CORE_ID "frankenlucca"
 #endif
@@ -38,16 +40,19 @@
 #define FM1CORE_NAME "FrankenLucca Unleashed"
 #endif
 #ifndef FM1CORE_VERSION
-#define FM1CORE_VERSION "1.00"
+#define FM1CORE_VERSION FL_ABOUT_VERSION_NUM
 #endif
 #ifndef FELUCCA_VERSION
-#define FELUCCA_VERSION "v1.00"
+#define FELUCCA_VERSION FL_ABOUT_VERSION_TAG
 #endif
 #ifndef FM1CORE_FAMILY
 #define FM1CORE_FAMILY "felucca_web"
 #endif
 #ifndef FM1CORE_LICENSE
-#define FM1CORE_LICENSE "GPL-3.0-only"
+#define FM1CORE_LICENSE FL_ABOUT_LICENSE
+#endif
+#ifndef FM1CORE_CREDITS
+#define FM1CORE_CREDITS FL_ABOUT_FIRMWARE_CREDITS
 #endif
 #ifndef FELUCCA_ID
 #define FELUCCA_ID "FM-1_918"
@@ -834,7 +839,7 @@ static fm1core_t FRANKENLUCCA_CORE = {
     .id = FM1CORE_ID,
     .name = FM1CORE_NAME,
     .version = FM1CORE_VERSION,
-    .source_url = "https://github.com/cibernakaq/Felucca-Unleashed",
+    .source_url = FL_ABOUT_REPO_URL,
     .family = FM1CORE_FAMILY,
     .license = FM1CORE_LICENSE,
     .gated = NULL,
@@ -865,7 +870,7 @@ static fm1core_t FRANKENLUCCA_CORE = {
     .flash_sync = fm1core_fe_flash_sync,
     .param_epoch = fm1core_fe_param_epoch,
     .knob_target = fm1core_fe_knob_target,
-    .credits = NULL,
+    .credits = FM1CORE_CREDITS,
 };
 
 FM1CORE_EXPORT const fm1core_t *fm1core_get(uint32_t abi_version)

@@ -1302,7 +1302,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
                                              240, 210, 250, 290, 230,        /* P600, DWAVE, GRNSM, PHYS 2, VOX PRO */
                                             220, 230, 260, 240,             /* SURGE, VOX SING, HYPER8, VA PRO */
                                             250, 220, 210, 240, 260, 250,   /* SEEDS, FRODHES, BS-MONO, GRIMM, VITALIS, FAUNA */
-                                            230,                            /* USER DSP */
+                                            230, 220,                       /* USER DSP, NOISE PRO */
 #endif
 };
 #endif

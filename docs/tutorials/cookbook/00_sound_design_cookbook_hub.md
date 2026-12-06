@@ -2,13 +2,13 @@
 
 [Manual Hub](../../MANUAL.md) | **Cookbook Hub** | Next: [Vol 1A — VA Polysynths](01a_va_polysynths_cookbook.md)
 
-Welcome to the **FrankenLucca Unleashed Sound Design Cookbook**—186 progressive recipes across **62 cookbook engines**, plus the **`#63 USER DSP` Bonus Chapter** (**63 selectable engines / `64` total**). Every engine section builds from a 10-second musical patch to studio-polished modulation and flagship multi-engine architectures.
+Welcome to the **FrankenLucca Unleashed Sound Design Cookbook**—192 progressive recipes across **all `64` selectable engines (`65` total incl. `#1 DIGITAL`)**, including **`#63 USER DSP`** and **`#64 NOISE PRO`**. Every engine section builds from a 10-second musical patch to studio-polished modulation and flagship multi-engine architectures.
 
 > **Try this right now:** Pick any track (`T1..T4`), load a starting preset in `SAVE > PRESETS` (or `< ENG | ENGINE | ENG >`), and toggle **`Compare A/B`** (`op 114`) anytime while sculpting—press **`[ENV] + [HOME]`** (`RST`) to reset the active page cleanly.
 
 ---
 
-## 1. All 9 Cookbook Volumes (`62` Engines × `3` Levels = `186` Recipes + `#63 USER DSP` Bonus)
+## 1. All 9 Cookbook Volumes (`64` Engines × `3` Levels = `192` Recipes)
 
 | Volume | Sonic Family & Focus | Engines Covered |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ Welcome to the **FrankenLucca Unleashed Sound Design Cookbook**—186 progressiv
 | **[Vol 3B — Vector, Strings & Chip](03b_vector_strings_chip_cookbook.md)** | `WT/VEC` Terrain, Strings, Additive & Chip (**7**) | `VPS`, `TERRAIN`, `STRINGS`, `ENSEMB`, `ADDTV`, `SID`, `LOFI` |
 | **[Vol 4 — MI & Physical Modeling](04_mutable_physical_fauna_cookbook.md)** | `MI/PHY` Macro, Resonators, Keys & Bio (**10**) | `PRISM`, `MACRO`, `ELEM`, `RINGS`, `BEADS`, `PLAITS`, `PHYS`, `PHYS 2`, `FRODHES`, `FAUNA` |
 | **[Vol 5A — Samples, Granular & Slicer](05a_samples_granular_slicer_cookbook.md)** | `SMP/VX` Multi-Sample, Slice & Clouds (**6**) | `SAMPLE`, `ADPCM`, `SLICE`, `GRAIN`, `STRETCH`, `GRNSM` |
-| **[Vol 5B — Vocal, Drone & Noise](05b_vocal_drone_grimm_noise_cookbook.md)** | `SMP/VX` Formants, Singing, Dark Ambient & `#63 USER DSP` (**6 + Bonus**) | `VOICE`, `VOX PRO`, `VOX SING`, `DRONE`, `GRIMM`, `NOISE`, **`#63 USER DSP`** |
+| **[Vol 5B — Vocal, Drone, Noise Pro & User DSP](05b_vocal_drone_grimm_noise_cookbook.md)** | `SMP/VX` Formants, Singing, Dark Ambient, `#63 USER DSP` & `#64 NOISE PRO` (**8**) | `VOICE`, `VOX PRO`, `VOX SING`, `DRONE`, `GRIMM`, `NOISE`, **`#63 USER DSP`**, **`#64 NOISE PRO`** |
 | **[Vol 6 — Drums & Percussion](06_drums_percussion_cookbook.md)** | `DRUMS` 8-Lane Kits & Morph Percussion (**3**) | `DRUM`, `DRUM-X`, `HEX` |
 
 > **Companion Reference Guides:** [Complete User Manual](../../MANUAL.md) | [Engines Part 1](../02_synthesis_engines_guide.md) | [Sound Sculpting](../03_sound_sculpting_filters_mod.md) | [Effects Signal Chain](../04_effects_audio_chain.md)

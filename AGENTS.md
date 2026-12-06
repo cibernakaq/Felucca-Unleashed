@@ -14,3 +14,8 @@ Whenever any work or `connectedDebugAndroidTest` run finishes on a connected phy
 
 1. **Plan Before Writing:** Outline structure, reading scope, and visual assets before editing manuals or tutorials.
 2. **Concise, Engaging & Modular:** Write engaging, scannable prose focused on real current capabilities (zero internal batch/lot history). Keep each tutorial concise (~60–140 lines per part); when broad topics require depth, split them cleanly into ordered, cross-linked parts/chapters with clear progression and high-quality screenshots.
+
+# Release Workflow & Metadata Sync Checklist
+
+1. **Synchronize In-App & Dual-Repo `About` Metadata:** Before tagging or cutting any release, run `python tools/sync_github_about.py --target all --sync-in-app` (or `--local-only` when offline/without `gh` auth) so `firmware/src/generated/about_meta.h` (consumed by `firmware/src/ui_menu.c` and `daw/src/fl_android_native.c`) and the GitHub `About` descriptions for both `cibernakaq/Felucca-Unleashed` and `cibernakaq/RemoteFM1Android` stay synchronized with `versions.lock.json` and `core.h`/`fx.c`/`seq.c`.
+2. **Verify Monotonic Version Locks:** Run `python tools/check_versions.py --target felucca` (or `--target all` with sibling `RemoteFM1Android`) to confirm `versions.lock.json`, `firmware/src/felucca.c`, and `README.md` match or advance monotonically.

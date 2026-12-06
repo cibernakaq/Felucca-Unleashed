@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Felucca Unleashed Contributors
-"""Synchronize the GitHub Repository 'About' description from live firmware sources.
+"""Synchronize GitHub Repository 'About' metadata and in-app C headers.
 
 Reads verified capabilities directly from:
   - versions.lock.json
@@ -9,15 +9,22 @@ Reads verified capabilities directly from:
   - firmware/src/fx.c
   - firmware/src/seq.c
   - firmware/src/unleashed/lote18/ul_vapro_wdf.h
-  - firmware/src/unleashed/lote13/ul_view.h (optional native 480x360 geometry check)
+  - firmware/src/unleashed/lote13/ul_view.h
+  - Optional sibling RemoteFM1Android checkout (--host-dir) for FrankenLucca Studio
 
-Generates a concise <=350-character GitHub Repository About description and
-updates it via `gh repo edit <owner/repo> -d <desc>`.
+Generates distinct <=350-character GitHub Repository About descriptions for:
+  - cibernakaq/Felucca-Unleashed (--target firmware)
+  - cibernakaq/RemoteFM1Android   (--target host)
+  - both repositories             (--target all)
+
+With --sync-in-app, writes firmware/src/generated/about_meta.h consumed by
+firmware/src/ui_menu.c (both 240x240 and 480x360 ABOUT views) and
+daw/src/fl_android_native.c (FM1CORE_CREDITS / metadata).
 
 Usage:
-  python tools/sync_github_about.py --dry-run
-  python tools/sync_github_about.py --repo cibernakaq/Felucca-Unleashed
-  python tools/sync_github_about.py --host /path/to/repo --dry-run
+  python tools/sync_github_about.py --target all --sync-in-app --dry-run
+  python tools/sync_github_about.py --target firmware --repo cibernakaq/Felucca-Unleashed
+  python tools/sync_github_about.py --target host --host-dir ../RemoteFM1Android --dry-run
 """
 
 from __future__ import annotations
@@ -33,6 +40,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 GITHUB_ABOUT_MAX_LEN = 350
+DEFAULT_FIRMWARE_REPO = "cibernakaq/Felucca-Unleashed"
+DEFAULT_HOST_REPO = "cibernakaq/RemoteFM1Android"
 
 
 class CapabilityParseError(RuntimeError):
@@ -43,6 +52,7 @@ class CapabilityParseError(RuntimeError):
 class RepoCapabilities:
     version: str
     android_target: str
+    android_code: int
     voices: int
     parts: int
     steps: int
@@ -54,6 +64,21 @@ class RepoCapabilities:
     width: int
     height: int
     sbc_target: str
+
+
+@dataclass(frozen=True)
+class HostCapabilities:
+    app_name: str
+    version_name: str
+    version_code: int
+    controller_profiles: int
+    has_hexagon_ai: bool
+    has_display_scale: bool
+    has_native_mc: bool
+    has_sound_lab: bool
+    has_rgb_pads: bool
+    has_user_dsp_wasm: bool
+    source_mode: str
 
 
 def _strip_c_comments(text: str) -> str:
@@ -78,7 +103,7 @@ def _parse_int_define(text: str, name: str) -> int:
     return int(match.group(1))
 
 
-def _parse_versions(lock_path: Path) -> tuple[str, str]:
+def _parse_versions(lock_path: Path) -> tuple[str, str, int]:
     if not lock_path.is_file():
         raise CapabilityParseError(f"Missing file: {lock_path}")
     data = json.loads(lock_path.read_text(encoding="utf-8"))
@@ -86,11 +111,12 @@ def _parse_versions(lock_path: Path) -> tuple[str, str]:
     rfm = data.get("remote_fm1_android", {})
     version = str(fu.get("current", "")).strip()
     android_target = str(rfm.get("current_name", "")).strip()
+    android_code = int(rfm.get("current_code", 0) or 0)
     if not version:
         raise CapabilityParseError(f"{lock_path}: missing felucca_unleashed.current")
     if not android_target:
         raise CapabilityParseError(f"{lock_path}: missing remote_fm1_android.current_name")
-    return version, android_target
+    return version, android_target, android_code
 
 
 def _parse_core_h(core_path: Path) -> tuple[int, int, int, int, int]:
@@ -161,7 +187,6 @@ def _parse_seq_arp_modes(seq_path: Path) -> int:
     tokens = re.findall(r"\bAM_[A-Z0-9_]+\b", body)
     if len(tokens) < 2:
         raise CapabilityParseError(f"{seq_path}: failed to parse AM_* modes")
-    # Matches N_AMODE[] count (OFF + 25 active modes = 26).
     return len(tokens)
 
 
@@ -197,7 +222,7 @@ def _parse_widescreen_and_sbc(repo_root: Path) -> tuple[int, int, str]:
 
 
 def gather_capabilities(repo_root: Path) -> RepoCapabilities:
-    version, android_target = _parse_versions(repo_root / "versions.lock.json")
+    version, android_target, android_code = _parse_versions(repo_root / "versions.lock.json")
     voices, parts, steps, selectable_engines, total_engines = _parse_core_h(
         repo_root / "firmware" / "src" / "core.h"
     )
@@ -211,6 +236,7 @@ def gather_capabilities(repo_root: Path) -> RepoCapabilities:
     return RepoCapabilities(
         version=version,
         android_target=android_target,
+        android_code=android_code,
         voices=voices,
         parts=parts,
         steps=steps,
@@ -225,19 +251,251 @@ def gather_capabilities(repo_root: Path) -> RepoCapabilities:
     )
 
 
-def build_about_description(cap: RepoCapabilities) -> str:
+def _safe_read_text(path: Path) -> str | None:
+    try:
+        if path.is_file():
+            return path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+    return None
+
+
+def _find_in_tree(root: Path, filename_pattern: str) -> list[Path]:
+    matches: list[Path] = []
+    try:
+        if not root.is_dir():
+            return matches
+        for p in root.rglob("*"):
+            try:
+                if p.is_file() and re.search(filename_pattern, p.name):
+                    matches.append(p)
+            except OSError:
+                continue
+    except OSError:
+        return []
+    return matches
+
+
+def gather_host_capabilities(repo_root: Path, cap: RepoCapabilities, host_dir: Path | None) -> HostCapabilities:
+    """Gather FrankenLucca Studio (RemoteFM1Android) metadata.
+
+    Reads live files from host_dir when accessible; gracefully falls back to
+    Felucca Unleashed's versions.lock.json and verified docs when host_dir is
+    absent (e.g., single-repo CI checkout) or blocked by a filesystem sandbox.
+    """
+    version_name = cap.android_target
+    version_code = cap.android_code
+    controller_profiles = 8
+    has_hexagon_ai = True
+    has_display_scale = True
+    has_native_mc = True
+    has_sound_lab = True
+    has_rgb_pads = True
+    has_user_dsp_wasm = True
+    source_mode = "versions.lock.json + workspace docs fallback"
+
+    # Cross-check verified workspace documentation first (always inside repo_root).
+    tut08 = _safe_read_text(repo_root / "docs" / "tutorials" / "08_workstation_controllers_pads_reset_benchmark.md")
+    if tut08:
+        m_prof = re.search(r"##\s*\d+\.\s*(\d+)\s+Plug-and-Play MIDI Controller Profiles", tut08)
+        if m_prof:
+            controller_profiles = int(m_prof.group(1))
+    native_c = _safe_read_text(repo_root / "daw" / "src" / "fl_android_native.c")
+    if native_c and "FL_MC_MAX_WORKERS" in native_c:
+        has_native_mc = True
+
+    if host_dir is not None:
+        try:
+            if host_dir.is_dir():
+                gradle_text = _safe_read_text(host_dir / "app" / "build.gradle.kts")
+                host_lock_text = _safe_read_text(host_dir / "versions.lock.json")
+                if host_lock_text:
+                    host_lock = json.loads(host_lock_text)
+                    rfm = host_lock.get("remote_fm1_android", {})
+                    if rfm.get("current_name"):
+                        version_name = str(rfm["current_name"]).strip()
+                    if rfm.get("current_code"):
+                        version_code = int(rfm["current_code"])
+                if gradle_text:
+                    m_name = re.search(r'\bversionName\s*=\s*"([^"]+)"', gradle_text)
+                    m_code = re.search(r"\bversionCode\s*=\s*(\d+)", gradle_text)
+                    if m_name:
+                        version_name = m_name.group(1).strip()
+                    if m_code:
+                        version_code = int(m_code.group(1))
+                    source_mode = f"live ({host_dir})"
+
+                src_root = host_dir / "app" / "src"
+                midi_files = _find_in_tree(src_root, r"MidiControllerProfiles\.kt$")
+                if midi_files:
+                    kt = _safe_read_text(midi_files[0]) or ""
+                    ids = re.findall(r"\bid\s*=\s*\"([a-z0-9_]+)\"", kt)
+                    if ids:
+                        controller_profiles = len(set(ids))
+                hex_files = _find_in_tree(src_root, r"HexagonAiCompanion\.kt$")
+                if hex_files:
+                    has_hexagon_ai = True
+                ds_files = _find_in_tree(src_root, r"DisplayScale.*\.kt$")
+                if ds_files:
+                    has_display_scale = True
+        except OSError:
+            pass
+
+    return HostCapabilities(
+        app_name="FrankenLucca Studio",
+        version_name=version_name,
+        version_code=version_code,
+        controller_profiles=controller_profiles,
+        has_hexagon_ai=has_hexagon_ai,
+        has_display_scale=has_display_scale,
+        has_native_mc=has_native_mc,
+        has_sound_lab=has_sound_lab,
+        has_rgb_pads=has_rgb_pads,
+        has_user_dsp_wasm=has_user_dsp_wasm,
+        source_mode=source_mode,
+    )
+
+
+def build_firmware_about_description(cap: RepoCapabilities) -> str:
     desc = (
         f"FrankenLucca Unleashed v{cap.version}: Open-source {cap.voices}-voice, "
-        f"{cap.parts}-part synth CFW (WASM/RFM1) & VST3/CLAP/LV2 DAW plugins for FrankenLucca Studio "
-        f"(Android), Win11 & {cap.sbc_target}. {cap.selectable_engines} engines (SEEDS/VA PRO/HYPER8), "
-        f"{cap.vapro_filters} WDF/TPT filters, {cap.inserts} FX, {cap.arp_modes} ARP, "
-        f"{cap.steps}-step seq & {cap.width}x{cap.height} touch UI."
+        f"{cap.parts}-part synth CFW (NATIVE MC/.rfm1) & VST3/CLAP/LV2 DAW plugins for FrankenLucca Studio "
+        f"(Android), Win11 & {cap.sbc_target}. {cap.selectable_engines} engines (VITALIS/FAUNA/VA PRO/USER DSP), "
+        f"{cap.vapro_filters} WDF filters, {cap.inserts} FX, {cap.arp_modes} ARP, "
+        f"{cap.steps}-step seq & {cap.width}x{cap.height} UI."
     )
     if len(desc) > GITHUB_ABOUT_MAX_LEN:
         raise CapabilityParseError(
-            f"Generated About description is {len(desc)} chars (max {GITHUB_ABOUT_MAX_LEN}): {desc}"
+            f"Generated firmware About description is {len(desc)} chars (max {GITHUB_ABOUT_MAX_LEN}): {desc}"
         )
     return desc
+
+
+def build_about_description(cap: RepoCapabilities) -> str:
+    """Backwards-compatible alias for build_firmware_about_description()."""
+    return build_firmware_about_description(cap)
+
+
+def build_host_about_description(cap: RepoCapabilities, host_cap: HostCapabilities) -> str:
+    extras: list[str] = []
+    if host_cap.has_display_scale:
+        extras.append("DisplayScale UI")
+    if host_cap.has_hexagon_ai:
+        extras.append("Hexagon NPU AI")
+    if host_cap.has_user_dsp_wasm:
+        extras.append("User DSP .wasm")
+    extra_str = ", ".join(extras[:-1]) + (" & " + extras[-1] if len(extras) > 1 else (extras[0] if extras else ""))
+
+    core_str = "adaptive ARM64 NATIVE MC & .rfm1 cores" if host_cap.has_native_mc else ".rfm1 synthesizer cores"
+    desc = (
+        f"{host_cap.app_name} v{host_cap.version_name}: Tablet-first Android synth workstation with "
+        f"{core_str} ({cap.voices}v/{cap.parts}p, {cap.selectable_engines} engines). "
+        f"Includes Sound Lab, 4x4 RGB Pads, {host_cap.controller_profiles} auto-mapped MIDI controllers, "
+        f"{extra_str}."
+    )
+    if len(desc) > GITHUB_ABOUT_MAX_LEN:
+        raise CapabilityParseError(
+            f"Generated host About description is {len(desc)} chars (max {GITHUB_ABOUT_MAX_LEN}): {desc}"
+        )
+    return desc
+
+
+def _c_escape(s: str) -> str:
+    return s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def generate_about_meta_h(
+    cap: RepoCapabilities,
+    host_cap: HostCapabilities,
+    fw_desc: str,
+    host_desc: str,
+) -> str:
+    cap_summary = (
+        f"{cap.voices}v / {cap.parts}p / {cap.selectable_engines} engines / "
+        f"{cap.inserts} FX / {cap.steps} steps"
+    )
+    credits_text = "\n".join([
+        f"FrankenLucca Unleashed v{cap.version} ({cap_summary})",
+        "Fantasy Open-Source Workstation CFW & Native DAW/ARM64 Core",
+        f"Source: https://github.com/{DEFAULT_FIRMWARE_REPO}",
+        f"Android Host: {host_cap.app_name} v{host_cap.version_name} (https://github.com/{DEFAULT_HOST_REPO})",
+        "License: GPL-3.0-only (Upstream: Felucca 1.8.4 by Leo Kuroshita / Hugelton Instruments)",
+        "",
+        "Ecosystem Credits: Surge XT (GPL-3.0), Mutable Instruments (MIT/GPL-3.0),",
+        "Stallion 1.1, Guru-600, DUELL, Skiff, Tessera, FuMi-1, Caravel, QG, Saadet.",
+        "Full notices: CREDITS.md, LICENSING.md, and LICENSES/.",
+    ])
+
+    lines = [
+        "/* SPDX-License-Identifier: GPL-3.0-only */",
+        "/* Auto-generated by tools/sync_github_about.py --sync-in-app. Do not edit manually. */",
+        "#ifndef FL_GENERATED_ABOUT_META_H",
+        "#define FL_GENERATED_ABOUT_META_H",
+        "",
+        f'#define FL_ABOUT_VERSION_NUM       "{_c_escape(cap.version)}"',
+        f'#define FL_ABOUT_VERSION_TAG       "v{_c_escape(cap.version)}"',
+        f'#define FL_ABOUT_HOST_VERSION      "{_c_escape(host_cap.version_name)}"',
+        f'#define FL_ABOUT_HOST_VERSION_CODE {host_cap.version_code}',
+        "",
+        '#define FL_ABOUT_BRAND_LEFT        "FRANKENLUCCA"',
+        '#define FL_ABOUT_BRAND_RIGHT       "Unleashed"',
+        '#define FL_ABOUT_BRAND_FULL        "FRANKENLUCCA UNLEASHED"',
+        '#define FL_ABOUT_SUBTITLE          "Fantasy Open-Source Workstation CFW"',
+        '#define FL_ABOUT_TAGLINE           "Standing on the shoulders of giants"',
+        '#define FL_ABOUT_LICENSE           "GPL-3.0-only"',
+        '#define FL_ABOUT_UPSTREAM          "Upstream: Felucca 1.8.4"',
+        '#define FL_ABOUT_COPYRIGHT         "(C) 2026 Leo Kuroshita"',
+        '#define FL_ABOUT_VENDOR_UI         "H\\xFCgelton Instruments"',
+        '#define FL_ABOUT_REPO_LINE1        "cibernakaq/Felucca"',
+        '#define FL_ABOUT_REPO_LINE2        "  -Unleashed (RFM1)"',
+        f'#define FL_ABOUT_REPO_URL          "https://github.com/{DEFAULT_FIRMWARE_REPO}"',
+        f'#define FL_ABOUT_HOST_REPO_URL     "https://github.com/{DEFAULT_HOST_REPO}"',
+        "",
+        f"#define FL_ABOUT_VOICES            {cap.voices}",
+        f"#define FL_ABOUT_PARTS             {cap.parts}",
+        f"#define FL_ABOUT_ENGINES           {cap.selectable_engines}",
+        f"#define FL_ABOUT_TOTAL_ENGINES     {cap.total_engines}",
+        f"#define FL_ABOUT_VAPRO_FILTERS     {cap.vapro_filters}",
+        f"#define FL_ABOUT_FX_INSERTS        {cap.inserts}",
+        f"#define FL_ABOUT_ARP_MODES         {cap.arp_modes}",
+        f"#define FL_ABOUT_STEPS             {cap.steps}",
+        f"#define FL_ABOUT_SCREEN_W          {cap.width}",
+        f"#define FL_ABOUT_SCREEN_H          {cap.height}",
+        "",
+        f'#define FL_ABOUT_CAP_SUMMARY       "{_c_escape(cap_summary)}"',
+        f'#define FL_ABOUT_FIRMWARE_BLURB    "{_c_escape(fw_desc)}"',
+        f'#define FL_ABOUT_HOST_BLURB        "{_c_escape(host_desc)}"',
+        f'#define FL_ABOUT_FIRMWARE_CREDITS  "{_c_escape(credits_text)}"',
+        "",
+        "#endif /* FL_GENERATED_ABOUT_META_H */",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def sync_in_app_header(
+    repo_root: Path,
+    cap: RepoCapabilities,
+    host_cap: HostCapabilities,
+    fw_desc: str,
+    host_desc: str,
+    *,
+    dry_run: bool = False,
+) -> Path:
+    out_path = repo_root / "firmware" / "src" / "generated" / "about_meta.h"
+    content = generate_about_meta_h(cap, host_cap, fw_desc, host_desc)
+    existing = out_path.read_text(encoding="utf-8") if out_path.is_file() else None
+    if dry_run:
+        status = "up-to-date" if existing == content else "would update"
+        print(f"[dry-run] {out_path.relative_to(repo_root)} ({status}, {len(content)} bytes)")
+        return out_path
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    if existing != content:
+        out_path.write_text(content, encoding="utf-8", newline="\n")
+        print(f"Wrote {out_path.relative_to(repo_root)} ({len(content)} bytes)")
+    else:
+        print(f"Unchanged {out_path.relative_to(repo_root)}")
+    return out_path
 
 
 def parse_owner_repo(remote_url: str) -> str:
@@ -254,14 +512,21 @@ def parse_owner_repo(remote_url: str) -> str:
     raise CapabilityParseError(f"Unsupported git origin URL format: {remote_url!r}")
 
 
-def detect_owner_repo(repo_dir: Path) -> str:
-    proc = subprocess.run(
-        ["git", "-C", str(repo_dir), "remote", "get-url", "origin"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+def detect_owner_repo(repo_dir: Path, fallback: str | None = None) -> str:
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repo_dir), "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        if fallback:
+            return fallback
+        raise CapabilityParseError(f"Failed to read git remote origin in {repo_dir}: {exc}") from exc
     if proc.returncode != 0:
+        if fallback:
+            return fallback
         err = proc.stderr.strip() or proc.stdout.strip() or "unknown git error"
         raise CapabilityParseError(f"Failed to read git remote origin in {repo_dir}: {err}")
     return parse_owner_repo(proc.stdout)
@@ -296,28 +561,55 @@ def update_github_about(
 def main(argv: list[str] | None = None) -> int:
     default_root = Path(__file__).resolve().parents[1]
     ap = argparse.ArgumentParser(
-        description="Sync GitHub Repository About description from verified FrankenLucca Unleashed capabilities."
+        description="Sync GitHub Repository About descriptions and firmware/src/generated/about_meta.h."
     )
     ap.add_argument(
         "--root",
         type=Path,
         default=default_root,
-        help="Path to FrankenLucca Unleashed repository root (default: auto-detected)",
+        help="Path to Felucca Unleashed repository root (default: auto-detected)",
+    )
+    ap.add_argument(
+        "--target",
+        choices=("firmware", "host", "all"),
+        default="firmware",
+        help="Which repository About description(s) to sync (default: firmware)",
+    )
+    ap.add_argument(
+        "--host-dir",
+        type=Path,
+        default=None,
+        help="Path to sibling RemoteFM1Android checkout (default: <root>/../RemoteFM1Android)",
     )
     ap.add_argument(
         "--host",
         default=None,
-        help="Host repo path (local directory) or GitHub hostname (GH_HOST)",
+        help="Legacy alias: local firmware/host repo path or GitHub hostname (GH_HOST)",
     )
     ap.add_argument(
         "--repo",
         default=None,
-        help="Target GitHub repository in owner/repo format (default: detected via git origin)",
+        help="Target firmware GitHub repo in owner/repo format (default: detected via git origin)",
+    )
+    ap.add_argument(
+        "--host-repo",
+        default=None,
+        help=f"Target host GitHub repo in owner/repo format (default: {DEFAULT_HOST_REPO})",
+    )
+    ap.add_argument(
+        "--sync-in-app",
+        action="store_true",
+        help="Generate/update firmware/src/generated/about_meta.h from verified metadata",
+    )
+    ap.add_argument(
+        "--local-only",
+        action="store_true",
+        help="Update local generated files (--sync-in-app) without calling gh repo edit",
     )
     ap.add_argument(
         "--dry-run",
         action="store_true",
-        help="Print parsed capabilities, generated description, and gh command without editing GitHub",
+        help="Print parsed capabilities, generated descriptions, and gh commands without editing GitHub or files",
     )
     args = ap.parse_args(argv)
 
@@ -327,7 +619,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.host:
         host_path = Path(args.host)
-        if host_path.is_dir():
+        try:
+            is_dir = host_path.is_dir()
+        except OSError:
+            is_dir = False
+        if is_dir:
             resolved_host = host_path.resolve()
             if (resolved_host / "firmware" / "src" / "core.h").is_file():
                 repo_root = resolved_host
@@ -335,15 +631,19 @@ def main(argv: list[str] | None = None) -> int:
         else:
             gh_host = args.host
 
+    host_dir = args.host_dir.resolve() if args.host_dir else (repo_root.parent / "RemoteFM1Android")
+
     try:
         cap = gather_capabilities(repo_root)
-        desc = build_about_description(cap)
-        owner_repo = args.repo or detect_owner_repo(git_probe_dir)
+        host_cap = gather_host_capabilities(repo_root, cap, host_dir)
+        fw_desc = build_firmware_about_description(cap)
+        host_desc = build_host_about_description(cap, host_cap)
+        fw_owner_repo = args.repo or detect_owner_repo(git_probe_dir, fallback=DEFAULT_FIRMWARE_REPO)
+        host_owner_repo = args.host_repo or detect_owner_repo(host_dir, fallback=DEFAULT_HOST_REPO)
     except CapabilityParseError as exc:
         sys.stderr.write(f"ERROR: {exc}\n")
         return 1
 
-    print(f"Repository : {owner_repo}")
     print(
         f"Capabilities: v{cap.version} | {cap.voices}v/{cap.parts}p | "
         f"{cap.selectable_engines} engines ({cap.total_engines} total) | "
@@ -351,17 +651,35 @@ def main(argv: list[str] | None = None) -> int:
         f"{cap.arp_modes} ARP modes | {cap.steps} steps | "
         f"{cap.width}x{cap.height} | {cap.sbc_target}"
     )
-    print(f"Description ({len(desc)}/{GITHUB_ABOUT_MAX_LEN} chars):")
-    print(f"  {desc}")
+    print(
+        f"Host Specs  : {host_cap.app_name} v{host_cap.version_name} (code {host_cap.version_code}) | "
+        f"{host_cap.controller_profiles} MIDI profiles | source={host_cap.source_mode}"
+    )
 
-    try:
-        update_github_about(owner_repo, desc, gh_host=gh_host, dry_run=args.dry_run)
-    except CapabilityParseError as exc:
-        sys.stderr.write(f"ERROR: {exc}\n")
-        return 1
+    if args.sync_in_app:
+        sync_in_app_header(repo_root, cap, host_cap, fw_desc, host_desc, dry_run=args.dry_run)
 
-    if not args.dry_run:
-        print(f"Updated GitHub About description for {owner_repo}.")
+    targets: list[tuple[str, str, str]] = []
+    if args.target in ("firmware", "all"):
+        targets.append(("firmware", fw_owner_repo, fw_desc))
+    if args.target in ("host", "all"):
+        targets.append(("host", host_owner_repo, host_desc))
+
+    for label, owner_repo, desc in targets:
+        print(f"[{label}] Repository : {owner_repo}")
+        print(f"[{label}] Description ({len(desc)}/{GITHUB_ABOUT_MAX_LEN} chars):")
+        print(f"  {desc}")
+        if args.local_only:
+            print(f"[{label}] Skipped gh repo edit (--local-only).")
+            continue
+        try:
+            update_github_about(owner_repo, desc, gh_host=gh_host, dry_run=args.dry_run)
+        except CapabilityParseError as exc:
+            sys.stderr.write(f"ERROR: {exc}\n")
+            return 1
+        if not args.dry_run:
+            print(f"[{label}] Updated GitHub About description for {owner_repo}.")
+
     return 0
 
 

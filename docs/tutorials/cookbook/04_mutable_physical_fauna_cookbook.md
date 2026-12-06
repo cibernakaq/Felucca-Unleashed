@@ -11,7 +11,7 @@ Sculpt living strings, vactrol plucks, suitcase electric pianos, and breathing w
 | **`#36 ELEM` / `#37 RINGS`** | 8 / 4 | Exciters + `OMIN`; `MODAL`/`SYMP`/`STRNG`/`FM`/`SYMPQ`/`STRRV` | Integrated resonators & Dattorro tail |
 | **`#39 BEADS` / `#25 PL:LIT`** | 8 / 12 | 12 banks × 4 bit depths (`4BIT..16BT`); 4 fast Plaits models | Granular wavetable & fixed-point LPG |
 | **`#9 PHYS` / `#51 PHYS 2`** | 6 / 8 | `MODAL`/`STRNG`/`MEMB`/`SYMP`; `STRBOW`/`AIRJET`/`PLUCK+`/`BARBEL` | Acoustic `BODY` + sympathetic strings |
-| **`#58 FRODHES` / `#62 FAUNA`** | 16 / 16 | `MK1 TINE`..`MARIMBA`; `SONGBIRD`..`CETACEAN` (`TUNED`/`BIO-CALL`) | Hertzian hammer, suitcase tremolo, syrinx ODE |
+| **`#58 FRODHES` / `#62 FAUNA`** | 16 / 16 | `MK1 TINE`..`MARIMBA`; **16 species** (`SONGBIRD`..`BEE BUZZ`, `TUNED`/`BIO-CALL`) | Hertzian hammer, suitcase tremolo, syrinx ODE |
 
 ---
 
@@ -85,9 +85,9 @@ Sculpt living strings, vactrol plucks, suitcase electric pianos, and breathing w
 
 ![Engine #62 FAUNA](../../images/fw_fauna.png)
 
-- **🌱 Simple (Dawn Songbird & Tuned Flute):** Load `DAWN WREN` (`SPECIES = SONGBIRD`, `PLAY = BIO-CALL`) for natural syrinx chirps, or flip `PLAY = TUNED` (`SYRINX FLT`) to play chromatic flute melodies.
-- **🎛️ Moderate & Expressive (Swarming Cicada Chorus):** Select `SPECIES = CICADA` (`PLAY = TUNED`), raise `SPREAD` (`84`) and `TRACHEA` (`66`), and map `TIDES 2` (`LOOP`) to `E4` (`TENSION`) and `E6` (`RATE`) for breathing rhythmic pulses.
-- **🚀 Complex & Fascinating (Deep Cetacean Cathedral):** Pick `SPECIES = CETACEAN` (`PLAY = BIO-CALL`), add `ENG B = SAWS` (`FLTFM` into `TWIN FLT = 8P-48`), detune `VOICE PRO` (`WIDE2`), and submerge in `DLY 3` (`H123`) + `REVERB = SHIMR` + `AFTER`.
+- **🌱 Simple (Dawn Songbird, Ayaymama & Owl Hoot):** Load `DAWN WREN` (`SONGBIRD`, `BIO-CALL`) for syrinx chirps, `AYAYMAMA` for haunting descending Hopf whistles, or `OWL HOOT` (`HOOT OCARN`) for tuned breathy resonators.
+- **🎛️ Moderate & Expressive (Swarming Cicada & Barn Owl Chorus):** Select `CICADA` (`TUNED`, `SPREAD = 84`) or `BARN OWL` (`LECHUZA`), raise `TRACHEA` (`66`), and map `TIDES 2` (`LOOP`) to `E4` (`TENSION`) and `E6` (`RATE`) for breathing rhythmic pulses.
+- **🚀 Complex & Fascinating (Deep Cetacean & Lion Roar Cathedral):** Pick `CETACEAN` or `LION ROAR` (`BIO-CALL`), add `ENG B = SAWS` (`FLTFM` into `TWIN FLT = 8P-48`), detune `VOICE PRO` (`WIDE2`), and submerge in `DLY 3` (`H123`) + `REVERB = SHIMR` + `AFTER`.
 
 ---
 

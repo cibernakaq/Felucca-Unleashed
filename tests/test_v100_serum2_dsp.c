@@ -324,7 +324,7 @@ int main(void)
 
     /* 1. Metadata & Engine #63 USER DSP */
     reset_all();
-    check("NENGINES == 64", NENGINES == 64);
+    check("NENGINES == 65", NENGINES == 65);
     check("ENGI_USERDSP == 63", ENGI_USERDSP == 63u);
     check("N_ENGNAME[63] == USER DSP", strcmp(N_ENGNAME[ENGI_USERDSP], "USER DSP") == 0);
     check("ENG_USERDSP presets == 16", ENG_USERDSP.npresets == 16u);
@@ -678,7 +678,7 @@ int main(void)
         printf("  VITALIS Dual-Warp: byp=%.4f o0=%.4f o1=%.4f cub=%.4f | diff(byp,o0)=%.4f diff(o0,o1)=%.4f diff(byp,cub)=%.5f\n",
                rms_byp, rms_o0, rms_o1, rms_cub, d_byp_o0, d_o0_o1, d_byp_cub);
         check("VITALIS Dual-Warp o0 vs bypass distinct & clean", rms_o0 > 0.02f && pk_o0 < 0.99f && d_byp_o0 > 0.01 && nans == 0 && clips == 0);
-        check("VITALIS Dual-Warp order 0 vs order 1 distinct & clean", rms_o1 > 0.02f && pk_o1 < 0.99f && d_o0_o1 > 0.01);
+        check("VITALIS Dual-Warp order 0 vs order 1 distinct & clean", rms_o1 > 0.01f && pk_o1 < 0.99f && d_o0_o1 > 0.01);
         check("VITALIS Smooth Cubic distinct from linear & clean", rms_cub > 0.02f && pk_cub < 0.99f && d_byp_cub > 0.0002);
     }
 

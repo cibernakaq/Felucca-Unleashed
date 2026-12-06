@@ -1,0 +1,373 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FrankenLucca Unleashed — Open-Source Multi-Engine Workstation</title>
+  <meta name="description" content="Flagship Open Source (GPL-3.0-only) 64-engine, 32-voice, 4-part synthesizer workstation. Runs on Android Tablets (FrankenLucca Studio), Windows/Linux DAWs (VST3/CLAP/LV2) &amp; ARM64 SBCs." />
+  <meta name="theme-color" content="#11141B" />
+  <link rel="icon" type="image/svg+xml" href="assets/frankenlucca-icon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top" aria-label="FrankenLucca Unleashed Home">
+        <img src="assets/frankenlucca-icon.svg" alt="FrankenLucca icon" width="34" height="34" />
+        <span>
+          <strong>FRANKENLUCCA</strong>
+          <em>Unleashed &amp; Studio</em>
+        </span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="#pillars">Architecture</a>
+        <a href="#gallery">Visual Tour</a>
+        <a href="#compare">Compare</a>
+        <a href="#download">Download &amp; Build</a>
+        <a class="nav-cta" href="https://github.com/cibernakaq/Felucca-Unleashed/releases" target="_blank" rel="noopener">Releases</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="pill-row">
+            <span class="pill pill-accent">v1.10 Flagship</span>
+            <span class="pill">GPL-3.0-only</span>
+            <span class="pill">Android &bull; Win11 &bull; Linux &bull; RPi 5</span>
+          </div>
+          <h1>Flagship Multi-Engine Workstation.<br /><span>Zero Gatekeeping.</span></h1>
+          <p class="lead">
+            Open Source (<code>GPL-3.0-only</code>) <strong>64-engine</strong>, <strong>32-voice</strong>, <strong>4-part</strong> synthesizer workstation.
+            Runs natively on Android Tablets via <strong>FrankenLucca Studio</strong> (<code>NATIVE MC</code> ARM64 + <code>.rfm1</code>),
+            Windows &amp; Linux DAWs (<code>VST3</code> / <code>CLAP</code> / <code>LV2</code>), and ARM64 SBCs.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/cibernakaq/Felucca-Unleashed/releases" target="_blank" rel="noopener">
+              Download Firmware &amp; Surge Pack
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/cibernakaq/RemoteFM1Android/releases" target="_blank" rel="noopener">
+              Get Android Studio APK
+            </a>
+            <a class="btn btn-ghost" href="#download">
+              Build VST3 / CLAP / LV2
+            </a>
+          </div>
+          <dl class="hero-metrics" aria-label="Verified Workstation Metrics">
+            <div><dt>64</dt><dd>Selectable Engines</dd></div>
+            <div><dt>32</dt><dd>Shared Voices / 4 Parts</dd></div>
+            <div><dt>512</dt><dd>Skiff + Tessera Steps</dd></div>
+            <div><dt>50</dt><dd>Insert FX &amp; 40-Slot Mod</dd></div>
+          </dl>
+        </div>
+
+        <div class="hero-stage">
+          <div class="stage-frame">
+            <img id="hero-img" src="assets/img/tablet_ws_home.png" alt="FrankenLucca Studio Workstation Home on Android Tablet" />
+            <div class="stage-caption" id="hero-caption">
+              <span>FrankenLucca Studio &bull; Workstation (WS)</span>
+              <span>NATIVE MC + 480&times;360 Dual-Pane UI</span>
+            </div>
+          </div>
+          <div class="stage-tabs" role="tablist" aria-label="Surface Previews">
+            <button class="stage-tab is-active" role="tab" aria-selected="true"
+              data-img="assets/img/tablet_ws_home.png"
+              data-title="FrankenLucca Studio &bull; Workstation (WS)"
+              data-sub="NATIVE MC + 480&times;360 Dual-Pane UI">Workstation</button>
+            <button class="stage-tab" role="tab" aria-selected="false"
+              data-img="assets/img/tablet_sound_lab.png"
+              data-title="Sound Lab &bull; Deep Tactile Macros"
+              data-sub="MANUAL Snapshot, Quick Recall 1–4, JUNO &amp; Voice Alloc">Sound Lab</button>
+            <button class="stage-tab" role="tab" aria-selected="false"
+              data-img="assets/img/tablet_pads_4x4.png"
+              data-title="4&times;4 RGB Pads &bull; Performance Grid"
+              data-sub="SCALE, DRUM, SMPL, Punch-In FX, ARP &amp; Waypoints">4&times;4 RGB Pads</button>
+            <button class="stage-tab" role="tab" aria-selected="false"
+              data-img="assets/img/tablet_vitalis_wt.png"
+              data-title="VITALIS &bull; Spectral Wavetable Studio"
+              data-sub="256-pt IFFT, Wave Lines, Harmonics &amp; Dual-Warp">VITALIS WT</button>
+            <button class="stage-tab" role="tab" aria-selected="false"
+              data-img="assets/img/tablet_ctrl_view.png"
+              data-title="CTRL Faceplate &bull; External Rig Mode"
+              data-sub="PARAM 8 Mod Rings &amp; 8 Auto-Mapped Controllers">CTRL Rig</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Feature Pillars -->
+    <section id="pillars" class="section">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Workstation Architecture</p>
+          <h2>Built to Outperform Boutique Hardware &amp; Closed Soft-Synths</h2>
+          <p class="section-sub">
+            100% open-source DSP spanning physical modeling, spectral wavetables, chaotic modulation, and multi-core native execution.
+          </p>
+        </div>
+
+        <div class="pillars-grid">
+          <article class="card">
+            <div class="card-tag">Synthesis Core</div>
+            <h3>64 Selectable Engines + <code>#64 NOISE PRO</code></h3>
+            <p>
+              Six complete synthesis families: <code>NOISE PRO</code> (8 procedural noise algos), <code>FAUNA</code> (16 bioacoustic species / 32 presets),
+              <code>VITALIS</code> (256-pt IFFT + Dual-Warp), <code>VA PRO</code> (8 WDF/TPT filters),
+              <code>SEEDS</code>, <code>VOX PRO</code> (11 vocal tracts), <code>VOX SING</code> (12v + EN/ES <code>text/*.txt</code>), <code>FRODHES</code>, <code>BS-MONO</code>, <code>GRIMM</code>,
+              <code>MI PRISM/MACRO/ELEM/RINGS/BEADS</code>, plus programmable <code>#63 USER DSP</code> Faust &amp; Plugdata <code>.wasm</code>.
+            </p>
+            <ul class="mini-list">
+              <li>1,917 built-in presets + 611 Surge XT <code>.u1p</code> banks</li>
+              <li>177 <code>.wt</code> wavetables + 14 EN/ES <code>text/*.txt</code> + Universal <code>INIT</code></li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card-tag">Sequencing &amp; Generative</div>
+            <h3><code>Skiff + Tessera</code> 512-Step &amp; <code>SCENE MATRIX</code></h3>
+            <p>
+              4 independent multitimbral parts sharing 32 voices with 23 ms soft voice steal.
+              Combine 512-step <code>Skiff</code> recording (flam, nudge, ties, free take) with
+              13 <code>Tessera</code> generative algorithms, 61 scales, 26 ARP modes, and quantized <code>SCENE MATRIX 4&times;4</code>.
+            </p>
+            <ul class="mini-list">
+              <li><code>MONO</code> / <code>LAYER</code> / <code>SPLIT</code> / <code>XFADE</code> / <code>R-RBN</code></li>
+              <li><code>ARP 3</code> Oroshi &amp; Ka-ta + 4-corner <code>WAYPNTS</code></li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card-tag">Modulation &amp; Effects</div>
+            <h3>40-Slot <code>SMAT 40</code> &amp; 50 Insert FX</h3>
+            <p>
+              Modulate anything with <code>PATH 2D</code> 16-node splines, <code>LORENZ</code>/<code>ROSSLER</code> chaos,
+              <code>PERLIN</code> noise, 8-pt <code>MSEG</code>, <code>Tides2</code> audio-rate cycling, and 16-band
+              drawable <code>DRAW FLT</code> EQ. Process through 3 serial inserts (<code>CONVL</code>, <code>MBSPLT</code>,
+              <code>NNTUBE</code>, <code>ORBIT360</code>), <code>RE-201</code> Space Echo, Dual-BBD Chorus &amp; 17 stereo reverbs.
+            </p>
+            <ul class="mini-list">
+              <li>16 live <code>HOLD=FX</code> punch-in performance pads</li>
+              <li>Peak-hold <code>-2 dBFS</code> C1 soft-saturation master bus</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card-tag">Hybrid Multi-Core &amp; Host</div>
+            <h3><code>NATIVE MC</code>, Hexagon NPU &amp; Native DAWs</h3>
+            <p>
+              <strong>FrankenLucca Studio</strong> (Android) unlocks adaptive ARM64 <code>NATIVE MC</code> (up to 6
+              Big/Prime futex workers + ADPF), <code>DisplayScale</code> tablet UI, <code>4&times;4 RGB Pads</code>,
+              8 plug-and-play MIDI controller profiles, and Hexagon NPU AI companion. On desktop &amp; SBC, compile
+              zero-SDK <code>VST3</code> / <code>CLAP</code> / <code>LV2</code> plugins.
+            </p>
+            <ul class="mini-list">
+              <li>Bi-directional 14-bit NRPN, MPE &amp; Poly-Aftertouch</li>
+              <li>100% open source: no subscriptions, no iLok, no cloud lock-in</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Visual Tour -->
+    <section id="gallery" class="section section-alt">
+      <div class="container">
+        <div class="section-head gallery-head">
+          <div>
+            <p class="eyebrow">480&times;360 Dual-Pane &amp; Tablet UI</p>
+            <h2>Visual Tour</h2>
+          </div>
+          <div class="filter-bar" role="group" aria-label="Filter screenshots">
+            <button class="filter-btn is-active" data-filter="all">All</button>
+            <button class="filter-btn" data-filter="studio">Android Studio</button>
+            <button class="filter-btn" data-filter="engines">Engines</button>
+            <button class="filter-btn" data-filter="fx">FX &amp; Seq</button>
+          </div>
+        </div>
+
+        <div class="gallery-grid" id="gallery-grid">
+          <figure class="shot" data-cat="studio">
+            <img src="assets/img/tablet_sound_lab.png" alt="Sound Lab surface on Android tablet" loading="lazy" />
+            <figcaption><strong>Sound Lab</strong><span>MANUAL snapshot, Quick Recall 1–4 &amp; Voice Alloc</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="engines">
+            <img src="assets/img/fw_vitalis.png" alt="VITALIS 480x360 spectrum and harmonic editor" loading="lazy" />
+            <figcaption><strong>#61 VITALIS</strong><span>256-pt IFFT Spectral Morph &amp; Dual-Warp</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="engines">
+            <img src="assets/img/fw_fauna.png" alt="FAUNA bioacoustic syrinx synthesizer screen" loading="lazy" />
+            <figcaption><strong>#62 FAUNA</strong><span>16 Bioacoustic Species, Mindlin-Laje Syrinx &amp; Vocal Tract</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="engines">
+            <img src="assets/img/userdsp_480.png" alt="USER DSP programmable micro-DSP screen" loading="lazy" />
+            <figcaption><strong>#63 USER DSP</strong><span>8 Micro-DSP Topologies + Faust/Plugdata WASM</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="engines">
+            <img src="assets/img/fw_noisepro.png" alt="NOISE PRO procedural noise synthesizer screen" loading="lazy" />
+            <figcaption><strong>#64 NOISE PRO</strong><span>VELVET, PERLIN, RESO-3 &amp; 8 Procedural Noise Engines</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="engines">
+            <img src="assets/img/fw_frodhes.png" alt="FRODHES physical electric piano screen" loading="lazy" />
+            <figcaption><strong>#58 FRODHES</strong><span>Physical Tine Electric Piano &amp; Mallet</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="engines">
+            <img src="assets/img/fw_bsmono.png" alt="BS-MONO bass and acid synthesizer screen" loading="lazy" />
+            <figcaption><strong>#59 BS-MONO</strong><span>Dual-DCO, K-WASUB &amp; 12/24 dB OTA/Diode Acid</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="engines">
+            <img src="assets/img/fw_grimm.png" alt="GRIMM dark ambient engine screen" loading="lazy" />
+            <figcaption><strong>#60 GRIMM</strong><span>Dark Ambient Ghost Choir &amp; Cavernous FDN</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="fx">
+            <img src="assets/img/fw_fx.png" alt="FX vertical LED faders and signal chain diagram" loading="lazy" />
+            <figcaption><strong>FX Signal Chain</strong><span>24-Segment Backlit Faders &amp; 3 Serial Inserts</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="fx">
+            <img src="assets/img/fw_hold_fx.png" alt="HOLD=FX 4x4 punch-in FX grid" loading="lazy" />
+            <figcaption><strong>HOLD=FX 4&times;4</strong><span>16 Punch-In Performance Effects &amp; Track Sends</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="fx">
+            <img src="assets/img/fx_dly3_480.png" alt="DLY 3 RE-201 Space Echo screen" loading="lazy" />
+            <figcaption><strong>FX &gt; DLY 3</strong><span>RE-201 3-Head Space Echo &amp; Tape Flutter</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="fx">
+            <img src="assets/img/fw_seq_step.png" alt="512-step piano roll sequencer screen" loading="lazy" />
+            <figcaption><strong>SEQ STEP</strong><span>512-Step Piano Roll, Velocity &amp; Ratchet Lanes</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="fx">
+            <img src="assets/img/fw_save_waypoints.png" alt="4-corner bilinear waypoint morph screen" loading="lazy" />
+            <figcaption><strong>WAYPNTS</strong><span>4-Corner Bilinear Patch &amp; Timbre Morphing</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="studio">
+            <img src="assets/img/menu_480.png" alt="480x360 dual-column system menu" loading="lazy" />
+            <figcaption><strong>480&times;360 System Menu</strong><span>SOFT SLATE Display Tone, NRPN &amp; Calibration</span></figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- Comparison -->
+    <section id="compare" class="section">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Accessible Flagship</p>
+          <h2>FrankenLucca vs. Commercial Hardware &amp; Closed Synths</h2>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th>Typical Hardware Flagships</th>
+                <th>FrankenLucca Unleashed + Studio</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Polyphony &amp; Parts</strong></td>
+                <td>6–16 voices, mono / bi-timbral</td>
+                <td><strong>32 shared voices</strong>, <strong>4 independent parts</strong> (Layer/Split/Xfade/Round-Robin)</td>
+              </tr>
+              <tr>
+                <td><strong>Synthesis Engines</strong></td>
+                <td>15–22 fixed oscillator modes</td>
+                <td><strong>64 selectable engines</strong> (<code>FAUNA</code>, <code>NOISE PRO</code>, <code>VITALIS</code>, <code>VA PRO</code>, <code>MI</code>, <code>#63 USER DSP</code>)</td>
+              </tr>
+              <tr>
+                <td><strong>Factory &amp; Expansion</strong></td>
+                <td>256–512 closed presets</td>
+                <td><strong>1,917 built-in</strong> + <strong>611 Surge XT</strong> presets + <strong>177 <code>.wt</code></strong> wavetables + <code>text/*.txt</code> + Scala <code>.scl</code>/<code>.kbm</code></td>
+              </tr>
+              <tr>
+                <td><strong>Modulation &amp; Seq</strong></td>
+                <td>64-step seq, 7–40 mod slots</td>
+                <td><strong>512-step <code>Skiff</code></strong> + <strong>13 <code>Tessera</code></strong> + <strong><code>SMAT 40</code></strong> (<code>PATH 2D</code>, Chaos, <code>Perlin</code>) + <code>SCENE MATRIX</code></td>
+              </tr>
+              <tr>
+                <td><strong>Platform &amp; License</strong></td>
+                <td>$600–$2,500+ proprietary lock-in</td>
+                <td><strong>GPL-3.0-only Open Source</strong> &bull; Android Tablets, Win11/Linux DAWs &amp; Raspberry Pi 5</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download / Build / Community -->
+    <section id="download" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Deploy Anywhere</p>
+          <h2>Download Releases, Build DAW Plugins &amp; Support the Project</h2>
+        </div>
+
+        <div class="deploy-grid">
+          <div class="card deploy-card">
+            <h3>1. Android Tablet Workstation</h3>
+            <p>Install <strong>FrankenLucca Studio</strong> on any modern Android tablet or phone, then load the latest firmware package &amp; Surge Data Pack.</p>
+            <div class="link-stack">
+              <a class="btn btn-primary" href="https://github.com/cibernakaq/RemoteFM1Android/releases" target="_blank" rel="noopener">
+                FrankenLucca Studio APK Releases
+              </a>
+              <a class="btn btn-secondary" href="https://github.com/cibernakaq/Felucca-Unleashed/releases" target="_blank" rel="noopener">
+                Firmware (.rfm1) &amp; Surge Data Pack
+              </a>
+            </div>
+          </div>
+
+          <div class="card deploy-card">
+            <h3>2. Windows / Linux / Pi 5 DAW Plugins</h3>
+            <p>Zero-SDK C/C++ builds produce native <code>FrankenLucca.vst3</code>, <code>FrankenLucca.clap</code>, and <code>frankenlucca.lv2</code>.</p>
+            <pre><code>cmake -S daw -B build/daw
+cmake --build build/daw --config Release
+ctest --test-dir build/daw --output-on-failure</code></pre>
+            <p class="note">
+              <strong>Browser Wasm Runtime Note:</strong> The C/C++ DSP core compiles to standalone WebAssembly (<code>~4.0%</code> real-time in V8 heavy 4-track benchmarks, <code>0.64 ms</code> max 128-frame quantum), while live stage/studio workflows use <code>NATIVE MC</code> Android or native DAW plugins for full multi-core &amp; <code>/data/</code> filesystem support.
+            </p>
+          </div>
+
+          <div class="card deploy-card">
+            <h3>3. Community, Docs &amp; Patronage</h3>
+            <p>Built on the shoulders of the open-source FM-1 &amp; DSP ecosystem. Star the repos, contribute presets or User DSP modules, and share patches.</p>
+            <ul class="resource-links">
+              <li><a href="https://github.com/cibernakaq/Felucca-Unleashed" target="_blank" rel="noopener">Felucca-Unleashed GitHub Repository</a></li>
+              <li><a href="https://github.com/cibernakaq/RemoteFM1Android" target="_blank" rel="noopener">FrankenLucca Studio (RemoteFM1Android)</a></li>
+              <li><a href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/MANUAL.md" target="_blank" rel="noopener">Complete User Manual &amp; Cookbook Hub</a></li>
+              <li><a href="https://github.com/cibernakaq/Felucca-Unleashed/issues" target="_blank" rel="noopener">Bug Reports &amp; Community Feedback</a></li>
+              <li><a href="https://github.com/hugelton/Felucca" target="_blank" rel="noopener">Upstream Felucca by Hügelton Instruments</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/frankenlucca-icon.svg" alt="" width="24" height="24" />
+        <span>FrankenLucca Unleashed &bull; Free Software under <code>GPL-3.0-only</code></span>
+      </div>
+      <p class="footer-legal">
+        Independent open-source project forked from <a href="https://github.com/hugelton/Felucca" target="_blank" rel="noopener">Felucca</a>.
+        Not affiliated with or endorsed by M-VAVE or Hügelton Instruments.
+      </p>
+    </div>
+  </footer>
+
+  <!-- Lightbox Modal -->
+  <dialog id="lightbox" class="lightbox" aria-label="Image preview">
+    <button type="button" class="lightbox-close" id="lightbox-close" aria-label="Close preview">&times;</button>
+    <img id="lightbox-img" src="" alt="" />
+    <p id="lightbox-cap"></p>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

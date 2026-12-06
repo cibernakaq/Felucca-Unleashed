@@ -1,18 +1,19 @@
-# Sound Design Cookbook — Volume 5B: Vocal, Drone, Grimm, Noise & `#63 USER DSP` (`6 + Bonus`)
+# Sound Design Cookbook — Volume 5B: Vocal, Drone, Grimm, `#63 USER DSP` & `#64 NOISE PRO` (`8` Engines)
 
 Prev: [Vol 5A — Samples, Granular & Slicer](05a_samples_granular_slicer_cookbook.md) | [Cookbook Hub](00_sound_design_cookbook_hub.md) | Next: [Vol 6 — Drums & Percussion](06_drums_percussion_cookbook.md)
 
-Build choirs, singing lyrics, self-evolving oscillator networks, dungeon-synth catacombs, clocked LFSR textures, and programmable micro-DSP patches across Family 5B (`#5`, `#52`, `#54`, `#19`, `#60`, `#11`) plus the **`#63 USER DSP`** bonus chapter.
+Build choirs, singing lyrics, self-evolving oscillator networks, dungeon-synth catacombs, clocked LFSR textures, programmable micro-DSP patches, and procedural Foley/turbulence soundscapes across Family 5B (`#5`, `#52`, `#54`, `#19`, `#60`, `#11`, `#63`, `#64`).
 
 | Engine | Poly | Signature Architecture | Key `EDIT 1` / `EDIT 2` Controls |
 | --- | --- | --- | --- |
 | **`#5 VOICE`** | 16 | Calibrated 3-formant vowel synthesizer | `VOWL`, `VOWL2`, `TALK`, `SHIFT`, `BUZZ`, `BRTH`, `Q`, `RAND` |
-| **`#52 VOX PRO`** | 12 | FOF wavelets + 5-formant across 7 vocal tracts | `TRACT`, `VOWEL`, `GLIDE`, `NASAL`, `FSHFT`, `CONS`, `GROWL`, `CHOIR` |
-| **`#54 VOX SING`** | 16 | Bilingual ES/EN Text-to-Singing (`<= 60` chars) | `TRACT`, `MODE`, `LANG`, `SPEED`, `FSHFT`, `BREAT`, `GROWL`, `CHOIR` |
+| **`#52 VOX PRO`** | 12 | FOF wavelets + 5-formant across **11 vocal tracts** | `TRACT`, `VOWEL`, `GLIDE`, `NASAL`, `FSHFT`, `CONS`, `GROWL`, `CHOIR` |
+| **`#54 VOX SING`** | 12 | Bilingual ES/EN Text-to-Singing (`14` `text/*.txt` packs) | `TRACT`, `MODE`, `LANG`, `SPEED`, `FSHFT`, `BREAT`, `GROWL`, `CHOIR` |
 | **`#19 DRONE`** | 1 | Coupled network (`PAIRS..CELLRG`) + `HOLD` | `SPREAD`, `COUPLE`, `TOPO`, `CHAR`, `DRIFT`, `TONE`, `BEAT`, `HOLD` |
 | **`#60 GRIMM`** | 12 | Dark Ambient, ghost choir & 4-line Hadamard FDN | `DARKNS`, `DETUNE`, `GHOST`, `DUST`, `TONE`, `WOW/FL`, `CAVERN`, `MODE` |
 | **`#11 NOISE`** | 32 | Analog, Dust & clocked LFSR/META noise | `MODE`, `COLR`, `FREQ`, `RES`, `TRK`, `DENS`/`LEN`, `DRFT`, `CRSH`/`CLK` |
 | **`#63 USER DSP`** | 32 | 8 micro-DSP topologies + Faust/Plugdata `.wasm` ABI | `ALGO`, `SHAPE`, `MOD`, `SUB`, `CUT`, `RES`, `DRIVE`, `TONE` |
+| **`#64 NOISE PRO`** | 32 | 8 procedural noise algos (`VELVET`, `PERLIN`, `RESO-3`..`DUST3D`) | `ALGO`, `COLOR`, `DENS`, `CUT`, `RES`, `TRK`, `TURB`, `SPACE` |
 
 ---
 
@@ -26,9 +27,9 @@ Build choirs, singing lyrics, self-evolving oscillator networks, dungeon-synth c
 
 ---
 
-## 2. `#52 VOX PRO` — 7-Tract FOF & 5-Formant Vocal Synth (`12` Voices)
-- **🌱 Simple (Cathedral Soprano):**
-  Load `SOPR ARIA` (`TRACT = SOPRAN`) or `CATHDRAL` (`TRACT = ALTO`, `CHOIR = 108`). Sweep `VOWEL` and `GLIDE` for operatic portamento lines.
+## 2. `#52 VOX PRO` — 11-Tract FOF & 5-Formant Vocal Synth (`12` Voices)
+- **🌱 Simple (Cathedral Soprano & Monster Bass):**
+  Load `SOPR ARIA` (`TRACT = SOPRAN`) or `CATHDRAL` (`TRACT = ALTO`, `CHOIR = 108`), or audition the new `BARITN`, `CONTRL`, `MONSTR`, and `SPECTR` tracts. Sweep `VOWEL` and `GLIDE` for operatic portamento lines.
 - **🎛️ Moderate & Expressive (Tuvan Throat Overtone):**
   Load `THRT TUVA` (`TRACT = BASS`, `NASAL = 68`, `GROWL = 108`). Map `AT` to `E5` (`FSHFT`) and `MODW` to `E2` (`VOWEL`) so harmonic overtones whistle above a growling fundamental.
 - **🚀 Complex & Fascinating (Cybernetic Choir Arp):**
@@ -36,7 +37,7 @@ Build choirs, singing lyrics, self-evolving oscillator networks, dungeon-synth c
 
 ---
 
-## 3. `#54 VOX SING` — Bilingual ES/EN Text-to-Singing (`16` Voices)
+## 3. `#54 VOX SING` — Bilingual ES/EN Text-to-Singing (`12` Voices)
 - **🌱 Simple (Instant Lyric Choir):**
   Load `ESPA CORO` (`LANG = ESPA`, `MODE = SYLL`) or `ENGL CHOR` (`LANG = ENGL`). Each key press advances the active `<= 60`-char phrase cleanly in sync with your melody.
 - **🎛️ Moderate & Expressive (Legato Word Flow):**
@@ -79,7 +80,7 @@ Build choirs, singing lyrics, self-evolving oscillator networks, dungeon-synth c
 
 ---
 
-## 7. Bonus Chapter: `#63 USER DSP` — Custom Faust / Plugdata `.wasm` & 8 Built-In Topologies (`32` Voices)
+## 7. `#63 USER DSP` — Custom Faust / Plugdata `.wasm` & 8 Built-In Topologies (`32` Voices)
 
 ![Engine #63 USER DSP](../../images/userdsp_480.png)
 
@@ -94,9 +95,22 @@ Build choirs, singing lyrics, self-evolving oscillator networks, dungeon-synth c
 
 ---
 
-## 8. Quick Tip — Dark & Atmospheric Layering
+## 8. `#64 NOISE PRO` — Procedural Noise, Velvet Air & Modal Foley (`32` Voices)
+
+![Engine #64 NOISE PRO](../../images/fw_noisepro.png)
+
+- **🌱 Simple (Velvet Air & Silk Wind):**
+  Load `VELV AIR` (`ALGO = VELVET`, `DENS = 112`) for silky decorrelated impulse hiss, or `SILK WIND` (`ALGO = PERLIN`, `TURB = 64`) for aerodynamic canyon gusts with dual sweeping ZDF resonators.
+- **🎛️ Moderate & Expressive (Tuned Bamboo & Glass Foley):**
+  Select `GLASS FRIC` or `BAMBOO RN` (`ALGO = RESO-3`, `TRK = 104..116`). Map `VEL` to `E3` (`DENS`) and `LFO` (`PERLIN`) to `E7` (`TURB`) in `MOD 40` so chords excite resonant 3-band tuned Foley bodies.
+- **🚀 Complex & Fascinating (Shepard Abyss & 3D Spark Clouds):**
+  Pick `RISE SHPRD` (`SHPRD`) or `AURORA CLD` (`DUST3D`, `SPACE = 96`), pair `ENG B = WTBL` (`VLKY` crossfade), filter through `TWIN FLT = COMB`, and wash into `DLY 3` (`RE-201` `H12R`) + `REVERB = CLOUD`.
+
+---
+
+## 9. Quick Tip — Dark & Atmospheric Layering
 - **Haunted Cathedral (`LAYER 1+2`):** Combine `GRIMM` (`CATACOMB`) on `T1` with `VOX PRO` (`GREGO BAS`) on `T2`, plus `Compare A/B` (`op 114`) to audition dark vs bright formant snapshots live.
-- **Bilingual Lyrics & Vocoding:** Place custom `.txt` lyric files inside `/data/frankenlucca_unleashed/text/` for `VOX SING`, or feed `NOISE` (`ANLG`) through `FX > VOCODER` (`TRK 1..4`) for whispered robotic pads.
+- **Bilingual Lyrics & Vocoding:** Copy any of the `14` EN/ES `.txt` lyric packs from `data_pack/text/` into `/data/frankenlucca_unleashed/text/` for `VOX SING`, or feed `NOISE` / `NOISE PRO` through `FX > VOCODER` (`TRK 1..4`) for whispered robotic pads.
 
 ---
 

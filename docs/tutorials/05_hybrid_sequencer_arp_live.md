@@ -47,7 +47,7 @@ Each `ARP` page includes a dedicated live visualizer (**Euclidean ring + `SV 1..
 
 ## 3. Live Stage Checklist
 
-1. **Load & switch sounds fast across `62` engines:** Step with **`< ENG | ENGINE | ENG >`** (or type **`U L`** / **`S X`** in `SAVE > PRST FIND`), browse **120 built-in presets** in **`#53 SURGE`**, or open **`SAVE > FILES > PRST`** (`[ALL:... PRST]`) for all **611 Surge XT** patches.
+1. **Load & switch sounds fast across `64` engines:** Step with **`< ENG | ENGINE | ENG >`** (or type **`U L`** / **`S X`** in `SAVE > PRST FIND`), browse **120 built-in presets** in **`#53 SURGE`**, or open **`SAVE > FILES > PRST`** (`[ALL:... PRST]`) for all **611 Surge XT** patches.
 2. **Instant scene recall & panel sync (`Sound Lab`):** Store 4 live states in **`Quick Recall 1–4` (`Q1–Q4`)** inside **`Sound Lab` (`LAB`)**, and tap **`MANUAL`** whenever you want to snap all live panel knobs directly onto the active track.
 3. **Glitch-free MIDI patch changes:** Address external controllers and DAWs cleanly via **`Bank Select (CC 0 / CC 32) + Program Change` (`30 ms` debounce)** so bank + program pairs resolve in one seamless switch.
 4. **Route & perform cleanly (`ROUTE_FOLW`):** Keep MIDI Channel 1 following `T1..T4`, toggle layers in **`PARTS 2`**, and drop instant transitions with **`HOLD = FX`**, **`4×4 RGB Pads`**, or **`MI FX` `FREZ`**.

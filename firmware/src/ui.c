@@ -284,10 +284,10 @@ static const ul_efam_t UL_ENG_FAM[UL_EFAM_N] = {
     {"FM/ORG", "FM / PD / ORGAN", 15u, (uint8_t)(7u + FELUCCA_FM4)},
     {"WT/VEC", "WAVE & VECTOR",   (uint8_t)(22u + FELUCCA_FM4), 15u},
     {"MI/PHY", "MI & PHYSICAL",   (uint8_t)(37u + FELUCCA_FM4), 10u},
-    {"SMP/VX", "SAMPLE & VOCAL",  (uint8_t)(47u + FELUCCA_FM4), 13u},
-    {"DRUMS",  "DRUMS & PERC",    (uint8_t)(60u + FELUCCA_FM4), 3u},
+    {"SMP/VX", "SAMPLE & VOCAL",  (uint8_t)(47u + FELUCCA_FM4), 14u},
+    {"DRUMS",  "DRUMS & PERC",    (uint8_t)(61u + FELUCCA_FM4), 3u},
 };
-typedef char ul_efam_fits[(63u + FELUCCA_FM4) == NENG_SHOWN ? 1 : -1];
+typedef char ul_efam_fits[(64u + FELUCCA_FM4) == NENG_SHOWN ? 1 : -1];
 static uint32_t ul_efam_of_eng(uint32_t eng)
 {
     uint32_t rk = eng_rank(eng), f;

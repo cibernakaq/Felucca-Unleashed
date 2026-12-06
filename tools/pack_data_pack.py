@@ -22,6 +22,7 @@ def validate_pack(pack_dir: Path) -> list[Path]:
     presets = sorted((pack_dir / "presets").glob("*.u1p"))
     wavetables = sorted((pack_dir / "wavetables").glob("*.wt"))
     tunings = sorted((pack_dir / "tunings").glob("*.scl"))
+    texts = sorted((pack_dir / "text").glob("*.txt"))
 
     if not readme.is_file():
         raise FileNotFoundError(f"Missing {readme}")
@@ -33,6 +34,12 @@ def validate_pack(pack_dir: Path) -> list[Path]:
         raise ValueError(f"Expected >=177 .wt files in {pack_dir / 'wavetables'}, got {len(wavetables)}")
     if len(tunings) < 4:
         raise ValueError(f"Expected >=4 .scl files in {pack_dir / 'tunings'}, got {len(tunings)}")
+    if len(texts) < 14:
+        raise ValueError(f"Expected >=14 .txt files in {pack_dir / 'text'}, got {len(texts)}")
+    for txt_path in texts:
+        phrase = txt_path.read_text(encoding="ascii").strip()
+        if not phrase or len(phrase) > 60:
+            raise ValueError(f"Invalid VOX SING text length ({len(phrase)}) in {txt_path}")
 
     json.loads(manifest.read_text(encoding="utf-8"))
     files = sorted(p for p in pack_dir.rglob("*") if p.is_file())

@@ -48,8 +48,8 @@ static const char *const PRESET_CAT[] = {
     "KKLL",                      /* 4 SAMPLE: PIANO, (PIANO: the retired TRANH's alias), FLUTE, SAX */
 #endif
 #if FELUCCA_UNLEASHED
-    "PLBF"                       /* 5 VOICE (4 + 28 Stallion = 32) */
-    "PPPPPPPPPPPPPPPPPPPLLLLLLLLL",
+    "PLBF"                       /* 5 VOICE (4 + 28 Stallion + 6 Lote B = 38) */
+    "PPPPPPPPPPPPPPPPPPPLLLLLLLLLPPPPFF",
 #else
     "PLBF",                      /* 5 VOICE: CHOIR AAH, VOX LEAD, WOW BASS, WHISPER */
 #endif
@@ -74,7 +74,11 @@ static const char *const PRESET_CAT[] = {
 #else
     "DDDD",                      /* 10 DRUM: DRUM KIT; 1.5.6: DEEP KIT, TIGHT KIT, PERC KIT */
 #endif
+#if FELUCCA_UNLEASHED
+    "FFFFPFFPFFFPPUFD",          /* 11 NOISE: 4 stock + 12 expanded (16 total) */
+#else
     "FFFF",                      /* 11 NOISE: WIND, RAIN, ARCADE, METAL */
+#endif
 #if FELUCCA_UNLEASHED
     "KUBLPUKU"                   /* 12 FM6: 8 stock + 80 pack + 21 FuMi-1 + 9 ZEN-1 (118 total) */
     "KKKKKKKKKKKKKKKK"
@@ -142,10 +146,10 @@ static const char *const PRESET_CAT[] = {
     "OBBLPUBULULPPLLKPPP",            /* 49 DWAVE (16 + 2 UL + 1 SX, 0=INIT) */
     "OPPPPUKPBBPUKPPPPP",             /* 50 GRNSM (16 + 2 UL, 0=INIT) */
     "OLPPPUUUPPPPUKUUUPPPUPPUPP",     /* 51 PHYS 2 (24 + 2 UL, 0=INIT) */
-    "OPPPPKLLPLBPPKPPLPPPKPPLPP",     /* 52 VOX PRO (24 + 2 UL, 0=INIT) */
+    "OPPPPKLLPLBPPKPPLPPPKPPLPPLPPPBLPPPFF", /* 52 VOX PRO (26 + 11 Lote B = 37, 0=INIT) */
     "OBLPUKBLLBPUKPLPPPUBKBFPPLPP"
     "LLLLLLLLLLLLBBBBBBBBBBBBPPPPPPPPPPPPUUUUUUUUUUUUPPPPPPPPPPPPKKKKKKKKPPPPPPPPPPPPPFFFPPPLLLDD",   /* 53 SURGE (24 + 4 SX + 92 Surge Factory) */
-    "OPPPPOOPPP",                    /* 54 VOX SING (10, 0=INIT) */
+    "OPPPPOOPPPPPPPFF",              /* 54 VOX SING (10 + 6 Lote B = 16, 0=INIT) */
     "OPLPKPBUKKPB"
     "KKBBBUULLUPP",              /* 55 HYPER8 (24 presets, 0=INIT) */
     "OBBBBBLLLLPPPPKKUUFBLBKB",  /* 56 VA PRO (24 presets) */
@@ -154,8 +158,9 @@ static const char *const PRESET_CAT[] = {
     "BBBBBBBBBBBBBBBBBBBBLBLB",  /* 59 BS-MONO (24 presets) */
     "PPPPPFPPPFBPPKPFKPPBUFPP",  /* 60 GRIMM (24 presets) */
     "KLPLFPUBKPLUPBBFLUKLFBLP",  /* 61 VITALIS (24 presets) */
-    "FLFLFUFKFBFPFBFL",          /* 62 FAUNA (16 presets) */
+    "FLFLFUFKFBFPFBFLFLFFKFLFBFPFKFUF", /* 62 FAUNA (32 presets) */
     "KLPLBUPFKLUBPFOK",          /* 63 USER DSP (16 presets) */
+    "PFFUFFFPDPPUFFFPDPLFPDLP",  /* 64 NOISE PRO (24 presets) */
 #endif
 };
 #if FELUCCA_UNLEASHED
@@ -166,8 +171,13 @@ _Static_assert(sizeof("KKKKKKKKKKKKKKKUUUUUUUUK") - 1u == 24u, "FRODHES category
 _Static_assert(sizeof("BBBBBBBBBBBBBBBBBBBBLBLB") - 1u == 24u, "BS-MONO category string == 24 presets");
 _Static_assert(sizeof("PPPPPFPPPFBPPKPFKPPBUFPP") - 1u == 24u, "GRIMM category string == 24 presets");
 _Static_assert(sizeof("KLPLFPUBKPLUPBBFLUKLFBLP") - 1u == 24u, "VITALIS category string == 24 presets");
-_Static_assert(sizeof("FLFLFUFKFBFPFBFL") - 1u == 16u, "FAUNA category string == 16 presets");
+_Static_assert(sizeof("FLFLFUFKFBFPFBFLFLFFKFLFBFPFKFUF") - 1u == 32u, "FAUNA category string == 32 presets");
 _Static_assert(sizeof("KLPLBUPFKLUBPFOK") - 1u == 16u, "USER DSP category string == 16 presets");
+_Static_assert(sizeof("FFFFPFFPFFFPPUFD") - 1u == 16u, "NOISE category string == 16 presets");
+_Static_assert(sizeof("PFFUFFFPDPPUFFFPDPLFPDLP") - 1u == 24u, "NOISE PRO category string == 24 presets");
+_Static_assert(sizeof("PLBFPPPPPPPPPPPPPPPPPPPLLLLLLLLLPPPPFF") - 1u == 38u, "VOICE category string == 38 presets");
+_Static_assert(sizeof("OPPPPKLLPLBPPKPPLPPPKPPLPPLPPPBLPPPFF") - 1u == 37u, "VOX PRO category string == 37 presets");
+_Static_assert(sizeof("OPPPPOOPPPPPPPFF") - 1u == 16u, "VOX SING category string == 16 presets");
 #endif
 static uint32_t preset_cat(uint32_t e, uint32_t k)    /* factory preset k of engine e */
 {

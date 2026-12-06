@@ -48,7 +48,7 @@ static int ul_up_pat_read(uint32_t rank, uint32_t step, uint8_t *note, uint8_t *
 #define FELUCCA_ID "FM-1_918"
 #define FL_IN(o, n, lo, hi) ((o) >= (lo) && (o) <= (hi) && (n) <= (hi) - (o))
 #ifndef FELUCCA_VERSION
-#define FELUCCA_VERSION "v0.90"
+#define FELUCCA_VERSION "v1.10"
 #endif
 
 #include "../firmware/src/core.h"
@@ -348,18 +348,18 @@ static void test_fauna_wiring_and_audio(void)
 {
     printf("[1] #62 FAUNA wiring & 16-preset + INIT audio audit...\n");
     reset_all();
-    check("FELUCCA_VERSION is v0.90", strcmp(FELUCCA_VERSION, "v0.90") == 0);
-    check("UNLEASHED_NENG == 49", UNLEASHED_NENG == 49u);
-    check("NENGINES == 64", NENGINES == 64u);
-    check("NENG_SHOWN == 63", NENG_SHOWN == 63u);
+    check("FELUCCA_VERSION non-empty (v1.10+)", strncmp(FELUCCA_VERSION, "v1.", 3) == 0);
+    check("UNLEASHED_NENG == 50", UNLEASHED_NENG == 50u);
+    check("NENGINES == 65", NENGINES == 65u);
+    check("NENG_SHOWN == 64", NENG_SHOWN == 64u);
     check("ENGI_FAUNA == 62", ENGI_FAUNA == 62u);
     check("ENGINES[62] == &ENG_FAUNA", ENGINES[ENGI_FAUNA] == &ENG_FAUNA);
     check("ENG_FAUNA.name == FAUNA", strcmp(ENG_FAUNA.name, "FAUNA") == 0);
     check("N_ENGNAME[62] == FAUNA", strcmp(N_ENGNAME[ENGI_FAUNA], "FAUNA") == 0);
-    check("ENG_FAUNA.npresets == 16", ENG_FAUNA.npresets == 16u);
+    check("ENG_FAUNA.npresets == 32", ENG_FAUNA.npresets == 32u);
     check("ENG_FAUNA.poly == 16", ENG_FAUNA.poly == 16u);
     check("sizeof(fauna_mem_t) <= ENG_MEM_PART", sizeof(fauna_mem_t) <= ENG_MEM_PART);
-    check("PRESET_CAT[62] len == 16", strlen(PRESET_CAT[ENGI_FAUNA]) == 16u);
+    check("PRESET_CAT[62] len == 32", strlen(PRESET_CAT[ENGI_FAUNA]) == 32u);
 
     /* ENGINE_ORDER & MI/PHY family check */
     int found_fauna = 0;
@@ -376,10 +376,10 @@ static void test_fauna_wiring_and_audio(void)
           fauna_rank >= UL_ENG_FAM[UL_EFAM_MI].start &&
           fauna_rank < UL_ENG_FAM[UL_EFAM_MI].start + UL_ENG_FAM[UL_EFAM_MI].count);
 
-    /* Audio audit across all 16 presets + INIT (index 16) */
+    /* Audio audit across all 32 presets + INIT (index 32) */
     uint32_t silent = 0u, clipped = 0u, pi;
     int32_t blk[2 * CTL * 24];
-    for (pi = 0u; pi <= 16u; pi++) {
+    for (pi = 0u; pi <= 32u; pi++) {
         double sq = 0.0;
         int32_t pk = 0;
         reset_all();
@@ -404,7 +404,7 @@ static void test_fauna_wiring_and_audio(void)
         if (rms < 0.002)
             silent++;
     }
-    check("FAUNA 16 presets + INIT all audible (0 silent) and 0 clip",
+    check("FAUNA 32 presets + INIT all audible (0 silent) and 0 clip",
           silent == 0u && clipped == 0u);
 }
 

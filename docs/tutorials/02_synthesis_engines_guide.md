@@ -2,7 +2,7 @@
 
 Prev: [01 — Getting Started](01_getting_started_controls.md) | [Manual Hub](../MANUAL.md) | Next: [02b — Synthesis Engines (Part 2)](02b_synthesis_engines_physical_vocal_drums.md)
 
-**FrankenLucca Unleashed** brings together **62 selectable synthesis engines (`63` total)** organized into **6 sonic families (`15 + 7 + 15 + 10 + 12 + 3 = 62`)** sharing a **32-voice dynamic pool**, plus per-voice **True Dual-Engine (`ENG B`)** layering. Part 1 covers the **37 engines** across Families 1–3; [Part 2](02b_synthesis_engines_physical_vocal_drums.md) covers Families 4–6 and `ENG B`.
+**FrankenLucca Unleashed** brings together **64 selectable synthesis engines (`65` total incl. `#1 DIGITAL`)** organized into **6 sonic families (`15 + 7 + 15 + 10 + 14 + 3 = 64`)** sharing a **32-voice dynamic pool**, plus per-voice **True Dual-Engine (`ENG B`)** layering. Part 1 covers the **37 engines** across Families 1–3; [Part 2](02b_synthesis_engines_physical_vocal_drums.md) covers Families 4–6 and `ENG B`.
 
 > **Try this right now:** Tap **`< ENG | ENGINE | ENG >`** to jump straight to **`#61 VITALIS`** or **`#26 JUNO`**, play a chord, and sweep `K1`–`K4` while watching the live `480×360` visualizer respond.
 

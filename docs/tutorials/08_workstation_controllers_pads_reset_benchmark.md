@@ -2,7 +2,7 @@
 
 Prev: [07 — Flagship Sound Design](07_spectral_wavetables_physical_dark_engines.md) | [Manual Hub](../MANUAL.md) | Next: [09 — Sound Lab, Vitalis & Fauna Live Workflow](09_sound_lab_vitalis_fauna_live_workflow.md)
 
-**FrankenLucca Studio** turns a capable **Android tablet** and an affordable **3+ octave USB MIDI controller** into a clean, sticker-free hardware/software workstation — running **62 selectable engines** across **32 shared voices** with **`NATIVE 2C`** multi-core processing.
+**FrankenLucca Studio** turns a capable **Android tablet** and an affordable **3+ octave USB MIDI controller** into a clean, sticker-free hardware/software workstation — running **64 selectable engines** across **32 shared voices** with **`NATIVE MC`** adaptive multi-core processing.
 
 ![FrankenLucca Studio Workstation Home](../images/tablet_ws_home.png)
 
@@ -10,7 +10,7 @@ Prev: [07 — Flagship Sound Design](07_spectral_wavetables_physical_dark_engine
 
 ## 1. Studio Rig Setup, `Display Tone` & Low-Glare Themes
 
-1. **Hybrid Native Engine (`NATIVE 2C`):** Look for the green **`NATIVE 2C`** badge and live CPU meter at the top-left of **FrankenLucca Studio** (`org.frankenlucca.studio`) — confirming multi-core ARM64 execution (`libfm1core_frankenlucca.so`) alongside portable `.rfm1` WebAssembly support.
+1. **Hybrid Native Engine (`NATIVE MC`):** Look for the green **`NATIVE MC`** badge and live CPU meter at the top-left of **FrankenLucca Studio** (`org.frankenlucca.studio`) — confirming adaptive multi-core ARM64 execution (`libfm1core_frankenlucca.so`) alongside portable `.rfm1` WebAssembly support.
 2. **Low-Eye-Strain Studio Themes & `Display Tone (SOFT_STUDIO)`:**
    - Choose **`Dark Slate`**, **`Warm Graphite`**, or **`Nocturne Ash`** for the Studio chassis palette.
    - Set **Display Tone (`SOFT_STUDIO`)** to **`Soft`**, **`Night`**, or **`Vivid`** in **`Sound Lab` (`LAB`)** or **`MENU > DISPLAY > TONE`** (paired with the **`SOFT SLATE`** LCD palette) for glare-free dark-room or stage visibility.

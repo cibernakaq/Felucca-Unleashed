@@ -348,9 +348,9 @@ static void test_engines_58_61_wiring(void)
     printf("[1] Engines #58..#61 full wiring & stereo mix_part_run...\n");
     reset_full_host();
 
-    check("UNLEASHED_NENG == 47", UNLEASHED_NENG == 47u);
-    check("NENGINES == 62", NENGINES == 62u);
-    check("NENG_SHOWN == 61", NENG_SHOWN == 61u);
+    check("UNLEASHED_NENG == 48", UNLEASHED_NENG == 48u);
+    check("NENGINES == 63", NENGINES == 63u);
+    check("NENG_SHOWN == 62", NENG_SHOWN == 62u);
     check("ENGI_FRODHES==58, ENGI_BSMONO==59, ENGI_GRIMM==60, ENGI_VITALIS==61",
           ENGI_FRODHES == 58u && ENGI_BSMONO == 59u && ENGI_GRIMM == 60u && ENGI_VITALIS == 61u);
     check("ENGINES[58..61] pointers match ENG_FRODHES..ENG_VITALIS",
@@ -668,7 +668,7 @@ static void test_61_engine_non_init_audit(void)
         check("Engine boots/switches to non-INIT showcase preset", ok);
         audited++;
     }
-    check("Audited exactly 61 engines (#0 + #2..#61)", audited == 61u);
+    check("Audited exactly 62 engines (#0 + #2..#62)", audited == 62u);
 }
 
 int main(void)

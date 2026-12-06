@@ -165,6 +165,17 @@ int main(int argc, char **argv)
     pick_engine(ctx, ENGI_GRIMM);
     write_ppm(out_dir, "fw_grimm");
 
+    pick_engine(ctx, ENGI_FAUNA);
+    write_ppm(out_dir, "fw_fauna");
+
+    {
+        uint32_t total_presets = 0u, ei;
+        for (ei = 0u; ei < NENGINES; ei++)
+            total_presets += ENGINES[ei]->npresets;
+        printf("[AUDIT] NENGINES=%u NENG_SHOWN=%u TOTAL_BUILT_IN_PRESETS=%u\n",
+               (unsigned)NENGINES, (unsigned)NENG_SHOWN, (unsigned)total_presets);
+    }
+
     pick_engine(ctx, ENGI_VAPRO);
 
     /* 5. ENV, LFO, FX > FX & HOLD = FX */

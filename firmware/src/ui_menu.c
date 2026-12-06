@@ -253,7 +253,7 @@ static uint32_t menu_tab(void) { return MI_TAB[ui.menu_sel % MI_COUNT]; }
 static int32_t mr_h(void)
 {
     uint32_t n = mtab_rows(menu_tab());
-    return n > 9u ? 15 : n > 8u ? 16 : n > 7u ? 18 : n > 6u ? 21 : menu_large() && n <= 5u ? 28 : 24;
+    return n > 10u ? 13 : n > 9u ? 15 : n > 8u ? 16 : n > 7u ? 18 : n > 6u ? 21 : menu_large() && n <= 5u ? 28 : 24;
 }
 static int32_t mr_gap(void) { return mtab_rows(menu_tab()) <= 5u ? 2 : 1; }
 static int32_t mr_y(uint32_t k) { return MP_Y + MP_PAD + (int32_t)k * (mr_h() + mr_gap()); }
@@ -323,17 +323,20 @@ static void menu_dots(void)
 /* a two-valued row whose values are ON and OFF: a switch (a 26 x 14 cushion, its knob at the right when ON) */
 static void menu_switch(int32_t xr, int32_t y, int32_t h, int on, int sel)
 {
-    int32_t x = xr - 26, ty = y + HALF_UP(h - 14);
+    int32_t sw = h < 14 ? 22 : 26, sh = h < 14 ? 12 : 14, kw = h < 14 ? 8 : 10;
+    int32_t x = xr - sw, ty = y + HALF_UP(h - sh);
     uint16_t under = sel ? T_THEME : T_SURF;
     uint16_t track = sel ? (on ? T_INK : ux_mix(T_THEME, T_INK, 35)) : on ? T_THEME : T_DIM;
     uint16_t knob = sel ? (on ? T_THEME : T_INK) : on ? T_INK : T_TEXT;
-    cv_rrect(x, ty, 26, 14, -7, track, under);
-    cv_rrect(on ? x + 14 : x + 2, ty + 2, 10, 10, -5, knob, track);
+    cv_rrect(x, ty, sw, sh, -(sh / 2), track, under);
+    cv_rrect(on ? x + sw - kw - 2 : x + 2, ty + 2, kw, kw, -(kw / 2), knob, track);
 }
 /* the tab's row k (menu_items.c row `row`) */
 static void menu_row(uint32_t k, uint32_t row)
 {
-    int32_t y = mr_y(k), h = mr_h(), vy = y + CAP_IN(M, h);   /* the label and its value: M (a list's rows) */
+    int32_t y = mr_y(k), h = mr_h();
+    const aafont_t *f = h < 15 ? &AF_S : &AF_M;
+    int32_t vy = y + (h < 15 ? CAP_IN(S, h) : CAP_IN(M, h));
     int sel = row == ui.menu_sel;
     uint16_t bg = sel ? T_THEME : T_SURF, fg = sel ? T_INK : T_TEXT, val = sel ? T_INK : T_THEME;
     const char *v;
@@ -345,7 +348,7 @@ static void menu_row(uint32_t k, uint32_t row)
     else if (k && row - 1u != ui.menu_sel)             /* a rule from the row above (none beside the selected one) */
         cv_rect(MR_X + 6, y - 1, MR_W - 12, 1, ux.style ? T_RULE : T_LINE);
     GFX_HOOK_ALIGN(0, y, 0, y + h, AL_V, "menu row name centred up/down");
-    cv_text_on(MR_LX, vy, &AF_M, MI_NAME[row], fg, bg);
+    cv_text_on(MR_LX, vy, f, MI_NAME[row], fg, bg);
     if (row == MI_LCLEAR) {                            /* LEARN CLEAR (1.5): how many CCs are learned, "NONE" */
         char b[8] = "NONE";
         if (ml_count()) {
@@ -353,7 +356,7 @@ static void menu_row(uint32_t k, uint32_t row)
             str_cpy(b + str_len(b), " CC", 4);
         }
         GFX_HOOK_ALIGN(0, y, 0, y + h, AL_V, "menu row value centred up/down");
-        cv_text_r(MR_VR, vy, &AF_M, b, val, bg);
+        cv_text_r(MR_VR, vy, f, b, val, bg);
         return;
     }
     if (row >= MI_VALUES) {                            /* CLEAR ALL, CALIBRATION, ABOUT: OCT+ opens them */
@@ -365,9 +368,9 @@ static void menu_row(uint32_t k, uint32_t row)
         char b[8] = "0.4";
         b[2] = (char)('0' + HOLD_MS[settings_hold % 4u] / 100u);
         GFX_HOOK_ALIGN(0, y, 0, y + h, AL_V, "menu row value centred up/down");
-        GFX_HOOK_ALIGN(0, 0, 0, vy + AF_M.asc, AL_B, "menu row unit on its value's baseline");
-        cv_text_r(cv_text_r(MR_VR, vy + AF_M.asc - AF_S.asc, &AF_S, row == MI_TUNE ? "ct" : "s", sel ? T_INK : T_MID, bg) - 3,
-                  vy, &AF_M, row == MI_TUNE ? v : b, val, bg);
+        GFX_HOOK_ALIGN(0, 0, 0, vy + f->asc, AL_B, "menu row unit on its value's baseline");
+        cv_text_r(cv_text_r(MR_VR, vy + f->asc - AF_S.asc, &AF_S, row == MI_TUNE ? "ct" : "s", sel ? T_INK : T_MID, bg) - 3,
+                  vy, f, row == MI_TUNE ? v : b, val, bg);
         return;
     }
     if (menu_n(row) == 2u && (str_eq(v, "ON") || str_eq(v, "OFF")) && !MI_TEXT(row)) {
@@ -376,17 +379,18 @@ static void menu_row(uint32_t k, uint32_t row)
     }
     GFX_HOOK_ALIGN(0, y, 0, y + h, AL_V, "menu row value centred up/down");
     if (row != MI_COLOR) {
-        cv_text_r(MR_VR, vy, &AF_M, v, val, bg);
+        cv_text_r(MR_VR, vy, f, v, val, bg);
         return;
     }
     {   /* COLOR: the palette's name and its five colours (BG SURF TEXT THEME ACCENT), live */
         uint32_t c;
         const uint16_t *tok = &T_BG;
-        int32_t x0 = MR_VR - 74, sy = y + HALF_UP(h - 12);
-        cv_text_r(x0 - 6, vy, &AF_M, v, val, bg);
+        int32_t sw = h < 14 ? 10 : 12, sp = h < 14 ? 13 : 15;
+        int32_t x0 = MR_VR - (sp * 4 + sw), sy = y + HALF_UP(h - sw);
+        cv_text_r(x0 - 6, vy, f, v, val, bg);
         for (c = 0; c < 5u; c++) {
-            cv_rrect(x0 + (int32_t)c * 15, sy, 12, 12, -3, T_RAISE, bg);       /* a rim for the dark ones */
-            cv_rrect(x0 + 1 + (int32_t)c * 15, sy + 1, 10, 10, -2, tok[c], T_RAISE);
+            cv_rrect(x0 + (int32_t)c * sp, sy, sw, sw, -3, T_RAISE, bg);       /* a rim for the dark ones */
+            cv_rrect(x0 + 1 + (int32_t)c * sp, sy + 1, sw - 2, sw - 2, -2, tok[c], T_RAISE);
         }
     }
 }
@@ -465,6 +469,9 @@ static void draw_menu(void)
           (song.mch[0] | (uint32_t)song.mch[1] << 8 | (uint32_t)song.mch[2] << 16 | (uint32_t)song.mch[3] << 24) *
           2246822519u +                                   /* (1.5.5: T1..T4 CHANNEL) */
           (ui.menu == 2 ? ui.menu_scroll * 48611u : 0u) + (ui.menu == 3 ? info_sig() * 2654435761u : 0u) +
+#if FELUCCA_UNLEASHED
+          ux.tone * 33554431u + ui_ul_prefs * 16777213u +
+#endif
           sw * 65537u + sh * 257u;
     if (!ui.force && sig == ui.menu_sig) {
         if (ui.menu == 1 && mt.pos != pos0) {          /* only the tabs slid: their strip */

@@ -101,8 +101,11 @@ Documentation is a release gate, not an afterthought:
 - **Update Docs + Live Screenshots Before Commit/Tag/Release:**
   - Before any release commit, tag, or package publish, regenerate live screenshots into `docs/images/` using [`tools/render_manual_screens.py`](../tools/render_manual_screens.py) (plus tablet UI captures where applicable) and update `docs/MANUAL.md` and `docs/tutorials/` to match the current UI and capabilities.
 - **Current-State Evergreen Writing Style:**
-  - User-facing manuals, tutorials, READMEs, and design guidelines describe the **current shipped product** (`v0.80` / `0.8.0` target, anchored by `versions.lock.json`) strictly in the present tense.
+  - User-facing manuals, tutorials, READMEs, and design guidelines describe the **current shipped product** (`v0.90` / `0.9.0` target, anchored by `versions.lock.json`) strictly in the present tense.
   - **Never** narrate internal engineering history (sprint numbers, batches, lots, waves, or incremental changelog prose) inside evergreen architecture or user documentation; keep release-to-release deltas in dedicated release notes (`docs/RELEASE-NOTES-*.md`).
+- **Engaging, Concise & Modular Part Structure:**
+  - Keep every manual chapter and tutorial scannable, practical, and lively (~60–140 lines per tutorial part), always planning the outline and screenshots before drafting.
+  - When a subject covers broad ground (e.g., all 62 synthesis engines), split it cleanly into ordered, cross-linked parts (`Part A` / `Part B` or numbered chapters with `Prev | Index | Next` navigation) rather than creating monolithic walls of text.
 
 ---
 

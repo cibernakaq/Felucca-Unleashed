@@ -1,82 +1,69 @@
-# Tutorial 08 — Workstation Surfaces, MIDI Controllers, 4×4 RGB Pads, 1-Tap Reset & Tablet Benchmark
+# Tutorial 08 — Workstation Surfaces, MIDI Controllers, 4×4 RGB Pads, Reset & Benchmark
 
-**FrankenLucca Unleashed + FrankenLucca Studio** turns a capable **Android tablet** and an affordable **3+ octave USB MIDI controller** into a flagship-class hardware/software workstation — delivering 61 synthesis engines, 32 shared voices, and deep hands-on control at a fraction of boutique hardware cost.
+Prev: [07 — Flagship Sound Design](07_spectral_wavetables_physical_dark_engines.md) | [Manual Hub](../MANUAL.md) | Next: [09 — Sound Lab, Vitalis & Fauna Live Workflow](09_sound_lab_vitalis_fauna_live_workflow.md)
 
----
+**FrankenLucca Studio** turns a capable **Android tablet** and an affordable **3+ octave USB MIDI controller** into a clean, sticker-free hardware/software workstation — running **62 selectable engines** across **32 shared voices** with **`NATIVE 2C`** multi-core processing.
 
-## 1. The "Accessible Flagship" Rig Setup
-
-1. **Android Tablet Host (`FrankenLucca Studio`, `org.frankenlucca.studio`):**
-   - Select **Hybrid Native ARM64 Multi-Core (`libfm1core_frankenlucca.so`)** for maximum multi-core voice/FX throughput on `arm64-v8a` tablets, or load any portable **`.rfm1`** WebAssembly core.
-   - Attach your shared SAF folder so `/data/frankenlucca_unleashed/` (`fs1`) persists presets, `.u1p` banks, `.wt` wavetables, `.sfz` instruments, `.scl`/`.kbm` tunings, and `.f11` projects.
-2. **USB-C MIDI Controller (`ROUTE_FOLW`):**
-   - Connect any USB-MIDI keyboard or pad controller over USB-C OTG / hub.
-   - FrankenLucca Unleashed defaults to **`MENU > MIDI > MIDI IN = FOLW` (`ROUTE_FOLW`)**: **MIDI Channel 1** automatically plays whichever active track (`T1..T4`) or `PARTS` layer/split is selected on screen, while Channels `2..4` address `T2..T4` individually.
+![FrankenLucca Studio Workstation Home](../images/tablet_ws_home.png)
 
 ---
 
-## 2. Workstation Faceplate (`WS | CTRL`) & 4 Playing Surfaces (`KEYS | 2ROW | PADS | SKIFF`)
+## 1. Studio Rig Setup, `Display Tone` & Low-Glare Themes
 
-![4-Track Mixer](../images/fw_mixer.png)
-
-### Faceplate Modes (`WS | CTRL`)
-- **`WS` (Workstation Mode):** Displays the full **`480×360`** dual-pane UI alongside **8 under-LCD rotary knobs (`KN1..K8`)** driven by live `ED_CRV op 113` parameter labels/values (or **Macros 1–8**), `< ENG | ENGINE | ENG >` + 61-engine picker, `T1..T4` selectors, `LATCH`, `TAP`, `MUTATE`, `UNDO`, `Compare A/B`, `RST` reset, `HELP`, and `PANIC` (`CC 123`).
-- **`CTRL` (Controller Mode):** Expands tactile faders, pads, and performance surfaces when using an external display or focusing on live touch performance.
-
-### 4 Playing Surfaces (`KEYS | 2ROW | PADS | SKIFF`)
-Switch playing surfaces directly on the top bar while keeping `<= 40%` height so the `480×360` synth viewport remains clear:
-1. **`KEYS`:** Responsive single-row synthesizer keybed paired with the thick, draggable **`RibbonStrip`** (Pitch Bend, Mod Wheel, and assignable expression).
-2. **`2ROW`:** Dual-row 8-octave (`C0..C8`) keybed (`8..28` keys/row zoom) for two-handed piano/pad chords (`FRODHES`, `VITALIS`, `VA PRO`) and `PARTS` keyboard splits.
-3. **`PADS` (`4×4 RGB Pads`):** 16 velocity-sensitive RGB pads operating in either **Scale/Drum Note mode** or **Punch-In FX Pad mode**.
-4. **`SKIFF`:** Hardware-style 27-key FM-1/Skiff faceplate with tactile step keys, octave buttons, and direct family shortcuts.
+1. **Hybrid Native Engine (`NATIVE 2C`):** Look for the green **`NATIVE 2C`** badge and live CPU meter at the top-left of **FrankenLucca Studio** (`org.frankenlucca.studio`) — confirming multi-core ARM64 execution (`libfm1core_frankenlucca.so`) alongside portable `.rfm1` WebAssembly support.
+2. **Low-Eye-Strain Studio Themes & `Display Tone (SOFT_STUDIO)`:**
+   - Choose **`Dark Slate`**, **`Warm Graphite`**, or **`Nocturne Ash`** for the Studio chassis palette.
+   - Set **Display Tone (`SOFT_STUDIO`)** to **`Soft`**, **`Night`**, or **`Vivid`** in **`Sound Lab` (`LAB`)** or **`MENU > DISPLAY > TONE`** (paired with the **`SOFT SLATE`** LCD palette) for glare-free dark-room or stage visibility.
+3. **USB-C MIDI (`ROUTE_FOLW`):** Connect any USB-MIDI controller over USB-C; MIDI Channel 1 follows your active track (`T1..T4`) or `PARTS` stack, while Channels `2..4` address `T2..T4` individually.
 
 ---
 
-## 3. `4×4 RGB Pads` & `HOLD = FX` Live Performance (`op 117`)
+## 2. `WS | CTRL`, `PARAM 8` Modulation Rings & 4 Playing Surfaces
 
+![FrankenLucca Studio CTRL View](../images/tablet_ctrl_view.png)
+
+- **`WS` vs `CTRL` Faceplates:**
+  - **`WS`:** Centers the `480×360` LCD beside transport, `T1..T4`, `< ENG | ENGINE | ENG >`, **`LAB` (`Sound Lab`)**, **`RST`**, `MUTATE`, `UNDO`, `Compare A/B`, `HELP`, and `PANIC` (`CC 123`).
+  - **`CTRL`:** Enlarges tactile buttons and encoders for external-monitor or hardware-controller rigs.
+- **`PARAM 8` Live Modulation Rings & `JOIN` Arrows (`op 118`):**
+  - Switch under the LCD between **`PARAM 8`** (`KN1..K8` via `op 113`) and **`MACROS 1–8` (`CC 56..63`)**.
+  - Live outer **modulation rings** display real-time LFO/Envelope/Matrix deltas, and with **`TAKEOVER = JOIN`** active, directional **catch arrows** guide physical or touch knobs smoothly to the stored value without abrupt jumps.
+- **4 Playing Surfaces (`KEYS | 2ROW | PADS | SKIFF`):** Switch anytime between single-row **`KEYS`** + `RibbonStrip`, dual-row 8-octave **`2ROW`**, **`PADS`** (`4×4 RGB Pads`), and **`SKIFF`** 27-key faceplate.
+
+---
+
+## 3. `4×4 RGB Pads` (`SCALE | DRUM | SMPL | FX | ARP | WP`) & `HOLD = FX`
+
+![4x4 RGB Pads Surface](../images/tablet_pads_4x4.png)
 ![HOLD=FX 4x4 Punch-In FX & Track Sends](../images/fw_hold_fx.png)
 
-Both **`HOLD = FX`** on the `480×360` canvas and the **`4×4 RGB Pads`** surface map directly to the **16 Punch-In FX** (`ED_CRV op 117`):
-- **Row 1 (`F3..B3`):** `REPEAT 1/8`, `REPEAT 1/16`, `REPEAT 1/32`, `REVERSE`
-- **Row 2 (`C4..F4`):** `LPF`, `HPF`, `TAPE STOP`, `FREEZE`
-- **Row 3 (`G4..C5`):** `OCT UP`, `OCT DN`, `FLANGER`, `PHASER`
-- **Row 4 (`D5..G5`):** `REV THROW`, `ECHO THROW`, `VIBRATO`, `PITCH DIVE`
-- **Hold vs. Latch:** Tap **`HOLD` / `LATCH`** to toggle momentary hold vs. latched performance FX, mute/solo `T1..T4` on the right pane, or hit **`ALL FX OFF`** for an immediate clean drop back into the dry mix.
+Switch pad modes directly above the **16 velocity-sensitive RGB pads**:
+- **`SCALE` / `DRUM` / `SMPL`:** Play scale-locked chords & degrees (`C3 MAJ`, `LED:RNB`), drum kits (`DRUM`/`DRUM-X`/`HEX`), or sample slices.
+- **`FX` (`ED_CRV op 117`):** Mirrors the 16 **`HOLD = FX`** Punch-In FX (`REPEAT 1/8..1/32`, `REVERSE`, `LPF`, `HPF`, `TAPE STOP`, `FREEZE`, `OCT UP/DN`, `FLANGER`, `PHASER`, `REV/ECHO THROW`, `VIBRATO`, `PITCH DIVE`) with momentary **`HOLD`** vs **`LATCH`** and **`ALL FX OFF`**.
+- **`ARP` / `WP`:** Trigger Arp Snapshots (`SV 1..8`) or `WAYPNTS` favorites (`FAVS 1-8`).
 
 ---
 
-## 4. 8 Plug-and-Play External MIDI Controller Profiles
+## 4. 8 Plug-and-Play MIDI Controller Profiles
 
-FrankenLucca Studio automatically recognizes and maps knobs, faders, transport buttons (`PLAY`, `STOP`, `REC`, `TAP`), track switches, and RGB pads for **8 controller profiles**:
-
-| Profile | Typical Controller | Auto-Mapped Controls |
+| Profile | Typical Hardware | Auto-Mapped Controls |
 | --- | --- | --- |
-| **1. Novation Launchkey MK4** | Launchkey 25 / 37 / 49 / 61 MK4 | 8 encoders (`KN1..K8` / Macros), transport, `T1..T4`, DAW/Pad modes, Arp controls |
-| **2. Arturia MiniLab 37** | MiniLab 3 / MiniLab 37 | 8 rotary encoders (`KN1..K8`), 4 faders (`T1..T4` levels or FX sends), pitch/mod strips, 8/16 pads |
-| **3. Arturia KeyLab Essential** | KeyLab Essential 49 / 61 / 88 MK3 | 9 faders/encoders, transport, track/part selection, chord/arp controls |
-| **4. Akai MPK** | MPK Mini / MPK249 / MPK261 | 8 Q-Link knobs (`KN1..K8`), MPC drum pads (`DRUM`/`DRUM-X`/`HEX`), transport |
+| **1. Novation Launchkey MK4** | Launchkey 25/37/49/61 MK4 | 8 encoders (`KN1..K8`/Macros), transport, `T1..T4`, Pad & Arp modes |
+| **2. Arturia MiniLab 37** | MiniLab 3 / MiniLab 37 | 8 encoders (`KN1..K8`), 4 faders (`T1..T4` levels/sends), pitch/mod, pads |
+| **3. Arturia KeyLab Essential** | KeyLab Essential 49/61/88 MK3 | 9 faders/encoders, transport, track/part selection, chord/arp controls |
+| **4. Akai MPK** | MPK Mini / MPK249 / MPK261 | 8 Q-Link knobs (`KN1..K8`), MPC drum pads, transport |
 | **5. M-Audio Oxygen Pro** | Oxygen Pro 25 / 49 / 61 | 8 knobs, 9 faders, 16 RGB pads, transport & bank switching |
 | **6. Nektar Impact** | Impact LX+ / GX | 8 pots (`KN1..K8`), 9 faders, transport & preset step |
 | **7. Novation Launchpad X** | Launchpad X / Mini MK3 | `8×8` / `4×4` RGB scale & Punch-In FX grid, `T1..T4` mute/solo |
-| **8. Generic MIDI** | Any class-compliant 3+ octave MIDI keyboard | `ROUTE_FOLW` Ch 1 → Active Track, `CC 56..63` Macros, `CC 71/74` Filter, `CC 64/66` Pedals |
+| **8. Generic MIDI** | Any class-compliant keyboard | `ROUTE_FOLW` Ch 1, `CC 56..63` Macros, `CC 71/74` Filter, `CC 64/66` Pedals |
 
 ---
 
-## 5. 1-Tap Factory / Preset Reset (`[ENV] + [HOME]`, `RST` & `op 116`)
+## 5. 1-Tap `RST` Reset (`op 116`) & Tablet Stress Benchmark
 
-Experiment freely without ever losing your starting patch:
-- **Automatic Baseline Capture (`ul_preset_base_t`):** Every preset load, engine switch, or user preset load captures the clean baseline of that track (`p[]`, engine, `duell`, `h8`, `vapro`, `fm6`, `lfo2`, `crv_filt`, chorus/reverb globals).
-- **Hardware Combo (`[ENV] + [HOME]`):** Resets the active page's parameters cleanly back to the loaded preset's baseline (`PAGE RESET`).
-- **Host `RST` Button & SysEx `ED_CRV op 116`:**
-  - `mode 0`: Resets only the currently viewed page.
-  - `mode 1`: Resets all visible pages in the current button family (`EDIT`, `ENV`, `LFO`, `FX`, etc.).
-  - `mode 2`: Resets the entire track back to its captured preset baseline.
-- **1-Step Safety Undo:** Every reset is wrapped in `UNDO_SOUND` — hold **`SAVE`** (or tap **`UNDO`** on the workstation bar) to restore your pre-reset tweaks immediately.
+- **1-Tap Baseline Reset (`[ENV] + [HOME]` / `RST`):** Every preset load captures a baseline (`ul_preset_base_t`). Tap **`RST`** (`mode 0` active page, `mode 1` active family, `mode 2` full track) to revert cleanly, or tap **`UNDO`** to restore your edits immediately.
+- **Tablet Stress Benchmark:** Run the built-in **Tablet Stress Benchmark** inside Studio Settings to test heavy 32-voice multi-track polyphony, inspect CPU headroom, and verify zero buffer underruns before live shows. Pair with `HOME > PARTS 2` to keep unused tracks at `0%` CPU.
 
 ---
 
-## 6. Tablet Stress Benchmark
-
-Before a live set or studio session, run the built-in **Tablet Stress Benchmark** inside FrankenLucca Studio Settings:
-- Exercises heavy multi-track 32-voice polyphony (`VITALIS` unison + `FRODHES` + `BS-MONO` + `GRIMM` + triple `INSERT 1..3` + stereo `REVERB`/`AFTER`), reports sustained CPU headroom, audio callback timing, and confirms zero buffer underruns on your tablet's SoC.
-- Pair with `HOME > PARTS 2` (`PART ON/OFF`) to keep unused tracks at `0%` CPU whenever running ultra-dense sound design patches.
+Prev: [07 — Flagship Sound Design](07_spectral_wavetables_physical_dark_engines.md) | [Manual Hub](../MANUAL.md) | Next: [09 — Sound Lab, Vitalis & Fauna Live Workflow](09_sound_lab_vitalis_fauna_live_workflow.md)

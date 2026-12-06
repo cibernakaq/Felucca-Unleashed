@@ -154,6 +154,7 @@ static const char *const PRESET_CAT[] = {
     "BBBBBBBBBBBBBBBBBBBBLBLB",  /* 59 BS-MONO (24 presets) */
     "PPPPPFPPPFBPPKPFKPPBUFPP",  /* 60 GRIMM (24 presets) */
     "KLPLFPUBKPLUPBBFLUKLFBLP",  /* 61 VITALIS (24 presets) */
+    "FLFLFUFKFBFPFBFL",          /* 62 FAUNA (16 presets) */
 #endif
 };
 #if FELUCCA_UNLEASHED
@@ -164,6 +165,7 @@ _Static_assert(sizeof("KKKKKKKKKKKKKKKUUUUUUUUK") - 1u == 24u, "FRODHES category
 _Static_assert(sizeof("BBBBBBBBBBBBBBBBBBBBLBLB") - 1u == 24u, "BS-MONO category string == 24 presets");
 _Static_assert(sizeof("PPPPPFPPPFBPPKPFKPPBUFPP") - 1u == 24u, "GRIMM category string == 24 presets");
 _Static_assert(sizeof("KLPLFPUBKPLUPBBFLUKLFBLP") - 1u == 24u, "VITALIS category string == 24 presets");
+_Static_assert(sizeof("FLFLFUFKFBFPFBFL") - 1u == 16u, "FAUNA category string == 16 presets");
 #endif
 static uint32_t preset_cat(uint32_t e, uint32_t k)    /* factory preset k of engine e */
 {

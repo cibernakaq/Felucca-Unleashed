@@ -11,6 +11,10 @@ typedef struct {
     uint8_t owned[NTRK];                    /* held/pedal notes per track, at most 128 per channel */
     uint8_t ready, semis, cents;
     uint8_t rpn_msb, rpn_lsb;
+    uint8_t nrpn_msb, nrpn_lsb;
+    uint8_t nrpn_data_msb, nrpn_data_lsb;
+    uint8_t param_mode;                     /* 0 = none, 1 = RPN active, 2 = NRPN active */
+    uint8_t bank_msb, bank_lsb;             /* CC 0 Bank MSB, CC 32 Bank LSB */
 } midi_channel_t;
 static midi_channel_t midi_ch[16];
 /* Low bits: track + 1. High bit: key released, held by its channel's pedal. */
@@ -25,6 +29,10 @@ static midi_channel_t *midi_channel(uint32_t ch)
     if (!c->ready) {
         c->semis = 2;
         c->rpn_msb = c->rpn_lsb = 127;
+        c->nrpn_msb = c->nrpn_lsb = 127;
+        c->nrpn_data_msb = c->nrpn_data_lsb = 0;
+        c->param_mode = 0;
+        c->bank_msb = c->bank_lsb = 0;
         c->ready = 1;
     }
     return c;
@@ -278,6 +286,33 @@ static void midi_pedal_up(uint32_t ch)
 #endif
 }
 
+static volatile uint8_t *const mpc_io;
+#if FELUCCA_UNLEASHED
+#define MIDI_PC_DEBOUNCE_MS 30u
+typedef struct {
+    uint8_t pending, prog, bank_msb, bank_lsb;
+    uint32_t at_ms;
+} midi_pc_deb_t;
+static midi_pc_deb_t midi_pc_deb[NTRK];
+static uint16_t midi_pc_bank[NTRK];
+static uint16_t midi_last_nrpn_id, midi_last_nrpn_val;
+
+static void midi_pc_debounce_poll(void)
+{
+    uint32_t i;
+    if (!mpc_io)
+        return;
+    for (i = 0; i < NTRK; i++) {
+        midi_pc_deb_t *d = &midi_pc_deb[i];
+        if (d->pending && (uint32_t)(fm1_ms - d->at_ms) >= MIDI_PC_DEBOUNCE_MS) {
+            d->pending = 0u;
+            midi_pc_bank[i] = (uint16_t)(((uint32_t)d->bank_msb << 7) | d->bank_lsb);
+            mpc_io[i] = (uint8_t)(0x80u | (d->prog & 127u));
+        }
+    }
+}
+#endif
+
 /* Preset/project panic and CC120 must discard ownership so a later pedal-up
  * or note-off cannot release notes subsequently started on another patch. */
 static void __attribute__((noinline)) midi_forget_track(uint32_t track)
@@ -299,6 +334,9 @@ static void __attribute__((noinline)) midi_forget_track(uint32_t track)
     midi_owners[track] = 0;
     mchord_forget(track);
     midi_bend_q8[track] = midi_bend_target[track] = 0;
+#if FELUCCA_UNLEASHED
+    midi_pc_deb[track].pending = 0u;
+#endif
 }
 
 static void midi_silence_track(uint32_t track)
@@ -372,7 +410,12 @@ static void midi_cc_set(track_t *t, uint32_t id, uint32_t value)
 {
     const param_desc_t *d = param_desc_of(eng_idx(t->eng_req), id);
     int32_t v = d->min + ((int32_t)value * (d->max - d->min) + 63) / 127;
-    if (d->max <= d->min || t->p[id] == v)
+    if (d->max <= d->min)
+        return;
+#if FELUCCA_UNLEASHED
+    v = param_takeover_abs(t, id, v);
+#endif
+    if (t->p[id] == v)
         return;
     t->p[id] = (int16_t)v;
     (void)motion_capture(t, id, (int16_t)v);
@@ -435,6 +478,7 @@ static const uint8_t P6_CC_KNOB[][2] = {
 };
 static void p6_cc_put(track_t *t, uint32_t id, int32_t v)
 {
+    v = param_takeover_abs(t, id, v);
     if (t->p[id] == v)
         return;
     t->p[id] = (int16_t)v;
@@ -550,6 +594,41 @@ static void __attribute__((noinline)) midi_cc_map(track_t *t, uint32_t cc, uint3
 }
 #endif
 
+static void midi_nrpn_apply(uint32_t ch, uint32_t nrpn_id, uint32_t val14)
+{
+#if FELUCCA_UNLEASHED
+    uint32_t mask = midi_targets(ch), ti, id = P_COUNT;
+    midi_last_nrpn_id = (uint16_t)nrpn_id;
+    midi_last_nrpn_val = (uint16_t)(val14 & 0x3FFFu);
+    if (nrpn_id < P_COUNT)
+        id = nrpn_id;
+    else if ((nrpn_id >> 7) == 1u && (nrpn_id & 127u) < 8u)
+        id = P_E0 + (nrpn_id & 7u);
+    if (id >= P_COUNT)
+        return;
+    for (ti = 0; ti < NTRK; ti++) {
+        track_t *t;
+        const param_desc_t *d;
+        int32_t v;
+        if (!((mask >> ti) & 1u))
+            continue;
+        t = &trk[ti];
+        d = track_desc(t, id);
+        if (d->max <= d->min)
+            continue;
+        v = d->min + ((int32_t)(val14 & 0x3FFFu) * (d->max - d->min) + 8191) / 16383;
+        v = param_takeover_abs(t, id, v);
+        if (t->p[id] == v)
+            continue;
+        t->p[id] = (int16_t)v;
+        (void)motion_capture(t, id, (int16_t)v);
+        cc_hit_set(t, id);
+    }
+#else
+    (void)ch; (void)nrpn_id; (void)val14;
+#endif
+}
+
 static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
 {
     midi_channel_t *c = midi_channel(ch);
@@ -602,6 +681,23 @@ static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
     }
 #endif
     switch (cc) {
+    case 0:                                        /* Bank Select MSB */
+        c->bank_msb = (uint8_t)(value & 127u);
+        break;
+    case 32: {                                     /* Bank Select LSB (yields to P600 CC32 Decay when P600 is active) */
+#if FELUCCA_UNLEASHED
+        uint32_t m32 = midi_targets(ch), k32;
+        int p6_used = 0;
+        for (k32 = 0; k32 < NTRK; k32++)
+            if (((m32 >> k32) & 1u) && eng_idx(trk[k32].eng_req) == ENGI_P600)
+                p6_used |= p6_cc(&trk[k32], cc, value);
+        if (!p6_used)
+            c->bank_lsb = (uint8_t)(value & 127u);
+#else
+        c->bank_lsb = (uint8_t)(value & 127u);
+#endif
+        break;
+    }
     case 1:
         c->wheel = (uint8_t)value;
         break;
@@ -627,6 +723,9 @@ static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
         c->bend = 0;
         c->wheel = 0;
         c->rpn_msb = c->rpn_lsb = 127;
+        c->nrpn_msb = c->nrpn_lsb = 127;
+        c->nrpn_data_msb = c->nrpn_data_lsb = 0;
+        c->param_mode = 0;
 #if FELUCCA_UNLEASHED
         ul_mpe_ensure_defaults();
         ul_mpe_ch_bend[ch & 15u] = 0;
@@ -642,13 +741,39 @@ static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
         else
             midi_pedal_up(ch);
         break;
-    case 101: c->rpn_msb = (uint8_t)value; break;
-    case 100: c->rpn_lsb = (uint8_t)value; break;
-    case 99: case 98:                              /* NRPN selection cancels RPN data entry */
+    case 101:
+        c->rpn_msb = (uint8_t)value;
+        c->param_mode = 1u;
+        break;
+    case 100:
+        c->rpn_lsb = (uint8_t)value;
+        c->param_mode = 1u;
+        break;
+    case 99:                                       /* NRPN MSB: cleanly decoupled from RPN (cancels active RPN) */
+        c->nrpn_msb = (uint8_t)value;
         c->rpn_msb = c->rpn_lsb = 127;
+        c->param_mode = 2u;
+        break;
+    case 98:                                       /* NRPN LSB: cleanly decoupled from RPN (cancels active RPN) */
+        c->nrpn_lsb = (uint8_t)value;
+        c->rpn_msb = c->rpn_lsb = 127;
+        c->param_mode = 2u;
         break;
     case 6: case 38:
-        if (!c->rpn_msb && !c->rpn_lsb) {           /* RPN 0: +/-0..24 semitones (or 0..96 MPE), 0..99 cents */
+        if (c->param_mode == 2u) {
+            if (c->nrpn_msb != 127u || c->nrpn_lsb != 127u) {
+                uint32_t nrpn_id, val14;
+                if (cc == 6u) {
+                    c->nrpn_data_msb = (uint8_t)(value & 127u);
+                    c->nrpn_data_lsb = 0u;
+                } else {
+                    c->nrpn_data_lsb = (uint8_t)(value & 127u);
+                }
+                nrpn_id = ((uint32_t)c->nrpn_msb << 7) | c->nrpn_lsb;
+                val14 = ((uint32_t)c->nrpn_data_msb << 7) | c->nrpn_data_lsb;
+                midi_nrpn_apply(ch, nrpn_id, val14);
+            }
+        } else if (!c->rpn_msb && !c->rpn_lsb) {   /* RPN 0: +/-0..24 semitones (or 0..96 MPE), 0..99 cents */
             if (cc == 6u) {
 #if FELUCCA_UNLEASHED
                 if (song.g[G_ROUTE] == ROUTE_MPE) {
@@ -708,13 +833,16 @@ static void __attribute__((noinline)) midi_route_block(void)
         c->pedal = c->wheel = 0;
         c->bend = 0;
         c->rpn_msb = c->rpn_lsb = 127;
+        c->nrpn_msb = c->nrpn_lsb = 127;
+        c->nrpn_data_msb = c->nrpn_data_lsb = 0;
+        c->param_mode = 0;
+        c->bank_msb = c->bank_lsb = 0;
     }
 }
 
 /* Program Change (1.5.1, #179 by renebohne): the track the channel plays (ROUT as for notes) takes program d1. Only
  * noted here, 0x80 | d1 per track (a later one before the main loop wins): a sound load is the main loop's work
  * (undo, motion, FM6's patch), never the audio ISR's. ui.mpc (ui.c; a build without the UI: none) */
-static volatile uint8_t *const mpc_io;
 
 /* Keep the occasional controller/panic dispatch outside the hot rendering loop. Channel voice messages only
  * (realtime and clock are handled in events_block, SysEx never reaches here). With ROUT CH1-4 channels
@@ -723,6 +851,7 @@ static volatile uint8_t *const mpc_io;
 static void __attribute__((noinline)) midi_event(uint32_t st, uint32_t ch, uint32_t d1, uint32_t d2)
 {
 #if FELUCCA_UNLEASHED
+    midi_pc_debounce_poll();
     if (st == 0x90u && d2)
         duell_duck_midi(ch, d1);
 #endif
@@ -783,12 +912,19 @@ static void __attribute__((noinline)) midi_event(uint32_t st, uint32_t ch, uint3
 #else
         mod_midi(midi_track(ch), st, d1, d2);
 #endif
-    } else if (st == 0xC0u && mpc_io) {              /* Program Change: the main loop loads it (ui.c midi_pc_poll) */
+    } else if (st == 0xC0u && mpc_io) {              /* Program Change: debounced 30 ms before committing mpc_io */
 #if FELUCCA_UNLEASHED
         uint32_t i, m = midi_mask(ch, -1);
+        midi_channel_t *mc = midi_channel(ch);
         for (i = 0; i < NPART; i++)
-            if (m & (1u << i))
-                mpc_io[i] = (uint8_t)(0x80u | d1);
+            if (m & (1u << i)) {
+                midi_pc_deb[i].prog = (uint8_t)(d1 & 127u);
+                midi_pc_deb[i].bank_msb = mc->bank_msb;
+                midi_pc_deb[i].bank_lsb = mc->bank_lsb;
+                midi_pc_deb[i].at_ms = fm1_ms;
+                midi_pc_deb[i].pending = 1u;
+                ul_midi_pc_tick_fn = midi_pc_debounce_poll;
+            }
 #else
         mpc_io[trk_index(midi_track(ch))] = (uint8_t)(0x80u | d1);
 #endif

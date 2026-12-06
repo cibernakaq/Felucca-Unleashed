@@ -535,6 +535,467 @@ static int ed_crv_smat_bulk_op115(const uint8_t *a, uint32_t n)
     }
 }
 
+static int16_t  vtl_syx_wave[VTL_USR_SLOTS][VTL_USR_FRAMES][VITALIS_WT_N] __attribute__((section(".pool")));
+static uint8_t  vtl_syx_wave_inited[VTL_USR_SLOTS];
+static int8_t   vtl_syx_harm_re[VTL_USR_SLOTS][VTL_USR_FRAMES][VITALIS_HARM] __attribute__((section(".pool")));
+static int8_t   vtl_syx_harm_im[VTL_USR_SLOTS][VTL_USR_FRAMES][VITALIS_HARM] __attribute__((section(".pool")));
+static uint8_t  vtl_syx_harm_inited[VTL_USR_SLOTS];
+static int16_t  vtl_syx_pcm[2048] __attribute__((section(".pool")));
+static uint32_t vtl_syx_pcm_len;
+
+static void ed_crv_v090_knob_target(uint32_t k, uint32_t *out_ti, uint32_t *out_pid)
+{
+    uint32_t ti = song.sel % NTRK;
+    if (ui.home) {
+        int show_lv = home_levels();
+        if (k < 4u) {
+            if (show_lv) {
+                *out_ti = k;
+                *out_pid = P_LEVEL;
+            } else {
+                *out_ti = ti;
+                *out_pid = ENGINES[trk[ti].eng_req % NENGINES]->knob[k];
+            }
+        } else {
+            uint32_t k4 = k - 4u;
+            if (!show_lv) {
+                *out_ti = k4;
+                *out_pid = P_LEVEL;
+            } else {
+                *out_ti = ti;
+                *out_pid = ENGINES[trk[ti].eng_req % NENGINES]->knob[k4];
+            }
+        }
+        return;
+    }
+    if (ui.page >= NPAGES) {
+        *out_ti = ti;
+        *out_pid = 0xFFu;
+        return;
+    }
+    if (k < 4u) {
+        const page_t *pg = &PAGES[ui.page];
+        *out_ti = ti;
+        *out_pid = (pg->scope == SC_GLOBAL) ? 0xFFu : pg->id[k];
+    } else {
+        uint32_t cp = ul_lay.comp_page;
+        if (cp >= NPAGES)
+            cp = ul_companion_page(ui.page);
+        if (cp < NPAGES && cp != ui.page && PAGES[cp].scope != SC_GLOBAL) {
+            *out_ti = ti;
+            *out_pid = PAGES[cp].id[k - 4u];
+        } else {
+            *out_ti = ti;
+            *out_pid = 0xFFu;
+        }
+    }
+}
+
+static uint8_t ed_crv_v090_mod_delta(uint32_t kti, uint32_t pid)
+{
+    if (kti >= NTRK || pid >= P_COUNT)
+        return 64u;
+    const track_t *kt = &trk[kti];
+    const param_desc_t *pd = track_desc(kt, pid);
+    int32_t lfo = mulq15(kt->lfo_val, kt->lfo_fade);
+    int32_t env_q15 = kt->m_env;
+    int32_t delta = 0;
+    uint32_t m_slots = ms_n(kt->p);
+    uint32_t s_i;
+
+    for (s_i = 0u; s_i < m_slots; s_i++) {
+        uint32_t src = ms_src(kt->p, s_i);
+        int32_t dst = ms_dst(kt->p, s_i);
+        int32_t amt = ms_amt(kt->p, s_i);
+        int32_t sv;
+        if (!src || !dst || !amt)
+            continue;
+        sv = mod_tsrc(kt, src, lfo);
+        if (dst >= MD_E1 && dst < MD_E1 + 8 && pid == P_E0 + (uint32_t)(dst - MD_E1)) {
+            delta += (sv * amt) >> 15;
+        } else if ((dst == MD_PAN && pid == P_PAN) || (dst == MD_DIST && pid == P_DIST) ||
+                   (dst == MD_CHO && pid == P_CHOR) || (dst == MD_DLY && pid == P_DLY) ||
+                   (dst == MD_REV && pid == P_REV) || (dst == MD_RATE && pid == P_LRATE) ||
+                   (dst == MD_VIB && pid == P_LD_PIT)) {
+            delta += (sv * amt) >> 15;
+        } else if (dst == MD_CUT && pd && pd->fmt == F_CUTOFF) {
+            delta += (sv * amt) >> 15;
+        } else if (dst == MD_PITCH && (pid == P_DETUNE || pid == P_TRANS)) {
+            delta += (sv * amt) >> 15;
+        } else if (dst == MD_AMP && pid == P_LEVEL) {
+            delta += ((sv - 32767) * amt) >> 16;
+        } else if (dst == MD_SHP && (pid == P_E1 || pid == P_E2)) {
+            delta += (sv * amt) >> 15;
+        }
+    }
+    for (s_i = 0u; s_i < UL_SMAT_SLOTS; s_i++) {
+        const ul_smod_slot_t *sl = &ul_smat[kti][s_i];
+        int32_t amt, raw, sx, o;
+        uint32_t spid;
+        if (!sl->src || !sl->dst || (sl->flags & SM_FLG_BYPASS))
+            continue;
+        amt = sl->amt;
+        if (!amt)
+            continue;
+        raw = sm_read_block_src(kt, kti, sl->src);
+        sx = sm_shape_val(raw, sl->curve, sl->pol, sm_src_is_bipolar(sl->src));
+        o = (sx * amt) / 100;
+        spid = sm_dst_to_pid(sl->dst);
+        if (spid == pid || (sl->dst == SM_DST_CUT && pd && pd->fmt == F_CUTOFF) ||
+            (sl->dst == SM_DST_PITCH && (pid == P_DETUNE || pid == P_TRANS)) ||
+            (sl->dst == SM_DST_SHP && (pid == P_E1 || pid == P_E2))) {
+            delta += (o * 63) >> 15;
+        }
+    }
+    if (pd && pd->fmt == F_CUTOFF) {
+        if (kt->p[P_ED_FLT])
+            delta += (env_q15 * kt->p[P_ED_FLT]) >> 15;
+        if (kt->p[P_LD_FLT])
+            delta += (lfo * kt->p[P_LD_FLT]) >> 15;
+    }
+    if (pid == P_DETUNE || pid == P_TRANS) {
+        if (kt->p[P_ED_PIT])
+            delta += (env_q15 * kt->p[P_ED_PIT]) >> 15;
+        if (kt->p[P_LD_PIT])
+            delta += (lfo * kt->p[P_LD_PIT]) >> 15;
+    }
+    if (pid == P_LEVEL && kt->p[P_LD_AMP])
+        delta += (lfo * kt->p[P_LD_AMP]) >> 15;
+
+    return (uint8_t)clamp(64 + delta, 0, 127);
+}
+
+static uint8_t ed_crv_v090_join_dir(uint32_t kti, uint32_t pid)
+{
+    const param_takeover_t *s;
+    if (!ul_takeover_join || kti >= NTRK || pid >= P_COUNT)
+        return 0u;
+    s = &param_to[kti][pid];
+    if (s->caught || !s->have_deck)
+        return 0u;
+    if (s->deck_val < trk[kti].p[pid])
+        return 1u;
+    if (s->deck_val > trk[kti].p[pid])
+        return 2u;
+    return 0u;
+}
+
+static uint32_t ed_crv_v090_qr_mask(void)
+{
+    uint32_t m = 0u, k;
+    for (k = 0u; k < 4u; k++) {
+        if (qr_slots[k].valid || (qr_persist_tab && ((qr_persist_tab[28] >> k) & 1u)))
+            m |= (1u << k);
+    }
+    return m;
+}
+
+static int ed_crv_v090_op118(const uint8_t *a, uint32_t n)
+{
+    uint32_t sub = n >= 2u ? a[1] : 127u;
+    uint32_t ti = song.sel % NTRK;
+    uint32_t k;
+
+    switch (sub) {
+    case 0u: { /* Get V090 State (28 payload bytes after [118, 0]) */
+        const track_t *t = &trk[ti];
+        const ul_juno_cfg_t *jc = &ul_juno_cfg[ti];
+        const vtl_trk_cfg_t *vc = &vtl_trk_cfg[ti];
+        uint32_t sprd_pct = (uint32_t)clamp(((int32_t)t->p[P_SPRD] * 100 + 63) / 127, 0, 100);
+        uint32_t kti[8], kpid[8];
+        for (k = 0u; k < 8u; k++)
+            ed_crv_v090_knob_target(k, &kti[k], &kpid[k]);
+
+        ed_b(118u);
+        ed_b(0u);
+        ed_b(ti & 0x7Fu);
+        ed_b(t->eng_req & 0x7Fu);
+        ed_b(ul_voice_alloc_active ? 1u : 0u);
+        ed_b(ul_takeover_join ? 1u : 0u);
+        ed_b(sprd_pct & 0x7Fu);
+        ed_b(ux.tone % 3u);
+        ed_b(jc->vca_mode ? 1u : 0u);
+        ed_b(jc->vcf_inv ? 1u : 0u);
+        ed_b(jc->cho_mode & 3u);
+        ed_b(jc->lfo_delay & 0x7Fu);
+        for (k = 0u; k < 8u; k++)
+            ed_b(ed_crv_v090_mod_delta(kti[k], kpid[k]));
+        for (k = 0u; k < 8u; k++)
+            ed_b(ed_crv_v090_join_dir(kti[k], kpid[k]));
+        ed_b(vc->usr_bank <= VTL_USR_SLOTS ? vc->usr_bank : 0u);
+        ed_b(vc->mod_mode < VTL_MOD_N ? vc->mod_mode : 0u);
+        return 1;
+    }
+    case 1u: { /* Trigger MANUAL snapshot */
+        param_manual_snapshot(TSEL);
+        ul_ws_telem.dirty = 1u;
+        ui.force = 1;
+        ed_b(118u);
+        ed_b(1u);
+        ed_b(ti & 0x7Fu);
+        ed_b(0u);
+        return 1;
+    }
+    case 2u: { /* Quick Recall: [118, 2, act(0=save,1=load,2=query), slot(0..3)] */
+        uint32_t act = n >= 3u ? a[2] : 127u;
+        uint32_t slot = n >= 4u ? a[3] : 127u;
+        uint32_t rc = 0u;
+        if (act > 2u || slot >= 4u) {
+            rc = 1u;
+        } else if (act == 0u) {
+            quick_recall_save(slot);
+            ul_ws_telem.dirty = 1u;
+            ui.force = 1;
+        } else if (act == 1u) {
+            rc = quick_recall_load(slot) ? 0u : 1u;
+            if (!rc) {
+                ul_ws_telem.dirty = 1u;
+                ui.force = 1;
+            }
+        }
+        ed_b(118u);
+        ed_b(2u);
+        ed_b(act & 0x7Fu);
+        ed_b(slot & 0x7Fu);
+        ed_b(rc);
+        ed_b(ed_crv_v090_qr_mask() & 0x0Fu);
+        return 1;
+    }
+    case 3u: { /* Set Config: [118, 3, key(0..10), val] */
+        uint32_t key = n >= 3u ? a[2] : 127u;
+        uint32_t val = n >= 4u ? a[3] : 127u;
+        uint32_t rc = 0u;
+        if (n < 4u || key > 10u) {
+            rc = 1u;
+        } else {
+            switch (key) {
+            case 0u: /* voice_alloc */
+                if (val > 1u) rc = 1u;
+                else {
+                    ui_ul_prefs = (uint8_t)(val ? (ui_ul_prefs | 0x40u) : (ui_ul_prefs & ~0x40u));
+                    ul_voice_alloc_active = val != 0u;
+                }
+                break;
+            case 1u: /* takeover */
+                if (val > 1u) rc = 1u;
+                else {
+                    ui_ul_prefs = (uint8_t)(val ? (ui_ul_prefs | 0x20u) : (ui_ul_prefs & ~0x20u));
+                    ul_takeover_join = val != 0u;
+                }
+                break;
+            case 2u: /* voice_spread (0..100) */
+                if (val > 100u) rc = 1u;
+                else trk[ti].p[P_SPRD] = (int16_t)clamp(((int32_t)val * 127 + 50) / 100, 0, 127);
+                break;
+            case 3u: /* lcd_tone (0..2) */
+                if (val > 2u) rc = 1u;
+                else {
+                    favorites.factory[ENGI_DIGITAL][29] = (uint8_t)(val + 1u);
+                    gfx_set_tone((uint8_t)val);
+                    palette_apply();
+                }
+                break;
+            case 4u: /* juno_vca (0/1) */
+                if (val > 1u) rc = 1u;
+                else ul_juno_set_vca_mode(ti, (uint8_t)val);
+                break;
+            case 5u: /* juno_vcf_inv (0/1) */
+                if (val > 1u) rc = 1u;
+                else ul_juno_set_vcf_pol(ti, (uint8_t)val);
+                break;
+            case 6u: /* juno_chorus (0..3) */
+                if (val > 3u) rc = 1u;
+                else ul_juno_set_chorus(ti, (uint8_t)val, 127u);
+                break;
+            case 7u: /* juno_lfo_dly (0..127) */
+                if (val > 127u) rc = 1u;
+                else ul_juno_set_lfo_delay(ti, (uint8_t)val);
+                break;
+            case 8u: /* vitalis_usr_bank (0..4) */
+                if (val > VTL_USR_SLOTS) rc = 1u;
+                else ul_vitalis_set_usr_bank(ti, val, vtl_trk_cfg[ti].usr_morph);
+                break;
+            case 9u: /* vitalis_osc_mod (0..2) */
+                if (val >= VTL_MOD_N) rc = 1u;
+                else ul_vitalis_set_osc_mod(ti, val, vtl_trk_cfg[ti].mod_amt ? vtl_trk_cfg[ti].mod_amt : 64u, vtl_trk_cfg[ti].ratio_q4);
+                break;
+            case 10u: /* vitalis_osc_mod_amt (0..127) */
+                if (val > 127u) rc = 1u;
+                else ul_vitalis_set_osc_mod(ti, vtl_trk_cfg[ti].mod_mode, (uint8_t)val, vtl_trk_cfg[ti].ratio_q4);
+                break;
+            default:
+                rc = 1u;
+                break;
+            }
+        }
+        if (!rc) {
+            ul_ws_telem.dirty = 1u;
+            ui.force = 1;
+        }
+        ed_b(118u);
+        ed_b(3u);
+        ed_b(key & 0x7Fu);
+        ed_b(val & 0x7Fu);
+        ed_b(rc);
+        return 1;
+    }
+    case 4u: { /* Vitalis Wave Lines 16-sample chunk: [118, 4, slot, frame, chunk, 16x(lo7, hi7)] */
+        uint32_t slot = n >= 3u ? a[2] : 127u;
+        uint32_t frame = n >= 4u ? a[3] : 127u;
+        uint32_t chunk = n >= 5u ? a[4] : 127u;
+        uint32_t rc = 0u;
+        if (n < 5u + 32u || slot >= VTL_USR_SLOTS || frame >= VTL_USR_FRAMES || chunk >= 16u) {
+            rc = 1u;
+        } else {
+            if (!(vtl_syx_wave_inited[slot] & (1u << frame))) {
+                if (vtl_usr_slots[slot].valid) {
+                    for (k = 0u; k < VITALIS_WT_N; k++)
+                        vtl_syx_wave[slot][frame][k] = (int16_t)(vtl_clampf(vtl_usr_slots[slot].wave[frame][k], -1.0f, 1.0f) * 32760.0f);
+                } else {
+                    memset(vtl_syx_wave[slot][frame], 0, sizeof(vtl_syx_wave[slot][frame]));
+                }
+                vtl_syx_wave_inited[slot] |= (uint8_t)(1u << frame);
+            }
+            for (k = 0u; k < 16u; k++) {
+                uint32_t lo7 = a[5u + 2u * k] & 0x7Fu;
+                uint32_t hi7 = a[6u + 2u * k] & 0x7Fu;
+                uint32_t u14 = lo7 | (hi7 << 7);
+                int32_t s14 = (int32_t)u14 - 8192;
+                vtl_syx_wave[slot][frame][chunk * 16u + k] = (int16_t)(s14 << 2);
+            }
+            ul_vitalis_set_usr_wave(slot, frame, vtl_syx_wave[slot][frame]);
+            ui.force = 1;
+        }
+        ed_b(118u);
+        ed_b(4u);
+        ed_b(slot & 0x7Fu);
+        ed_b(frame & 0x7Fu);
+        ed_b(chunk & 0x7Fu);
+        ed_b(rc);
+        return 1;
+    }
+    case 5u: { /* Vitalis Harmonic Bars 16-bar chunk: [118, 5, slot, frame, chunk, 16x(mag7)] */
+        uint32_t slot = n >= 3u ? a[2] : 127u;
+        uint32_t frame = n >= 4u ? a[3] : 127u;
+        uint32_t chunk = n >= 5u ? a[4] : 127u;
+        uint32_t rc = 0u;
+        if (n < 5u + 16u || slot >= VTL_USR_SLOTS || frame >= VTL_USR_FRAMES || chunk >= 4u) {
+            rc = 1u;
+        } else {
+            if (!(vtl_syx_harm_inited[slot] & (1u << frame))) {
+                if (vtl_usr_slots[slot].valid) {
+                    for (k = 0u; k < VITALIS_HARM; k++) {
+                        vtl_syx_harm_re[slot][frame][k] = (int8_t)clamp((int32_t)(vtl_usr_slots[slot].harm_re[frame][k] * 127.0f), -127, 127);
+                        vtl_syx_harm_im[slot][frame][k] = (int8_t)clamp((int32_t)(vtl_usr_slots[slot].harm_im[frame][k] * 127.0f), -127, 127);
+                    }
+                } else {
+                    memset(vtl_syx_harm_re[slot][frame], 0, sizeof(vtl_syx_harm_re[slot][frame]));
+                    memset(vtl_syx_harm_im[slot][frame], 0, sizeof(vtl_syx_harm_im[slot][frame]));
+                }
+                vtl_syx_harm_inited[slot] |= (uint8_t)(1u << frame);
+            }
+            for (k = 0u; k < 16u; k++) {
+                uint32_t idx = chunk * 16u + k;
+                vtl_syx_harm_re[slot][frame][idx] = (int8_t)(a[5u + k] & 0x7Fu);
+                vtl_syx_harm_im[slot][frame][idx] = 0;
+            }
+            ul_vitalis_set_usr_harm(slot, frame, vtl_syx_harm_re[slot][frame], vtl_syx_harm_im[slot][frame]);
+            ui.force = 1;
+        }
+        ed_b(118u);
+        ed_b(5u);
+        ed_b(slot & 0x7Fu);
+        ed_b(frame & 0x7Fu);
+        ed_b(chunk & 0x7Fu);
+        ed_b(rc);
+        return 1;
+    }
+    case 6u: { /* Vitalis Audio -> WT: [118, 6, slot, mode, act] */
+        uint32_t slot = n >= 3u ? a[2] : 127u;
+        uint32_t mode = n >= 4u ? a[3] : 127u;
+        uint32_t act = n >= 5u ? a[4] : 127u;
+        uint32_t rc = 0u;
+        if (n < 5u || slot >= VTL_USR_SLOTS || mode >= VTL_PCM_N || act > 1u) {
+            rc = 1u;
+        } else if (act == 0u) {
+            const int16_t *src = 0;
+            uint32_t len = 0u, s;
+            for (s = 0u; s < UL_USR_SMP_SLOTS; s++) {
+                if (ul_usr_meta[s].loaded && ul_usr_meta[s].len >= 16u) {
+                    src = ul_usr_pcm[s];
+                    len = ul_usr_meta[s].len < 16384u ? ul_usr_meta[s].len : 16384u;
+                    break;
+                }
+            }
+            if (!src && vtl_syx_pcm_len >= 16u) {
+                src = vtl_syx_pcm;
+                len = vtl_syx_pcm_len;
+            }
+            if (!src) {
+                for (k = 0u; k < 2048u; k++) {
+                    float ph = (float)k * (1.0f / 128.0f);
+                    float fr = (float)k * (1.0f / 2047.0f);
+                    float y = (1.0f - fr) * fm_sin_turns(ph) + fr * (0.65f * fm_sin_turns(ph) + 0.35f * fm_sin_turns(ph * 3.0f));
+                    vtl_syx_pcm[k] = (int16_t)(y * 28000.0f);
+                }
+                src = vtl_syx_pcm;
+                len = 2048u;
+            }
+            ul_vitalis_import_pcm_wt(slot, src, len, mode);
+            ui.force = 1;
+        } else {
+            uint32_t rem = n - 5u;
+            uint32_t off = 5u;
+            if (rem == 0u) {
+                if (vtl_syx_pcm_len < 16u) {
+                    rc = 1u;
+                } else {
+                    ul_vitalis_import_pcm_wt(slot, vtl_syx_pcm, vtl_syx_pcm_len, mode);
+                    vtl_syx_pcm_len = 0u;
+                    ui.force = 1;
+                }
+            } else {
+                if ((rem & 1u) != 0u) {
+                    uint32_t flags = a[5];
+                    if (flags == 0u)
+                        vtl_syx_pcm_len = 0u;
+                    off = 6u;
+                    rem--;
+                }
+                uint32_t nsmp = rem >> 1;
+                if (!nsmp) {
+                    rc = 1u;
+                } else {
+                    if (vtl_syx_pcm_len + nsmp > 2048u)
+                        vtl_syx_pcm_len = 0u;
+                    for (k = 0u; k < nsmp; k++) {
+                        uint32_t lo7 = a[off + 2u * k] & 0x7Fu;
+                        uint32_t hi7 = a[off + 2u * k + 1u] & 0x7Fu;
+                        int32_t s14 = (int32_t)(lo7 | (hi7 << 7)) - 8192;
+                        vtl_syx_pcm[vtl_syx_pcm_len++] = (int16_t)(s14 << 2);
+                    }
+                    if (vtl_syx_pcm_len >= 16u) {
+                        ul_vitalis_import_pcm_wt(slot, vtl_syx_pcm, vtl_syx_pcm_len, mode);
+                        ui.force = 1;
+                    }
+                }
+            }
+        }
+        ed_b(118u);
+        ed_b(6u);
+        ed_b(slot & 0x7Fu);
+        ed_b(mode & 0x7Fu);
+        ed_b(rc);
+        return 1;
+    }
+    default:
+        ed_b(118u);
+        ed_b(sub & 0x7Fu);
+        ed_b(1u);
+        return 1;
+    }
+}
+
 static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
 {
     uint32_t op;
@@ -772,6 +1233,8 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         return 1;
     }
 
+    if (op == 118u)
+        return ed_crv_v090_op118(a, n);
     if (op == 0u) {
         ed_b(0u);
         ed_b(afb_cfg.on);

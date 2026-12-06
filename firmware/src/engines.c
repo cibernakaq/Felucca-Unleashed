@@ -110,6 +110,7 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "unleashed/lote20/eng_bs2.c"            /* 59 BS-MONO: Mono/Paraphonic Bass & Acid + K-WASUB */
 #include "unleashed/lote20/eng_grimm.c"          /* 60 GRIMM: Dark Ambient / Ghost-Choir / Cavernous FDN */
 #include "unleashed/lote20/eng_vitalis.c"        /* 61 VITALIS: Spectral Warping Wavetable (256-pt IFFT) */
+#include "unleashed/lote21/eng_fauna.c"          /* 62 FAUNA: Bioacoustic Synthesis (Avian Syrinx, Insects, Frogs, Wolf, Whale) */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -193,6 +194,7 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_BSMONO,                 /* 59 (ENGI_BSMONO) */
     &ENG_GRIMM,                  /* 60 (ENGI_GRIMM) */
     &ENG_VITALIS,                /* 61 (ENGI_VITALIS) */
+    &ENG_FAUNA,                  /* 62 (ENGI_FAUNA) */
 #endif
 };
 
@@ -287,7 +289,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_ADDTV,                  /* ADDTV */
     ENGI_SID,                    /* SID */
     3,                           /* LOFI */
-    /* Family 4: Mutable Instruments & Physical Modelling (9) */
+    /* Family 4: Mutable Instruments & Physical Modelling (10) */
     ENGI_PRISM,                  /* PRISM */
     ENGI_MACRO,                  /* MACRO */
     ENGI_ELEM,                   /* ELEM */
@@ -297,6 +299,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     9,                           /* PHYS */
     ENGI_PHYS2,                  /* PHYS 2 */
     ENGI_FRODHES,                /* FRODHES */
+    ENGI_FAUNA,                  /* FAUNA */
     /* Family 5: Samples, Granular, Vocal, Drone & Noise (12) */
     4,                           /* SAMPLE */
     14,                          /* ADPCM */

@@ -4,7 +4,7 @@
 #define F_INVPCT (F_STEPS + 1u)
 static const char *const N_LWAVE[] = {"SIN", "TRI", "SAW", "SQR", "S&H"
 #if FELUCCA_UNLEASHED
-                                      , "CHAO", "SHAP"
+                                      , "CHAO", "SHAP", "PERLIN"
 #endif
 };
 /* LFO 2 (1.2, #154). SYNC: OFF (RATE), or one cycle per note value of the tempo, longest first (LSYNC_DIV: its N_DIV);
@@ -73,7 +73,7 @@ static const char *const N_GLMODE[] = {"RATE", "TIME"};
 static const char *const N_PRIO[] = {"LAST", "LOW", "HIGH"};
 static const char *const N_ALLOC[] = {"ROT", "REUSE"
 #if FELUCCA_UNLEASHED
-                                      , "POLY2"
+                                      , "POLY2", "ACTIVE"
 #endif
 };
 static const char *const N_ORDER[] = {"NOTE", "PLAY"};
@@ -165,7 +165,7 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "SEM", "HADES", "ENSEMB",
                                              "RODEO", "MARE", "FMX", "HYBRID", "P600", "DWAVE", "GRNSM", "PHYS 2", "VOX PRO", "SURGE",
                                              "VOX SING", "HYPER8", "VA PRO", "SEEDS",
-                                             "FRODHES", "BS-MONO", "GRIMM", "VITALIS",
+                                             "FRODHES", "BS-MONO", "GRIMM", "VITALIS", "FAUNA",
 #endif
 };
 #if FELUCCA_UNLEASHED
@@ -969,3 +969,193 @@ static const param_desc_t *page_desc(const page_t *pg, uint32_t slot, int16_t **
     *valp = &TSEL->p[id];
     return track_desc(TSEL, id);
 }
+
+#if FELUCCA_UNLEASHED
+static volatile uint8_t ul_takeover_join;   /* 0 = JUMP (default), 1 = JOIN (soft takeover) */
+typedef struct {
+    int16_t deck_val;
+    uint8_t have_deck;
+    uint8_t caught;
+} param_takeover_t;
+static param_takeover_t param_to[NTRK][P_COUNT] __attribute__((section(".pool")));
+static uint8_t *qr_persist_tab;             /* favorites.factory[ENGI_DIGITAL] when UI/persistence is present */
+
+static void param_takeover_reset_track(uint32_t ti)
+{
+    uint32_t id;
+    if (ti >= NTRK)
+        return;
+    for (id = 0; id < P_COUNT; id++)
+        param_to[ti][id].caught = 0u;
+}
+
+static void param_takeover_reset_all(void)
+{
+    uint32_t ti;
+    for (ti = 0; ti < NTRK; ti++)
+        param_takeover_reset_track(ti);
+}
+
+static void param_deck_record(track_t *t, uint32_t id, int16_t val)
+{
+    uint32_t ti = (uint32_t)(t - trk);
+    if (ti >= NTRK || id >= P_COUNT)
+        return;
+    param_to[ti][id].deck_val = val;
+    param_to[ti][id].have_deck = 1u;
+}
+
+static int32_t param_takeover_abs(track_t *t, uint32_t id, int32_t incoming)
+{
+    uint32_t ti = (uint32_t)(t - trk);
+    param_takeover_t *s;
+    int32_t cur, prev;
+    if (ti >= NTRK || id >= P_COUNT)
+        return incoming;
+    s = &param_to[ti][id];
+    cur = t->p[id];
+    if (!ul_takeover_join || s->caught) {
+        s->deck_val = (int16_t)incoming;
+        s->have_deck = 1u;
+        s->caught = 1u;
+        return incoming;
+    }
+    if (!s->have_deck) {
+        s->deck_val = (int16_t)incoming;
+        s->have_deck = 1u;
+        if (incoming == cur) {
+            s->caught = 1u;
+            return incoming;
+        }
+        return cur;
+    }
+    prev = s->deck_val;
+    s->deck_val = (int16_t)incoming;
+    if (incoming == cur || (prev < cur && incoming >= cur) || (prev > cur && incoming <= cur)) {
+        s->caught = 1u;
+        return incoming;
+    }
+    return cur;
+}
+
+static int32_t param_takeover_step(track_t *t, uint32_t id, const param_desc_t *d, int32_t steps)
+{
+    uint32_t ti = (uint32_t)(t - trk);
+    param_takeover_t *s;
+    int32_t prev, next;
+    if (!d || ti >= NTRK || id >= P_COUNT)
+        return d ? param_turn(d, 0, steps) : 0;
+    s = &param_to[ti][id];
+    if (!ul_takeover_join || s->caught) {
+        next = param_turn(d, t->p[id], steps);
+        s->deck_val = (int16_t)next;
+        s->have_deck = 1u;
+        s->caught = 1u;
+        return next;
+    }
+    prev = s->have_deck ? s->deck_val : d->def;
+    next = param_turn(d, prev, steps);
+    return param_takeover_abs(t, id, next);
+}
+
+/* JN-80 MANUAL workflow: apply current physical/UI knob deck values to active sound */
+static void param_manual_snapshot(track_t *t)
+{
+    uint32_t ti = (uint32_t)(t - trk), id;
+    if (!t || ti >= NTRK)
+        return;
+    for (id = 0; id < P_COUNT; id++) {
+        param_takeover_t *s = &param_to[ti][id];
+        if (s->have_deck) {
+            const param_desc_t *d = track_desc(t, id);
+            int32_t v = param_fit(d, s->deck_val);
+            t->p[id] = (int16_t)v;
+            s->deck_val = (int16_t)v;
+        } else {
+            s->deck_val = t->p[id];
+            s->have_deck = 1u;
+        }
+        s->caught = 1u;
+    }
+    t->user = 0u;
+}
+
+/* Quick Recall 1-4 (slots 0..3 -> A/B/C/D): instant RAM + persistent settings preset+engine recall */
+typedef struct {
+    uint8_t valid;
+    uint8_t engine;
+    uint8_t preset;
+    uint8_t user;
+    int16_t p[P_COUNT];
+} quick_recall_slot_t;
+static quick_recall_slot_t qr_slots[4] __attribute__((section(".pool")));
+
+static void quick_recall_save(uint32_t slot)
+{
+    uint32_t i;
+    const track_t *t = TSEL;
+    quick_recall_slot_t *q;
+    if (slot >= 4u)
+        return;
+    q = &qr_slots[slot];
+    q->valid = 1u;
+    q->engine = eng_idx(t->eng_req);
+    q->preset = t->preset;
+    q->user = t->user;
+    for (i = 0; i < P_COUNT; i++)
+        q->p[i] = t->p[i];
+    if (qr_persist_tab) {
+        qr_persist_tab[16u + slot] = q->engine;
+        qr_persist_tab[20u + slot] = q->preset;
+        qr_persist_tab[24u + slot] = q->user;
+        qr_persist_tab[28] |= (uint8_t)(1u << slot);
+    }
+}
+
+static int quick_recall_load(uint32_t slot)
+{
+    static const uint8_t FX_DEF[4] = {0, 24, 28, 36};
+    uint32_t ti = song.sel % NTRK, i;
+    track_t *t = &trk[ti];
+    if (slot >= 4u)
+        return 0;
+    if (qr_slots[slot].valid) {
+        const quick_recall_slot_t *q = &qr_slots[slot];
+        t->eng_req = eng_idx(q->engine);
+        t->preset = q->preset;
+        t->user = q->user;
+        for (i = 0; i < P_COUNT; i++)
+            t->p[i] = q->p[i];
+        param_takeover_reset_track(ti);
+        return 1;
+    }
+    if (qr_persist_tab && ((qr_persist_tab[28] >> slot) & 1u)) {
+        uint8_t eng = eng_idx(qr_persist_tab[16u + slot]);
+        uint8_t pr = qr_persist_tab[20u + slot];
+        const engine_t *e = ENGINES[eng];
+        t->eng_req = eng;
+        t->user = qr_persist_tab[24u + slot];
+        if (e->npresets && pr < e->npresets) {
+            const preset_t *ps = &e->presets[pr];
+            t->preset = pr;
+            for (i = 0; i < 8u; i++)
+                t->p[P_E0 + i] = ps->e[i];
+            t->p[P_ATK] = ps->env[0];
+            t->p[P_DEC] = ps->env[1];
+            t->p[P_SUS] = ps->env[2];
+            t->p[P_REL] = ps->env[3];
+            t->p[P_ED_FLT] = ps->fenv;
+            t->p[P_VOICE] = ps->mono ? V_LEGATO : V_POLY;
+            for (i = 0; i < 4u; i++)
+                t->p[P_DIST + i] = (int16_t)(ps->fx[i] ? ps->fx[i] - 1 : FX_DEF[i]);
+        } else {
+            t->preset = 0u;
+            for (i = 0; i < 8u; i++)
+                t->p[P_E0 + i] = e->edit[i].def;
+        }
+        param_takeover_reset_track(ti);
+        return 1;
+    }
+    return 0;
+}
+#endif

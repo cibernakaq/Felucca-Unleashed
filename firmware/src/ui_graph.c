@@ -26,6 +26,7 @@ static void trk_short_name(uint32_t c, char *b);
 #include "unleashed/ui_parts.c"                      /* HOME > PARTS / PARTS 2 (Lote 18) */
 #include "unleashed/duell_ui.c"                      /* DUELL 1.5.1 Suite (v0.14) */
 #include "unleashed/mi/ui_mi_pro.c"                  /* Mutable Instruments PLAITS+ & BRAIDS+ deep edit */
+#include "unleashed/lote21/ul_vitalis_ui.c"          /* VITALIS 480x360 Wave Lines & Harmonic Editor */
 #endif
 
 /* Matches voice.c: attack is linear, decay and release are exponential
@@ -1784,7 +1785,7 @@ static uint32_t graph_signature(void)
         const track_t *vt = &trk[song.sel % NTRK];
         h ^= ((uint32_t)vt->p[P_E0] << 24) ^ ((uint32_t)vt->p[P_E1] << 20) ^
              ((uint32_t)vt->p[P_E2] << 12) ^ ((uint32_t)vt->p[P_E3] << 8) ^
-             ((uint32_t)vt->p[P_E4]) ^ (ui.frame / 2u);
+             ((uint32_t)vt->p[P_E4]) ^ ul_vitalis_ui_sig(song.sel % NTRK) ^ (ui.frame / 2u);
     }
     if (pg->graph == GR_SK_NOTES || pg->graph == GR_SK_FEEL || pg->graph == GR_SK_TAKE)
         h ^= ((uint32_t)sk_ui_note_slot << 12) ^ ((uint32_t)sk_take_cnt << 16) ^
@@ -1849,7 +1850,7 @@ static const char *eng_abbr(const char *name)
                                        {"ADDTV", "ADDT"}, {"DRUM-X", "DRMX"}, {"PLAITS", "PLTS"},
                                        {"RINGS", "RNGS"}, {"BRAIDS", "BRDS"}, {"BEADS", "BEDS"},
                                        {"HADES", "HADS"}, {"ENSEMB", "ENSM"},
-                                       {"RODEO", "RODO"}, {"HYBRID", "HYBR"}, {"P600", "P600"}, {"DWAVE", "DWAV"}, {"GRNSM", "GRNS"}, {"PHYS 2", "PHY2"}, {"VOX PRO", "VOXP"}, {"SURGE", "SURG"}, {"VOX SING", "SING"}, {"HYPER8", "HYP8"}, {"VA PRO", "VAPR"}
+                                       {"RODEO", "RODO"}, {"HYBRID", "HYBR"}, {"P600", "P600"}, {"DWAVE", "DWAV"}, {"GRNSM", "GRNS"}, {"PHYS 2", "PHY2"}, {"VOX PRO", "VOXP"}, {"SURGE", "SURG"}, {"VOX SING", "SING"}, {"HYPER8", "HYP8"}, {"VA PRO", "VAPR"}, {"FRODHES", "FRDH"}, {"BS-MONO", "BSMN"}, {"GRIMM", "GRIM"}, {"VITALIS", "VITL"}, {"FAUNA", "FAUN"}
 #endif
     };
     uint32_t i;
@@ -4223,6 +4224,11 @@ static void draw_graph(void)
         }
         if (pg->graph == GR_SLCR) {
             ul_slicer_draw_wide_480(t, c);
+            return;
+        }
+        if (pg->graph == GR_VITALIS ||
+            (pg->scope == SC_ENGINE && t->eng_req % NENGINES == ENGI_VITALIS)) {
+            ul_vitalis_draw_480(t, c);
             return;
         }
     }

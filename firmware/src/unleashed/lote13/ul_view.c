@@ -33,6 +33,7 @@ static int ul_is_full_480_graph(uint32_t g)
            g == GR_TWIN1 || g == GR_TWIN2 || g == GR_AR_FM || g == GR_SLCR ||
            g == GR_PLAITS_PRO || g == GR_BRAIDS_PRO ||
            g == GR_VAPRO_PRO || g == GR_WAVE_PRO || g == GR_WAYPNTS || g == GR_H8_TMPL || g == GR_TAPE_MOT ||
+           g == GR_VITALIS ||
            g == GR_BROWSE || g == GR_BFIND || g == GR_USER || g == GR_SLOTS ||
            g == GR_PATS || g == GR_SONG || g == GR_FILES || g == GR_SLICES ||
            g == GR_PARTS || g == GR_PARTS2;
@@ -46,7 +47,9 @@ static int ul_view_full_panel_graph(void)
         return 0;
     if (ui.page >= NPAGES)
         return 0;
-    return ul_is_full_480_graph(PAGES[ui.page].graph);
+    if (ul_is_full_480_graph(PAGES[ui.page].graph))
+        return 1;
+    return PAGES[ui.page].scope == SC_ENGINE && TSEL->eng_req % NENGINES == ENGI_VITALIS;
 }
 
 static int ul_graph_exempt(uint32_t g)

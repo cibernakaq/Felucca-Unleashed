@@ -17,7 +17,7 @@ Inspired by GRiMMBIENT/grimm's automated screenshot pipeline, this tool:
 
 Usage:
   python tools/render_manual_screens.py --self-test
-  python tools/render_manual_screens.py --rfm1 build/frankenlucca_unleashed-0.80.rfm1
+  python tools/render_manual_screens.py --rfm1 build/frankenlucca_unleashed-0.90.rfm1
   python tools/render_manual_screens.py --convert-ppm build/screens --out-dir docs/images
   python tools/render_manual_screens.py --tablet-capture workstation_home
 """
@@ -128,6 +128,25 @@ DEFAULT_SHOTS: tuple[ScreenShotSpec, ...] = (
         presses=("SAVE@500+40",),
         turns=("SELECT@600:-2",),
         expect_ui="WAYPNTS",
+    ),
+    ScreenShotSpec(
+        slug="fw_fauna",
+        title="Engine #62 FAUNA Bioacoustic Synthesis",
+        sysex_hex=("f07d464c6370023ef7", "f07d464c083e00f7"),
+        presses=("EDIT@600+40",),
+        settle_ms=2200,
+        seconds=0.35,
+        expect_ui="EDIT",
+    ),
+    ScreenShotSpec(
+        slug="fw_vitalis_edit",
+        title="Engine #61 VITALIS 480x360 Wave Lines & Harmonic Editor",
+        sysex_hex=("f07d464c6370023df7", "f07d464c083d00f7"),
+        presses=("EDIT@500+40",),
+        turns=("SELECT@620:1", "SELECT@700:1"),
+        settle_ms=2400,
+        seconds=0.35,
+        expect_ui="VITALIS",
     ),
 )
 

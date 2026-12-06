@@ -1,0 +1,66 @@
+# Tutorial 02b — Synthesis Engines (Part 2): Physical, Bioacoustic, Sample/Vocal & Drums
+
+Prev: [02 — Synthesis Engines (Part 1)](02_synthesis_engines_guide.md) | [Manual Hub](../MANUAL.md) | Next: [03 — Sound Sculpting](03_sound_sculpting_filters_mod.md)
+
+Part 2 completes all **62 selectable synthesis engines (`63` total)** with Families 4–6 (`25` engines) — physical modeling, bioacoustic synthesis, sample/granular/vocal/dark ambient engines, and drums — plus the per-voice **True Dual-Engine (`ENG B`)** architecture.
+
+---
+
+## 1. Family 4 — `MI/PHY`: Physical, Bioacoustic & Mutable Instruments (`10` engines)
+
+![Engine #62 FAUNA](../images/fw_fauna.png)
+
+| # | Engine | Poly | Signature Architecture & Sound-Design Highlights |
+| --- | --- | --- | --- |
+| **62** | **`FAUNA`** | 16 | **Bioacoustic Animal Physical Modeling:** Dynamical syrinx (`Mindlin-Laje` ODE) + tracheal waveguide + dual vocal-tract formants across **8 species** (`SONGBIRD`, `CICADA`, `CRICKET`, `TREEFROG`, `BULLFROG`, `WOLF HWL`, `GROWL`, `CETACEAN`) with **`TUNED`** vs **`BIO-CALL`** modes & 16 presets (`DAWN WREN`). |
+| **58** | **`FRODHES`** | 16 | **Physical Electric Piano & Mallet:** Velocity-dependent Hertzian hammer, asymmetric 4-mode complex-phasor resonator, magnetic/electrostatic pickup bark, ZDF tone filter & suitcase tremolo/autopan across **5 models** (`MK1 TINE`, `DYNO`, `WURLI`, `VIBES`, `MARIMBA`), 24 presets. |
+| **51 / 9** | **`PHYS 2` / `PHYS`** | 8 / 6 | Continuous stick-slip `STRBOW`, `AIRJET`, `PLUCK+`, `BARBEL` + acoustic `BODY` & `SYMP` (`PHYS 2`, 26 presets); DaisySP/Rings modal & sympathetic strings (`PHYS`). |
+| **35 / 38** | **`PRISM` / `MACRO`** | 8–12 | Complete **24-model MI Plaits** (`EDIT > PLAITS+`) and **48-shape MI Braids** at 2× OS (`EDIT > BRAIDS+`). |
+| **36 / 37 / 39 / 25** | **`ELEM` / `RINGS` / `BEADS` / `PLAITS`** | 4–12 | MI Elements exciters + Ominous Voice, 6-mode Rings + Dattorro reverb, 12-bank Beads wavetable granular synth, and fast 4-model Plaits (`PL:LIT`). |
+
+### Spotlight: `#62 FAUNA` & `#58 FRODHES`
+- **`#62 FAUNA`:** Switch **`PLAY = TUNED`** on `EDIT 1` to play melodies chromatically like a woody flute or glass horn, or flip to **`BIO-CALL`** for natural trills, chirps, and howls modulated by `EXCIT`, `TENSION`, and `TRACHEA`.
+- **`#58 FRODHES`:** Shape **`HARD`** and **`BELL`** on `EDIT 1` for Rhodes tine sparkle vs felt warmth, then dial **`TRM RT` / `TRM DP`** and **`DRIVE`** on `EDIT 2` for classic suitcase stereo movement.
+
+![Engine #58 FRODHES](../images/fw_frodhes.png)
+
+---
+
+## 2. Family 5 — `SMP/VX`: Samples, Granular, Vocal, Drone & Noise (`12` engines)
+
+![Engine #60 GRIMM](../images/fw_grimm.png)
+
+| # | Engine | Poly | Signature Architecture & Sound-Design Highlights |
+| --- | --- | --- | --- |
+| **60** | **`GRIMM`** | 12 | **Dark Ambient, Dungeon Synth & Deathdream** (`ABYSS`, `CRYPT`, `DREAM`, `CHOIR`): twin detuned dark oscillators + sub-octave shadow + thermal drift, **3-band ghost-choir formants** (`OO -> OH -> AH -> AE -> EE`), tape hiss/dust, wow/flutter saturation & **4-line Hadamard FDN tail**, 24 presets. |
+| **50** | **`GRNSM`** | 32 | 8-mode Sampler/Granular/WSOLA (`SAMPLE`, `SCAN`, `CLOUD`, `HIT`, `FREEZE`, `SPLAT`, `STRTCH`, `LIVEIN` `ain1`) across 7 ROM banks, `USR1..USR4` `.wav`, and **clean-room `.sfz` (`SFZ1`) multi-sampling** up to 32 zones (`4 MiB` `.pool`). |
+| **52 / 54 / 5** | **`VOX PRO` / `VOX SING` / `VOICE`** | 12–16 | 5-formant FOF across 7 vocal tracts (`VOX PRO`), bilingual ES/EN `<= 60`-char Text-to-Singing from `/data/text/*.txt` (`VOX SING`), and 3-formant vocal synth (`VOICE`). |
+| **4 / 14 / 13** | **`SAMPLE` / `ADPCM` / `SLICE`** | 32 | CC0 multi-zone sampler, SNES 32 kHz 4-bit BRR + 8-tap FIR echo (`ADPCM`), and transient beat slicer (`EDIT > SLICES`). |
+| **8 / 30 / 19 / 11** | **`GRAIN` / `STRETCH` / `DRONE` / `NOISE`** | 1–32 | 24-grain cloud (`GRAIN`), 4096-pt PaulStretch FFT (`STRETCH`), Caravel `CELL` coupled drone (`DRONE`), and filtered noise (`NOISE`). |
+
+---
+
+## 3. Family 6 — `DRUMS`: Drums & Percussion (`3` engines)
+
+| # | Engine | Poly | Signature Architecture & Sound-Design Highlights |
+| --- | --- | --- | --- |
+| **10** | **`DRUM`** | 8 | 44 8-lane GM kits + `LANES 1..2` + `LANE MIX` + `KIT USR`. |
+| **34** | **`DRUM-X`** | 8 | 12 kits continuously morphable between Kit A ↔ Kit B + GW-1 Trap models. |
+| **40** | **`HEX`** | 8 | Erica Synths LXR-02 derived 8-lane digital drum synth (`SNAP`, SVF, drive, bitcrush). |
+
+---
+
+## 4. True Dual-Engine Per-Voice Architecture (`EDIT > DUAL ENG` & `DUAL MOD`)
+
+Open **`EDIT > DUAL ENG`** to layer or cross-modulate *any* of the **62 main engines (`ENG A`)** with a per-voice secondary engine **`ENG B`** (`VA`, `WTBL`, `FM2`, `PLCK`, `PRSM`, `SAWS`, `NOIS`) across **5 sample-accurate 44.1 kHz topologies**:
+1. **`LYR` (`A + B`):** Balanced parallel layer (stack `PLCK` chimes onto `GRIMM` pads, or `SAWS` under `FRODHES`).
+2. **`FLTFM` (`B->FLT`):** Audio-rate Twin Filter cutoff modulation driven by `ENG B`.
+3. **`XFM` (`B<>PM`):** Sample-by-sample through-zero phase cross-modulation.
+4. **`WRPS` (`WARP X`):** Wavefolder and ring-mod multiplier kernels (`MI Warps`).
+5. **`VLKY` (`VEL/KY`):** Velocity or keyboard-pitch crossfade (`XMOD`) between `ENG A` and `ENG B`.
+
+> **Try this right now (Bioacoustic Plucked Pad):** Load **`#62 FAUNA`** (`DAWN WREN`), set `PLAY = TUNED` on `EDIT 1`, open **`EDIT > DUAL ENG`**, set `ENG B = PLCK` with topology **`LYR`**, and blend `MIX` around 35%.
+
+---
+
+Prev: [02 — Synthesis Engines (Part 1)](02_synthesis_engines_guide.md) | [Manual Hub](../MANUAL.md) | Next: [03 — Sound Sculpting](03_sound_sculpting_filters_mod.md)

@@ -93,6 +93,7 @@ static struct {
     uint8_t crypt, neon, quark, skiff, prism, aurora, solar;
     uint8_t light, mono;
     uint8_t style;               /* MENU > STYLE (ui.c style_apply): ST_FLAT, ST_LINE */
+    uint8_t tone;                /* MENU > DISPLAY > TONE: 0 FULL, 1 SOFT, 2 NIGHT */
     uint32_t gen;                /* bumped by palette_set (the text ramps follow) */
 } ux;
 /* STYLE: FLAT, the filled SURF cards and panels; LINE, no SURF (it is BG) and 1 px T_RULE dividers between the
@@ -143,6 +144,45 @@ static uint32_t ux_luma(uint16_t c)        /* 0..255 */
     return ((c >> 11) * 255u / 31u * 54u + ((c >> 5) & 63u) * 255u / 63u * 183u + (c & 31u) * 255u / 31u * 19u) >> 8;
 }
 
+/* Soft/Night LCD tone scaler: 0 = FULL (identity), 1 = SOFT (~84% luma/sat), 2 = NIGHT (~70% luma/sat).
+ * Preserves RGB565 gray invariant (R == B, G == 2*R) and MONO neutral white (R == B, G within 1 of 2*R). */
+static uint16_t gfx_tone_rgb565(uint16_t c, uint8_t mode)
+{
+    uint32_t r5, g6, b5, luma_pct, sat_pct;
+    int32_t r, g, b, y, ro, go, bo;
+    if (mode == 0u)
+        return c;
+    luma_pct = (mode == 1u) ? 84u : 70u;
+    sat_pct = (mode == 1u) ? 84u : 70u;
+    r5 = (uint32_t)(c >> 11) & 31u;
+    g6 = (uint32_t)(c >> 5) & 63u;
+    b5 = (uint32_t)c & 31u;
+    if (r5 == b5 && g6 == r5 * 2u) {
+        uint32_t x5 = (r5 * luma_pct + 50u) / 100u;
+        return ux_gray(x5 > 31u ? 31u : x5);
+    }
+    if (r5 == b5 && g6 == r5 * 2u + 1u) {
+        uint32_t x5 = (r5 * luma_pct + 50u) / 100u;
+        uint32_t xg = (g6 * luma_pct + 50u) / 100u;
+        if (x5 > 31u) x5 = 31u;
+        if (xg > 63u) xg = 63u;
+        return (uint16_t)((x5 << 11) | (xg << 5) | x5);
+    }
+    r = (int32_t)((r5 * 255u + 15u) / 31u);
+    g = (int32_t)((g6 * 255u + 31u) / 63u);
+    b = (int32_t)((b5 * 255u + 15u) / 31u);
+    y = (r * 54 + g * 183 + b * 19 + 128) >> 8;
+    ro = ((y + ((r - y) * (int32_t)sat_pct + (r >= y ? 50 : -50)) / 100) * (int32_t)luma_pct + 50) / 100;
+    go = ((y + ((g - y) * (int32_t)sat_pct + (g >= y ? 50 : -50)) / 100) * (int32_t)luma_pct + 50) / 100;
+    bo = ((y + ((b - y) * (int32_t)sat_pct + (b >= y ? 50 : -50)) / 100) * (int32_t)luma_pct + 50) / 100;
+    if (ro < 0) ro = 0; else if (ro > 255) ro = 255;
+    if (go < 0) go = 0; else if (go > 255) go = 255;
+    if (bo < 0) bo = 0; else if (bo > 255) bo = 255;
+    return RGB((uint32_t)ro, (uint32_t)go, (uint32_t)bo);
+}
+
+static void gfx_set_tone(uint8_t mode) { ux.tone = (uint8_t)(mode % 3u); }
+
 /* 1.6 (#244): a palette of the user's, the 11th (index NPALETTES, "CUSTOM"): the same five stored colours, the rest
  * derived as for every palette, set from the editor (ui.c cpal_*; settings: favorites.factory[15][0..9, 12]). Not GREY
  * (no gray ramps) and not MONO: the channels blend as they are */
@@ -173,7 +213,11 @@ static void palette_set(uint32_t i)
     ux.aurora = !cust && i == UI_AURORA_INDEX;
     ux.solar = !cust && i == UI_SOLAR_INDEX;
     ux.pal[0] = p->c1; ux.pal[1] = p->c2; ux.pal[2] = p->c3; ux.pal[3] = p->primary; ux.pal[4] = p->secondary;
-    ux.bg = p->c1; ux.text = p->c3; ux.theme = p->c2; ux.accent = p->secondary; ux.rec = p->primary;
+    ux.bg = gfx_tone_rgb565(p->c1, ux.tone);
+    ux.text = gfx_tone_rgb565(p->c3, ux.tone);
+    ux.theme = gfx_tone_rgb565(p->c2, ux.tone);
+    ux.accent = gfx_tone_rgb565(p->secondary, ux.tone);
+    ux.rec = gfx_tone_rgb565(p->primary, ux.tone);
     ux.mono = !cust && i == UI_GREY_INDEX;
     ux.mid = ux_mix(ux.bg, ux.text, UI_MID_PCT);
     ux.dim = ux_mix(ux.bg, ux.text, UI_DIM_PCT);
@@ -187,14 +231,14 @@ static void palette_set(uint32_t i)
     ux.key = ux_mix(ux.bg, ux.text, UI_KEY_PCT);
     ux.lane = ux_mix(ux.surf, ux.theme, 10);
     ux.grid = ux_mix(ux.surf, ux.text, 6);
-    ux.light = ux_luma(ux.bg) > 128u;
-    ux.ok = ux.light ? UI_OK_LIGHT : UI_OK_DARK;
+    ux.light = ux_luma(p->c1) > 128u;
+    ux.ok = gfx_tone_rgb565(ux.light ? UI_OK_LIGHT : UI_OK_DARK, ux.tone);
     for (k = 0; k < UI_NTRK; k++)
-        ux.trk[k] = cust ? (ux.mono ? ux.text : ux.theme) : UI_TRACKS[i][k];
+        ux.trk[k] = cust ? (ux.mono ? ux.text : ux.theme) : gfx_tone_rgb565(UI_TRACKS[i][k], ux.tone);
     if (!cust && i == UI_BW_INDEX) {             /* MONO: black and white, set, not blended (tools/gen_ui_palettes.py) */
-        ux.mid = ux.sel = ux.key = p->c3;        /* a selection, a keycap: white, its INK black */
-        ux.dim = ux.line = ux.raise = ux.lane = UI_BW_GREY;   /* the one grey: inactive, tracks, wells */
-        ux.tint = ux.grid = p->c1;
+        ux.mid = ux.sel = ux.key = ux.text;      /* a selection, a keycap: white (or toned neutral), its INK black */
+        ux.dim = ux.line = ux.raise = ux.lane = gfx_tone_rgb565(UI_BW_GREY, ux.tone);   /* the one grey: inactive, tracks, wells */
+        ux.tint = ux.grid = ux.bg;
     }
     ux.gen++;                                    /* the text ramps change with the coverage curve */
 }

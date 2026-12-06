@@ -1,6 +1,8 @@
 # Tutorial 05 — Hybrid `Skiff + Tessera` Sequencer, Modern Arpeggiator & Live Performance
 
-**FrankenLucca Unleashed** pairs **Skiff's deterministic step engine** with **Tessera's generative intelligence** in a two-layer live sequencer designed for both precision composition and real-time stage accompaniment.
+Prev: [04 — Effects Chain](04_effects_audio_chain.md) | [Manual Hub](../MANUAL.md) | Next: [06 — Surge Data Pack](06_surge_data_pack_guide.md)
+
+**FrankenLucca Unleashed** pairs **Skiff's deterministic step engine** with **Tessera's generative intelligence** in a two-layer live sequencer engineered for both precision composition and responsive stage accompaniment.
 
 ![SEQ STEP Piano Roll](../images/fw_seq_step.png)
 
@@ -8,52 +10,48 @@
 
 ## 1. Hybrid Sequencer: `Skiff` Base + `Tessera` Generative Layer (`SEQ MIX`)
 
-On **`480×360`**, `Skiff` serves as your rhythmic/melodic foundation (rendered with a dedicated `VEL / RATCHET / LOCK` lane on `STEP`, paired with **8 under-LCD knobs `KN1..K8` w/ live `op 113` telemetry**, direct **`T1..T4`** switching, **`LATCH`**, **`TAP`** tempo, **`Compare A/B`**, and **`RST` reset**), while `Tessera` layers on top through 4 blend modes in **`SEQ > SEQ MIX`** (between `SPICE` and `LIVE GEN`):
+`Skiff` anchors your rhythmic and melodic foundation (rendering a dedicated `VEL / RATCHET / LOCK` lane on `STEP`, paired with `PARAM 8`, `T1..T4`, `LATCH`, `TAP`, `Compare A/B`, and `RST`), while `Tessera` layers on top through 4 blend modes in **`SEQ > SEQ MIX`** (between `SPICE` and `LIVE GEN`):
 
 ### Step 1: Build Your Base Track (`Skiff`)
-- **`STEP` / `DETAIL`:** Edit up to **`512` steps** (`32` bars) per track, with **independent per-note ties**, step conditions (`1:4`, `FILL`, `CHANCE`), **ratchets `x1..x8`**, and micro-timing **`NUDGE` (`-32..+31`)**.
-- **`NOTES` / `FEEL`:** Resize spans beyond 256 steps, add **`FLAM` (2 ms)**, record human micro-timing with **`REC FEEL`**, or set direction (`FWD`, `REV`, `PING`, `RAND`).
+- **`STEP` / `DETAIL`:** Program up to **`512` steps** (`32` bars) per track, with **independent per-note ties**, step conditions (`1:4`, `FILL`, `CHANCE`), **ratchets `x1..x8`**, and micro-timing **`NUDGE` (`-32..+31`)**.
+- **`NOTES` / `FEEL`:** Resize spans beyond 256 steps, add **`FLAM` (2 ms)**, record human micro-timing with **`REC FEEL`**, or set playback direction (`FWD`, `REV`, `PING`, `RAND`).
 - **`TAKE` (`FREE TAKE`):** Play freely without a metronome — the phase-vector beat tracker computes BPM (`40..240`) and commits quantized steps preserving feel and ties.
-- **`MOD LNS` & `SPICE`:** Draw `4 × 512`-step parameter lanes plus non-destructive **`SPICE` (`0..100%`)** variation that cleanly reverts when dialed back to `0`.
+- **`MOD LNS` & `SPICE`:** Draw `4 × 512`-step parameter automation lanes plus non-destructive **`SPICE` (`0..100%`)** variation that cleanly reverts when dialed back to `0`.
 
 ### Step 2: Layer Generative Composition on Top (`SEQ > SEQ MIX`)
 Enable any generator in **`LIVE GEN`** (`EUCLID`, `TURING`, `MARKOV`, `ATLAS` Grids, `CHORD`, `ANSWER`) and switch back to **`SEQ MIX`**:
 - **`K1 LAYER` (`OVR` | `FILL` | `HARM` | `ACMP`):**
   - **`OVR` (*Override*):** Classic Tessera takeover replacing steps.
-  - **`FILL` (*Fill Rests*):** Keeps all your programmed `Skiff` hits, ties, and accents **untouched**, letting Tessera fill only the **rests**.
-  - **`HARM` (*Harmony*):** Preserves your melody or bassline and adds a scale-locked **harmonic counterpoint voice** plus rest ornaments.
-  - **`ACMP` (*Live Accompaniment*):** Preserves your base groove and **listens in real time to notes you play on your keyboard/MIDI**, transposing and re-harmonizing accompaniment around your live lead line.
-- **`K2 KEYS<-` (`SELF` | `TRK1..4` | `ANY`):** Selects which track/keyboard input drives `ACMP` (for example, set `T2` bass/arp to follow `TRK1` while soloing live on `T1`).
+  - **`FILL` (*Fill Rests*):** Keeps all your programmed `Skiff` hits, ties, and accents **untouched**, filling only the **rests**.
+  - **`HARM` (*Harmony*):** Preserves your melody or bassline and adds scale-locked **harmonic counterpoint** plus rest ornaments.
+  - **`ACMP` (*Live Accompaniment*):** Preserves your base groove and **listens live to your keyboard/MIDI**, transposing and re-harmonizing accompaniment around your lead line.
+- **`K2 KEYS<-` (`SELF` | `TRK1..4` | `ANY`):** Selects which track or keyboard input drives `ACMP` (e.g., set `T2` bass/arp to follow `TRK1` while soloing live on `T1`).
 
-### Step 3: Capture Ideas Back into Steps (`COMMIT` & `ADD>SQ`)
+### Step 3: Commit Ideas Back into Steps (`COMMIT` & `ADD>SQ`)
 On **`SEQ MIX`**:
-- **`K3 COMMIT`:** Choose **`OVR`** (overwrite N bars), **`ADD`** (*Merge — Recommended*, keeps `Skiff` steps intact and inserts new notes in rests/harmonies), or **`APPND`** (appends immediately after pattern end, growing `P_SLEN` up to `512` steps).
-- **`K4 ADD>SQ`:** Turn **right (`>`)** to commit into the step sequencer, or turn **left (`<`)** to **`UNDO`** back to your previous pattern.
+- **`K3 COMMIT`:** Choose **`OVR`** (overwrite N bars), **`ADD`** (*Merge — Recommended*, keeps `Skiff` steps intact and inserts new notes in rests/harmonies), or **`APPND`** (appends immediately after pattern end up to `512` steps).
+- **`K4 ADD>SQ`:** Turn right (`>`) to commit into `STEP`, or turn left (`<`) to **`UNDO`**.
 
 ---
 
 ## 2. Modern Arpeggiator (`ARP` .. `ARP TAP`)
 
-Every `ARP` page includes dedicated visualizers tailored to what you are editing (**Euclidean ring + `SV 1..8` Snapshots in `ARP PRO`**, **transposable step timeline in `ARP SEQ`**, and **animated tempo/swing pendulum + groove grid in `ARP TAP`**).
-
-### `26` Arpeggiator Modes (`ARP > K1 MODE`), `STRUM`, `ROAM` & `8 Arp Snapshots`
-Alongside classic modes (`OFF..CHORD`, `TURING`, `INCL`, `TRILL`, `OROSHI`), the modern arpeggiator provides **`26` total modes**:
-- **`STRUM` (#25):** Velocity-sensitive chord strum controlled by Mod Wheel (`CC1`) / Aftertouch.
-- **`ROAM` (`0..100%`):** Controlled octave & chord inversion wandering.
+Each `ARP` page includes a dedicated live visualizer (**Euclidean ring + `SV 1..8` Snapshots in `ARP PRO`**, **transposable step timeline in `ARP SEQ`**, and **animated tempo/swing pendulum + groove grid in `ARP TAP`**):
+- **`26` Arpeggiator Modes (`ARP > K1 MODE`):** Classic modes (`OFF..CHORD`, `TURING`, `INCL`, `TRILL`, `OROSHI`) plus **`STRUM`** (#25, MW/AT chord strum), **`ROAM`** (`0..100%` octave/inversion wander), **`POLY`**, **`EUCLID`**, **`MARKOV`**, **`BROKEN`**, and **`HOLLOW`**.
 - **`8 Arp Snapshots` (`SV 1..8`):** Instant recall/save via `ARP PRO` touch strip or MIDI `CC89`/`CC90`.
-- **`POLY` / `EUCLID` / `MARKOV` / `BROKEN` / `HOLLOW`:** Polyrhythmic 5-step accent cycles, Bjorklund Euclidean gates, weighted Markov chord transitions, broken-chord contours, and outer-interval hollow voicings.
-
-### `SEQARP` (`24` in `ARP > MODE`) & `ARP SEQ`
-- **`SEQARP` (`AM_SEQARP`):** Loops an entire pitch + velocity + ratchet pattern (`TRK SEQ`, Factory Pattern `0..31`, or User Preset sequence from `/data/frankenlucca_unleashed/presets/*.u1p`) and **live-transposes every step in real time** relative to the key pressed (`LOWEST`, `FIRST`, or `C4 FIXED` root), with **`SYNC`** (`KEY` / `CONT`), **`S.LOCK`** scale quantization, **`OFFSET` (`-16..+15`)**, and **`ENTROPY`** shuffle (toggle **`LATCH`** anytime from the workstation strip).
-
-### `ARP PRO` & `ARP TAP`
-- **`ARP PRO`:** Dial **`K1 RATCH%`**, **`K2 OCT+%`**, scale-locked **`K3 MUTAT%`**, and turn **`K4 ARP>SEQ`** right (`>`) to capture the last 16 live triggered steps directly into the `STEP` sequencer (or left `<` to undo / adjust Euclidean pulses).
-- **`ARP TAP`:** Rhythmic **`TAP`** capture + **`DRIFT %`** (`step_drift` `E.Deviation` micro-timing humanization).
+- **`SEQARP` (`24` in `ARP > MODE`) & `ARP SEQ`:** Loops an entire pitch + velocity + ratchet pattern (`TRK SEQ`, Factory Pattern `0..31`, or `.u1p` sequence) and **live-transposes** relative to the pressed key (`LOWEST`, `FIRST`, or `C4 FIXED` root), with **`SYNC`**, **`S.LOCK`**, **`OFFSET`**, **`ENTROPY`**, and **`LATCH`**.
+- **`ARP PRO`:** Dial **`RATCH%`**, **`OCT+%`**, scale-locked **`MUTAT%`**, and turn **`K4 ARP>SEQ`** right (`>`) to capture the last 16 live steps straight into `STEP` (or left `<` to undo).
+- **`ARP TAP`:** Rhythmic **`TAP`** pattern capture paired with **`DRIFT %`** (`step_drift` micro-timing humanization).
 
 ---
 
 ## 3. Live Stage Checklist
 
-1. **Load sounds fast:** Type **`U L`** or **`S X`** in `SAVE > PRST FIND`, step engines with **`< ENG | ENGINE | ENG >`** + the **61-engine picker**, browse **120 presets** in **`#53 SURGE`**, open **`SAVE > FILES > PRST`** (`[ALL:... PRST]`) for all **611 Surge XT** presets, or load your **`USER`** bank.
-2. **Route & switch effortlessly (`ROUTE_FOLW`):** Keep MIDI Channel 1 following your active track (`T1..T4`), build splits or layers in **`HOME > PARTS`**, and toggle layers cleanly on/off with **`PARTS 2`**.
-3. **Perform live:** Lock your groove on `SEQ > STEP`, set an **`ACMP` / `HARM`** companion track on `T2`/`T3`, solo live on `T1`, and drop instant transitions with **`HOLD = FX`**, **`4×4 RGB Pads`**, or **`MI FX` `FREZ`**!
+1. **Load & switch sounds fast across `62` engines:** Step with **`< ENG | ENGINE | ENG >`** (or type **`U L`** / **`S X`** in `SAVE > PRST FIND`), browse **120 built-in presets** in **`#53 SURGE`**, or open **`SAVE > FILES > PRST`** (`[ALL:... PRST]`) for all **611 Surge XT** patches.
+2. **Instant scene recall & panel sync (`Sound Lab`):** Store 4 live states in **`Quick Recall 1–4` (`Q1–Q4`)** inside **`Sound Lab` (`LAB`)**, and tap **`MANUAL`** whenever you want to snap all live panel knobs directly onto the active track.
+3. **Glitch-free MIDI patch changes:** Address external controllers and DAWs cleanly via **`Bank Select (CC 0 / CC 32) + Program Change` (`30 ms` debounce)** so bank + program pairs resolve in one seamless switch.
+4. **Route & perform cleanly (`ROUTE_FOLW`):** Keep MIDI Channel 1 following `T1..T4`, toggle layers in **`PARTS 2`**, and drop instant transitions with **`HOLD = FX`**, **`4×4 RGB Pads`**, or **`MI FX` `FREZ`**.
+
+---
+
+Prev: [04 — Effects Chain](04_effects_audio_chain.md) | [Manual Hub](../MANUAL.md) | Next: [06 — Surge Data Pack](06_surge_data_pack_guide.md)

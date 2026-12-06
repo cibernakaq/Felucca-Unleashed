@@ -31,10 +31,10 @@
 #define FM1CORE_NAME "FrankenLucca Unleashed"
 #endif
 #ifndef FM1CORE_VERSION
-#define FM1CORE_VERSION "0.80"
+#define FM1CORE_VERSION "0.90"
 #endif
 #ifndef FELUCCA_VERSION
-#define FELUCCA_VERSION "v0.80"
+#define FELUCCA_VERSION "v0.90"
 #endif
 #ifndef FM1CORE_FAMILY
 #define FM1CORE_FAMILY "felucca_web"

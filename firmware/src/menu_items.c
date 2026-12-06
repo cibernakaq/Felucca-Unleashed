@@ -17,10 +17,14 @@
  * nothing of theirs is in the settings record (MI_PROJECT: menu_get / menu_put read and write song.g) */
 enum { MI_COLOR, MI_STYLE, MI_LARGE, MI_ANIM, MI_LEDS, MI_SCROFF, MI_SCOPE, MI_HOME,
 #if FELUCCA_UNLEASHED
-       MI_3D, MI_VIEW,
+       MI_3D, MI_VIEW, MI_TONE,
 #endif
        MI_HOLD, MI_ACCEL, MI_LATCH, MI_BPMLOCK, MI_SCLLED,
-       MI_PREVIEW, MI_CHADD, MI_SELECT, MI_LOWCUT, MI_USB,
+       MI_PREVIEW, MI_CHADD, MI_SELECT,
+#if FELUCCA_UNLEASHED
+       MI_VALLOC, MI_TAKEOVER,
+#endif
+       MI_LOWCUT, MI_USB,
        MI_CLICK, MI_CLKLVL, MI_COUNTIN, MI_TUNE,
 #if FELUCCA_UNLEASHED
        MI_CURVE, MI_FXOFF, MI_TEMPER,
@@ -29,7 +33,11 @@ enum { MI_COLOR, MI_STYLE, MI_LARGE, MI_ANIM, MI_LEDS, MI_SCROFF, MI_SCOPE, MI_H
 #if FELUCCA_UNLEASHED
        MI_MKNOBS,
 #endif
-       MI_LCLEAR, MI_SERIAL, MI_RESTORE, MI_HELP,
+       MI_LCLEAR, MI_SERIAL, MI_RESTORE,
+#if FELUCCA_UNLEASHED
+       MI_AUTOSAVE,
+#endif
+       MI_HELP,
 #if FELUCCA_CPU2
        MI_CPU2,                                        /* (not in a FELUCCA_CPU2=0 build: core.h) */
 #endif
@@ -56,10 +64,13 @@ static int menu_valued(uint32_t row) { return row < MI_VALUES && row != MI_LCLEA
 #define MI_TCH(row) ((row) >= MI_TCH1 && (row) <= MI_TCH4)   /* 1.5.5 (#202): T1..T4 CHANNEL, MIDI IN TRACK's */
 static const char *const MI_NAME[MI_COUNT] = {"COLOR", "STYLE", "LARGE", "ANIM", "LEDS", "SCREEN OFF", "SCOPE", "HOME",
 #if FELUCCA_UNLEASHED
-                                              "3D", "VIEW",
+                                              "3D", "VIEW", "TONE",
 #endif
                                               "HOLD", "KNOB ACCEL",
                                               "FX LATCH", "BPM LOCK", "SCALE LEDS", "STEP PREVIEW", "CHORD ENTRY", "SELECT",
+#if FELUCCA_UNLEASHED
+                                              "VOICE ALLOC", "TAKEOVER",
+#endif
                                               "SPEAKER EQ", "USB LEVEL", "CLICK", "CLICK LEVEL", "COUNT-IN", "TUNE",
 #if FELUCCA_UNLEASHED
                                               "CURVE", "EFFECTS", "TEMPER",
@@ -69,7 +80,11 @@ static const char *const MI_NAME[MI_COUNT] = {"COLOR", "STYLE", "LARGE", "ANIM",
 #if FELUCCA_UNLEASHED
                                               "MIDI KNOBS",
 #endif
-                                              "LEARN CLEAR", "USB SERIAL", "RESTORE LAST", "HELP",
+                                              "LEARN CLEAR", "USB SERIAL", "RESTORE LAST",
+#if FELUCCA_UNLEASHED
+                                              "AUTOSAVE",
+#endif
+                                              "HELP",
 #if FELUCCA_CPU2
                                               "2ND CORE",
 #endif
@@ -82,7 +97,11 @@ static const char *const MI_NAME[MI_COUNT] = {"COLOR", "STYLE", "LARGE", "ANIM",
  * joins a tab here. Tabs are in the order the device shows them; a tab's index is what the editor is told, not an id
  * (1.2: MIDI came in before SYSTEM, SYSTEM's index 3 -> 4) */
 enum { MTAB_DISPLAY, MTAB_CONTROL, MTAB_AUDIO, MTAB_MIDI, MTAB_SYSTEM, MTAB_COUNT };
+#if FELUCCA_UNLEASHED
+#define MTAB_ROWS 11u
+#else
 #define MTAB_ROWS 10u
+#endif
 static const char *const MTAB_NAME[MTAB_COUNT] = {"DISPLAY", "CONTROL", "AUDIO", "MIDI", "SYSTEM"};
 static const uint8_t MI_TAB[MI_COUNT] = {
     MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY,   /* COLOR STYLE LARGE ANIM LEDS */
@@ -90,12 +109,15 @@ static const uint8_t MI_TAB[MI_COUNT] = {
     MTAB_DISPLAY,                                                           /* SCOPE (1.2) */
     MTAB_DISPLAY,                                                           /* HOME (1.3) */
 #if FELUCCA_UNLEASHED
-    MTAB_DISPLAY, MTAB_DISPLAY,                                             /* 3D visualizer, VIEW (STD/DETAIL) */
+    MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY,                               /* 3D visualizer, VIEW, TONE */
 #endif
     MTAB_CONTROL, MTAB_CONTROL, MTAB_CONTROL, MTAB_CONTROL,                 /* HOLD KNOB ACCEL FX LATCH BPM LOCK */
     MTAB_CONTROL,                                                           /* SCALE LEDS (1.2) */
     MTAB_CONTROL, MTAB_CONTROL,                                             /* STEP PREVIEW, CHORD ENTRY (1.2) */
     MTAB_CONTROL,                                                           /* SELECT (1.5.5) */
+#if FELUCCA_UNLEASHED
+    MTAB_CONTROL, MTAB_CONTROL,                                             /* VOICE ALLOC, TAKEOVER */
+#endif
     MTAB_AUDIO, MTAB_AUDIO, MTAB_AUDIO, MTAB_AUDIO, MTAB_AUDIO,             /* SPEAKER EQ, USB LEVEL, CLICK, CLICK LEVEL,
                                                                              * COUNT-IN */
     MTAB_AUDIO,                                                             /* TUNE (1.2) */
@@ -112,7 +134,11 @@ static const uint8_t MI_TAB[MI_COUNT] = {
     MTAB_MIDI,                                                              /* MIDI KNOBS (Guru-600) */
 #endif
     MTAB_MIDI,                                                              /* LEARN CLEAR (1.5) */
-    MTAB_SYSTEM, MTAB_SYSTEM, MTAB_SYSTEM,                                  /* USB SERIAL, RESTORE LAST, HELP (1.5) */
+    MTAB_SYSTEM, MTAB_SYSTEM,                                               /* USB SERIAL, RESTORE LAST */
+#if FELUCCA_UNLEASHED
+    MTAB_SYSTEM,                                                            /* AUTOSAVE */
+#endif
+    MTAB_SYSTEM,                                                            /* HELP (1.5) */
 #if FELUCCA_CPU2
     MTAB_SYSTEM,                                                            /* 2ND CORE (1.6.1) */
 #endif
@@ -178,6 +204,9 @@ static const char *const COUNTIN_N[3] = {"OFF", "1 BAR", "2 BARS"};
 #if FELUCCA_UNLEASHED
 static const char *const CURVE_N[2] = {"PRO", "STOCK"};
 static const char *const VIEW_N[2] = {"STD", "DETAIL"};
+static const char *const TONE_N[3] = {"FULL", "SOFT", "NIGHT"};
+static const char *const VALLOC_N[2] = {"STEAL", "ACTIVE"};
+static const char *const TAKEOVER_N[2] = {"JUMP", "JOIN"};
 #endif
 /* 1.1.5: SCREEN OFF (ui.c scr_*: the screen dark after this long without panel input; NEVER the default since 1.1.5.1) */
 static const char *const SCROFF_N[5] = {"NEVER", "5 MIN", "15 MIN", "30 MIN", "60 MIN"};
@@ -235,7 +264,7 @@ static uint32_t menu_n(uint32_t row)
            row == MI_HOLD ? 4u : row == MI_LEDS ? LEDS_ROWS : row == MI_SCROFF ? NELEM(SCROFF_N) :
            row == MI_TUNE ? TUNE_N : row == MI_MIDIIN ? NELEM(N_ROUTE) : MI_TCH(row) ? MCH_N : row == MI_ANIM ? 3u : row == MI_HOME ? HV_COUNT :
 #if FELUCCA_UNLEASHED
-           row == MI_3D ? NELEM(G3D_N) : row == MI_TEMPER ? FUMI_TN_N :
+           row == MI_3D ? NELEM(G3D_N) : row == MI_TONE ? 3u : row == MI_TEMPER ? FUMI_TN_N :
 #endif
            row == MI_SELECT ? SEL_N : 2u;
 }
@@ -259,6 +288,10 @@ static uint32_t menu_get(uint32_t row)
 #if FELUCCA_UNLEASHED
     case MI_3D: return ui_ul_g3d % NELEM(G3D_N);
     case MI_VIEW: return ul_view_on();
+    case MI_TONE: return favorites.factory[ENGI_DIGITAL][29] ? (favorites.factory[ENGI_DIGITAL][29] - 1u) % 3u : 1u;
+    case MI_VALLOC: return (ui_ul_prefs & 0x40u) != 0u;
+    case MI_TAKEOVER: return (ui_ul_prefs & 0x20u) != 0u;
+    case MI_AUTOSAVE: return (ui_ul_prefs & 0x80u) == 0u && (ui_prefs & PREF_RESTORE_OFF) == 0u;
     case MI_CURVE: return (ui_ul_prefs & UL_PREF_STOCK) != 0u;
     case MI_FXOFF: return (ui_ul_prefs & UL_PREF_FX_OFF) != 0u;
     case MI_MKNOBS: return (ui_ul_prefs & UL_PREF_MKNOBS_OFF) != 0u;
@@ -293,6 +326,10 @@ static const char *menu_vname(uint32_t row, uint32_t v)
 #if FELUCCA_UNLEASHED
     case MI_3D: return G3D_N[v % NELEM(G3D_N)];
     case MI_VIEW: return VIEW_N[v & 1u];
+    case MI_TONE: return TONE_N[v % 3u];
+    case MI_VALLOC: return VALLOC_N[v & 1u];
+    case MI_TAKEOVER: return TAKEOVER_N[v & 1u];
+    case MI_AUTOSAVE: return N_ONOFF[v & 1u];
     case MI_CURVE: return CURVE_N[v & 1u];
     case MI_FXOFF: return N_ONOFF[(v & 1u) ^ 1u];   /* 0 = EFFECTS ON, 1 = EFFECTS OFF */
     case MI_MKNOBS: return N_ONOFF[(v & 1u) ^ 1u];  /* 0 = MIDI KNOBS ON, 1 = OFF */
@@ -334,6 +371,14 @@ static void menu_put(uint32_t row, uint32_t v)
             ui_prefs = (uint8_t)(v ? ui_prefs | f->bit : ui_prefs & ~f->bit);
         fx_usb_fixed = (ui_prefs & PREF_USB_FIXED) != 0u;   /* (at once; every frame too: ui_input) */
         scope_mix = (ui_prefs2 & (PREF_SCOPE_MIX >> 16)) != 0u;
+#if FELUCCA_UNLEASHED
+        if (row == MI_RESTORE) {
+            if (ui_prefs & PREF_RESTORE_OFF)
+                ui_ul_prefs |= 0x80u;
+            else
+                ui_ul_prefs &= (uint8_t)~0x80u;
+        }
+#endif
 #if FELUCCA_CPU2
         if (row == MI_CPU2)                            /* (the second core starts at power-on only, main.c; and
                                                         * once running it stays until the next one) */
@@ -377,6 +422,33 @@ static void menu_put(uint32_t row, uint32_t v)
         break;
     case MI_VIEW:
         ul_view_set(v & 1u);
+        break;
+    case MI_TONE:
+        v %= 3u;
+        favorites.factory[ENGI_DIGITAL][29] = (uint8_t)(v + 1u);
+        gfx_set_tone((uint8_t)v);
+        palette_apply();
+        ui.force = 1;
+        break;
+    case MI_VALLOC:
+        ui_ul_prefs = (uint8_t)(v ? (ui_ul_prefs | 0x40u) : (ui_ul_prefs & ~0x40u));
+        ul_voice_alloc_active = (ui_ul_prefs & 0x40u) != 0u;
+        ui.force = 1;
+        break;
+    case MI_TAKEOVER:
+        ui_ul_prefs = (uint8_t)(v ? (ui_ul_prefs | 0x20u) : (ui_ul_prefs & ~0x20u));
+        ul_takeover_join = (ui_ul_prefs & 0x20u) != 0u;
+        ui.force = 1;
+        break;
+    case MI_AUTOSAVE:
+        if (v) {
+            ui_ul_prefs &= (uint8_t)~0x80u;
+            ui_prefs &= (uint8_t)~PREF_RESTORE_OFF;
+        } else {
+            ui_ul_prefs |= 0x80u;
+            ui_prefs |= PREF_RESTORE_OFF;
+        }
+        ui.force = 1;
         break;
     case MI_CURVE:
         ui_ul_prefs = (uint8_t)(v ? (ui_ul_prefs | UL_PREF_STOCK) : (ui_ul_prefs & ~UL_PREF_STOCK));

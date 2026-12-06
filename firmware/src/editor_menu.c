@@ -42,6 +42,7 @@ static const uint8_t ED_MENU[][2] = {
 #endif
 #if FELUCCA_UNLEASHED
     {MI_CURVE, 33}, {MI_FXOFF, 34}, {MI_MKNOBS, 35}, {MI_3D, 36}, {MI_TEMPER, 37}, {MI_VIEW, 38},
+    {MI_TONE, 39}, {MI_VALLOC, 40}, {MI_TAKEOVER, 41}, {MI_AUTOSAVE, 42},
 #endif
 };
 #define ED_MENU_N NELEM(ED_MENU)

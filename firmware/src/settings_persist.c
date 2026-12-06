@@ -82,6 +82,15 @@ static int settings_import(persist_t *p, int n)
     ul_curve_pro = (favorites.factory[ENGI_DIGITAL][31] & 1u) == 0u;
     fx_all_off = (favorites.factory[ENGI_DIGITAL][31] & 2u) != 0u;
     ul_mknobs_off = (favorites.factory[ENGI_DIGITAL][31] & 4u) != 0u;
+    ul_takeover_join = (favorites.factory[ENGI_DIGITAL][31] & 0x20u) != 0u;
+    ul_voice_alloc_active = (favorites.factory[ENGI_DIGITAL][31] & 0x40u) != 0u;
+    if (favorites.factory[ENGI_DIGITAL][31] & 0x80u)
+        favorites.factory[15][30] |= 128u;
+    if (favorites.factory[ENGI_DIGITAL][29] > 3u)
+        favorites.factory[ENGI_DIGITAL][29] = 0u;
+    gfx_set_tone((uint8_t)(favorites.factory[ENGI_DIGITAL][29] ? (favorites.factory[ENGI_DIGITAL][29] - 1u) % 3u : 1u));
+    favorites.factory[ENGI_DIGITAL][28] &= 0x0Fu;
+    qr_persist_tab = favorites.factory[ENGI_DIGITAL];
 #endif
 #if defined(FM4_NPRESETS) && !FELUCCA_FM4
     {   /* DIGITAL's starred presets (engine 1, retired) -> the FM6 presets that cover them (fm4_convert.c) */
@@ -89,7 +98,11 @@ static int settings_import(persist_t *p, int n)
         for (k = 0; k < FM4_NPRESETS; k++)
             if ((favorites.factory[ENGI_DIGITAL][0] >> k) & 1u)
                 favorites.factory[ENGI_FM6][FM4_TO_FM6[k] / 8u] |= (uint8_t)(1u << (FM4_TO_FM6[k] % 8u));
+#if FELUCCA_UNLEASHED
+        memset(favorites.factory[ENGI_DIGITAL], 0, 16u);
+#else
         memset(favorites.factory[ENGI_DIGITAL], 0, sizeof favorites.factory[ENGI_DIGITAL] - 4u);
+#endif
     }
 #endif
 #ifdef SMP_SET_PERC
@@ -114,6 +127,9 @@ static void settings_export(persist_t *p)
     p->panel = panel;
     p->bold = hold_to_stored(p->bold, settings_hold);
 #ifdef FELUCCA_FAVORITES
+#if FELUCCA_UNLEASHED
+    qr_persist_tab = favorites.factory[ENGI_DIGITAL];
+#endif
     memcpy(&p->favorites, &favorites, sizeof favorites);
 #endif
 }

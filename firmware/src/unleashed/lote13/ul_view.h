@@ -10,6 +10,16 @@
 #define UL_NATIVE_W 480u
 #define UL_NATIVE_H 360u
 
+#ifndef UL_TOUCH_EVENTS_DEFINED
+#define UL_TOUCH_EVENTS_DEFINED 1
+enum {
+    UL_TOUCH_DOWN   = 0,
+    UL_TOUCH_MOVE   = 1,
+    UL_TOUCH_UP     = 2,
+    UL_TOUCH_CANCEL = 3
+};
+#endif
+
 enum {
     UL_VIEW_STD    = 0,
     UL_VIEW_DETAIL = 1,

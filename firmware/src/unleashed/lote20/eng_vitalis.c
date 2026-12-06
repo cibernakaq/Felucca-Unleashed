@@ -67,27 +67,50 @@ enum {
     VTL_WARP_SQUEEZ,
     VTL_WARP_PWM,
     VTL_WARP_QUANT,
+    VTL_WARP_FM_OSC,
+    VTL_WARP_RM_OSC,
     VTL_WARP_N
 };
+
+enum {
+    VTL_MOD_OFF = 0,
+    VTL_MOD_FM_OSC,
+    VTL_MOD_RM_OSC,
+    VTL_MOD_N
+};
+
+enum {
+    VTL_PCM_BLEND = 0,
+    VTL_PCM_PITCH_SPLICE,
+    VTL_PCM_VOCODE,
+    VTL_PCM_N
+};
+
+#define VTL_USR_SLOTS  4u
+#define VTL_USR_FRAMES 8u
 
 static const char *const N_VTL_SPCT[VTL_SPCT_N] = {
     "NONE", "VOCODE", "FORMNT", "HARM", "INHARM", "SMEAR", "PHASE", "SHEPRD"
 };
 
 static const char *const N_VTL_WARP[VTL_WARP_N] = {
-    "NONE", "SYNC", "FM_SLF", "BEND", "SQUEEZ", "PWM", "QUANT"
+    "NONE", "SYNC", "FM_SLF", "BEND", "SQUEEZ", "PWM", "QUANT", "FM_OSC", "RM_OSC"
 };
 
 typedef struct {
     float    wt[2][VITALIS_WT_N];
     float    uni_ph[VITALIS_UNISON_MAX];
+    float    mod_ph;
     float    svf_s1, svf_s2;
     float    dc_x, dc_y;
     float    frame_s, spct_s, warp_s;
     int16_t  q_frame;
     int16_t  q_spct;
+    uint16_t q_usr_ver;
     uint8_t  q_spct_m;
     uint8_t  q_max_h;
+    uint8_t  q_usr_sel;
+    uint8_t  q_usr_mix;
     uint8_t  buf_cur;
     uint8_t  inited;
 } vitalis_vst_t;
@@ -99,7 +122,31 @@ typedef struct {
     int16_t  vis_p[5];
     uint8_t  vis_valid;
     uint8_t  vis_last_vi;
+    uint8_t  vis_usr_sel;
+    uint8_t  vis_usr_mix;
+    uint16_t vis_usr_ver;
 } vitalis_mem_t;
+
+typedef struct {
+    float   wave[VTL_USR_FRAMES][VITALIS_WT_N];        /* 256 floats per frame */
+    float   harm_re[VTL_USR_FRAMES][VITALIS_HARM];     /* 64 complex harmonics (real) */
+    float   harm_im[VTL_USR_FRAMES][VITALIS_HARM];     /* 64 complex harmonics (imag) */
+    uint8_t active_mask;
+    uint8_t valid;
+} vtl_usr_slot_t;
+
+typedef struct {
+    uint8_t mod_mode;    /* 0=OFF, 1=FM_OSC, 2=RM_OSC (auxiliary on top of WARP M) */
+    uint8_t mod_amt;     /* 0..127 */
+    uint8_t ratio_q4;    /* 0=default (2.0x FM / 1.5x RM), else ratio = ratio_q4 / 16.0f */
+    uint8_t usr_bank;    /* 0=BUILT-IN, 1..4=USR1..USR4 */
+    uint8_t usr_morph;   /* 0=100% USR slot, 1..127=morph USR<->BUILT-IN */
+    uint8_t rsv[3];
+} vtl_trk_cfg_t;
+
+static vtl_usr_slot_t vtl_usr_slots[VTL_USR_SLOTS] __attribute__((section(".pool")));
+static uint16_t       vtl_usr_ver[VTL_USR_SLOTS];
+static vtl_trk_cfg_t  vtl_trk_cfg[NTRK];
 
 #ifdef ENG_MEM_FITS
 ENG_MEM_FITS("VITALIS", sizeof(vitalis_mem_t));
@@ -902,6 +949,27 @@ static void vitalis_ifft256(const float *spec_re, const float *spec_im, float *o
     }
 }
 
+/* Exact inverse of vitalis_ifft256 for harmonics 1..64 (using VTL_TWID_COS/SIN) */
+static void vitalis_fft256(const float *in_wt, float *out_re64, float *out_im64)
+{
+    uint32_t k, n;
+    const float inv128 = 1.0f / 128.0f;
+    for (k = 0u; k < VITALIS_HARM; k++) {
+        uint32_t h = k + 1u;
+        float sr = 0.0f, si = 0.0f;
+        for (n = 0u; n < VITALIS_WT_N; n++) {
+            uint32_t idx = (h * n) & 255u;
+            float c = (idx < 128u) ? VTL_TWID_COS[idx] : -VTL_TWID_COS[idx - 128u];
+            float s = (idx < 128u) ? VTL_TWID_SIN[idx] : -VTL_TWID_SIN[idx - 128u];
+            float x = in_wt[n];
+            sr += x * c;
+            si -= x * s;
+        }
+        out_re64[k] = vtl_flushf(sr * inv128);
+        out_im64[k] = vtl_flushf(si * inv128);
+    }
+}
+
 /* Interpolate 64 harmonic (re, im) pairs across 8 banks x 8 frames = 64 keyframes */
 static void vitalis_eval_bank(float frame01, float in_re[VITALIS_HARM + 1u], float in_im[VITALIS_HARM + 1u])
 {
@@ -926,6 +994,302 @@ static void vitalis_eval_bank(float frame01, float in_re[VITALIS_HARM + 1u], flo
         in_re[h + 1u] = (r0 + frac * (r1 - r0)) * inv_q14;
         in_im[h + 1u] = (i0 + frac * (i1 - i0)) * inv_q14;
     }
+}
+
+/* Evaluate track bank: built-in VTL_WT_BANK or USR1..USR4 (with optional morph blend) */
+static void vitalis_eval_bank_trk(uint32_t ti, float frame01,
+                                  float in_re[VITALIS_HARM + 1u], float in_im[VITALIS_HARM + 1u])
+{
+    const vtl_trk_cfg_t *cfg = &vtl_trk_cfg[ti % NTRK];
+    uint32_t bank = cfg->usr_bank;
+    if (bank >= 1u && bank <= VTL_USR_SLOTS && vtl_usr_slots[bank - 1u].valid) {
+        const vtl_usr_slot_t *us = &vtl_usr_slots[bank - 1u];
+        float pos = vtl_clampf(frame01, 0.0f, 1.0f) * (float)(VTL_USR_FRAMES - 1u);
+        uint32_t f0 = (uint32_t)pos;
+        if (f0 > VTL_USR_FRAMES - 2u) f0 = VTL_USR_FRAMES - 2u;
+        uint32_t f1 = f0 + 1u;
+        float frac = pos - (float)f0;
+        uint32_t h;
+
+        if (cfg->usr_morph == 0u) {
+            in_re[0] = 0.0f;
+            in_im[0] = 0.0f;
+            for (h = 0u; h < VITALIS_HARM; h++) {
+                in_re[h + 1u] = us->harm_re[f0][h] + frac * (us->harm_re[f1][h] - us->harm_re[f0][h]);
+                in_im[h + 1u] = us->harm_im[f0][h] + frac * (us->harm_im[f1][h] - us->harm_im[f0][h]);
+            }
+            return;
+        } else {
+            float b_re[VITALIS_HARM + 1u], b_im[VITALIS_HARM + 1u];
+            float blend = (float)clamp(cfg->usr_morph, 0, 127) * (1.0f / 127.0f);
+            vitalis_eval_bank(frame01, b_re, b_im);
+            in_re[0] = 0.0f;
+            in_im[0] = 0.0f;
+            for (h = 0u; h < VITALIS_HARM; h++) {
+                float ur = us->harm_re[f0][h] + frac * (us->harm_re[f1][h] - us->harm_re[f0][h]);
+                float ui = us->harm_im[f0][h] + frac * (us->harm_im[f1][h] - us->harm_im[f0][h]);
+                in_re[h + 1u] = ur + blend * (b_re[h + 1u] - ur);
+                in_im[h + 1u] = ui + blend * (b_im[h + 1u] - ui);
+            }
+            return;
+        }
+    }
+    vitalis_eval_bank(frame01, in_re, in_im);
+}
+
+/* Helper: select built-in (0) or USR1..USR4 (1..4) and optional morph toward built-in (0..127) */
+static void ul_vitalis_set_usr_bank(uint32_t ti, uint32_t bank_0_to_4, uint8_t morph_with_builtin)
+{
+    vtl_trk_cfg_t *cfg = &vtl_trk_cfg[ti % NTRK];
+    cfg->usr_bank = (uint8_t)(bank_0_to_4 <= VTL_USR_SLOTS ? bank_0_to_4 : 0u);
+    cfg->usr_morph = morph_with_builtin > 127u ? 127u : morph_with_builtin;
+}
+
+/* Helper: configure auxiliary audio-rate Osc FM/RM (mode: 0=OFF, 1=FM_OSC, 2=RM_OSC) */
+static void ul_vitalis_set_osc_mod(uint32_t ti, uint32_t mode, uint8_t amt, uint8_t ratio_q4)
+{
+    vtl_trk_cfg_t *cfg = &vtl_trk_cfg[ti % NTRK];
+    cfg->mod_mode = (uint8_t)(mode < VTL_MOD_N ? mode : VTL_MOD_OFF);
+    cfg->mod_amt  = amt > 127u ? 127u : amt;
+    cfg->ratio_q4 = ratio_q4;
+}
+
+/* Wave Lines Editor: load 256 signed 16-bit waveform points into USR slot (0..3), frame (0..7) */
+static void ul_vitalis_set_usr_wave(uint32_t slot, uint32_t frame, const int16_t *pts256)
+{
+    uint32_t i, f;
+    if (slot >= VTL_USR_SLOTS || frame >= VTL_USR_FRAMES || !pts256)
+        return;
+    vtl_usr_slot_t *us = &vtl_usr_slots[slot];
+    float mean = 0.0f;
+    for (i = 0u; i < VITALIS_WT_N; i++) {
+        float y = (float)pts256[i] * (1.0f / 32768.0f);
+        us->wave[frame][i] = y;
+        mean += y;
+    }
+    mean *= (1.0f / (float)VITALIS_WT_N);
+    for (i = 0u; i < VITALIS_WT_N; i++)
+        us->wave[frame][i] = vtl_clampf(us->wave[frame][i] - mean, -1.0f, 1.0f);
+
+    vitalis_fft256(us->wave[frame], us->harm_re[frame], us->harm_im[frame]);
+
+    if (us->active_mask == 0u) {
+        for (f = 0u; f < VTL_USR_FRAMES; f++) {
+            if (f == frame) continue;
+            for (i = 0u; i < VITALIS_WT_N; i++)
+                us->wave[f][i] = us->wave[frame][i];
+            for (i = 0u; i < VITALIS_HARM; i++) {
+                us->harm_re[f][i] = us->harm_re[frame][i];
+                us->harm_im[f][i] = us->harm_im[frame][i];
+            }
+        }
+    }
+    us->active_mask |= (uint8_t)(1u << frame);
+    us->valid = 1u;
+    vtl_usr_ver[slot]++;
+}
+
+/* Harmonic Editor: load 64 complex signed 8-bit harmonics into USR slot (0..3), frame (0..7) */
+static void ul_vitalis_set_usr_harm(uint32_t slot, uint32_t frame, const int8_t *re64, const int8_t *im64)
+{
+    uint32_t k, f, i;
+    float spec_re[VITALIS_FFT_M], spec_im[VITALIS_FFT_M];
+    if (slot >= VTL_USR_SLOTS || frame >= VTL_USR_FRAMES || (!re64 && !im64))
+        return;
+    vtl_usr_slot_t *us = &vtl_usr_slots[slot];
+
+    for (k = 0u; k < VITALIS_FFT_M; k++) {
+        spec_re[k] = 0.0f;
+        spec_im[k] = 0.0f;
+    }
+    float energy = 0.0f;
+    for (k = 0u; k < VITALIS_HARM; k++) {
+        float rr = re64 ? ((float)re64[k] * (1.0f / 127.0f)) : 0.0f;
+        float ri = im64 ? ((float)im64[k] * (1.0f / 127.0f)) : 0.0f;
+        us->harm_re[frame][k] = rr;
+        us->harm_im[frame][k] = ri;
+        energy += rr * rr + ri * ri;
+    }
+    if (energy > 1.25f) {
+        float sc = fm_sqrtf(1.25f / energy);
+        for (k = 0u; k < VITALIS_HARM; k++) {
+            us->harm_re[frame][k] *= sc;
+            us->harm_im[frame][k] *= sc;
+        }
+    }
+    for (k = 0u; k < VITALIS_HARM; k++) {
+        spec_re[k + 1u] = us->harm_re[frame][k];
+        spec_im[k + 1u] = us->harm_im[frame][k];
+    }
+    vitalis_ifft256(spec_re, spec_im, us->wave[frame]);
+
+    if (us->active_mask == 0u) {
+        for (f = 0u; f < VTL_USR_FRAMES; f++) {
+            if (f == frame) continue;
+            for (i = 0u; i < VITALIS_WT_N; i++)
+                us->wave[f][i] = us->wave[frame][i];
+            for (i = 0u; i < VITALIS_HARM; i++) {
+                us->harm_re[f][i] = us->harm_re[frame][i];
+                us->harm_im[f][i] = us->harm_im[frame][i];
+            }
+        }
+    }
+    us->active_mask |= (uint8_t)(1u << frame);
+    us->valid = 1u;
+    vtl_usr_ver[slot]++;
+}
+
+/* Audio -> Wavetable extraction into USR slot (0..3) across 8 frames
+ * mode: 0 = BLEND, 1 = PITCH_SPLICE, 2 = VOCODE (harmonic magnitude envelope match) */
+static void ul_vitalis_import_pcm_wt(uint32_t slot, const int16_t *pcm, uint32_t len, uint32_t mode)
+{
+    uint32_t f, i, k;
+    if (slot >= VTL_USR_SLOTS || !pcm || len < 16u)
+        return;
+    vtl_usr_slot_t *us = &vtl_usr_slots[slot];
+
+    for (f = 0u; f < VTL_USR_FRAMES; f++) {
+        float tmp[VITALIS_WT_N];
+        if (mode == VTL_PCM_PITCH_SPLICE) {
+            /* Autocorrelation fundamental pitch estimation & zero-crossing-aligned splice */
+            uint32_t seg_c = (len > 256u) ? ((f * (len - 1u)) / (VTL_USR_FRAMES - 1u)) : (len >> 1);
+            uint32_t win = len < 1024u ? len : 1024u;
+            uint32_t seg_s = (seg_c > (win >> 1)) ? (seg_c - (win >> 1)) : 0u;
+            if (seg_s + win > len) seg_s = (len > win) ? (len - win) : 0u;
+            uint32_t min_p = 24u;
+            uint32_t max_p = win >> 1;
+            if (max_p > 512u) max_p = 512u;
+            if (min_p >= max_p) min_p = 8u;
+
+            uint32_t best_p = (max_p > 128u) ? 128u : max_p;
+            float best_corr = -1.0f;
+            int dipped = 0;
+            uint32_t lag;
+            for (lag = min_p; lag <= max_p; lag++) {
+                float num = 0.0f, e0 = 0.0f, e1 = 0.0f;
+                uint32_t n_cmp = win - lag;
+                if (n_cmp > 256u) n_cmp = 256u;
+                for (i = 0u; i < n_cmp; i += 2u) {
+                    float a = (float)pcm[seg_s + i];
+                    float b = (float)pcm[seg_s + i + lag];
+                    num += a * b;
+                    e0 += a * a;
+                    e1 += b * b;
+                }
+                float den = fm_sqrtf(e0 * e1) + 1.0f;
+                float r = num / den;
+                if (r < 0.20f) dipped = 1;
+                if (dipped && r > best_corr) {
+                    best_corr = r;
+                    best_p = lag;
+                }
+            }
+            /* Find rising zero-crossing near seg_s */
+            uint32_t zc = seg_s;
+            uint32_t search_lim = (seg_s + best_p < len - 1u) ? (seg_s + best_p) : (len - 1u);
+            for (i = seg_s; i < search_lim; i++) {
+                if (pcm[i] <= 0 && pcm[i + 1u] > 0) {
+                    zc = i;
+                    break;
+                }
+            }
+            if (zc + best_p >= len)
+                zc = (len > best_p + 1u) ? (len - best_p - 1u) : 0u;
+            for (i = 0u; i < VITALIS_WT_N; i++) {
+                float pos = (float)zc + ((float)i / (float)VITALIS_WT_N) * (float)best_p;
+                uint32_t i0 = (uint32_t)pos;
+                uint32_t i1 = (i0 + 1u < len) ? (i0 + 1u) : i0;
+                float frac = pos - (float)i0;
+                tmp[i] = ((float)pcm[i0] + frac * ((float)pcm[i1] - (float)pcm[i0])) * (1.0f / 32768.0f);
+            }
+        } else {
+            /* Mode 0 (BLEND) and Mode 2 (VOCODE) windowed slice extraction */
+            uint32_t span = len >= VITALIS_WT_N ? VITALIS_WT_N : len;
+            uint32_t start = (len > span) ? ((f * (len - span)) / (VTL_USR_FRAMES - 1u)) : 0u;
+            for (i = 0u; i < VITALIS_WT_N; i++) {
+                float pos = (float)start + ((float)i / (float)VITALIS_WT_N) * (float)span;
+                uint32_t i0 = (uint32_t)pos;
+                if (i0 >= len) i0 = len - 1u;
+                uint32_t i1 = (i0 + 1u < len) ? (i0 + 1u) : i0;
+                float frac = pos - (float)i0;
+                float s = ((float)pcm[i0] + frac * ((float)pcm[i1] - (float)pcm[i0])) * (1.0f / 32768.0f);
+                if (mode == VTL_PCM_BLEND) {
+                    /* Periodic endpoint crossfade over 32 samples for click-free loop */
+                    if (i < 32u) {
+                        uint32_t wrap_i = (start + span - 32u + i) % len;
+                        float tail_s = (float)pcm[wrap_i] * (1.0f / 32768.0f);
+                        float w = (float)i * (1.0f / 32.0f);
+                        s = tail_s + w * (s - tail_s);
+                    }
+                } else {
+                    /* Hann window for VOCODE spectral envelope analysis */
+                    float c = (i < 128u) ? VTL_TWID_COS[i] : -VTL_TWID_COS[i - 128u];
+                    s *= 0.5f * (1.0f - c);
+                }
+                tmp[i] = s;
+            }
+        }
+
+        /* Remove DC and normalize slice */
+        float mean = 0.0f, pk = 0.0f;
+        for (i = 0u; i < VITALIS_WT_N; i++) mean += tmp[i];
+        mean *= (1.0f / (float)VITALIS_WT_N);
+        for (i = 0u; i < VITALIS_WT_N; i++) {
+            tmp[i] -= mean;
+            float ax = fm_fabsf(tmp[i]);
+            if (ax > pk) pk = ax;
+        }
+        if (pk > 1e-5f) {
+            float g = 0.85f / pk;
+            for (i = 0u; i < VITALIS_WT_N; i++)
+                tmp[i] *= g;
+        }
+
+        if (mode == VTL_PCM_VOCODE) {
+            float raw_re[VITALIS_HARM], raw_im[VITALIS_HARM], env_m[VITALIS_HARM];
+            float spec_re[VITALIS_FFT_M], spec_im[VITALIS_FFT_M];
+            vitalis_fft256(tmp, raw_re, raw_im);
+            for (k = 0u; k < VITALIS_HARM; k++)
+                env_m[k] = fm_sqrtf(raw_re[k] * raw_re[k] + raw_im[k] * raw_im[k]);
+
+            for (k = 0u; k < VITALIS_FFT_M; k++) {
+                spec_re[k] = 0.0f;
+                spec_im[k] = 0.0f;
+            }
+            float out_e = 0.0f;
+            for (k = 0u; k < VITALIS_HARM; k++) {
+                float m_prev = (k > 0u) ? env_m[k - 1u] : env_m[0];
+                float m_next = (k + 1u < VITALIS_HARM) ? env_m[k + 1u] : env_m[VITALIS_HARM - 1u];
+                float mag = 0.25f * m_prev + 0.50f * env_m[k] + 0.25f * m_next;
+                /* Impose smoothed magnitude envelope onto coherent carrier harmonics */
+                float cr = (float)VTL_WT_BANK[0][f][k][0];
+                float ci = (float)VTL_WT_BANK[0][f][k][1];
+                float cm = fm_sqrtf(cr * cr + ci * ci);
+                float pr = (cm > 1.0f) ? (cr / cm) : fm_cosf(0.45f * (float)(k + 1u));
+                float pi = (cm > 1.0f) ? (ci / cm) : fm_sinf(0.45f * (float)(k + 1u));
+                us->harm_re[f][k] = mag * pr;
+                us->harm_im[f][k] = mag * pi;
+                out_e += mag * mag;
+            }
+            if (out_e > 1e-6f) {
+                float sc = fm_sqrtf(0.45f / out_e);
+                for (k = 0u; k < VITALIS_HARM; k++) {
+                    us->harm_re[f][k] *= sc;
+                    us->harm_im[f][k] *= sc;
+                    spec_re[k + 1u] = us->harm_re[f][k];
+                    spec_im[k + 1u] = us->harm_im[f][k];
+                }
+            }
+            vitalis_ifft256(spec_re, spec_im, us->wave[f]);
+        } else {
+            for (i = 0u; i < VITALIS_WT_N; i++)
+                us->wave[f][i] = tmp[i];
+            vitalis_fft256(us->wave[f], us->harm_re[f], us->harm_im[f]);
+        }
+    }
+    us->active_mask = 0xFFu;
+    us->valid = 1u;
+    vtl_usr_ver[slot]++;
 }
 
 /* Apply one of 8 Vital Spectral Morph Modes (indices 1..127), band-limited to max_h */
@@ -1191,6 +1555,14 @@ static inline float vtl_warp_sample(const float *wt, float ph, uint32_t warp_m, 
         float mix = w < 0.08f ? (w * 12.5f) : 1.0f;
         return vtl_wt_lookup(wt, p + mix * (pq - p));
     }
+    case VTL_WARP_FM_OSC: {
+        float mod_s = fm_sin_turns(p * 2.0f);
+        return vtl_wt_lookup(wt, p + w * 0.45f * mod_s);
+    }
+    case VTL_WARP_RM_OSC: {
+        float mod_c = fm_sin_turns(p * 1.5f + 0.25f);
+        return vtl_wt_lookup(wt, p) * ((1.0f - w) + w * 1.35f * mod_c);
+    }
     default:
         return vtl_wt_lookup(wt, p);
     }
@@ -1245,10 +1617,17 @@ static void ul_vitalis_vis_spec(uint32_t ti, uint8_t bins32[32], uint8_t wave64[
     vitalis_mem_t *vm = (vitalis_mem_t *)ENG_MEM(ti);
     uint32_t i;
 
+    const vtl_trk_cfg_t *tcfg = &vtl_trk_cfg[ti % NTRK];
+    uint16_t cur_ver = (tcfg->usr_bank >= 1u && tcfg->usr_bank <= VTL_USR_SLOTS)
+                     ? vtl_usr_ver[tcfg->usr_bank - 1u] : 0u;
+
     if (t->engine == ENGI_VITALIS && vm->vis_valid &&
         vm->vis_p[0] == t->p[P_E0] && vm->vis_p[1] == t->p[P_E1] &&
         vm->vis_p[2] == t->p[P_E2] && vm->vis_p[3] == t->p[P_E3] &&
-        vm->vis_p[4] == t->p[P_E4]) {
+        vm->vis_p[4] == t->p[P_E4] &&
+        vm->vis_usr_sel == tcfg->usr_bank &&
+        vm->vis_usr_mix == tcfg->usr_morph &&
+        vm->vis_usr_ver == cur_ver) {
         if (bins32) {
             for (i = 0u; i < 32u; i++) bins32[i] = vm->vis_bins[i];
         }
@@ -1267,7 +1646,7 @@ static void ul_vitalis_vis_spec(uint32_t ti, uint8_t bins32[32], uint8_t wave64[
     uint32_t warp_m = (uint32_t)clamp(t->p[P_E3], 0, VTL_WARP_N - 1);
     float warp01 = (float)clamp(t->p[P_E4], 0, 127) * (1.0f / 127.0f);
 
-    vitalis_eval_bank(frame01, in_re, in_im);
+    vitalis_eval_bank_trk(ti, frame01, in_re, in_im);
     vitalis_spectral_morph(spct_m, spct01, VITALIS_FFT_M - 1u, in_re, in_im, spec_re, spec_im);
     vitalis_ifft256(spec_re, spec_im, wt_tmp);
 
@@ -1281,6 +1660,9 @@ static void ul_vitalis_vis_spec(uint32_t ti, uint8_t bins32[32], uint8_t wave64[
         for (i = 0u; i < 32u; i++) vm->vis_bins[i] = dst_b[i];
         for (i = 0u; i < 64u; i++) vm->vis_wave[i] = dst_w[i];
         for (i = 0u; i < 5u; i++) vm->vis_p[i] = t->p[P_E0 + i];
+        vm->vis_usr_sel = tcfg->usr_bank;
+        vm->vis_usr_mix = tcfg->usr_morph;
+        vm->vis_usr_ver = cur_ver;
         vm->vis_valid = 1u;
     }
 }
@@ -1304,10 +1686,12 @@ static void vitalis_note_on(track_t *t, voice_t *v)
         float seed_off = (float)(((v->age * 2654435761u + u * 0x9E3779B9u) >> 16) & 0xFFFFu) * (1.0f / 65536.0f);
         vs->uni_ph[u] = vtl_wrap01(base_ph + (float)u * 0.38196601f + seed_off * 0.25f);
     }
+    vs->mod_ph   = base_ph;
     vs->q_frame  = -1;
     vs->q_spct   = -1;
     vs->q_spct_m = 255u;
     vs->q_max_h  = 0u;
+    vs->q_usr_sel = 255u;
     vs->buf_cur  = 0u;
     vs->inited   = 0u;
     vm->vis_last_vi = (uint8_t)vi;
@@ -1371,18 +1755,24 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     if (max_h_i > (int32_t)(VITALIS_FFT_M - 1u)) max_h_i = (int32_t)(VITALIS_FFT_M - 1u);
     uint8_t max_h = (uint8_t)max_h_i;
 
+    const vtl_trk_cfg_t *tcfg = &vtl_trk_cfg[p_idx];
+    uint8_t usr_sel = tcfg->usr_bank;
+    uint8_t usr_mix = tcfg->usr_morph;
+    uint16_t usr_ver = (usr_sel >= 1u && usr_sel <= VTL_USR_SLOTS) ? vtl_usr_ver[usr_sel - 1u] : 0u;
+
     int16_t qf = (int16_t)(vs->frame_s * 1024.0f + 0.5f);
     int16_t qs = (int16_t)(vs->spct_s  * 1024.0f + 0.5f);
 
     uint8_t crossfade = 0u;
     uint8_t prev_buf = vs->buf_cur;
 
-    if (!vs->inited || qf != vs->q_frame || qs != vs->q_spct || spct_m != vs->q_spct_m || max_h != vs->q_max_h) {
+    if (!vs->inited || qf != vs->q_frame || qs != vs->q_spct || spct_m != vs->q_spct_m || max_h != vs->q_max_h ||
+        usr_sel != vs->q_usr_sel || usr_mix != vs->q_usr_mix || usr_ver != vs->q_usr_ver) {
         float in_re[VITALIS_HARM + 1u], in_im[VITALIS_HARM + 1u];
         float spec_re[VITALIS_FFT_M], spec_im[VITALIS_FFT_M];
         uint8_t next_buf = vs->inited ? (uint8_t)(vs->buf_cur ^ 1u) : 0u;
 
-        vitalis_eval_bank(vs->frame_s, in_re, in_im);
+        vitalis_eval_bank_trk(p_idx, vs->frame_s, in_re, in_im);
         vitalis_spectral_morph(spct_m, vs->spct_s, max_h, in_re, in_im, spec_re, spec_im);
         vitalis_ifft256(spec_re, spec_im, vs->wt[next_buf]);
 
@@ -1400,14 +1790,20 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
             crossfade = 1u;
         }
 
-        vs->q_frame  = qf;
-        vs->q_spct   = qs;
-        vs->q_spct_m = (uint8_t)spct_m;
-        vs->q_max_h  = max_h;
+        vs->q_frame   = qf;
+        vs->q_spct    = qs;
+        vs->q_spct_m  = (uint8_t)spct_m;
+        vs->q_max_h   = max_h;
+        vs->q_usr_sel = usr_sel;
+        vs->q_usr_mix = usr_mix;
+        vs->q_usr_ver = usr_ver;
 
         if (vi == vm->vis_last_vi || !vm->vis_valid) {
             vtl_pack_vis(spec_re, spec_im, vs->wt[vs->buf_cur], warp_m, vs->warp_s, vm->vis_bins, vm->vis_wave);
             for (u = 0u; u < 5u; u++) vm->vis_p[u] = p[P_E0 + u];
+            vm->vis_usr_sel = usr_sel;
+            vm->vis_usr_mix = usr_mix;
+            vm->vis_usr_ver = usr_ver;
             vm->vis_valid = 1u;
         }
     } else if ((vi == vm->vis_last_vi || !vm->vis_valid) &&
@@ -1447,8 +1843,25 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     float xf = 0.0f;
     float dxf = crossfade ? inv_n : 0.0f;
 
+    /* Auxiliary audio-rate modulator oscillator setup (for FM_OSC / RM_OSC) */
+    uint8_t aux_mod_mode = tcfg->mod_mode;
+    float aux_mod_amt = (float)tcfg->mod_amt * (1.0f / 127.0f);
+    float mod_ratio = tcfg->ratio_q4 ? ((float)tcfg->ratio_q4 * (1.0f / 16.0f))
+                                     : ((warp_m == VTL_WARP_RM_OSC || aux_mod_mode == VTL_MOD_RM_OSC) ? 1.5f : 2.0f);
+    float dt_mod = vtl_clampf(dt_base * mod_ratio, 1e-6f, 0.45f);
+    int use_osc_mod = (warp_m == VTL_WARP_FM_OSC || warp_m == VTL_WARP_RM_OSC ||
+                       (aux_mod_mode != VTL_MOD_OFF && aux_mod_amt > 1e-4f));
+    uint32_t sample_warp_m = (warp_m == VTL_WARP_FM_OSC || warp_m == VTL_WARP_RM_OSC) ? VTL_WARP_NONE : warp_m;
+
     uint32_t i;
     for (i = 0u; i < n; i++) {
+        float mod_s = 0.0f, mod_c = 1.0f;
+        if (use_osc_mod) {
+            mod_s = fm_sin_turns(vs->mod_ph);
+            mod_c = fm_sin_turns(vs->mod_ph + 0.25f);
+            vs->mod_ph = vtl_wrap01(vs->mod_ph + dt_mod);
+        }
+
         float acc = 0.0f;
         for (u = 0u; u < uni_n; u++) {
             float ph = vs->uni_ph[u];
@@ -1456,11 +1869,21 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
             float ph_eff = (uni_n > 1u && warp_m == VTL_WARP_NONE)
                          ? (ph + u_norm[u] * 0.025f * fm_sin_turns(ph))
                          : ph;
-            float s = vtl_warp_sample(wt_cur, ph_eff, warp_m, wu);
+            if (warp_m == VTL_WARP_FM_OSC)
+                ph_eff += wu * 0.45f * mod_s + (uni_n > 1u ? u_norm[u] * 0.08f * mod_c : 0.0f);
+            if (aux_mod_mode == VTL_MOD_FM_OSC && aux_mod_amt > 1e-4f)
+                ph_eff += aux_mod_amt * 0.45f * mod_s;
+
+            float s = vtl_warp_sample(wt_cur, ph_eff, sample_warp_m, wu);
             if (crossfade) {
-                float sp = vtl_warp_sample(wt_prev, ph_eff, warp_m, wu);
+                float sp = vtl_warp_sample(wt_prev, ph_eff, sample_warp_m, wu);
                 s = sp + xf * (s - sp);
             }
+            if (warp_m == VTL_WARP_RM_OSC)
+                s = s * ((1.0f - wu) + wu * 1.35f * mod_c);
+            if (aux_mod_mode == VTL_MOD_RM_OSC && aux_mod_amt > 1e-4f)
+                s = s * ((1.0f - aux_mod_amt) + aux_mod_amt * 1.35f * mod_c);
+
             acc += s;
             vs->uni_ph[u] = vtl_wrap01(ph + dt_u[u]);
         }

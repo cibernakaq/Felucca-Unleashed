@@ -97,8 +97,11 @@ static const ul_help_eng_t UL_HELP_ENG[] = {
 #ifdef ENGI_VITALIS
     /* 61 VITALIS */ {"SPECTRAL WARP WAVETABLE (IFFT)", "8x8 harmonic tables, 8 spectral morphs, 7 wave warps & unison.", "EDIT 1..2 (spec+warp), TWIN FLT, VOICE"},
 #endif
+#ifdef ENGI_FAUNA
+    /* 62 FAUNA   */ {"BIOACOUSTIC SYRINX & VOCAL TRACT", "8 species (songbird, cicada, cricket, frogs, wolf, growl, whale) + BIO-CALL.", "EDIT 1..2 (species/play), TWIN FLT, VOICE"},
+#endif
 };
-#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && defined(ENGI_FRODHES) && defined(ENGI_BSMONO) && defined(ENGI_GRIMM) && defined(ENGI_VITALIS) && FELUCCA_SLICE && FELUCCA_ADPCM
+#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && defined(ENGI_FRODHES) && defined(ENGI_BSMONO) && defined(ENGI_GRIMM) && defined(ENGI_VITALIS) && defined(ENGI_FAUNA) && FELUCCA_SLICE && FELUCCA_ADPCM
 _Static_assert(NELEM(UL_HELP_ENG) == NENGINES, "UL_HELP_ENG matches NENGINES");
 #endif
 

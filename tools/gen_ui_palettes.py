@@ -64,6 +64,7 @@ PALETTES = [
     ("PRISM",  (10, 10, 26),    (36, 224, 212),  (246, 240, 255), RED,       (255, 196, 48)),
     ("AURORA", (6, 16, 16),     (88, 244, 148),  (236, 252, 248), RED,       (255, 118, 218)),
     ("SOLAR",  (20, 8, 18),     (255, 186, 56),  (252, 242, 232), RED,       (64, 224, 255)),
+    ("SOFT SLATE", (18, 22, 28), (124, 174, 198), (206, 216, 224), (218, 86, 86), (222, 174, 92)),
 ]
 UI_NTRK = 4
 TRACK_COLORS = {
@@ -77,6 +78,7 @@ TRACK_COLORS = {
     "PRISM":  [(255, 72, 164),  (36, 228, 200),  (255, 196, 48),  (110, 152, 255)],
     "AURORA": [(88, 244, 148),  (255, 118, 218), (64, 212, 255),  (255, 220, 80)],
     "SOLAR":  [(255, 96, 68),   (255, 198, 52),  (64, 224, 255),  (210, 124, 255)],
+    "SOFT SLATE": [(216, 202, 148), (110, 174, 182), (218, 176, 144), (138, 154, 184)],
 }
 DEFAULT_TRACKS = [(255, 96, 64), (48, 206, 192), (255, 196, 44), (156, 132, 255)]
 BW = "MONO"
@@ -227,6 +229,7 @@ def main():
                 f"#define UI_PRISM_INDEX {names.index('PRISM')}u",
                 f"#define UI_AURORA_INDEX {names.index('AURORA')}u",
                 f"#define UI_SOLAR_INDEX {names.index('SOLAR')}u",
+                f"#define UI_SLATE_INDEX {names.index('SOFT SLATE')}u",
                 "#define UI_DEFAULT_INDEX UI_PRISM_INDEX",
                 f"#define UI_BW_GREY 0x{to565(BW_GREY):04x}u          /* MONO's one grey: DIM LINE RAISE LANE */",
                 "static const uint16_t UI_TRACKS[UI_NPALETTES][UI_NTRK] = {"]

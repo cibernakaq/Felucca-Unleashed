@@ -122,6 +122,49 @@ static void track_dist(track_t *t, int32_t *b, uint32_t n)
  * get quieter instead of crushed. */
 #define LIM_T 18000
 static int32_t lim_env = LIM_T;
+#if FELUCCA_UNLEASHED
+#define UL_LIM_T 26028                  /* -2 dBFS in Q15 (32767 * 10^(-2/20)) */
+#define UL_LIM_HOLD 256u                /* ~5.8 ms peak-hold window @ 44.1 kHz */
+static int32_t ul_lim_env = UL_LIM_T;
+static uint16_t ul_lim_hold;
+
+/* C1-continuous soft saturation knee starting at -2 dBFS (26028):
+ * 100% transparent below -2 dBFS, asymptotically bounded < 32767 above (zero hard clip). */
+static inline int32_t ul_soft_sat_2db(int32_t x)
+{
+    int32_t ax = x < 0 ? -x : x, d, y;
+    const int32_t k = UL_LIM_T;
+    const int32_t h = 32767 - UL_LIM_T;
+    if (ax <= k)
+        return x;
+    d = ax - k;
+    y = k + (int32_t)(((int64_t)h * d) / (h + d));
+    if (y > 32767)
+        y = 32767;
+    return x < 0 ? -y : y;
+}
+
+static inline void ul_peak_hold_limit(int32_t *l, int32_t *r)
+{
+    int32_t al = *l < 0 ? -*l : *l, ar = *r < 0 ? -*r : *r;
+    int32_t a = al > ar ? al : ar;
+    if (a > ul_lim_env) {
+        ul_lim_env = a;
+        ul_lim_hold = UL_LIM_HOLD;
+    } else if (ul_lim_hold) {
+        ul_lim_hold--;
+    } else if (ul_lim_env > UL_LIM_T) {
+        ul_lim_env -= ((ul_lim_env - UL_LIM_T) >> 12) + 1;
+        if (ul_lim_env < UL_LIM_T)
+            ul_lim_env = UL_LIM_T;
+    }
+    if (ul_lim_env > UL_LIM_T) {
+        int32_t g = (int32_t)(((uint32_t)UL_LIM_T << 15) / (uint32_t)ul_lim_env);
+        *l = ((*l >> 4) * g) >> 11;
+        *r = ((*r >> 4) * g) >> 11;
+    }
+}
+#endif
 /* MENU > USB LEVEL FIXED (for #42: record over USB with the speaker turned down): the mix goes to master_out at the
  * full MASTER level, USB audio takes that (audio.c uac_tap), and only then does MASTER scale what the DAC gets
  * (usb_fixed_dac). MASTER (0, the default): MASTER before master_out, as always (USB follows the knob) */
@@ -190,7 +233,6 @@ static inline int32_t spk_bass(int32_t m)
 
 static inline void master_out(int32_t *l, int32_t *r)
 {
-    int32_t al, ar, a;
     *l = dc_block(*l, &dc_l, &dce_l);
     *r = dc_block(*r, &dc_r, &dce_r);
     if (fx_lowcut) {                  /* two one-pole high-passes, error feedback as dc_block (the */
@@ -201,20 +243,26 @@ static inline void master_out(int32_t *l, int32_t *r)
         *r = lowcut1(*r, &lc_r1, &lce[2], sh);
         *r = lowcut1(*r, &lc_r2, &lce[3], sh) + b;
     }
-    al = *l < 0 ? -*l : *l;
-    ar = *r < 0 ? -*r : *r;
-    a = al > ar ? al : ar;
-    if (a > lim_env)
-        lim_env += (a - lim_env) >> 2;
-    else if (lim_env > LIM_T)
-        lim_env -= ((lim_env - LIM_T) >> 12) + 1;
-    if (lim_env > LIM_T) {
-        int32_t g = (int32_t)(((uint32_t)LIM_T << 15) / (uint32_t)lim_env);   /* < 32768 */
-        *l = ((*l >> 4) * g) >> 11;                      /* >> 4 first: |l| may be far above Q15 */
-        *r = ((*r >> 4) * g) >> 11;
+#if FELUCCA_UNLEASHED
+    ul_peak_hold_limit(l, r);
+    *l = ul_soft_sat_2db(*l);
+    *r = ul_soft_sat_2db(*r);
+#else
+    {
+        int32_t al = *l < 0 ? -*l : *l, ar = *r < 0 ? -*r : *r, a = al > ar ? al : ar;
+        if (a > lim_env)
+            lim_env += (a - lim_env) >> 2;
+        else if (lim_env > LIM_T)
+            lim_env -= ((lim_env - LIM_T) >> 12) + 1;
+        if (lim_env > LIM_T) {
+            int32_t g = (int32_t)(((uint32_t)LIM_T << 15) / (uint32_t)lim_env);   /* < 32768 */
+            *l = ((*l >> 4) * g) >> 11;                      /* >> 4 first: |l| may be far above Q15 */
+            *r = ((*r >> 4) * g) >> 11;
+        }
+        *l = softclip(*l);
+        *r = softclip(*r);
     }
-    *l = softclip(*l);
-    *r = softclip(*r);
+#endif
 }
 
 /* length of one division (N_DIV order) in samples at the song tempo */
@@ -1209,7 +1257,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
                                              210, 290, 240, 280,             /* RODEO MARE FMX HYBRID */
                                              240, 210, 250, 290, 230,        /* P600, DWAVE, GRNSM, PHYS 2, VOX PRO */
                                             220, 230, 260, 240,             /* SURGE, VOX SING, HYPER8, VA PRO */
-                                            250, 220, 210, 240, 260,        /* SEEDS, FRODHES, BS-MONO, GRIMM, VITALIS */
+                                            250, 220, 210, 240, 260, 250,   /* SEEDS, FRODHES, BS-MONO, GRIMM, VITALIS, FAUNA */
 #endif
 };
 #endif
@@ -1300,6 +1348,7 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
         uint32_t ti = (uint32_t)(t - trk) % NPART;
         sk_dpan_on[ti] = 0u;
         if (ENGINES[t->engine]->oneshot || ul_lv_cfg[(uint32_t)(t - trk) % NTRK].pan_map > 0u ||
+            ul_voice_spread[(uint32_t)(t - trk) % NTRK] > 0u ||
             (t->engine == ENGI_PRISM && mi_pro_cfg[(uint32_t)(t - trk) % NTRK].pl_aux_width > 0u)) {
             uint32_t k2;
             for (k2 = 0; k2 < n; k2++) sk_dpan_side[ti][k2] = 0;
@@ -1474,6 +1523,9 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
                     SM(r)[i] -= (y * gr) >> 12;
                 }
             }
+            if (t->engine == ENGI_JUNO && juno_sd[pk_i]) {
+                ul_side_mix_lr(juno_side[pk_i], SM(l), SM(r), n, lvl, gl, gr);
+            }
             if (t->engine == ENGI_MARE && mare_sd[pk_i]) {
                 ul_side_mix_lr(mare_side[pk_i], SM(l), SM(r), n, lvl, gl, gr);
             }
@@ -1611,6 +1663,8 @@ static uint32_t mix_split(void)
 }
 #endif
 
+static void (*ul_midi_pc_tick_fn)(void);
+
 static void mix_block(int32_t *out, uint32_t n)
 {
     uint32_t i;
@@ -1619,6 +1673,8 @@ static void mix_block(int32_t *out, uint32_t n)
     for (i = 0; i < n; i++)
         send_c[i] = send_d[i] = send_r[i] = mix_l[i] = mix_r[i] = 0;
     events_block(n);
+    if (ul_midi_pc_tick_fn)
+        ul_midi_pc_tick_fn();
 #if FELUCCA_UNLEASHED
     ens_blocks++;
     qgp_block(n);
@@ -1712,6 +1768,9 @@ static void mix_block(int32_t *out, uint32_t n)
                     r = lowcut1(r, &lc_r2, &lce[3], sh) + b;
                 }
                 ul_mlim_step(&ul_mlim, &l, &r);
+                ul_peak_hold_limit(&l, &r);
+                l = ul_soft_sat_2db(l);
+                r = ul_soft_sat_2db(r);
             } else {
                 master_out(&l, &r);
             }

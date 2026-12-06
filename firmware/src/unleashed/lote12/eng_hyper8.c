@@ -322,6 +322,10 @@ typedef struct {
     uint8_t  carriers;
     uint8_t  ok;
     int16_t  e_cache[8];
+#if H8_KERNEL_EXT
+    uint8_t  kernel_fb;
+    uint8_t  kernel_fb_cache;
+#endif
 } h8_eff_t;
 
 static uint32_t h8_isqrt(uint32_t v)
@@ -344,7 +348,13 @@ static void h8_load_preset(uint32_t tr, uint32_t pi)
     const h8_preset_def_t *hp = &H8_PRESETS[pi % H8_NPRESET];
     ul_h8_trk_t *c = &ul_h8_cfg[tr % NTRK];
     uint32_t i;
+#if H8_KERNEL_EXT
+    uint8_t saved_kfb = c->kernel_fb;
+#endif
     memset(c, 0, sizeof(*c));
+#if H8_KERNEL_EXT
+    c->kernel_fb = saved_kfb;
+#endif
     for (i = 0; i < H8_MORPH_SLOTS; i++) c->morph_algs[i] = hp->morph_algs[i] % H8_NALG;
     for (i = 0; i < H8_NOP; i++) {
         c->op[i].wave     = hp->op_wave[i];
@@ -450,6 +460,10 @@ static void h8_compile(uint32_t tr, const int16_t *e)
         f->gain_q8 = (uint16_t)clamp((int32_t)((tgt_q8 * 256u) / rms_q8), 124, 340);
     }
     for (k = 0; k < 8u; k++) f->e_cache[k] = e[k];
+#if H8_KERNEL_EXT
+    f->kernel_fb = (uint8_t)clamp((int32_t)c->kernel_fb, 0, 127);
+    f->kernel_fb_cache = c->kernel_fb;
+#endif
     f->ok = 1u;
 }
 
@@ -467,6 +481,10 @@ static void h8_block(track_t *t)
     int dirty = !h8_eff[tr].ok;
     for (k = 0; k < 8u; k++)
         if (h8_eff[tr].e_cache[k] != t->p[P_E0 + k]) { dirty = 1; break; }
+#if H8_KERNEL_EXT
+    if (!dirty && h8_eff[tr].kernel_fb_cache != ul_h8_cfg[tr].kernel_fb)
+        dirty = 1;
+#endif
     if (dirty) h8_compile(tr, &t->p[P_E0]);
 }
 
@@ -521,6 +539,24 @@ static inline int32_t h8_wave_eval(uint32_t w, uint32_t ph, int hi, uint32_t *rn
         uint32_t i0 = ph >> 22, i1 = ((ph + 0x20000000u) >> 22);
         return (T[i0] + T[i1] / 2) * 2 / 3;
     }
+#if H8_WAVE_WT
+    case H8W_KFOLD: {
+        int32_t s1 = sine_i(ph);
+        int32_t fg = hi ? 16000 : 38000;
+        uint32_t wph = ph + (uint32_t)(s1 * fg);
+        int32_t f1 = sine_i(wph);
+        int32_t f2 = hi ? 0 : (sine_i(ph * 2u + (uint32_t)(s1 * 14000)) >> 2);
+        return softclip((f1 * 3 + s1 + f2) >> 1);
+    }
+    case H8W_KHYPR: {
+        int32_t s1 = sine_i(ph);
+        int32_t s2 = sine_i(ph * 2u + 0x20000000u);
+        int32_t s3 = hi ? 0 : sine_i(ph * 3u);
+        int32_t s5 = hi ? 0 : (sine_i(ph * 5u + 0x40000000u) >> 1);
+        int32_t asym = (s1 * 5 + s2 * 3 + s3 * 2 + s5 + (((s1 * s2) >> 15) * 2)) >> 3;
+        return softclip((asym * 5) >> 2);
+    }
+#endif
     default: {
         uint32_t map = w;
         if (w == H8W_SAW) map = hi ? FXW_SAW8 : FXW_SAW;
@@ -626,6 +662,17 @@ static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                 int32_t in = q > k ? y[q] : (q == k ? ((x->y1[q] + x->y2[q]) >> 1) : x->y1[q]);
                 acc += in * amt[k][j];
             }
+#if H8_KERNEL_EXT
+            if (f->kernel_fb) {
+                uint32_t cr = k ^ 1u;
+                int32_t self_s = (x->y1[k] + x->y2[k]) >> 1;
+                int32_t cross_s = (x->y1[cr] + x->y2[cr]) >> 1;
+                int32_t fb_raw = (self_s * 3 + cross_s) >> 2;
+                int32_t fb_sat = softclip((fb_raw * (64 + (int32_t)f->kernel_fb * 2)) >> 6);
+                int32_t k_scale = hi[k] ? ((int32_t)f->kernel_fb >> 1) : (int32_t)f->kernel_fb;
+                acc = clamp(acc + fb_sat * k_scale, -8388608, 8388608);
+            }
+#endif
             if (md == H8M_FM) {
                 x->ph[k] = ph + inc[k] + (uint32_t)(int32_t)(((int64_t)(int32_t)(inc[k] >> 1) * acc) >> 22);
                 w = h8_wave_eval(f->wave[k], ph, hi[k], &x->rnd);

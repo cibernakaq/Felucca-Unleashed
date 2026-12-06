@@ -1,6 +1,6 @@
-# Felucca Unleashed — User Manual (`v0.40`)
+# Felucca Unleashed — User Manual (`v0.50`)
 
-> **Target Platform:** Felucca Unleashed (`v0.40`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak / MiniFreak 49**, **Waldorf Iridium MK2**, and **ASM Leviasynth** using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 (`v0.4.0+` / [`RemoteFM1Android v0.4.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.4.0)) on powerful Android tablets and smartphones** (with `fs1` storage, native `480×360` `fb1` 4:3 widescreen display support, `touch1` direct canvas control, and optional host `ain1` audio-in support).
+> **Target Platform:** Felucca Unleashed (`v0.50`) is an **Open Source fantasy custom firmware** based on **Felucca 1.8.4**, designed to match and surpass commercial workstation synths like the **Arturia MiniFreak / MiniFreak 49**, **Waldorf Iridium MK2**, and **ASM Leviasynth** using 100% open-source DSP and firmware innovations. It is **not compatible with physical M-VAVE FM-1 hardware** and runs **exclusively as a `.rfm1` core inside Remote FM-1 (`v0.5.0+` / [`RemoteFM1Android v0.5.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.5.0)) on powerful Android tablets and smartphones** (with `fs1` storage, native `480×360` `fb1` 4:3 widescreen display support, `touch1` direct canvas control, and optional host `ain1` audio-in support).
 
 > **Step-by-Step Tutorials (`docs/tutorials/`):**
 > 1. [Tutorial 01 — Getting Started, General Controls & Navigation](tutorials/01_getting_started_controls.md)
@@ -49,13 +49,14 @@
 33. [v0.38.1 Patch: Balanced `480×272` Layout, Bidirectional `GLO + HOME` ↔ `fb1` Sync & 3D `Q10` Scaling](#33-v0381-patch-balanced-480272-layout-bidirectional-glo--home--fb1-sync--3d-q10-scaling)
 34. [Punto 3 (`v0.39`): Direct Touchscreen (`touch1`) & Scala `.kbm` Keyboard Mapping](#34-punto-3-v039-direct-touchscreen-touch1--scala-kbm-keyboard-mapping)
 35. [Waves 1–4 (`v0.40`): `480×360` Native UI, `#56 VA PRO` WDF, Super-`WAVE` PPG+, `WAYPNTS`, `H8 MACRO` & `SMAT 40`](#35-waves-14-v040-480360-native-ui-56-va-pro-wdf-super-wave-ppg-waypnts-h8-macro--smat-40)
+36. [Lotes 3 & 5 (`v0.50`): `48` ANALOG Presets, `26` ARP Modes, `WaveDraw`/`SpecDraw`, `7` VA PRO Filters, `TAPE MOT`, `FAVS 1-8` & `HYPER8 Kernel`](#36-lotes-3--5-v050-48-analog-presets-26-arp-modes-wavedrawspecdraw-7-va-pro-filters-tape-mot-favs-1-8--hyper8-kernel)
 
 ---
 
 ## 1. Getting Started on Remote FM-1
 
-1. Download the latest `felucca_unleashed-0.40.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
-2. Open **Remote FM-1 (`v0.4.0+` / [`RemoteFM1Android v0.4.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.4.0))** and import `felucca_unleashed-0.40.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`; Felucca Unleashed boots directly into its **`480×360` (4:3)** dual-pane widescreen canvas with full `touch1` interaction).
+1. Download the latest `felucca_unleashed-0.50.rfm1` package from the [Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) page onto your Android tablet or smartphone.
+2. Open **Remote FM-1 (`v0.5.0+` / [`RemoteFM1Android v0.5.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.5.0))** and import `felucca_unleashed-0.50.rfm1` (granting/attaching the `/data/` folder for `fs1` storage and optionally enabling audio input `ain1` for Vocoder/`LIVEIN`; Felucca Unleashed boots directly into its **`480×360` (4:3)** dual-pane widescreen canvas with full `touch1` interaction).
 3. Once booted, you have the full Felucca 1.8.4 interface with **4 independent synth/drum tracks (`T1..T4`)**, **one-handed `SELECT` page navigation**, **`GLO + SELECT` global `BPM` adjustment**, and **family-color footer indicators**:
    - **`SELECT` & `GLO + SELECT` (`v0.25`):** Turning **`SELECT`** steps smoothly across pages inside the active button group without changing tempo; hold **`GLO` + turn `SELECT`** anywhere to adjust global **`BPM`** (`40..240`).
    - **`HOME` cycle:** tap `HOME` repeatedly to step through **`HOME` → `MIXER` → `CLOCK` → `PARTS` → `PARTS 2` → `HOME`**.
@@ -65,7 +66,7 @@
    - **`SCL` cycle:** tap `SCL` for **`SCL`** → **`CHORD`** (`CHRD`, `VOIC`, **`LATCH`** `OFF`/`NEW`/`STACK`, **`MEM`** `LEARN`/`KEEP`) → **`EXT`** (`CHORD EXT`) → **`TUNING`** (`TEMPER`/`DEPTH`/`A4`/`FINE`) → **`MICRO`** (`USER` ±50 ct) → **`STRUM`** → **`FOLLOW`** → **`MICRO 61`** (incl. imported Scala `.scl` tunings).
    - **`ENV` cycle (Signal-Flow Order):** tap `ENV` through **`ENV` → `ENV DEST` → `CYCLE` → `CYCLE 2` → `ENV 2` → `TIDES 2` → `MSEG`**.
    - **`LFO` cycle (Signal-Flow Order):** tap `LFO` through **`LFO` → `LFO 2` → `LFO DEST` → `LFO 2A` → `LFO 2B` → `SHAPER` → `CORDS` → `TIDE SWM` → `MOD` → `MOD 24` → `MOD ADV` → `LFO STEP`**.
-   - **`SAVE` cycle:** tap `SAVE` repeatedly to step through **`USER` → `PRESETS` → `PRST FIND` (`4-char find` + `OCT+ A-Z sort`) → `PHRASES` → `PROJECT` → `TOOLS` → `FILES` (`9` `/data/` tabs, incl. `WTAB`, `SAMP`, `PRST`, `TXT`, `TUNE`) → `MORPH` → `MACROS` → `MACROS 2` → `MACROS 3` → `XYZ PAD` → `XYZ MAP`**, browsing all **55 selectable engines**, **1,531 built-in browsable presets (`1,361` core engine patches incl. `120` in `#53 SURGE`)** + **611 Surge XT Factory patches (`SX_*.u1p`)**, **34 `"UL ..."` + 10 `"SX ..."` Showcase patches**, and **55/55 universal `INIT`** patches (`LIST = INIT`).
+   - **`SAVE` cycle:** tap `SAVE` repeatedly to step through **`USER` → `PRESETS` → `PRST FIND` (`4-char find` + `OCT+ A-Z sort`) → `PHRASES` → `PROJECT` → `TOOLS` → `FILES` (`9` `/data/` tabs, incl. `WTAB`, `SAMP`, `PRST`, `TXT`, `TUNE`) → `MORPH` → `MACROS` → `MACROS 2` → `MACROS 3` → `XYZ PAD` → `XYZ MAP` → `WAYPNTS` (`FAVS 1-8`) → `TAPE MOT`**, browsing all **56 selectable engines**, **1,655 built-in browsable presets (incl. `48` `#0 ANALOG`, `61` `#29 WAVE`, `24` `#56 VA PRO` & `120` `#53 SURGE`)** + **611 Surge XT Factory patches (`SX_*.u1p`)**, **34 `"UL ..."` + 10 `"SX ..."` Showcase patches**, and **56/56 universal `INIT`** patches (`LIST = INIT`).
    - **`EDIT` cycle (Signal-Flow Order):** tap `EDIT` to access **`EDIT 1`**, **`EDIT 2`**, engine-specific pages (e.g., **`FILTER` live Bode curve**, `LANES`, `SLICES`, `OPERATOR`, `P5` pages, `P600` pages), **`DUAL ENG` → `DUAL MOD` → `SUB OSC` → `AUDIO FM` → `TWIN FLT` → `TWIN 2/2` → `VOICE` → `VOICE 2` → `VOICE 3` → `VOICE 4` → `FUMI ART` → `FUMI BND`**.
 
 > **Performance Tip:** Because Felucca Unleashed runs inside `wasm3` with up to 32 simultaneous voices, 4-timbral layering, and stereo algorithmic reverbs, flagship Android devices (such as Snapdragon 8 Elite / 8-series tablets and phones) are strongly recommended.
@@ -930,3 +931,18 @@ Inspired by [Arturia MiniFreak's](https://www.arturia.com/) modulation architect
 4. [04 — Effects Chain (`FX`): Triple Inserts 1→2→3, Reverbs, Delays & Master](tutorials/04_effects_audio_chain.md)
 5. [05 — Hybrid `Skiff + Tessera` Sequencer, Modern Arpeggiator & Live](tutorials/05_hybrid_sequencer_arp_live.md)
 6. [06 — Loading & Using the Surge XT Data Pack on Remote FM-1 (Android)](tutorials/06_surge_data_pack_guide.md)
+
+---
+
+## 36. Lotes 3 & 5 (`v0.50`): `48` ANALOG Presets, `26` ARP Modes, `WaveDraw`/`SpecDraw`, `7` VA PRO Filters, `TAPE MOT`, `FAVS 1-8` & `HYPER8 Kernel`
+
+- **Lote 3 (ANALOG Bank, Vocal Calibration, `13`-Row Browser & Arpeggiator Parity):**
+  - **`#0 ANALOG` (`48` Presets):** Expanded with `36` level-matched OSS presets (`12..47`) alongside the `12` stock patches for `48` total presets across Leads, Basses, Pads/Strings, Brass/Keys, and Plucks/Arp.
+  - **Calibrated Vocal Tracts (`#5 VOICE` & `#52 VOX PRO`):** Refined glottal tilt, aspiration shaping, and F1–F5 formant balance across `#5 VOICE` and `#52 VOX PRO`'s `7` vocal tracts (`SOPRAN`, `ALTO`, `TENOR`, `BASS`, `CHILD`, `ROBOT`, `CYBRG`).
+  - **`GR_BROWSE` (`13` Rows on `480×360`):** Expanded preset browser viewport density to `13` visible rows in `480×360` widescreen mode.
+  - **`26` ARP Modes (`STRUM`, `ROAM` & `8 Arp Snapshots`):** Added `AM_STRUM` (velocity-sensitive strum via Mod Wheel `CC1` / Aftertouch) for `26` total ARP modes, `ROAM` octave/inversion wandering, and `8 Arp Snapshots` (`UL_ARP_SNAP_N = 8`, recall/save via `CC89`/`CC90` or `ARP PRO`).
+- **Lote 5 (`5A`/`5B`/`5C` — Custom Wavetable Drawing, `7` VA PRO Filters, `TAPE MOT`, `FAVS 1-8` & `HYPER8 Kernel`):**
+  - **`EDIT > WAVE+` (`WaveDraw` / `SpecDraw`):** Draw custom `32`-sample Catmull-Rom waveforms (`WaveDraw`) or `16`-harmonic additive spectra (`SpecDraw`) directly on screen (`ED_CRV 107`).
+  - **`#56 VA PRO` (`7` Filter Models):** Added `COMB` (damped interpolated resonator comb) and `FORMNT` (3-band parallel vocal vowel morph) alongside the `5` WDF/ZDF models (`VP_FLT_N = 7`, `ED_CRV 106`).
+  - **`SAVE > TAPE MOT` (4-Track A22 Motion Recorder):** Per-track synchronized knob & macro motion recorder across `4` lanes (`FILT`, `TIMB`, `MOD`, `FX`), `32` linearly interpolated steps across `1BAR` (`16`), `2BAR` (`32`), or `4BAR` (`64` sub-sampled), and `ED_CRV 111`.
+  - **`SAVE > WAYPNTS` (`FAVS 1-8`) & `#55 HYPER8` Kernel (`K-FOLD`/`K-HYPR`):** Added `FAVS 1-8` instant `4×2` snapshot pad matrix inside `WAYPNTS` (`ED_CRV 108` sub-ops `10..12`), and upgraded `#55 HYPER8` Kernel with `K-FOLD` (`H8W_KFOLD`), `K-HYPR` (`H8W_KHYPR`), and tanh cross-feedback (`BITE/FB`).

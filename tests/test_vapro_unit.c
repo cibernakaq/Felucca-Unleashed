@@ -227,12 +227,12 @@ static void test_wdf_models(void)
     }
 }
 
-/* 3. Self-Oscillation (>85% Resonance) across all 5 WDF Models + Cutoff Pitch Tracking */
+/* 3. Self-Oscillation (>85% Resonance) across all 6 Resonator Models + Cutoff Pitch Tracking */
 static void test_self_oscillation(void)
 {
     printf("=== 3. Self-Oscillation (>85%% Resonance) ===\n");
     uint32_t m;
-    for (m = 0; m < VP_FLT_N; m++) {
+    for (m = 0; m < VP_FLT_FORMNT; m++) {
         ul_vapro_wdf_state_t st;
         ul_vapro_wdf_coef_t cf;
         uint32_t i;

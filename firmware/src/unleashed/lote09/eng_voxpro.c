@@ -69,6 +69,7 @@ typedef struct {
     uint32_t sub_ph, vib_ph;
     int32_t  dip_q12;            /* diphthong attack glide countdown 4096 -> 0 */
     int32_t  cons_env;           /* consonant burst decay envelope */
+    int32_t  br_lp;              /* pink-tilted aspiration 1-pole state */
     uint32_t rng;
 } vxp_vst_t;
 
@@ -95,6 +96,7 @@ static void vxp_note_on(track_t *t, voice_t *v)
     st->fof_p1 = st->fof_p2 = 0u;
     st->dip_q12 = t->p[P_E2] ? 4096 : 0;
     st->cons_env = t->p[P_E5] * 256;
+    st->br_lp = 0;
     st->rng = (v->age * 1664525u) ^ ((uint32_t)v->note * 2654435761u) ^ 0x55AA1357u;
     if (!v->env && !v->env_out) {
         v->ph[0] = v->ph[1] = v->ph[2] = 0u;
@@ -122,7 +124,8 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
 
     /* Diphthong sweep: glides from contrasting vowel at onset and settles cleanly onto vow_base */
     if (st->dip_q12 > 0) {
-        int32_t step = 22 + ((127 - glide_p) * 3);
+        int32_t d = 127 - glide_p;
+        int32_t step = 8 + ((d * d) >> 5);
         st->dip_q12 = st->dip_q12 > step ? st->dip_q12 - step : 0;
     }
     int32_t dip_off = (st->dip_q12 * (12 + (glide_p * 44 >> 7))) >> 12;
@@ -166,8 +169,10 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
     uint32_t tp = (te >> 8) * 166u;
     int32_t rp = (int32_t)((1u << 30) / ((tp >> 16) | 1u));
     int32_t rn = (int32_t)((1u << 30) / (((te - tp) >> 16) | 1u));
-    int32_t tilt = (tract == VXT_ROBT || tract == VXT_CYBG) ? 13200 : clamp(6400 + growl * 36 + (fshft - 64) * 28, 3200, 13000);
-    int32_t gv = cons_p > 80 ? clamp(32767 - (cons_p - 80) * (cons_p - 80) * 14, 1800, 32767) : 32767;
+    int32_t tilt = (tract == VXT_ROBT || tract == VXT_CYBG) ? 12800
+                 : clamp(2000 + growl * 52 + (fshft - 64) * 20 + (cons_p > 40 ? (cons_p - 40) * 16 : 0), 1400, 11200);
+    int32_t gv = cons_p >= 112 ? 0
+               : (cons_p > 76 ? clamp(32767 - (cons_p - 76) * (cons_p - 76) * 26, 0, 32767) : 32767);
     int32_t lp = clamp(v->s[0], -32768, 32768);
     uint32_t rob_ph = (uint32_t)v->s[1];
     uint32_t rob_inc = (tract == VXT_ROBT) ? (uint32_t)(((uint64_t)96u << 32) / FS)
@@ -202,16 +207,16 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         st->fof_e1 = (st->fof_e1 * 16260) >> 14;
         st->fof_e2 = (st->fof_e2 * 16140) >> 14;
 
-        /* Zero-DC Rosenberg glottal source (+ detuned choir pair) */
+        /* Zero-DC Rosenberg glottal source (+ detuned choir pair, all tilted via lp) */
         int32_t e0 = vxp_glottal_pulse(v->ph[0], inc, te, tp, rp, rn);
-        lp += ((e0 - lp) * tilt) >> 14;
-        int32_t glot = lp;
         if (choir > 0) {
             int32_t e1 = vxp_glottal_pulse(v->ph[1], inc, te, tp, rp, rn);
             int32_t e2 = vxp_glottal_pulse(v->ph[2], inc, te, tp, rp, rn);
             int32_t ch_mix = (e1 + e2) >> 1;
-            glot = ((glot * (256 - choir)) + (ch_mix * choir)) >> 8;
+            e0 = ((e0 * (256 - choir)) + (ch_mix * choir)) >> 8;
         }
+        lp += ((e0 - lp) * tilt) >> 14;
+        int32_t glot = lp;
         if (tract == VXT_ROBT) {
             int32_t buzz = osc_pulse(v->ph[0], inc, 0x48000000u);
             int32_t rmod = (buzz * sine_i(rob_ph)) >> 15;
@@ -228,20 +233,23 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
             int32_t sub = (osc_saw(st->sub_ph, inc >> 1) * 3) >> 2;
             glot += (sub * growl) >> 8;
         }
-        /* Consonant/plosive + breath aspiration noise */
-        int32_t nz = (int32_t)(vxp_rng(&st->rng) & 0xFFFFu) - 32768;
+        /* Consonant/plosive + pink-tilted breath aspiration noise */
+        int32_t raw_nz = (int32_t)(vxp_rng(&st->rng) & 0xFFFFu) - 32768;
+        st->br_lp += (raw_nz - st->br_lp) >> 1;
         if (st->cons_env > 16) {
             st->cons_env = (st->cons_env * 16180) >> 14;
-            glot += (nz * st->cons_env) >> 14;
+            glot += (raw_nz * st->cons_env) >> 14;
         }
         if (cons_p > 12) {
-            int32_t br_lvl = cons_p <= 80 ? (cons_p - 12) : (68 + (cons_p - 80) * 4);
-            glot += (nz * br_lvl) >> 9;
+            int32_t br_lvl = cons_p <= 80 ? (cons_p - 12) : (68 + (cons_p - 80) * 8);
+            if (!gv)
+                br_lvl = 1450 + (cons_p - 112) * 35;
+            glot += (st->br_lp * br_lvl) >> 9;
         }
 
         /* Parallel 5-formant Simper SVF vocal tract bank (unity peak gain per formant) */
         int32_t form_sum = 0;
-        static const int32_t F_WT[5] = { 13, 9, 6, 4, 2 };
+        static const int32_t F_WT[5] = { 13, 10, 7, 3, 1 };
         int32_t x_in = glot >> 2;
         for (k = 0; k < 5u; k++) {
             int32_t v3 = x_in - st->s2[k];
@@ -279,32 +287,32 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
 
 static const preset_t VOXPRO_PRESETS[] = {
     /* TRACT, VOWEL, GLIDE, NASAL, FSHFT, CONS, GROWL, CHOIR | {A D S R}, fenv, mono, FX */
-    {"INIT",      {VXT_ALTO,   0,  8, 14, 64, 12,  0, 28}, {12, 82, 114, 48}, 18, 0, FX(0,  0,  0,  0), PAT(5)},
-    {"SOPR ARIA", {VXT_SOPR,  14, 28, 10, 70, 12,  0, 56}, {24, 88, 120, 62}, 22, 0, FX(0, 22, 24, 62), PAT(5)},
-    {"CATHDRAL",  {VXT_ALTO,  82, 16, 22, 60, 16,  6, 104},{44, 96, 122, 78}, 16, 0, FX(0, 34, 30, 74), PAT(5)},
-    {"GREGO BAS", {VXT_BASS,  78,  8, 30, 52, 18, 24, 68}, {36, 94, 118, 68}, 14, 0, FX(0, 18, 22, 68), PAT(5)},
-    {"BOY CHOIR", {VXT_CHLD,  52, 20, 14, 76, 14,  0, 92}, {20, 86, 118, 58}, 20, 0, FX(0, 26, 20, 66), PAT(5)},
-    {"ALTO SOUL", {VXT_ALTO,   6, 42, 20, 62, 22,  8, 44}, {16, 80, 112, 46}, 24, 0, FX(0, 16, 18, 44), PAT(4)},
-    {"THRT TUVA", {VXT_BASS, 122, 18, 72, 58, 28, 102, 20},{22, 88, 122, 48}, 18, 1, FX(6, 12, 26, 56), PAT(5)},
-    {"MONGOL OT", {VXT_TENR,  56, 14, 92, 76, 20, 72, 18}, {26, 90, 120, 52}, 20, 1, FX(4, 14, 28, 58), PAT(4)},
-    {"ROBOT KRF", {VXT_ROBT,  36,  0, 32, 66, 24, 36,  6}, { 0, 74, 116, 24}, 26, 0, FX(4, 18, 24, 36), PAT(13)},
-    {"CYBORG LD", {VXT_CYBG,  54, 56, 44, 82, 34, 54, 28}, { 4, 78, 114, 32}, 32, 1, FX(8, 20, 28, 42), PAT(4)},
-    {"TALKBOX 2", {VXT_TENR,  18, 108, 22, 72, 48, 32, 12},{ 6, 72, 108, 30}, 36, 1, FX(10, 12, 16, 28), PAT(1)},
-    {"VOWL BASS", {VXT_BASS,  88, 64, 38, 48, 20, 68, 18}, { 0, 68,  98, 26}, 34, 1, FX(12,  8, 10, 20), PAT(1)},
-    {"WHISP GHO", {VXT_SOPR,  74, 24, 12, 74, 118, 0, 76}, {48, 96, 110, 82}, 16, 0, FX(0, 28, 38, 72), PAT(5)},
-    {"DIPHTH YA", {VXT_ALTO,   4, 116, 18, 68, 36, 4, 46}, { 8, 82, 116, 44}, 28, 0, FX(0, 20, 24, 48), PAT(3)},
-    {"PLOSV PK",  {VXT_TENR,  22, 74, 24, 66, 78, 10, 24}, { 0, 72,  82, 34}, 26, 0, FX(0, 14, 26, 36), PAT(6)},
-    {"AMEN PAD",  {VXT_SOPR,  94, 36, 18, 64, 14,  0, 108},{52, 98, 124, 84}, 14, 0, FX(0, 38, 32, 78), PAT(5)},
-    {"GOSPEL CH", {VXT_ALTO,   2, 32, 24, 68, 18,  6, 98}, {18, 88, 120, 54}, 20, 0, FX(0, 32, 22, 58), PAT(5)},
-    {"BULGAR TR", {VXT_SOPR,  38, 18, 78, 80, 28, 12, 54}, {10, 84, 122, 42}, 22, 0, FX(0, 18, 20, 52), PAT(4)},
-    {"DARK MONK", {VXT_BASS,  96, 12, 48, 44, 18, 84, 84}, {46, 96, 120, 76}, 12, 0, FX(6, 24, 26, 70), PAT(5)},
-    {"ANGEL HLO", {VXT_CHLD,  56, 26,  8, 86, 16,  0, 114},{40, 94, 122, 80}, 16, 0, FX(0, 34, 36, 76), PAT(5)},
-    {"ALIEN OPR", {VXT_CYBG,  72, 84, 56, 94, 24, 34, 76}, {24, 86, 112, 64}, 28, 0, FX(0, 30, 40, 68), PAT(5)},
-    {"BRSS VOX",  {VXT_TENR,  20, 22, 44, 60, 32, 42, 52}, {10, 78, 108, 40}, 30, 0, FX(8, 22, 18, 44), PAT(6)},
-    {"VOCODROID", {VXT_ROBT,  76, 36, 58, 72, 62, 48, 26}, { 2, 70, 116, 28}, 24, 0, FX(6, 20, 26, 42), PAT(13)},
-    {"SOLO TENR", {VXT_TENR,   8, 34, 20, 64, 18,  6, 42}, {18, 84, 118, 46}, 20, 1, FX(0, 16, 20, 50), PAT(4)},
-    {"UL VXPDUO", {VXT_SOPR,  42, 28, 20, 72, 16,  6, 88}, {28, 90, 120, 64}, 22, 0, FX(0, 32, 28, 68), PAT(5)},
-    {"UL FRMNTP", {VXT_ALTO,  16, 68, 26, 66, 22, 14, 96}, {32, 92, 122, 70}, 20, 0, FX(0, 30, 34, 72), PAT(5)},
+    {"INIT",      {VXT_ALTO,   0,  8, 12, 64, 12,  0, 24}, {12, 82, 114, 48}, 18, 0, FX(0,  0,  0,  0), PAT(5)},
+    {"SOPR ARIA", {VXT_SOPR,  10, 32,  8, 72, 12,  0, 54}, {24, 88, 120, 62}, 22, 0, FX(0, 22, 24, 62), PAT(5)},
+    {"CATHDRAL",  {VXT_ALTO,  82, 20, 20, 60, 14,  4, 108},{44, 96, 122, 78}, 16, 0, FX(0, 38, 30, 82), PAT(5)},
+    {"GREGO BAS", {VXT_BASS,  76, 12, 26, 50, 16, 22, 72}, {36, 94, 118, 68}, 14, 0, FX(0, 18, 22, 72), PAT(5)},
+    {"BOY CHOIR", {VXT_CHLD,  36, 24, 10, 78, 14,  0, 92}, {20, 86, 118, 58}, 20, 0, FX(0, 28, 20, 68), PAT(5)},
+    {"ALTO SOUL", {VXT_ALTO,   6, 48, 18, 62, 20,  8, 44}, {16, 80, 112, 46}, 24, 0, FX(0, 16, 18, 44), PAT(4)},
+    {"THRT TUVA", {VXT_BASS, 122, 24, 68, 56, 24, 108, 16},{22, 88, 122, 48}, 18, 1, FX(6, 12, 26, 56), PAT(5)},
+    {"MONGOL OT", {VXT_TENR,  54, 18, 96, 82, 16, 28, 14}, {26, 90, 120, 52}, 20, 1, FX(4, 14, 28, 60), PAT(4)},
+    {"ROBOT KRF", {VXT_ROBT,  36,  0, 32, 66, 24, 32,  6}, { 0, 74, 116, 24}, 26, 0, FX(4, 18, 24, 36), PAT(13)},
+    {"CYBORG LD", {VXT_CYBG,  54, 64, 44, 84, 34, 52, 24}, { 4, 78, 114, 32}, 32, 1, FX(8, 20, 28, 42), PAT(4)},
+    {"TALKBOX 2", {VXT_TENR,  14, 114, 20, 72, 46, 44, 10},{ 6, 72, 108, 30}, 36, 1, FX(14, 12, 16, 28), PAT(1)},
+    {"VOWL BASS", {VXT_BASS,  88, 92, 34, 46, 18, 72, 14}, { 0, 68,  98, 26}, 34, 1, FX(14,  8, 10, 20), PAT(1)},
+    {"WHISP GHO", {VXT_SOPR,  74, 36, 12, 74, 118, 0, 72}, {44, 96, 112, 82}, 16, 0, FX(0, 28, 38, 76), PAT(5)},
+    {"DIPHTH YA", {VXT_ALTO,   2, 118, 18, 68, 38, 4, 44}, { 8, 82, 116, 44}, 28, 0, FX(0, 20, 24, 48), PAT(3)},
+    {"PLOSV PK",  {VXT_TENR,  18, 86, 22, 66, 86, 10, 24}, { 0, 74,  88, 34}, 26, 0, FX(0, 14, 26, 36), PAT(6)},
+    {"AMEN PAD",  {VXT_SOPR,  92, 44, 16, 64, 14,  0, 110},{50, 98, 124, 84}, 14, 0, FX(0, 38, 32, 80), PAT(5)},
+    {"GOSPEL CH", {VXT_ALTO,   2, 36, 24, 68, 18,  8, 98}, {18, 88, 120, 54}, 20, 0, FX(0, 34, 22, 60), PAT(5)},
+    {"BULGAR TR", {VXT_SOPR,  34, 20, 82, 82, 26, 12, 52}, {10, 84, 122, 42}, 22, 0, FX(0, 18, 20, 52), PAT(4)},
+    {"DARK MONK", {VXT_BASS,  96, 16, 46, 44, 16, 84, 84}, {46, 96, 120, 76}, 12, 0, FX(6, 24, 26, 72), PAT(5)},
+    {"ANGEL HLO", {VXT_CHLD,  54, 32,  8, 86, 16,  0, 116},{40, 94, 122, 80}, 16, 0, FX(0, 36, 36, 80), PAT(5)},
+    {"ALIEN OPR", {VXT_CYBG,  72, 92, 56, 94, 24, 32, 76}, {24, 86, 112, 64}, 28, 0, FX(0, 30, 40, 68), PAT(5)},
+    {"BRSS VOX",  {VXT_TENR,  18, 28, 42, 60, 32, 44, 48}, {10, 78, 108, 40}, 30, 0, FX(10, 22, 18, 44), PAT(6)},
+    {"VOCODROID", {VXT_ROBT,  74, 42, 58, 72, 64, 48, 22}, { 2, 70, 116, 28}, 24, 0, FX(6, 20, 26, 42), PAT(13)},
+    {"SOLO TENR", {VXT_TENR,   6, 40, 18, 64, 18,  6, 42}, {18, 84, 118, 46}, 20, 1, FX(0, 16, 20, 50), PAT(4)},
+    {"UL VXPDUO", {VXT_SOPR,  38, 34, 18, 72, 16,  6, 88}, {28, 90, 120, 64}, 22, 0, FX(0, 32, 28, 68), PAT(5)},
+    {"UL FRMNTP", {VXT_ALTO,  14, 78, 24, 66, 22, 14, 96}, {32, 92, 122, 70}, 20, 0, FX(0, 30, 34, 72), PAT(5)},
 };
 
 static const engine_t ENG_VOXPRO = {

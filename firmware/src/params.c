@@ -18,6 +18,7 @@ static const char *const N_AMODE[] = {"OFF", "UP", "DN", "UPDN", "RND", "ORD", "
 #if FELUCCA_UNLEASHED
                                        , "TURING", "INCL", "TRILL", "OROSHI"
                                        , "POLY", "EUCLID", "MARKOV", "BROKEN", "HOLLOW", "SEQARP"
+                                       , "STRUM"
 #endif
 };
 static const char *const N_DIV[] = {"1/4", "1/8", "1/16", "1/32", "8T", "16T", "1/2", "1/1", "2BAR", "4BAR"};
@@ -702,7 +703,7 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_TS_FORM, GR_TS_LEN, GR_TS_TIMING, GR_TS_ENERGY,
        GR_TS_MATRIX, GR_TS_KEY, GR_TS_CHAIN, GR_TS_PERF,
        GR_KOMPLEX, GR_NLOCK, GR_FFT_SPEC, GR_DIGI_FRM, GR_PLAITS_PRO, GR_BRAIDS_PRO,
-       GR_VAPRO_PRO, GR_WAVE_PRO, GR_WAYPNTS, GR_H8_TMPL
+       GR_VAPRO_PRO, GR_WAVE_PRO, GR_WAYPNTS, GR_H8_TMPL, GR_TAPE_MOT, GR_ARP2
 }; /* (+ Skiff..Wave4) */
 
 typedef struct {
@@ -875,10 +876,11 @@ static const page_t PAGES[] = {
     {"XYZ PAD", FAM_SAVE, SC_TRACK, GR_XYZ, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"XYZ MAP", FAM_SAVE, SC_TRACK, GR_XYZ_MAP, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"WAYPNTS", FAM_SAVE, SC_TRACK, GR_WAYPNTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"TAPE MOT", FAM_SAVE, SC_TRACK, GR_TAPE_MOT, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif
     /* 8. ARPEGGIATOR */
     {"ARP", FAM_ARP, SC_TRACK, GR_ARP, {P_AMODE, P_ARATE, P_AOCT, P_AGATE}},
-    {"ARP 2", FAM_ARP, SC_TRACK, GR_NONE, {P_ASWING, P_APROB, P_AHOLD, P_AORDER}},
+    {"ARP 2", FAM_ARP, SC_TRACK, GR_ARP2, {P_ASWING, P_APROB, P_AHOLD, P_AORDER}},
 #if FELUCCA_UNLEASHED
     {"ARP 3", FAM_ARP, SC_TRACK, GR_FUMI_ARP, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"ARP PRO", FAM_ARP, SC_TRACK, GR_ARP_PRO, {0xFF, 0xFF, 0xFF, 0xFF}},

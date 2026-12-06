@@ -1170,6 +1170,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
 #include "unleashed/lote01/ul_smat.c"
 #include "unleashed/lote05/ul_perf5.c"
 #include "unleashed/lote18/ul_waypoints.c"
+#include "unleashed/lote18/ul_tape_motion.c"
 #endif
 static void mix_part_(track_t *t, uint32_t n SM_DECL);
 static void mix_part(track_t *t, uint32_t n SM_DECL)
@@ -1212,6 +1213,7 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
     ts_cord_block_begin(t, (uint32_t)(t - trk) % NTRK);
     ul_modpro_block_tick((uint32_t)(t - trk) % NTRK);
     ul_wp_block_tick((uint32_t)(t - trk) % NTRK);
+    ul_tape_block_tick(t, (uint32_t)(t - trk) % NTRK, n);
     ul_smat_block_begin(t, (uint32_t)(t - trk) % NTRK);
     {
         uint32_t ti = (uint32_t)(t - trk) % NPART;
@@ -1270,6 +1272,7 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
         duell_macro_end(t);
         ts_cord_block_end(t, (uint32_t)(t - trk) % NTRK);
         ul_smat_block_end(t, (uint32_t)(t - trk) % NTRK);
+        ul_tape_block_end(t, (uint32_t)(t - trk) % NTRK);
 #endif
         if (MOD(t).on)
             mod_end(t);
@@ -1407,6 +1410,7 @@ static void mix_part_(track_t *t, uint32_t n SM_DECL)
     duell_macro_end(t);
     ts_cord_block_end(t, (uint32_t)(t - trk) % NTRK);
     ul_smat_block_end(t, (uint32_t)(t - trk) % NTRK);
+    ul_tape_block_end(t, (uint32_t)(t - trk) % NTRK);
 #endif
     if (MOD(t).on)
         mod_end(t);                                     /* the stored values back */

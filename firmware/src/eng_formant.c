@@ -90,10 +90,22 @@ static void fres_coef(fres_t *r, uint32_t f16, uint32_t bw16)
     r->a = (1 << 30) - r->b - r->c;
 }
 
+#if FELUCCA_UNLEASHED
+static int32_t formant_blp[NTRK];                       /* pink aspiration 1-pole state per part */
+static uint16_t fmt_vph[NTRK][16];                      /* subtle per-voice vocal vibrato phase */
+#endif
+
 static void formant_note_on(track_t *t, voice_t *v)
 {
     (void)t;
     v->s[7] = (int32_t)((noise32(&FORMANT_NZ(t)) >> 25) << 25);   /* TALK starts over; a random vowel (RAND) */
+#if FELUCCA_UNLEASHED
+    {
+        uint32_t ti = C1_PI(t);
+        uint32_t vi = (uint32_t)(v - t->v) & 15u;
+        fmt_vph[ti][vi] = (uint16_t)(v->age * 17939u + vi * 8192u);
+    }
+#endif
     if (!v->env && !v->env_out) {                       /* a fresh voice (not a retrigger): from rest */
         uint32_t i;
         v->ph[0] = 0;                                   /* the opening starts at zero: no click */
@@ -112,6 +124,19 @@ static void formant_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     uint32_t ph = v->ph[0];
     int32_t y1 = v->s[0], y2 = v->s[1], y3 = v->s[2], y4 = v->s[3], y5 = v->s[4], y6 = v->s[5];
     int32_t y7 = (int32_t)v->ph[1], y8 = (int32_t)v->ph[2], lp = v->s[6], nst = FORMANT_NZ(t);
+#if FELUCCA_UNLEASHED
+    uint32_t ti = C1_PI(t);
+    int32_t blp = formant_blp[ti];
+    {   /* subtle per-voice vocal vibrato (block-rate, zero loop cost; off on dry bass/talkbox) */
+        uint32_t vi = (uint32_t)(v - t->v) & 15u;
+        int32_t vdep = (p[P_E5] > 0 || p[P_E7] > 0) ? clamp(4 + (p[P_E7] >> 3) + (p[P_E5] >> 4), 4, 14) : 0;
+        fmt_vph[ti][vi] = (uint16_t)(fmt_vph[ti][vi] + 235u + vi * 7u);
+        if (vdep > 0) {
+            int32_t vs = (sine_i((uint32_t)fmt_vph[ti][vi] << 16) * vdep) >> 15;
+            inc = (uint32_t)clamp((int32_t)inc + (int32_t)(inc >> 12) * vs, 1024, 1 << 30);
+        }
+    }
+#endif
 
     /* vowel: VOWEL -> VOWL2 over TALK after note-on; ENV / LFO -> FLT move both */
     k = 0;
@@ -153,6 +178,28 @@ static void formant_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     /* source: BUZZ (+ SHP modulation, + velocity) -> open quotient and tilt */
     buzz = clamp((p[P_E4] << 8) + m->shape - (64 << 8) + (v->vel - 96) * 40, 0, 127 << 8);
     oq = 58982 - ((buzz * 284) >> 8);                   /* Q16: 0.90 .. 0.35 */
+#if FELUCCA_UNLEASHED
+    {
+        int32_t bz = buzz >> 8;
+        /* Quadratic glottal tilt: velvety warm choir at low BUZZ, crisp bite at high BUZZ */
+        tilt = clamp(850 + ((bz * bz * 14) >> 4), 850, 15000);
+        te = (uint32_t)oq << 16;
+        tp = (te >> 8) * 166u;
+        rp = (1u << 30) / ((tp >> 16) | 1u);
+        rn = (1u << 30) / (((te - tp) >> 16) | 1u);
+        gv = p[P_E5] >= 116 ? 0
+           : clamp(32767 - p[P_E5] * p[P_E5] * 2 - (p[P_E5] > 90 ? (p[P_E5] - 90) * 320 : 0), 0, 32767);
+        gn = p[P_E5] * (gv ? 258 : 340);
+        og = 6300 - ((p[P_E6] - 64) * 10) + ((64 - bz) * 8);
+        og = clamp(og, 5000, 8200);
+        /* Compensate cascade F1 rolloff on closed vowels (IY / OO) so F2/F3 balance evenly */
+        og = (int32_t)(((int64_t)og * (32768 + clamp((768 * 16 - fa[0]) >> 1, -4000, 10000))) >> 15);
+        og = (int32_t)(((int64_t)og * fmt_ratio((60 * 16 - v->pitch_cur) / 4)) >> 16);
+        ogk = (og >> 2) * (4 + (buzz >> 11));           /* presence k = 1.0 .. 4.75 (F2/F3 vocal formants) */
+        if (fa[0] < 600 * 16)
+            ogk += (ogk * clamp((600 * 16 - fa[0]) >> 8, 0, 20)) >> 5;
+    }
+#else
     tilt = 2500 + ((buzz * 109) >> 8);                  /* one-pole coefficient Q14: dark .. open */
     te = (uint32_t)oq << 16;                            /* closure (end of the open phase) */
     tp = (te >> 8) * 166u;                              /* opening: 65 % of it, closing 35 % */
@@ -160,12 +207,6 @@ static void formant_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     rn = (1u << 30) / (((te - tp) >> 16) | 1u);
     gv = 32767 - p[P_E5] * p[P_E5] * 2;                 /* BREATH: voicing fades at the top */
     gn = p[P_E5] * 258;                                 /* noise: Q15, up to 1.0 */
-#if FELUCCA_UNLEASHED
-    og = 10200 - ((p[P_E6] - 64) * 68) + ((64 - (buzz >> 8)) * 60);
-    og = clamp(og, 4600, 15000);
-    og = (int32_t)(((int64_t)og * fmt_ratio((60 * 16 - v->pitch_cur) / 4)) >> 16);   /* 1.5 dB / oct: low notes are sparse pulses */
-    ogk = (og >> 3) * (2 + (buzz >> 12));               /* presence k = 0.25 .. 1.125 (clean, non-clipping) */
-#else
     og = 13000 - ((p[P_E6] - 64) * 50);                 /* output: narrower bands ring louder */
     og = (int32_t)(((int64_t)og * fmt_ratio((60 * 16 - v->pitch_cur) / 4)) >> 16);   /* 1.5 dB / oct: low notes are sparse pulses */
     ogk = (og >> 2) * (4 + (buzz >> 10));               /* presence k = 1 .. 4.9 */
@@ -184,7 +225,12 @@ static void formant_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         x = (lp * gv) >> 15;
         if (gn) {
             int32_t nz = (((int32_t)(noise32(&nst) >> 16) - 32768) * gn) >> 15;
+#if FELUCCA_UNLEASHED
+            blp += (nz - blp) >> 1;                     /* pink-tilted aspiration (~4.8 kHz 1-pole) */
+            x += ph < te ? blp : blp >> 1;
+#else
             x += ph < te ? nz : nz >> 1;                /* aspiration follows the glottal opening */
+#endif
         }
         /* F1 -> F2 -> F3 -> F4, Q30, rounded; the signal x 64 inside: the rounding
          * dead band of F1 (+-0.5 / A, ~340 at 270 Hz) stays below 6 LSB */
@@ -200,7 +246,11 @@ static void formant_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         a = (int32_t)(((int64_t)r4.a * a + (int64_t)r4.b * y7 + (int64_t)r4.c * y8 + (1 << 29)) >> 30);
         y8 = y7;
         y7 = clamp(a, -(1 << 28), 1 << 28);             /* int32 state stays far from overflow */
+#if FELUCCA_UNLEASHED
+        s = soft_knee(clamp((int32_t)(((int64_t)y7 * og + (int64_t)(y7 - y8) * ogk) >> 21), -200000, 200000), 17500);
+#else
         s = soft_knee(clamp((int32_t)(((int64_t)y7 * og + (int64_t)(y7 - y8) * ogk) >> 21), -200000, 200000), 24000);
+#endif
         ph += inc;
         out[i] += voice_amp(s, m, i) << 1;
     }
@@ -215,43 +265,46 @@ static void formant_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     v->s[4] = y5;
     v->s[5] = y6;
     v->s[6] = lp;
+#if FELUCCA_UNLEASHED
+    formant_blp[ti] = blp;
+#endif
 }
 
 static const preset_t FORMANT_PRESETS[] = {
     /* VOWEL VOWL2 TALK SHIFT | BUZZ BREATH Q RAND */
 #if FELUCCA_UNLEASHED
-    {"CHOIR AAH",   {  0,  12,  26,  0,  58,  22, 76, 6}, {44, 90, 118, 86}, 0, 0, FX(0, 62, 16, 78), PAT(5)},
-    {"VOX LEAD",    { 28,   6,  34,  2,  76,  10, 80, 0}, { 6, 72, 112, 48}, 0, 1, FX(0, 20, 38, 42), PAT(4)},
-    {"WOW BASS",    {110,   8,  54, -2,  86,   0, 86, 0}, { 0, 74,  82, 28}, 0, 1, FX(6,  0, 10, 14), PAT(8)},
-    {"WHISPER",     {  8,  92,  72,  3,  48, 112, 68, 8}, {32, 90, 114, 82}, 0, 0, FX(0, 44, 28, 72), PAT(5)},
-    {"CHOIR OOH",   {127, 114,  24,  0,  48,  20, 74, 4}, {44, 90, 118, 88}, 0, 0, FX(0, 58, 16, 76), PAT(5)},
-    {"SOUL OOH",    {116,  96,  34,  0,  56,  24, 76, 0}, {36, 90, 118, 80}, 0, 0, FX(0, 48, 22, 68), PAT(5)},
-    {"MALE CHOIR",  { 14,  94,  32, -4,  62,  18, 74, 8}, {46, 90, 118, 88}, 0, 0, FX(0, 54, 14, 72), PAT(5)},
-    {"FEMALE AAH",  {  2,  14,  24,  5,  56,  24, 78, 6}, {42, 90, 118, 88}, 0, 0, FX(0, 60, 18, 76), PAT(5)},
-    {"BOY CHOIR",   {  8,  26,  28,  7,  52,  16, 78, 6}, {40, 90, 118, 88}, 0, 0, FX(0, 56, 18, 74), PAT(5)},
-    {"CHOIR OH",    { 95, 106,  22,  0,  54,  20, 76, 6}, {44, 90, 118, 88}, 0, 0, FX(0, 58, 16, 76), PAT(5)},
-    {"BASSO AAH",   {  4,  18,  20, -6,  68,  14, 76, 4}, {36, 90, 120, 78}, 0, 0, FX(0, 40, 12, 64), PAT(5)},
-    {"SYNTH CHOIR", {  4,  34,  38,  0,  74,  10, 82, 4}, {38, 90, 118, 82}, 0, 0, FX(4, 68, 22, 66), PAT(5)},
-    {"CHOIR EH",    { 32,  40,  20,  0,  58,  20, 78, 6}, {44, 90, 118, 88}, 0, 0, FX(0, 58, 16, 74), PAT(5)},
-    {"DARK CHOIR",  { 96, 120,  30, -3,  50,  20, 72, 8}, {48, 90, 118, 92}, 0, 0, FX(0, 52, 20, 78), PAT(5)},
-    {"CHANT",       { 96, 118,  34, -5,  60,  16, 76, 0}, {36, 90, 120, 76}, 0, 0, FX(0, 32, 22, 78), PAT(5)},
-    {"ANGEL CHOIR", { 12,  54,  64,  6,  50,  30, 80, 6}, {50, 90, 118, 94}, 0, 0, FX(0, 68, 26, 84), PAT(5)},
-    {"BREATHY AAH", {  2,  12,  20,  2,  48,  58, 72, 4}, {40, 90, 116, 84}, 0, 0, FX(0, 50, 20, 72), PAT(5)},
-    {"HUMMING",     {126, 120,  16, -2,  38,  10, 78, 0}, {32, 90, 120, 68}, 0, 0, FX(0, 30, 12, 54), PAT(5)},
-    {"VOX PAD",     { 16,  96,  72,  0,  56,  24, 76, 8}, {46, 90, 118, 86}, 0, 0, FX(0, 64, 24, 78), PAT(5)},
-    {"VOX HUMANA",  { 34,  18,  36,  0,  66,  14, 80, 4}, {24, 90, 118, 62}, 0, 0, FX(0, 66, 20, 68), PAT(5)},
-    {"AAH OOH PAD", {  0, 124,  84,  0,  54,  20, 76, 0}, {46, 90, 118, 88}, 0, 0, FX(0, 60, 24, 76), PAT(5)},
-    {"EEH PAD",     { 64,  56,  24,  0,  58,  18, 78, 6}, {44, 90, 118, 88}, 0, 0, FX(0, 58, 22, 74), PAT(5)},
-    {"VOCODER PAD", {  8,  62,  56,  0,  86,   8, 92, 0}, {30, 90, 118, 60}, 0, 0, FX(4, 52, 26, 62), PAT(5)},
-    {"ALTO AAH",    {  2,  10,  20,  2,  60,  16, 76, 0}, {18, 70, 120, 42}, 0, 1, FX(0, 24, 24, 52), PAT(4)},
-    {"OH LEAD",     { 95,  84,  24,  3,  54,  14, 78, 0}, {16, 70, 118, 42}, 0, 1, FX(0, 22, 32, 44), PAT(4)},
-    {"AAH LEAD",    {  0,   8,  18,  0,  74,  10, 78, 0}, { 4, 70, 115, 40}, 0, 1, FX(0, 18, 36, 42), PAT(4)},
-    {"OOH LEAD",    {124, 110,  24,  0,  64,  14, 76, 0}, {10, 70, 118, 42}, 0, 1, FX(0, 20, 32, 46), PAT(4)},
-    {"WAH LEAD",    {124,   4,  42,  0,  82,   8, 86, 0}, { 4, 70, 115, 32}, 0, 1, FX(4, 16, 36, 36), PAT(4)},
-    {"TALKBOX",     { 32,  96,  56,  0,  86,   6, 88, 0}, { 4, 70, 112, 38}, 0, 1, FX(8, 14, 28, 32), PAT(1)},
-    {"BUZZ LEAD",   { 28,  54,  30,  0, 104,   0, 96, 0}, { 0, 64, 112, 24}, 0, 1, FX(10, 16, 30, 32), PAT(1)},
-    {"VOWEL LEAD",  { 64,  10,  44,  0,  76,  10, 82, 0}, { 6, 70, 115, 36}, 0, 1, FX(0, 24, 36, 44), PAT(4)},
-    {"UH BASS",     {108, 122,  24, -2,  92,   0, 84, 0}, { 0, 70,  92, 26}, 0, 1, FX(6,  0,  8, 12), PAT(8)},
+    {"CHOIR AAH",   {  0,  12,  76,  0,  54,  22, 74, 8}, {44, 90, 118, 86}, 0, 0, FX(0, 62, 16, 78), PAT(5)},
+    {"VOX LEAD",    { 28,   4,  68,  2,  78,  10, 82, 0}, { 6, 72, 112, 48}, 0, 1, FX(0, 20, 38, 42), PAT(4)},
+    {"WOW BASS",    {112,   4,  74, -2,  94,   0, 88, 0}, { 0, 74,  82, 28}, 0, 1, FX(10, 0, 10, 14), PAT(8)},
+    {"WHISPER",     {  4,  96,  88,  3,  48, 122, 66, 12},{36, 90, 114, 84}, 0, 0, FX(0, 44, 28, 72), PAT(5)},
+    {"CHOIR OOH",   {127, 116,  76,  0,  46,  20, 72, 6}, {44, 90, 118, 88}, 0, 0, FX(0, 60, 16, 78), PAT(5)},
+    {"SOUL OOH",    { 98, 122,  76,  1,  60,  22, 76, 0}, {30, 88, 118, 76}, 0, 0, FX(0, 46, 22, 68), PAT(5)},
+    {"MALE CHOIR",  {  6,  94,  82, -3,  64,  16, 74, 10},{46, 90, 118, 88}, 0, 0, FX(0, 56, 14, 74), PAT(5)},
+    {"FEMALE AAH",  {  2,  16,  74,  3,  56,  26, 78, 8}, {40, 90, 118, 88}, 0, 0, FX(0, 62, 18, 78), PAT(5)},
+    {"BOY CHOIR",   { 24,   6,  78,  6,  50,  14, 80, 6}, {38, 90, 118, 88}, 0, 0, FX(0, 58, 18, 76), PAT(5)},
+    {"CHOIR OH",    { 92,  98,  72,  0,  54,  18, 76, 6}, {44, 90, 118, 88}, 0, 0, FX(0, 58, 16, 76), PAT(5)},
+    {"BASSO AAH",   {  4,  92,  78, -4,  76,  12, 76, 4}, {36, 90, 120, 78}, 0, 0, FX(0, 42, 12, 66), PAT(5)},
+    {"SYNTH CHOIR", { 22,  54,  82,  0,  82,  10, 86, 4}, {34, 90, 118, 82}, 0, 0, FX(4, 76, 24, 68), PAT(5)},
+    {"CHOIR EH",    { 34,  42,  72,  0,  56,  20, 78, 6}, {42, 90, 118, 86}, 0, 0, FX(0, 58, 16, 74), PAT(5)},
+    {"DARK CHOIR",  { 96, 124,  86, -3,  38,  20, 68, 10},{50, 90, 118, 92}, 0, 0, FX(0, 52, 20, 82), PAT(5)},
+    {"CHANT",       {116,  94,  84, -3,  64,  16, 76, 0}, {34, 90, 120, 78}, 0, 0, FX(0, 28, 22, 86), PAT(5)},
+    {"ANGEL CHOIR", { 60,  38,  92,  5,  48,  36, 82, 8}, {52, 90, 118, 96}, 0, 0, FX(0, 70, 28, 88), PAT(5)},
+    {"BREATHY AAH", {  2,  14,  74,  2,  46,  64, 72, 4}, {38, 90, 116, 84}, 0, 0, FX(0, 50, 20, 74), PAT(5)},
+    {"HUMMING",     {127, 125,   0, -3,  28,   6, 62, 0}, {34, 90, 120, 68}, 0, 0, FX(0, 26, 12, 54), PAT(5)},
+    {"VOX PAD",     {  8,  98,  92,  0,  56,  24, 76, 8}, {48, 90, 118, 86}, 0, 0, FX(0, 66, 26, 80), PAT(5)},
+    {"VOX HUMANA",  { 26,  18,  76,  0,  74,  12, 84, 4}, {24, 90, 118, 64}, 0, 0, FX(0, 82, 20, 68), PAT(5)},
+    {"AAH OOH PAD", {  0, 127,  94,  0,  54,  20, 76, 0}, {46, 90, 118, 88}, 0, 0, FX(0, 62, 24, 78), PAT(5)},
+    {"EEH PAD",     { 64,  58,  74,  1,  64,  18, 80, 6}, {44, 90, 118, 88}, 0, 0, FX(0, 60, 22, 76), PAT(5)},
+    {"VOCODER PAD", { 32,  64,  84,  0,  96,   6, 92, 0}, {28, 90, 118, 60}, 0, 0, FX(6, 56, 28, 62), PAT(5)},
+    {"ALTO AAH",    {  2,  10,  68,  2,  58,  18, 76, 0}, {18, 70, 120, 44}, 0, 1, FX(0, 24, 24, 54), PAT(4)},
+    {"OH LEAD",     { 95,  88,  68,  2,  62,  14, 80, 0}, {14, 70, 118, 42}, 0, 1, FX(0, 22, 32, 46), PAT(4)},
+    {"AAH LEAD",    {  0,   8,  64,  0,  78,  10, 80, 0}, { 4, 70, 115, 40}, 0, 1, FX(0, 18, 36, 44), PAT(4)},
+    {"OOH LEAD",    {126, 118,  66,  0,  56,  14, 78, 0}, {10, 70, 118, 42}, 0, 1, FX(0, 20, 32, 46), PAT(4)},
+    {"WAH LEAD",    {124,   2,  68,  0,  88,   6, 90, 0}, { 4, 70, 115, 34}, 0, 1, FX(6, 16, 36, 36), PAT(4)},
+    {"TALKBOX",     { 96,  24,  76,  1, 100,   4, 92, 0}, { 2, 72, 112, 36}, 0, 1, FX(16, 12, 28, 30), PAT(1)},
+    {"BUZZ LEAD",   { 26,  62,  70,  0, 110,   0, 96, 0}, { 0, 64, 112, 26}, 0, 1, FX(14, 16, 30, 32), PAT(1)},
+    {"VOWEL LEAD",  { 64,   4,  74,  0,  76,  10, 84, 0}, { 6, 70, 115, 36}, 0, 1, FX(0, 24, 36, 44), PAT(4)},
+    {"UH BASS",     {118, 127,  64, -3,  88,   0, 84, 0}, { 0, 70,  92, 26}, 0, 1, FX(8,  0,  8, 12), PAT(8)},
 #else
     {"CHOIR AAH", {0, 0, 0, 0, 40, 22, 60, 0}, {85, 90, 115, 95}, 0, 0, FX(0, 70, 15, 90), PAT(5)},
     {"VOX LEAD", {32, 0, 0, 2, 90, 8, 72, 0}, {6, 70, 105, 55}, 0, 1, FX(0, 20, 45, 40), PAT(4)},

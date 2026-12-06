@@ -37,13 +37,14 @@ static void duell_fmt_signed(char *val, int32_t v)
 #include "lote18/eng_vapro.c"
 #include "lote18/ul_wave_pro.c"
 #include "lote18/ul_waypoints.c"
+#include "lote18/ul_tape_motion.c"
 
 static int duell_ui_page(uint32_t g)
 {
     return (g >= GR_SUB && g <= GR_MAC2) || g == GR_MAC3
         || g == GR_FFT_SPEC || g == GR_VAPRO_PRO
         || fumi_ui_page(g) || skiff_ui_page(g) || ts_ui_page(g) || ul_smat_ui_page(g) || ul_zdf_ui_page(g) || ul_modseq_ui_page(g) || ul_dual_ui_page(g) || ul_perf5_ui_page(g) || ul_lote08_ui_page(g) || ul_l45_ui_page(g) || ul_modpro_ui_page(g)
-        || ul_wave_pro_ui_page(g) || ul_wp_ui_page(g) || ul_h8_tmpl_ui_page(g);
+        || ul_wave_pro_ui_page(g) || ul_wp_ui_page(g) || ul_h8_tmpl_ui_page(g) || ul_tape_ui_page(g);
 }
 
 static int duell_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const char **unit, int32_t *ratio)
@@ -78,6 +79,8 @@ static int duell_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, con
         return ul_wp_ui_card(g, c, lb, val, unit, ratio);
     if (ul_h8_tmpl_ui_page(g))
         return ul_h8_tmpl_ui_card(g, c, lb, val, unit, ratio);
+    if (ul_tape_ui_page(g))
+        return ul_tape_ui_card(g, c, lb, val, unit, ratio);
     uint32_t ti = song.sel % NTRK;
     const ul_duell_trk_t *d = &ul_ext.duell[ti];
     *lb = "";
@@ -382,6 +385,10 @@ static void duell_ui_knob(uint32_t g, uint32_t c, int32_t s)
         ul_h8_tmpl_ui_knob(g, c, s);
         return;
     }
+    if (ul_tape_ui_page(g)) {
+        ul_tape_ui_knob(g, c, s);
+        return;
+    }
     uint32_t ti = song.sel % NTRK;
     ul_duell_trk_t *d = &ul_ext.duell[ti];
     if (!s)
@@ -429,17 +436,28 @@ static void duell_ui_knob(uint32_t g, uint32_t c, int32_t s)
         else if (c == 1u) ul_ext.duck_ch = (uint8_t)clamp((int32_t)ul_ext.duck_ch + (s > 0 ? 1 : -1), 0, 16);
         else if (c == 2u) ul_ext.duck_note = (uint8_t)clamp((int32_t)ul_ext.duck_note + s, 0, 128);
         break;
-    case GR_MAC1:
+    case GR_MAC1: {
+        int8_t prev = ul_mac_v[ti][c];
         ul_mac_v[ti][c] = (int8_t)clamp((int32_t)ul_mac_v[ti][c] + s * 3, -100, 100);
+        ul_tape_on_macro_edit(ti, c, prev, ul_mac_v[ti][c]);
         break;
+    }
     case GR_MAC2:
-        if (c == 0u) ul_mac_v[ti][4] = (int8_t)clamp((int32_t)ul_mac_v[ti][4] + s * 3, -100, 100);
+        if (c == 0u) {
+            int8_t prev = ul_mac_v[ti][4];
+            ul_mac_v[ti][4] = (int8_t)clamp((int32_t)ul_mac_v[ti][4] + s * 3, -100, 100);
+            ul_tape_on_macro_edit(ti, 4u, prev, ul_mac_v[ti][4]);
+        }
         else if (c == 1u) ul_ext.lyr_xfade = (uint8_t)clamp((int32_t)ul_ext.lyr_xfade + s * 2, 0, 100);
         else if (c == 2u) ul_ext.parts_duel = (uint8_t)(s > 0 ? 1u : 0u);
         else ul_ext.mph_wild = (uint8_t)(s > 0 ? 1u : 0u);
         break;
     case GR_MAC3:
-        if (c < 3u) ul_mac_v[ti][5u + c] = (int8_t)clamp((int32_t)ul_mac_v[ti][5u + c] + s * 3, -100, 100);
+        if (c < 3u) {
+            int8_t prev = ul_mac_v[ti][5u + c];
+            ul_mac_v[ti][5u + c] = (int8_t)clamp((int32_t)ul_mac_v[ti][5u + c] + s * 3, -100, 100);
+            ul_tape_on_macro_edit(ti, 5u + c, prev, ul_mac_v[ti][5u + c]);
+        }
         else if (s != 0) ul_duell_reset_macros(ti);
         break;
     case GR_FFT_SPEC:
@@ -572,6 +590,10 @@ static void graph_duell(uint32_t g, uint32_t c)
     }
     if (ul_h8_tmpl_ui_page(g)) {
         ul_h8_tmpl_ui_graph(g, c);
+        return;
+    }
+    if (ul_tape_ui_page(g)) {
+        ul_tape_ui_graph(c);
         return;
     }
     uint32_t ti = song.sel % NTRK;

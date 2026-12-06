@@ -258,32 +258,32 @@ static const preset_t WAVE_PRESETS[] = {
 
 static const ul_wp_cfg_t WAVE_PRO_CFG[26] = {
     /* scan,              warp,             amt, flt,          tbl2, sub_fm, pos2, rsv */
-    {WP_SCAN_PPG_STEP,  WP_WARP_NONE,     0u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u}, /* PPG WAVE 2 */
-    {WP_SCAN_PPG_STEP,  WP_WARP_FORMANT, 25u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u}, /* PPG CHOIR */
-    {WP_SCAN_PPG_STEP,  WP_WARP_NONE,     0u,  WP_FLT_PPG24, 10u,   0u,    0u,  0u}, /* PPG BELLKEY */
-    {WP_SCAN_UPPER_SUB, WP_WARP_NONE,     0u,  WP_FLT_PPG24, 26u,   0u,   40u,  0u}, /* PPG GLASS */
-    {WP_SCAN_ZC_MORPH,  WP_WARP_NONE,     0u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u}, /* PPG BRASS */
-    {WP_SCAN_PPG_STEP,  WP_WARP_PWM,     30u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u}, /* PPG STRING */
-    {WP_SCAN_PPG_STEP,  WP_WARP_NONE,     0u,  WP_FLT_TSVF,   0u,   0u,    0u,  0u}, /* PPG ORGAN */
-    {WP_SCAN_PPG_STEP,  WP_WARP_PD_KNEE, 45u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u}, /* PPG PLUCK */
-    {WP_SCAN_SMOOTH,    WP_WARP_NONE,     0u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u}, /* SURGE SINSW */
-    {WP_SCAN_SMOOTH,    WP_WARP_PWM,     55u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u}, /* SURGE PWM */
-    {WP_SCAN_ZC_MORPH,  WP_WARP_NONE,     0u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u}, /* SURGE CS80 */
-    {WP_SCAN_SMOOTH,    WP_WARP_FORMANT, 50u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u}, /* FORMANT VOX */
-    {WP_SCAN_ZC_MORPH,  WP_WARP_FORMANT, 65u,  WP_FLT_TSVF,   0u,   0u,    0u,  0u}, /* MULTI FORM */
-    {WP_SCAN_SMOOTH,    WP_WARP_PD_KNEE, 35u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u}, /* BAND SWEEP */
-    {WP_SCAN_SMOOTH,    WP_WARP_NONE,     0u,  WP_FLT_DIODE,  0u,   0u,    0u,  0u}, /* DIODE RESO */
-    {WP_SCAN_ZC_MORPH,  WP_WARP_SYNC,    60u,  WP_FLT_DIODE,  0u,   0u,    0u,  0u}, /* SYNC LEAD+ */
-    {WP_SCAN_SMOOTH,    WP_WARP_PD_KNEE, 70u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u}, /* PD RESO KEY */
-    {WP_SCAN_SMOOTH,    WP_WARP_NONE,     0u,  WP_FLT_TSVF,   0u,  45u,    0u,  0u}, /* FM WINDOW */
-    {WP_SCAN_SMOOTH,    WP_WARP_PWM,     40u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u}, /* FLANGE PAD */
-    {WP_SCAN_PPG_STEP,  WP_WARP_FORMANT, 35u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u}, /* VOCAL OOH */
-    {WP_SCAN_UPPER_SUB, WP_WARP_NONE,     0u,  WP_FLT_TSVF,  13u,   0u,   80u,  0u}, /* DIGI DRWBR */
-    {WP_SCAN_UPPER_SUB, WP_WARP_NONE,     0u,  WP_FLT_PPG24, 28u,   0u,   64u,  0u}, /* MYSTIC PAD */
-    {WP_SCAN_SMOOTH,    WP_WARP_FOLD,    65u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u}, /* FOLD BASS+ */
-    {WP_SCAN_ZC_MORPH,  WP_WARP_PWM,     30u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u}, /* LADDER BASS */
-    {WP_SCAN_PPG_STEP,  WP_WARP_FOLD,    50u,  WP_FLT_DIODE,  0u,   0u,    0u,  0u}, /* DIODE ACID+ */
-    {WP_SCAN_UPPER_SUB, WP_WARP_NONE,     0u,  WP_FLT_DIODE, 24u,  80u,   48u,  0u}, /* SUBFM GROWL */
+    {WP_SCAN_PPG_STEP,  WP_WARP_NONE,     0u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* PPG WAVE 2 */
+    {WP_SCAN_PPG_STEP,  WP_WARP_FORMANT, 25u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* PPG CHOIR */
+    {WP_SCAN_PPG_STEP,  WP_WARP_NONE,     0u,  WP_FLT_PPG24, 10u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* PPG BELLKEY */
+    {WP_SCAN_UPPER_SUB, WP_WARP_NONE,     0u,  WP_FLT_PPG24, 26u,   0u,   40u,  0u, 0u, {0}, {0}, {0}}, /* PPG GLASS */
+    {WP_SCAN_ZC_MORPH,  WP_WARP_NONE,     0u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* PPG BRASS */
+    {WP_SCAN_PPG_STEP,  WP_WARP_PWM,     30u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* PPG STRING */
+    {WP_SCAN_PPG_STEP,  WP_WARP_NONE,     0u,  WP_FLT_TSVF,   0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* PPG ORGAN */
+    {WP_SCAN_PPG_STEP,  WP_WARP_PD_KNEE, 45u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* PPG PLUCK */
+    {WP_SCAN_SMOOTH,    WP_WARP_NONE,     0u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* SURGE SINSW */
+    {WP_SCAN_SMOOTH,    WP_WARP_PWM,     55u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* SURGE PWM */
+    {WP_SCAN_ZC_MORPH,  WP_WARP_NONE,     0u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* SURGE CS80 */
+    {WP_SCAN_SMOOTH,    WP_WARP_FORMANT, 50u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* FORMANT VOX */
+    {WP_SCAN_ZC_MORPH,  WP_WARP_FORMANT, 65u,  WP_FLT_TSVF,   0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* MULTI FORM */
+    {WP_SCAN_SMOOTH,    WP_WARP_PD_KNEE, 35u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* BAND SWEEP */
+    {WP_SCAN_SMOOTH,    WP_WARP_NONE,     0u,  WP_FLT_DIODE,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* DIODE RESO */
+    {WP_SCAN_ZC_MORPH,  WP_WARP_SYNC,    60u,  WP_FLT_DIODE,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* SYNC LEAD+ */
+    {WP_SCAN_SMOOTH,    WP_WARP_PD_KNEE, 70u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* PD RESO KEY */
+    {WP_SCAN_SMOOTH,    WP_WARP_NONE,     0u,  WP_FLT_TSVF,   0u,  45u,    0u,  0u, 0u, {0}, {0}, {0}}, /* FM WINDOW */
+    {WP_SCAN_SMOOTH,    WP_WARP_PWM,     40u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* FLANGE PAD */
+    {WP_SCAN_PPG_STEP,  WP_WARP_FORMANT, 35u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* VOCAL OOH */
+    {WP_SCAN_UPPER_SUB, WP_WARP_NONE,     0u,  WP_FLT_TSVF,  13u,   0u,   80u,  0u, 0u, {0}, {0}, {0}}, /* DIGI DRWBR */
+    {WP_SCAN_UPPER_SUB, WP_WARP_NONE,     0u,  WP_FLT_PPG24, 28u,   0u,   64u,  0u, 0u, {0}, {0}, {0}}, /* MYSTIC PAD */
+    {WP_SCAN_SMOOTH,    WP_WARP_FOLD,    65u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* FOLD BASS+ */
+    {WP_SCAN_ZC_MORPH,  WP_WARP_PWM,     30u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* LADDER BASS */
+    {WP_SCAN_PPG_STEP,  WP_WARP_FOLD,    50u,  WP_FLT_DIODE,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* DIODE ACID+ */
+    {WP_SCAN_UPPER_SUB, WP_WARP_NONE,     0u,  WP_FLT_DIODE, 24u,  80u,   48u,  0u, 0u, {0}, {0}, {0}}, /* SUBFM GROWL */
 };
 
 #define WAVE_NPRESETS        ((uint32_t)NELEM(WAVE_PRESETS))
@@ -329,6 +329,10 @@ static void wave_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     if (n > CTL)
         return;
     ul_wave_pro_sync_preset(t);
+    if (ul_wp_cfg[ti].custom_active != 0u) {
+        ul_wave_pro_render(t, v, out, n, m);
+        return;
+    }
     if (wt_have != (int32_t)want) {
         v->ph[0] += inc1 * n;
         v->ph[1] += inc1 * n;

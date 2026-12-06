@@ -587,6 +587,19 @@ static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
         }
         return;
     }
+    if (cc == 89u || cc == 90u) {                  /* Launchkey MK4 v2.0 Arp parity: CC89 ROAM, CC90 8-Snapshot recall/save */
+        uint32_t mask2 = midi_targets(ch), k;
+        for (k = 0; k < NTRK; k++) {
+            if (!((mask2 >> k) & 1u)) continue;
+            if (cc == 89u)
+                ul_arp_cfg[k].roam = (uint8_t)clamp(((int32_t)value * 100 + 63) / 127, 0, 100);
+            else if (value >= 64u)
+                ul_arp_snap_save(k, value & 7u);
+            else
+                (void)ul_arp_snap_recall(k, value & 7u);
+        }
+        return;
+    }
 #endif
     switch (cc) {
     case 1:

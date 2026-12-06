@@ -26,7 +26,25 @@ typedef struct {
     uint8_t entropy;    /* 0..100% Entropy Shuffle musical permutation */
     uint8_t seq_flags;  /* ARPSF_CONT | ARPSF_SCALE */
     uint8_t step_drift; /* 0..100% E.Deviation micro-timing jitter */
+    uint8_t roam;       /* 0..100% Launchkey MK4 v2.0 controlled octave/inversion wandering */
 } ul_arp_cfg_t;
+
+#define UL_ARP_SNAP_N 8u
+
+typedef struct {
+    uint8_t valid;
+    uint8_t mode;
+    uint8_t rate;
+    uint8_t oct;
+    uint8_t gate;
+    uint8_t swing;
+    uint8_t prob;
+    uint8_t ratch_prob;
+    uint8_t oct_prob;
+    uint8_t mutate;
+    uint8_t roam;
+    uint8_t euclid_k;
+} ul_arp_snap_t;
 
 typedef struct {
     uint8_t  hist_note[16];
@@ -52,15 +70,26 @@ typedef struct {
     int16_t  drift_q8;
     uint32_t tap_last_ms;
     uint16_t tap_bpm;
+    /* Lote 3 (3B): Launchkey MK4 v2.0 Parity (STRUM / ROAM / 8 Snapshots) */
+    int8_t   roam_oct;
+    uint8_t  snap_sel;
+    uint8_t  strum_pos;
+    uint8_t  tap_flash;
+    uint8_t  tap_cnt;
+    uint8_t  arp_sub_pg;
 } ul_arp_rt_t;
 
-static ul_arp_cfg_t ul_arp_cfg[NTRK] __attribute__((section(".pool")));
-static ul_arp_rt_t  ul_arp_rt[NTRK]  __attribute__((section(".pool")));
+static ul_arp_cfg_t  ul_arp_cfg[NTRK] __attribute__((section(".pool")));
+static ul_arp_rt_t   ul_arp_rt[NTRK]  __attribute__((section(".pool")));
+static ul_arp_snap_t ul_arp_snap[NTRK][UL_ARP_SNAP_N] __attribute__((section(".pool")));
 
 static uint32_t ul_arp_pick(track_t *t, uint32_t m, const uint32_t *list, uint32_t len);
 static uint8_t  ul_arp_process_note(track_t *t, uint8_t note, uint32_t vel, uint32_t period);
+static uint32_t ul_arp_strum_vel(const track_t *t);
 static void     ul_arp_ratchet_tick(track_t *t, uint32_t n);
 static void     ul_arp_rhythm_tap(track_t *t);
+static void     ul_arp_snap_save(uint32_t ti, uint32_t slot);
+static int      ul_arp_snap_recall(uint32_t ti, uint32_t slot);
 static int      ul_arp_seq_fire(track_t *t, const uint32_t *list, uint32_t len, uint32_t cnt, uint32_t period);
 static uint32_t up_pat_count(void);
 static int      ul_up_pat_read(uint32_t rank, uint32_t step, uint8_t *note, uint8_t *flags, char *name12);

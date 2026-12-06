@@ -546,7 +546,9 @@ static void tracks_edit(uint32_t slot, int32_t steps)
         d = &TP[P_PAN];
         break;
     }
+    int16_t prev = *vp;
     *vp = (int16_t)clamp(*vp + accel(EN_K1 + slot, steps, d->max - d->min), d->min, d->max);
+    ul_tape_on_param_edit(t, (uint32_t)(vp - t->p), prev, *vp);
     motion_capture(t, (uint32_t)(vp - t->p), *vp);
     ml_knob(t, (uint32_t)(vp - t->p));
 }
@@ -1304,8 +1306,10 @@ static void edit_param(uint32_t slot, int32_t steps)
     v = param_turn(d, *vp, accel(EN_K1 + slot, steps, d->fmt == F_ENUM ? 0 : d->max - d->min));
     if (vp == &TSEL->p[P_ATSNS] && !*vp && v)             /* AFTERTOUCH on (1.8): the engine's routing, if none */
         at_turn_on(TSEL);
+    int16_t prev = *vp;
     *vp = (int16_t)v;
     if (pg->scope != SC_GLOBAL) {
+        ul_tape_on_param_edit(TSEL, (uint32_t)(vp - TSEL->p), prev, *vp);
         motion_capture(TSEL, (uint32_t)(vp - TSEL->p), *vp);
         ml_knob(TSEL, (uint32_t)(vp - TSEL->p));        /* (MIDI LEARN: picked) */
     }
@@ -1739,6 +1743,14 @@ static int page_tap(uint32_t b)
                 ul_xyz_spring[ti] = 1u;
         }
         ui_message(ul_xyz_cfg[ti].hold ? "XYZ HOLD ON" : "XYZ HOLD OFF");
+        ui.force = 1;
+        return 1;
+    }
+    if (b == B_EDIT && !ui.home && cur_page()->graph == GR_TAPE_MOT) {
+        uint32_t ti = song.sel % NTRK;
+        ul_tape_ensure_defaults();
+        ul_tape_clear_lane(ti, ul_tape_cfg[ti].sel_lane);
+        ui_message("LANE CLEARED");
         ui.force = 1;
         return 1;
     }
@@ -2250,7 +2262,8 @@ static void ui_input(void)
 #if FELUCCA_UNLEASHED
             if (!ui.home && !ui.menu && (fm1_in.buttons & both) != both &&
                 ((ts_ui_page(cur_page()->graph) && ts_ui_key_any(cur_page()->graph, b)) ||
-                 ul_smat_ui_key(cur_page()->graph, b) || ul_modpro_ui_key(cur_page()->graph, b)))
+                 ul_smat_ui_key(cur_page()->graph, b) || ul_modpro_ui_key(cur_page()->graph, b) ||
+                 ul_arp_ui_key(cur_page()->graph, b)))
                 break;
 #endif
             if ((fm1_in.buttons & both) == both)
@@ -2477,6 +2490,49 @@ static void ui_input(void)
             ui.hot_t = 40;
             continue;
         }
+        if (!ui.home && pg->graph == GR_TAPE_MOT && arp_mod()) {
+            uint32_t ti = song.sel % NTRK;
+            ul_tape_ensure_defaults();
+            if (k == 0u) {
+                uint32_t nsteps = ul_tape_nsteps(&ul_tape_cfg[ti]);
+                ul_tape_rt[ti].step = (uint8_t)((ul_tape_rt[ti].step + nsteps + (s > 0 ? 1 : -1)) % nsteps);
+                ul_tape_rt[ti].phase_q15 = (uint16_t)(((uint32_t)ul_tape_rt[ti].step * 32768u) / nsteps);
+            } else if (k == 1u) {
+                uint32_t ln = ul_tape_cfg[ti].sel_lane % UL_TAPE_LANES;
+                uint32_t st = ul_tape_rt[ti].step % ul_tape_nsteps(&ul_tape_cfg[ti]);
+                int32_t cur = ((ul_tape_cfg[ti].written[ln] >> st) & 1u) ? (int32_t)ul_tape_cfg[ti].val[ln][st] : 0;
+                ul_tape_record_step(ti, ln, st, (int8_t)clamp(cur + s * 4, -64, 63));
+                if (ul_tape_cfg[ti].mode == UL_TAPE_OFF)
+                    ul_tape_cfg[ti].mode = UL_TAPE_PLAY;
+            } else if (k == 2u) {
+                if (s > 0) {
+                    ul_tape_capture_snapshot(ti);
+                    ui_message("TAPE SNAPSHOT");
+                }
+            } else {
+                if (s < 0) {
+                    ul_tape_clear_track(ti);
+                    ui_message("TAPE CLEARED");
+                } else {
+                    ul_tape_clear_lane(ti, ul_tape_cfg[ti].sel_lane);
+                    ui_message("LANE CLEARED");
+                }
+            }
+            ui.force = 1;
+            ui.hot_col = (uint8_t)(4u + k);
+            ui.hot_t = 40;
+            continue;
+        }
+        if (!ui.home && (pg->graph == GR_ARP_PRO || pg->graph == GR_ARP_TAP) && arp_mod()) {
+            uint32_t ti = song.sel % NTRK;
+            uint8_t saved = ul_arp_rt[ti].arp_sub_pg;
+            ul_arp_rt[ti].arp_sub_pg = 1u;
+            ul_lote08_ui_knob(GR_ARP_PRO, k, s);
+            ul_arp_rt[ti].arp_sub_pg = saved;
+            ui.hot_col = (uint8_t)(4u + k);
+            ui.hot_t = 40;
+            continue;
+        }
         if (ul_view_dense_active() && ul_lay.card2_h && arp_mod()) {   /* DETAIL: ARP + K1..K4 edits Row 2 */
             if (ui.home) {
                 int edit_lv = !home_levels();
@@ -2489,7 +2545,11 @@ static void ui_input(void)
                     continue;
                 }
                 orig_note(vp, ht);
-                *vp = (int16_t)param_turn(d, *vp, accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
+                {
+                    int16_t prev = *vp;
+                    *vp = (int16_t)param_turn(d, *vp, accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
+                    ul_tape_on_param_edit(ht, pid, prev, *vp);
+                }
                 motion_capture(ht, pid, *vp);
                 ml_knob(ht, pid);
             } else if (ul_lay.comp_page < NPAGES) {
@@ -2536,7 +2596,11 @@ static void ui_input(void)
             }
 #endif
             orig_note(vp, home_trk(k));
-            *vp = (int16_t)param_turn(d, *vp, accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
+            {
+                int16_t prev = *vp;
+                *vp = (int16_t)param_turn(d, *vp, accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
+                ul_tape_on_param_edit(home_trk(k), (uint32_t)(vp - home_trk(k)->p), prev, *vp);
+            }
             motion_capture(home_trk(k), (uint32_t)(vp - home_trk(k)->p), *vp);   /* (LEVELS: that track's, as MIXER) */
             ml_knob(home_trk(k), (uint32_t)(vp - home_trk(k)->p));
         } else {

@@ -6,12 +6,14 @@
  *   and Runge-Kutta / trapezoidal ZDF differential-equation circuit models:
  *     - 2 PolyBLEP / PolyBLAMP analog VCOs per voice (TRI -> SAW -> PULSE + PWM, Hard-Sync, -24..+24 st)
  *     - Sub-oscillator (-1 oct TRI->SQR) + 3-pole Pink/White analog noise + per-voice thermal drift
- *     - 5 Nonlinear WDF/ZDF Filter Topologies:
+ *     - 7 Nonlinear WDF/ZDF & Odin 2 Filter Topologies:
  *         0 WDF-LAD  : 4-stage RK2 nonlinear transistor ladder (self-osc > ~85% res)
  *         1 DIODE    : WDF/ZDF 4-stage diode ladder (asymmetric clipping + bass comp)
  *         2 K35-SK   : WDF Sallen-Key Korg MS-20 K35 filter with diode clipper
  *         3 OB-OTA   : 2-pole / 4-pole OTA SVF (OB-Xd pole morph + OTA saturation)
  *         4 WDF-LP12 : Fettweis WDF 2-pole LC/RC ladder + transformer hysteresis
+ *         5 COMB     : Odin 2 damped interpolated resonator comb filter
+ *         6 FORMNT   : Odin 2 3-band parallel vocal formant filter (A -> E -> I -> O -> U)
  *     - Per-track extended state ul_vapro_cfg[NTRK] + GR_VAPRO_PRO UI + ED_CRV op 106 SysEx
  *     - 24 calibrated open-source presets
  *
@@ -27,15 +29,15 @@
 #endif
 
 static const char *const N_VAPRO_MODEL[VP_FLT_N] = {
-    "WDF-LAD", "DIODE", "K35-SK", "OB-OTA", "WDF-12"
+    "WDF-LAD", "DIODE", "K35-SK", "OB-OTA", "WDF-12", "COMB", "FORMNT"
 };
 
 static const char *const N_VAPRO_FULL[VP_FLT_N] = {
-    "WDF-LAD", "DIODE", "K35-SK", "OB-OTA", "WDF-LP12"
+    "WDF-LAD", "DIODE", "K35-SK", "OB-OTA", "WDF-LP12", "COMB", "FORMNT"
 };
 
 typedef struct {
-    uint8_t flt_model;  /* 0..4: WDF-LAD, DIODE, K35-SK, OB-OTA, WDF-LP12 */
+    uint8_t flt_model;  /* 0..6: WDF-LAD, DIODE, K35-SK, OB-OTA, WDF-LP12, COMB, FORMNT */
     uint8_t wdf_drive;  /* 0..127: extra nonlinear WDF stage saturation */
     uint8_t wdf_bias;   /* 0..127: 64 = symmetric, <64 / >64 = asymmetric bias */
     uint8_t drift;      /* 0..127: analog VCO pitch + filter thermal drift */
@@ -629,9 +631,9 @@ static void ul_vapro_ui_graph(uint32_t c)
 
     /* 3. Active WDF Topology Diagram */
     {
-        static const char *const B1[VP_FLT_N] = {"VCO", "VCO", "VCO", "VCO", "XFMR"};
-        static const char *const B2[VP_FLT_N] = {"4xTH", "DIOD", "LP1", "OTA4", "WDF-L"};
-        static const char *const B3[VP_FLT_N] = {"RK2", "ZDF", "K35", "POLE", "WDF-C"};
+        static const char *const B1[VP_FLT_N] = {"VCO", "VCO", "VCO", "VCO", "XFMR", "VCO", "VCO"};
+        static const char *const B2[VP_FLT_N] = {"4xTH", "DIOD", "LP1", "OTA4", "WDF-L", "DLY", "F1-3"};
+        static const char *const B3[VP_FLT_N] = {"RK2", "ZDF", "K35", "POLE", "WDF-C", "COMB", "VOWL"};
         int32_t dy = wide ? 114 : (h - 22);
         int32_t bh = wide ? 24 : 18;
         int32_t ty = dy + (bh - 12) / 2;

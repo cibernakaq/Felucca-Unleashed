@@ -277,6 +277,7 @@ enum { AM_OFF, AM_UP, AM_DN, AM_UPDN, AM_RND, AM_ORD, AM_REPEAT, AM_DNUP, AM_UP8
 #if FELUCCA_UNLEASHED
        , AM_TURING, AM_INCL, AM_TRILL, AM_OROSHI
        , AM_POLY, AM_EUCLID, AM_MARKOV, AM_BROKEN, AM_HOLLOW, AM_SEQARP
+       , AM_STRUM
 #endif
 };
 #if FELUCCA_UNLEASHED
@@ -547,7 +548,8 @@ static __attribute__((noinline)) void arp_fire(track_t *t, uint32_t period)
         t->arp_note = (uint8_t)list[j];
         {
 #if FELUCCA_UNLEASHED
-            uint32_t vel = (t->p[P_AMODE] == AM_TRILL || t->p[P_AMODE] == AM_OROSHI) ? fumi_arp_vel(t) : 100u;
+            uint32_t vel = (t->p[P_AMODE] == AM_TRILL || t->p[P_AMODE] == AM_OROSHI) ? fumi_arp_vel(t)
+                         : (t->p[P_AMODE] == AM_STRUM) ? ul_arp_strum_vel(t) : 100u;
             t->arp_note = ul_arp_process_note(t, t->arp_note, vel, period);
 #else
             uint32_t vel = 100u;

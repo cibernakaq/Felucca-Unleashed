@@ -160,6 +160,10 @@ static void ul_wp_seed_corners(uint32_t ti)
     w->eng_sig = (uint8_t)(t->eng_req + 1u);
 }
 
+static const char *const UL_FAV_DEF_TAGS[UL_FAV_N] = {
+    "A:INIT", "B:WARM", "C:BELL", "D:BASS", "E:LEAD", "F:PAD", "G:PLUK", "H:FX"
+};
+
 static void ul_wp_ensure_defaults(void)
 {
     uint32_t ti, k;
@@ -178,12 +182,109 @@ static void ul_wp_ensure_defaults(void)
                 w->trail_y[k] = w->y;
             }
         }
+        for (k = 0u; k < UL_FAV_N; k++) {
+            if (!ul_fav_slots[k].valid && !ul_fav_slots[k].label[0])
+                str_cpy(ul_fav_slots[k].label, UL_FAV_DEF_TAGS[k], sizeof ul_fav_slots[k].label);
+        }
     }
     for (ti = 0u; ti < NTRK; ti++) {
         ul_wp_trk_t *w = &ul_wpt_cfg[ti];
         if (!w->corner[0].valid && !w->corner[1].valid && !w->corner[2].valid && !w->corner[3].valid)
             ul_wp_seed_corners(ti);
     }
+}
+
+static void ul_fav_save(uint32_t ti, uint32_t slot, const char *label)
+{
+    ti %= NTRK;
+    slot %= UL_FAV_N;
+    ul_wp_ensure_defaults();
+    const track_t *t = &trk[ti];
+    const ul_duell_trk_t *dl = &ul_ext.duell[ti];
+    const ul_wp_trk_t *w = &ul_wpt_cfg[ti];
+    ul_fav_slot_t *f = &ul_fav_slots[slot];
+    uint32_t k;
+
+    for (k = 0u; k < 8u; k++)
+        f->p[k] = t->p[P_E0 + k];
+    f->atk    = t->p[P_ATK];
+    f->dec    = t->p[P_DEC];
+    f->sus    = t->p[P_SUS];
+    f->rel    = t->p[P_REL];
+    f->ed_flt = t->p[P_ED_FLT];
+    f->ed_pit = t->p[P_ED_PIT];
+    f->ed_shp = t->p[P_ED_SHP];
+    f->eng    = (uint8_t)eng_idx(t->eng_req);
+    f->preset = t->preset;
+    f->f2_cut = (uint8_t)ul_wp_f2_cut_get(dl);
+    f->f2_res = dl->f2_res;
+    f->wp_x   = (uint8_t)clamp((int32_t)w->x, 0, 127);
+    f->wp_y   = (uint8_t)clamp((int32_t)w->y, 0, 127);
+    f->valid  = 1u;
+
+    if (label && label[0])
+        str_cpy(f->label, label, sizeof f->label);
+    else if (!f->label[0])
+        str_cpy(f->label, UL_FAV_DEF_TAGS[slot], sizeof f->label);
+
+    ul_fav_active[ti] = (uint8_t)(slot + 1u);
+    ul_fav_sel = (uint8_t)slot;
+}
+
+static int ul_fav_recall(uint32_t ti, uint32_t slot)
+{
+    ti %= NTRK;
+    slot %= UL_FAV_N;
+    ul_wp_ensure_defaults();
+    const ul_fav_slot_t *f = &ul_fav_slots[slot];
+    if (!f->valid)
+        return 0;
+
+    track_t *t = &trk[ti];
+    ul_duell_trk_t *dl = &ul_ext.duell[ti];
+    ul_wp_trk_t *w = &ul_wpt_cfg[ti];
+    uint32_t e = eng_idx(f->eng);
+    uint32_t k;
+
+    if (!eng_ok(e))
+        e = 0u;
+    t->eng_req = (uint8_t)e;
+    if (ENGINES[e] && ENGINES[e]->npresets)
+        t->preset = (uint8_t)(f->preset % ENGINES[e]->npresets);
+
+    for (k = 0u; k < 8u; k++) {
+        uint32_t id = P_E0 + k;
+        if (!ul_wp_param_kept(id)) {
+            const param_desc_t *d = track_desc(t, id);
+            t->p[id] = (int16_t)clamp(f->p[k], d->min, d->max);
+        }
+    }
+    if (!ul_wp_param_kept(P_ATK))    t->p[P_ATK]    = (int16_t)clamp(f->atk, 0, 127);
+    if (!ul_wp_param_kept(P_DEC))    t->p[P_DEC]    = (int16_t)clamp(f->dec, 0, 127);
+    if (!ul_wp_param_kept(P_SUS))    t->p[P_SUS]    = (int16_t)clamp(f->sus, 0, 127);
+    if (!ul_wp_param_kept(P_REL))    t->p[P_REL]    = (int16_t)clamp(f->rel, 0, 127);
+    if (!ul_wp_param_kept(P_ED_FLT)) t->p[P_ED_FLT] = (int16_t)clamp(f->ed_flt, -64, 63);
+    if (!ul_wp_param_kept(P_ED_PIT)) t->p[P_ED_PIT] = (int16_t)clamp(f->ed_pit, -64, 63);
+    if (!ul_wp_param_kept(P_ED_SHP)) t->p[P_ED_SHP] = (int16_t)clamp(f->ed_shp, -64, 63);
+
+    ul_wp_f2_cut_set(dl, f->f2_cut);
+    dl->f2_res = (uint8_t)clamp(f->f2_res, 0, 127);
+    w->x = (uint8_t)clamp(f->wp_x, 0, 127);
+    w->y = (uint8_t)clamp(f->wp_y, 0, 127);
+    w->eff_x = w->x;
+    w->eff_y = w->y;
+    w->active = 0u;
+
+    ul_fav_active[ti] = (uint8_t)(slot + 1u);
+    ul_fav_sel = (uint8_t)slot;
+    return 1;
+}
+
+static void ul_wp_set_mode(uint8_t fav_mode)
+{
+    ul_wp_fav_mode = fav_mode ? 1u : 0u;
+    if (!ul_wp_fav_mode)
+        ul_fav_save_arm = 0u;
 }
 
 static void ul_wp_capture(uint32_t ti, uint32_t corner)
@@ -531,6 +632,17 @@ static void ul_h8_tmpl_apply(uint32_t ti)
         t->p[id] = nv;
         cfg->app_env[k] = nv;
     }
+
+#if defined(ENGI_HYPER8) && defined(H8_KERNEL_EXT)
+    if ((t->eng_req % NENGINES) == ENGI_HYPER8) {
+        int32_t kfb = 0;
+        if (cfg->pot[1] > 0)
+            kfb = ((int32_t)cfg->pot[1] * 2) + (cfg->tmpl != H8T_CUSTOM ? clamp((int32_t)td->base_e[2], 0, 24) : 0);
+        else if (cfg->tmpl != H8T_CUSTOM && cfg->pot[1] == 0 && td->base_e[2] > 12)
+            kfb = (int32_t)td->base_e[2];
+        ul_h8_cfg[ti].kernel_fb = (uint8_t)clamp(kfb, 0, 127);
+    }
+#endif
 }
 
 static void ul_h8_tmpl_set(uint32_t ti, uint8_t tmpl, const int8_t *pots)
@@ -550,6 +662,9 @@ static void ul_h8_tmpl_reset(uint32_t ti)
 {
     static const int8_t Z[UL_H8_TMPL_POTS] = {0, 0, 0, 0, 0};
     ul_h8_tmpl_set(ti, H8T_CUSTOM, Z);
+#if defined(H8_KERNEL_EXT)
+    ul_h8_cfg[ti % NTRK].kernel_fb = 0u;
+#endif
 }
 
 /* ---------------------------------------------------------------------------
@@ -697,6 +812,100 @@ static int ul_wp_sysex_exec(uint32_t op, const uint8_t *d, uint32_t len,
             ul_wp_push(out, max_out, &pos, (uint32_t)clamp(c->rev, 0, 127));
             ul_wp_push(out, max_out, &pos, c->f2_cut);
             ul_wp_push(out, max_out, &pos, c->f2_res);
+            *out_len = pos;
+            return 1;
+        } else if (act == 10u) {
+            /* sub = 10: get_favs -> [108, 10, ti] (all 8 summary) or [108, 10, ti, slot] (slot detail) */
+            uint32_t k, vmask = 0u;
+            for (k = 0u; k < UL_FAV_N; k++)
+                if (ul_fav_slots[k].valid) vmask |= (1u << k);
+
+            if (len >= 3u && d[2] < UL_FAV_N) {
+                uint32_t sl = d[2] % UL_FAV_N;
+                const ul_fav_slot_t *f = &ul_fav_slots[sl];
+                const track_t *t = &trk[ti];
+                ul_wp_push(out, max_out, &pos, 108u);
+                ul_wp_push(out, max_out, &pos, 10u);
+                ul_wp_push(out, max_out, &pos, ti);
+                ul_wp_push(out, max_out, &pos, sl);
+                ul_wp_push(out, max_out, &pos, f->valid & 1u);
+                ul_wp_push(out, max_out, &pos, f->eng & 0x7Fu);
+                for (k = 0u; k < 8u; k++) {
+                    const param_desc_t *pd = param_desc_of(eng_idx(f->eng), P_E0 + k);
+                    int32_t v = f->p[k];
+                    if (pd && pd->min < 0) v += 64;
+                    (void)t;
+                    ul_wp_push(out, max_out, &pos, (uint32_t)clamp(v, 0, 127));
+                }
+                ul_wp_push(out, max_out, &pos, (uint32_t)clamp(f->atk, 0, 127));
+                ul_wp_push(out, max_out, &pos, (uint32_t)clamp(f->dec, 0, 127));
+                ul_wp_push(out, max_out, &pos, (uint32_t)clamp(f->sus, 0, 127));
+                ul_wp_push(out, max_out, &pos, (uint32_t)clamp(f->rel, 0, 127));
+                ul_wp_push(out, max_out, &pos, (uint32_t)clamp(f->ed_flt + 64, 0, 127));
+                ul_wp_push(out, max_out, &pos, (uint32_t)clamp(f->ed_pit + 64, 0, 127));
+                ul_wp_push(out, max_out, &pos, (uint32_t)clamp(f->ed_shp + 64, 0, 127));
+                ul_wp_push(out, max_out, &pos, f->f2_cut & 0x7Fu);
+                ul_wp_push(out, max_out, &pos, f->f2_res & 0x7Fu);
+                ul_wp_push(out, max_out, &pos, f->wp_x & 0x7Fu);
+                ul_wp_push(out, max_out, &pos, f->wp_y & 0x7Fu);
+                for (k = 0u; k < 9u; k++) {
+                    uint8_t ch = (uint8_t)f->label[k];
+                    ul_wp_push(out, max_out, &pos, ch ? (ch & 0x7Fu) : 0u);
+                }
+            } else {
+                ul_wp_push(out, max_out, &pos, 108u);
+                ul_wp_push(out, max_out, &pos, 10u);
+                ul_wp_push(out, max_out, &pos, ti);
+                ul_wp_push(out, max_out, &pos, vmask & 0x0Fu);
+                ul_wp_push(out, max_out, &pos, (vmask >> 4) & 0x0Fu);
+                ul_wp_push(out, max_out, &pos, ul_fav_active[ti] & 0x0Fu);
+                ul_wp_push(out, max_out, &pos, ul_wp_fav_mode & 1u);
+                for (k = 0u; k < UL_FAV_N; k++)
+                    ul_wp_push(out, max_out, &pos, ul_fav_slots[k].valid & 1u);
+                for (k = 0u; k < UL_FAV_N; k++)
+                    ul_wp_push(out, max_out, &pos, ul_fav_slots[k].eng & 0x7Fu);
+            }
+            *out_len = pos;
+            return 1;
+        } else if (act == 11u || act == 12u) {
+            /* sub = 11: save_fav, sub = 12: recall_fav */
+            uint32_t sl = (len >= 3u ? d[2] : ul_fav_sel) % UL_FAV_N;
+            uint32_t k, vmask = 0u;
+            int ok = 1;
+            if (act == 11u) {
+                char lbl[10];
+                lbl[0] = 0;
+                if (len >= 4u) {
+                    uint32_t nch = len - 3u;
+                    if (nch > 9u) nch = 9u;
+                    for (k = 0u; k < nch; k++) {
+                        uint8_t ch = d[3u + k];
+                        if (ch < 0x20u || ch > 0x7Eu) break;
+                        lbl[k] = (char)ch;
+                    }
+                    lbl[k] = 0;
+                }
+                ul_fav_save(ti, sl, lbl[0] ? lbl : 0);
+            } else {
+                ok = ul_fav_recall(ti, sl);
+            }
+            for (k = 0u; k < UL_FAV_N; k++)
+                if (ul_fav_slots[k].valid) vmask |= (1u << k);
+            ul_wp_push(out, max_out, &pos, 108u);
+            ul_wp_push(out, max_out, &pos, act & 127u);
+            ul_wp_push(out, max_out, &pos, ti);
+            ul_wp_push(out, max_out, &pos, sl);
+            ul_wp_push(out, max_out, &pos, ok ? 1u : 0u);
+            ul_wp_push(out, max_out, &pos, eng_idx(trk[ti].eng_req) & 0x7Fu);
+            ul_wp_push(out, max_out, &pos, vmask & 0x0Fu);
+            ul_wp_push(out, max_out, &pos, (vmask >> 4) & 0x0Fu);
+            ul_wp_push(out, max_out, &pos, ul_wp_fav_mode & 1u);
+            ul_wp_push(out, max_out, &pos, ul_wpt_cfg[ti].x & 0x7Fu);
+            ul_wp_push(out, max_out, &pos, ul_wpt_cfg[ti].y & 0x7Fu);
+            ul_wp_push(out, max_out, &pos, (uint32_t)ul_wp_f2_cut_get(&ul_ext.duell[ti]) & 0x7Fu);
+            ul_wp_push(out, max_out, &pos, ul_ext.duell[ti].f2_res & 0x7Fu);
+            ul_wp_push(out, max_out, &pos, ul_fav_active[ti] & 0x0Fu);
+            ul_wp_push(out, max_out, &pos, ul_fav_slots[sl].valid & 1u);
             *out_len = pos;
             return 1;
         }
@@ -856,6 +1065,45 @@ static int ul_h8_tmpl_ui_visible(uint32_t eng)
     return (eng % NENGINES) == ENGI_HYPER8;
 }
 
+static void ul_wp_eng_tag4(uint8_t eng, char out[5])
+{
+    const char *nm = (eng < NENGINES && ENGINES[eng] && ENGINES[eng]->name) ? ENGINES[eng]->name : "---";
+    uint32_t i, o = 0u;
+    for (i = 0u; nm[i] && o < 4u; i++) {
+        if (nm[i] != ' ' && nm[i] != ':' && nm[i] != '-')
+            out[o++] = nm[i];
+    }
+    out[o] = 0;
+}
+
+static void ul_fav_pad_rect(uint32_t pad, int32_t gh, int32_t *px, int32_t *py, int32_t *pw, int32_t *ph)
+{
+    uint32_t col = pad & 3u;
+    uint32_t row = (pad >> 2) & 1u;
+    *px = 10 + (int32_t)col * 56;
+    *pw = 52;
+    if (gh >= 190) {
+        *py = 26 + (int32_t)row * 66;
+        *ph = 60;
+    } else {
+        int32_t ph0 = clamp((gh - 32) / 2, 24, 54);
+        *py = 24 + (int32_t)row * (ph0 + 4);
+        *ph = ph0;
+    }
+}
+
+static void ul_wp_draw_mode_pills(uint8_t fav_mode)
+{
+    uint16_t xy_bg  = !fav_mode ? T_ACCENT : T_RAISE;
+    uint16_t xy_fg  = !fav_mode ? T_INK    : T_MID;
+    uint16_t fv_bg  = fav_mode  ? T_ACCENT : T_RAISE;
+    uint16_t fv_fg  = fav_mode  ? T_INK    : T_MID;
+    cv_rrect(148, 3, 34, 15, 3, xy_bg, T_SURF);
+    cv_text_in(148, 5, 34, &AF_S, "XY", xy_fg, xy_bg);
+    cv_rrect(186, 3, 44, 15, 3, fv_bg, T_SURF);
+    cv_text_in(186, 5, 44, &AF_S, "FAVS", fv_fg, fv_bg);
+}
+
 static int ul_wp_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const char **unit, int32_t *ratio)
 {
     uint32_t ti = song.sel % NTRK;
@@ -869,6 +1117,38 @@ static int ul_wp_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, con
     *ratio = -1;
     val[0] = 0;
     c &= 3u;
+
+    if (ul_wp_fav_mode) {
+        uint32_t sl = ul_fav_sel % UL_FAV_N;
+        const ul_fav_slot_t *f = &ul_fav_slots[sl];
+        if (c == 0u) {
+            *lb = "MODE";
+            str_cpy(val, "FAVS", 7);
+            *ratio = 1000;
+            return 1;
+        }
+        if (c == 1u) {
+            char num[4];
+            *lb = "FAV PAD";
+            fmt_int(num, (int32_t)sl + 1);
+            val[0] = num[0];
+            val[1] = ':';
+            str_cpy(val + 2, f->label[0] ? f->label : "EMPTY", 5);
+            *ratio = (int32_t)sl * 1000 / (UL_FAV_N - 1u);
+            return f->valid ? 1 : 0;
+        }
+        if (c == 2u) {
+            int is_act = (ul_fav_active[ti] == sl + 1u);
+            *lb = "RECALL";
+            str_cpy(val, f->valid ? (is_act ? "LIVE" : "LOAD") : "EMPTY", 7);
+            *ratio = is_act ? 1000 : (f->valid ? 500 : 0);
+            return is_act;
+        }
+        *lb = "SAVE";
+        str_cpy(val, ul_fav_save_arm ? "ARMED" : "STORE", 7);
+        *ratio = ul_fav_save_arm ? 1000 : 0;
+        return ul_fav_save_arm ? 1 : 0;
+    }
 
     if (ul_wp_ui_sub[ti] == 0u) {
         if (c == 0u) {
@@ -938,6 +1218,29 @@ static void ul_wp_ui_knob(uint32_t g, uint32_t c, int32_t s)
     w = &ul_wpt_cfg[ti];
     c &= 3u;
 
+    if (ul_wp_fav_mode) {
+        if (c == 0u) {
+            ul_wp_set_mode(s > 0 ? 1u : 0u);
+        } else if (c == 1u) {
+            ul_fav_sel = (uint8_t)((ul_fav_sel + UL_FAV_N + dir) % UL_FAV_N);
+        } else if (c == 2u) {
+            if (ul_fav_recall(ti, ul_fav_sel))
+                ui_message("FAV RECALLED");
+            else
+                ui_message("EMPTY PAD");
+        } else {
+            if (s > 0) {
+                ul_fav_save(ti, ul_fav_sel, 0);
+                ul_fav_save_arm = 0u;
+                ui_message("FAV SAVED");
+            } else {
+                ul_fav_save_arm ^= 1u;
+            }
+        }
+        ui.force = 1;
+        return;
+    }
+
     if (ul_wp_ui_sub[ti] == 0u) {
         if (c == 0u) {
             w->x = (uint8_t)clamp((int32_t)w->x + s * 3, 0, 127);
@@ -979,6 +1282,34 @@ static void ul_wp_ui_knob(uint32_t g, uint32_t c, int32_t s)
     ui.force = 1;
 }
 
+static int ul_wp_ui_key(uint32_t g, uint32_t key)
+{
+    uint32_t ti = song.sel % NTRK;
+    if (g != GR_WAYPNTS)
+        return 0;
+    ul_wp_ensure_defaults();
+    if (key == 0xFFu) {
+        ul_wp_set_mode(!ul_wp_fav_mode);
+        ui.force = 1;
+        return 1;
+    }
+    if (ul_wp_fav_mode && key < UL_FAV_N) {
+        if (ul_fav_save_arm) {
+            ul_fav_save(ti, key, 0);
+            ul_fav_save_arm = 0u;
+            ui_message("FAV SAVED");
+        } else if (ul_fav_recall(ti, key)) {
+            ui_message("FAV RECALLED");
+        } else {
+            ul_fav_sel = (uint8_t)key;
+            ui_message("EMPTY PAD");
+        }
+        ui.force = 1;
+        return 1;
+    }
+    return 0;
+}
+
 static void ul_wp_ui_graph(uint32_t g, uint32_t c)
 {
     uint32_t ti = song.sel % NTRK, i;
@@ -994,6 +1325,60 @@ static void ul_wp_ui_graph(uint32_t g, uint32_t c)
     w = &ul_wpt_cfg[ti];
     cv_oy = 0;
 
+    if (ul_wp_fav_mode) {
+        cv_text_on(8, 4, &AF_S, "FAVS 1-8", T_THEME, T_SURF);
+        cv_rrect(86, 3, 68, 15, 3, T_RAISE, T_SURF);
+        cv_text_in(86, 5, 68, &AF_S, "XY MORPH", T_TEXT, T_RAISE);
+        cv_rrect(158, 3, 74, 15, 3, ul_fav_save_arm ? T_ACCENT : T_THEME, T_SURF);
+        cv_text_in(158, 5, 74, &AF_S, ul_fav_save_arm ? "ARM:TAP" : "SAVE FAV",
+                   T_INK, ul_fav_save_arm ? T_ACCENT : T_THEME);
+
+        for (i = 0u; i < UL_FAV_N; i++) {
+            const ul_fav_slot_t *f = &ul_fav_slots[i];
+            int32_t px, py, pw, ph;
+            int pop = f->valid != 0u;
+            int is_act = (ul_fav_active[ti] == i + 1u);
+            int is_sel = ((ul_fav_sel % UL_FAV_N) == i);
+            uint16_t bg = is_act ? T_RAISE : T_BG;
+            uint16_t glow = ul_fav_save_arm ? T_THEME : (is_act ? T_ACCENT : (pop ? tc : T_DIM));
+            uint16_t frm = (is_act || is_sel) ? T_ACCENT : (pop ? tc : T_DIM);
+            char eng4[5];
+            ul_fav_pad_rect(i, h, &px, &py, &pw, &ph);
+
+            cv_rrect(px, py, pw, ph, 4, bg, T_SURF);
+            cv_rrect(px + 2, py + 2, pw - 4, 4, 1, glow, bg);
+            cv_frame(px, py, pw, ph, frm);
+
+            fmt_int(num, (int32_t)i + 1);
+            b[0] = num[0];
+            b[1] = ' ';
+            if (pop) {
+                ul_wp_eng_tag4(f->eng, eng4);
+                str_cpy(b + 2, eng4, sizeof b - 2);
+            } else {
+                str_cpy(b + 2, "---", sizeof b - 2);
+            }
+            cv_text_in(px + 2, py + 9, pw - 4, &AF_S, b, pop ? (is_act ? T_ACCENT : T_TEXT) : T_DIM, bg);
+
+            if (ph >= 42) {
+                cv_text_in(px + 2, py + 24, pw - 4, &AF_S,
+                           f->label[0] ? f->label : UL_FAV_DEF_TAGS[i],
+                           pop ? T_TEXT : T_DIM, bg);
+            }
+            if (ph >= 56) {
+                cv_text_in(px + 2, py + 41, pw - 4, &AF_S,
+                           pop ? (is_act ? "LIVE" : "READY") : "EMPTY",
+                           is_act ? T_ACCENT : (pop ? T_THEME : T_DIM), bg);
+            }
+        }
+        if (h >= 190) {
+            cv_text_on(10, h - 18, &AF_S,
+                       ul_fav_save_arm ? "SAVE ARMED: TAP PAD 1-8" : "TAP PAD RECALL / HOLD SAVE",
+                       ul_fav_save_arm ? T_ACCENT : T_DIM, T_SURF);
+        }
+        return;
+    }
+
     wx = w->eff_x;
     wy = w->eff_y;
     ix = 127 - wx;
@@ -1003,7 +1388,9 @@ static void ul_wp_ui_graph(uint32_t g, uint32_t c)
     wC = (ix * wy * 100 + 8064) / 16129;
     wD = clamp(100 - wA - wB - wC, 0, 100);
 
-    cv_text_on(10, 4, &AF_S, "VECTOR WAYPOINTS", T_THEME, T_SURF);
+    cv_text_on(8, 4, &AF_S, "VECTOR WAYPOINTS", T_THEME, T_SURF);
+    cv_rrect(122, 3, 38, 15, 3, T_RAISE, T_SURF);
+    cv_text_in(122, 5, 38, &AF_S, "FAVS", T_TEXT, T_RAISE);
     cv_rrect(164, 3, 66, 15, 3, w->orbit_on ? T_ACCENT : T_RAISE, T_SURF);
     cv_text_in(164, 5, 66, &AF_S, w->orbit_on ? "ORB ON" : "STATIC", w->orbit_on ? T_INK : T_MID, w->orbit_on ? T_ACCENT : T_RAISE);
 
@@ -1120,8 +1507,63 @@ static void ul_wp_ui_graph_right(uint32_t g, uint32_t c)
     w = &ul_wpt_cfg[ti];
     cv_oy = 0;
 
+    if (ul_wp_fav_mode) {
+        uint32_t sl = ul_fav_sel % UL_FAV_N;
+        const ul_fav_slot_t *f = &ul_fav_slots[sl];
+        int pop = f->valid != 0u;
+        const char *ename = (f->eng < NENGINES && ENGINES[f->eng]) ? ENGINES[f->eng]->name : "EMPTY";
+        cv_text_on(10, 4, &AF_S, "FAV SNAPSHOT", T_THEME, T_SURF);
+        ul_wp_draw_mode_pills(1u);
+        cv_rect(10, 20, 220, 1, T_RAISE);
+
+        cv_rrect(10, 26, 220, 34, 4, T_BG, T_SURF);
+        cv_frame(10, 26, 220, 34, pop ? T_ACCENT : T_DIM);
+        b[0] = 'P';
+        fmt_int(num, (int32_t)sl + 1);
+        b[1] = num[0];
+        b[2] = ' ';
+        str_cpy(b + 3, f->label[0] ? f->label : UL_FAV_DEF_TAGS[sl], sizeof b - 3);
+        cv_text_on(16, 30, &AF_S, b, pop ? T_ACCENT : T_DIM, T_BG);
+        cv_text_r(224, 30, &AF_S, pop ? ename : "EMPTY", pop ? T_TEXT : T_DIM, T_BG);
+        if (pop) {
+            str_cpy(b, "FLT:", sizeof b);
+            ul_wp_fmt_signed(num, f->ed_flt);
+            str_cpy(b + 4, num, sizeof b - 4);
+            str_cpy(b + str_len(b), " F2:", sizeof b - str_len(b));
+            fmt_int(num, f->f2_cut);
+            str_cpy(b + str_len(b), num, sizeof b - str_len(b));
+            str_cpy(b + str_len(b), " XY:", sizeof b - str_len(b));
+            fmt_int(num, f->wp_x);
+            str_cpy(b + str_len(b), num, sizeof b - str_len(b));
+            cv_text_on(16, 45, &AF_S, b, T_MID, T_BG);
+        }
+
+        if (pop) {
+            static const char *const FL[4] = {"E1", "E2", "ATK", "REL"};
+            int32_t vals[4] = {f->p[1], f->p[2], f->atk, f->rel};
+            for (i = 0u; i < 4u; i++) {
+                int32_t ry = 66 + (int32_t)i * 22;
+                int32_t bw = clamp(vals[i] * 124 / 127, 2, 124);
+                if (ry + 18 > h - 34) break;
+                cv_rrect(10, ry, 220, 18, 3, T_BG, T_SURF);
+                cv_text_on(16, ry + 3, &AF_S, FL[i], T_MID, T_BG);
+                cv_rrect(52, ry + 6, 124, 6, 2, T_RAISE, T_BG);
+                cv_rrect(52, ry + 6, bw, 6, 2, tc, T_RAISE);
+                fmt_int(num, vals[i]);
+                cv_text_r(224, ry + 3, &AF_S, num, T_TEXT, T_BG);
+            }
+        }
+        if (h >= 190) {
+            cv_rrect(10, h - 28, 104, 22, 4, T_THEME, T_SURF);
+            cv_text_in(10, h - 23, 104, &AF_S, "SAVE PAD", T_INK, T_THEME);
+            cv_rrect(124, h - 28, 106, 22, 4, pop ? T_ACCENT : T_RAISE, T_SURF);
+            cv_text_in(124, h - 23, 106, &AF_S, "RECALL", pop ? T_INK : T_DIM, pop ? T_ACCENT : T_RAISE);
+        }
+        return;
+    }
+
     cv_text_on(10, 4, &AF_S, "CORNER SNAPSHOTS", T_THEME, T_SURF);
-    cv_text_r(228, 4, &AF_S, UL_WP_ORB_NAMES[w->orbit_shape % UL_WP_ORB_N], w->orbit_on ? T_ACCENT : T_DIM, T_SURF);
+    ul_wp_draw_mode_pills(0u);
     cv_rect(10, 20, 220, 1, T_RAISE);
 
     for (i = 0u; i < UL_WP_CORNERS; i++) {
@@ -1324,8 +1766,18 @@ static void ul_h8_tmpl_ui_graph_right(uint32_t g, uint32_t c)
         else fmt_int(num, val);
         cv_text_r(224, ry + 3, &AF_S, num, T_TEXT, T_BG);
     }
-    if (h >= 200)
+    if (h >= 200) {
         cv_text_on(10, h - 14, &AF_S, "NON-DESTRUCTIVE H8 OFFSETS", T_DIM, T_SURF);
+#if defined(H8_KERNEL_EXT)
+        if (ul_h8_cfg[ti].kernel_fb > 0u) {
+            char kb[16];
+            str_cpy(kb, "K.FB:", sizeof kb);
+            fmt_int(num, ul_h8_cfg[ti].kernel_fb);
+            str_cpy(kb + 5, num, sizeof kb - 5);
+            cv_text_r(228, h - 14, &AF_S, kb, T_ACCENT, T_SURF);
+        }
+#endif
+    }
 }
 
 static int ul_wp_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int32_t gw, int32_t gh)
@@ -1338,6 +1790,39 @@ static int ul_wp_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int32_
         ul_wp_trk_t *w = &ul_wpt_cfg[ti];
 
         if (rx >= 240 && rx < 480) {
+            int32_t lx = rx - 240;
+            if (kind == 0u && ry >= 2 && ry <= 20) {
+                if (lx >= 148 && lx < 185) {
+                    ul_wp_set_mode(0u);
+                    ui.force = 1;
+                    return 1;
+                }
+                if (lx >= 185 && lx <= 234) {
+                    ul_wp_set_mode(1u);
+                    ui.force = 1;
+                    return 1;
+                }
+            }
+            if (ul_wp_fav_mode) {
+                if (kind == 0u && gh >= 190 && ry >= gh - 30 && ry <= gh - 4) {
+                    if (lx >= 10 && lx <= 114) {
+                        ul_fav_save(ti, ul_fav_sel, 0);
+                        ul_fav_save_arm = 0u;
+                        ui_message("FAV SAVED");
+                        ui.force = 1;
+                        return 1;
+                    }
+                    if (lx >= 124 && lx <= 230) {
+                        if (ul_fav_recall(ti, ul_fav_sel))
+                            ui_message("FAV RECALLED");
+                        else
+                            ui_message("EMPTY PAD");
+                        ui.force = 1;
+                        return 1;
+                    }
+                }
+                return 1;
+            }
             if (kind == 0u) {
                 for (i = 0u; i < UL_WP_CORNERS; i++) {
                     int32_t cy = 26 + (int32_t)i * 38;
@@ -1353,7 +1838,68 @@ static int ul_wp_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int32_
         if (rx < 0 || rx >= 240 || ry < 0 || ry >= gh)
             return 0;
 
-        if (kind == 0u && ry >= 2 && ry <= 20 && rx >= 160 && rx <= 232) {
+        if (ul_wp_fav_mode) {
+            if (kind == 0u && ry >= 2 && ry <= 20) {
+                if (rx >= 84 && rx <= 155) {
+                    ul_wp_set_mode(0u);
+                    ui.force = 1;
+                    return 1;
+                }
+                if (rx >= 156 && rx <= 234) {
+                    ul_fav_save_arm ^= 1u;
+                    ui_message(ul_fav_save_arm ? "TAP PAD TO SAVE" : "SAVE CANCELLED");
+                    ui.force = 1;
+                    return 1;
+                }
+            }
+            for (i = 0u; i < UL_FAV_N; i++) {
+                int32_t px, py, pw, ph;
+                ul_fav_pad_rect(i, gh, &px, &py, &pw, &ph);
+                if (rx >= px && rx < px + pw && ry >= py && ry < py + ph) {
+                    if (kind == 0u) {
+                        ul_fav_down_pad_p1 = (uint8_t)(i + 1u);
+                        ul_fav_hold_ticks = 0u;
+                        if (ul_fav_save_arm) {
+                            ul_fav_save(ti, i, 0);
+                            ul_fav_save_arm = 0u;
+                            ui_message("FAV SAVED");
+                        } else if (ul_fav_recall(ti, i)) {
+                            ui_message("FAV RECALLED");
+                        } else {
+                            ul_fav_sel = (uint8_t)i;
+                            ui_message("EMPTY PAD");
+                        }
+                        ui.force = 1;
+                    } else if (kind == 1u) {
+                        if (ul_fav_down_pad_p1 == (uint8_t)(i + 1u)) {
+                            if (++ul_fav_hold_ticks == 24u) {
+                                ul_fav_save(ti, i, 0);
+                                ul_fav_save_arm = 0u;
+                                ul_fav_down_pad_p1 = 0u;
+                                ui_message("FAV SAVED");
+                                ui.force = 1;
+                            }
+                        }
+                    } else {
+                        ul_fav_down_pad_p1 = 0u;
+                        ul_fav_hold_ticks = 0u;
+                    }
+                    return 1;
+                }
+            }
+            if (kind >= 2u) {
+                ul_fav_down_pad_p1 = 0u;
+                ul_fav_hold_ticks = 0u;
+            }
+            return 1;
+        }
+
+        if (kind == 0u && ry >= 2 && ry <= 20 && rx >= 120 && rx <= 161) {
+            ul_wp_set_mode(1u);
+            ui.force = 1;
+            return 1;
+        }
+        if (kind == 0u && ry >= 2 && ry <= 20 && rx >= 162 && rx <= 232) {
             w->orbit_on = (uint8_t)!w->orbit_on;
             if (w->orbit_on) {
                 w->active = 1u;

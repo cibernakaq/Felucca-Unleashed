@@ -55,6 +55,10 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ui.force = 1;
         return 1;
     }
+    if (op == 111u && ul_tape_sysex(op, n ? a + 1u : a, n ? n - 1u : 0u)) {
+        ui.force = 1;
+        return 1;
+    }
 
     if (op == 0u) {
         ed_b(0u);

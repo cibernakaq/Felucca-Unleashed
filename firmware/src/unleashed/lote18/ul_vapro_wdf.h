@@ -19,14 +19,18 @@ enum {
     VP_FLT_K35,      /* 2: K35-SK   - WDF Sallen-Key Korg MS-20 K35 diode clipper */
     VP_FLT_OBOTA,    /* 3: OB-OTA   - 2p/4p OTA SVF (OB-Xd multi-pole/slope morph) */
     VP_FLT_LP12,     /* 4: WDF-LP12 - Fettweis WDF 2-pole LC/RC + transformer hysteresis */
+    VP_FLT_COMB,     /* 5: COMB     - Odin 2 damped interpolated resonator comb filter */
+    VP_FLT_FORMNT,   /* 6: FORMNT   - Odin 2 3-band parallel vocal formant filter (A-E-I-O-U) */
     VP_FLT_N
 };
 
 typedef struct {
-    float s[4];      /* Integrator / WDF reactive port states */
-    float fb[4];     /* Inter-stage feedback / hysteresis / previous-input state */
-    float dc_x;      /* DC blocker input memory */
-    float dc_y;      /* DC blocker output memory */
+    float    s[4];       /* Integrator / WDF reactive port states */
+    float    fb[4];      /* Inter-stage feedback / hysteresis / previous-input state */
+    float    dc_x;       /* DC blocker input memory */
+    float    dc_y;       /* DC blocker output memory */
+    float    comb[256];  /* Safe bounded 256-sample COMB delay ring buffer */
+    uint16_t comb_pos;   /* Ring buffer write cursor (0..255) */
 } ul_vapro_wdf_state_t;
 
 typedef struct {
@@ -52,6 +56,12 @@ typedef struct {
     float   ob_rcor, ob_rcor_inv;
     /* WDF-LP12 series loop impedance reciprocal */
     float   wdf_inv_rsum, wdf_rl, wdf_rc, wdf_rd;
+    /* COMB resonator coefficients */
+    float   comb_delay, comb_damp, comb_fb;
+    /* FORMNT 3-band parallel vocal SVF coefficients */
+    float   fmt_a1[3], fmt_a2[3], fmt_a3[3];
+    float   fmt_k[3], fmt_amp[3];
+    float   fmt_morph;
 } ul_vapro_wdf_coef_t;
 
 static inline float vp_clampf(float x, float lo, float hi)
@@ -113,6 +123,9 @@ static inline void ul_vapro_wdf_reset(ul_vapro_wdf_state_t *st)
     }
     st->dc_x = 0.0f;
     st->dc_y = 0.0f;
+    st->comb_pos = 0u;
+    for (i = 0; i < 256u; i++)
+        st->comb[i] = 0.0f;
 }
 
 static inline void ul_vapro_wdf_flush(ul_vapro_wdf_state_t *st)
@@ -193,7 +206,7 @@ static void ul_vapro_wdf_setup(ul_vapro_wdf_coef_t *c, uint8_t model, uint8_t ft
         c->ob_rcor_inv = 1.0f / c->ob_rcor;
         /* 4-pole OTA self-oscillates around R24 = 4.0; reach ~4.05 at 85%, ~4.45 at 100% */
         c->res_k = (r <= 0.85f) ? (r * (4.05f / 0.85f)) : (4.05f + (r - 0.85f) * 2.66f);
-    } else {
+    } else if (c->model == VP_FLT_LP12) {
         /* VP_FLT_LP12: Fettweis WDF 2-pole RLC (R_L = 1/g, R_C = g, R_d = k_damp) */
         float kd = (r <= 0.84f) ? (1.80f - r * (1.76f / 0.84f)) : (0.04f - (r - 0.84f) * 0.65f);
         c->wdf_rl = 1.0f / g;
@@ -202,6 +215,51 @@ static void ul_vapro_wdf_setup(ul_vapro_wdf_coef_t *c, uint8_t model, uint8_t ft
         float rsum = kd + c->wdf_rl + c->wdf_rc;
         c->wdf_inv_rsum = 1.0f / (rsum > 0.25f ? rsum : 0.25f);
         c->res_k = kd;
+    } else if (c->model == VP_FLT_COMB) {
+        /* VP_FLT_COMB: Odin 2 damped interpolated resonator comb filter */
+        float fb = (r <= 0.85f) ? (0.12f + r * (0.86f / 0.85f)) : (0.98f + (r - 0.85f) * (0.18f / 0.15f));
+        c->comb_delay = vp_clampf(fs / fc, 4.0f, 252.0f);
+        c->comb_damp  = 0.45f + 0.45f * (0.4f + 0.6f * c->slope);
+        c->comb_fb    = (c->ftype == 2u) ? -fb : fb;
+        c->res_k      = fb;
+    } else {
+        /* VP_FLT_FORMNT: Odin 2 3-band parallel vocal formant resonator (A -> E -> I -> O -> U) */
+        static const float FMT_HZ[5][3] = {
+            { 730.0f, 1090.0f, 2440.0f }, /* A */
+            { 530.0f, 1840.0f, 2480.0f }, /* E */
+            { 270.0f, 2290.0f, 3010.0f }, /* I */
+            { 570.0f,  840.0f, 2410.0f }, /* O */
+            { 300.0f,  870.0f, 2240.0f }  /* U */
+        };
+        static const float FMT_AMP[5][3] = {
+            { 1.00f, 0.56f, 0.30f },
+            { 1.00f, 0.52f, 0.32f },
+            { 1.00f, 0.46f, 0.26f },
+            { 1.00f, 0.52f, 0.22f },
+            { 1.00f, 0.42f, 0.18f }
+        };
+        float morph = vp_clampf((float)cut_q8 * (4.0f / (127.0f * 256.0f)), 0.0f, 4.0f);
+        uint32_t v0 = (uint32_t)morph;
+        if (v0 > 3u) v0 = 3u;
+        uint32_t v1 = v0 + 1u, b;
+        float frac = morph - (float)v0;
+        float q_base = 3.2f + r * r * 18.0f;
+        c->fmt_morph = morph;
+        c->res_k = q_base;
+        for (b = 0u; b < 3u; b++) {
+            float fhz = FMT_HZ[v0][b] + frac * (FMT_HZ[v1][b] - FMT_HZ[v0][b]);
+            float amp = FMT_AMP[v0][b] + frac * (FMT_AMP[v1][b] - FMT_AMP[v0][b]);
+            fhz = vp_clampf(fhz, 80.0f, fs * 0.38f);
+            float gb = fm_tanf(FM_PI * fhz / fs);
+            float qb = q_base * (1.0f + (float)b * 0.15f);
+            float kb = 1.0f / qb;
+            float a1 = 1.0f / (1.0f + gb * (gb + kb));
+            c->fmt_a1[b]  = a1;
+            c->fmt_a2[b]  = gb * a1;
+            c->fmt_a3[b]  = gb * gb * a1;
+            c->fmt_k[b]   = kb;
+            c->fmt_amp[b] = amp;
+        }
     }
 }
 
@@ -450,16 +508,79 @@ static inline float vp_tick_lp12(ul_vapro_wdf_state_t *st, const ul_vapro_wdf_co
     return v_C * 0.92f;
 }
 
+/* Model 5: Odin 2 Damped Interpolated Resonator Comb Filter */
+static inline float vp_tick_comb(ul_vapro_wdf_state_t *st, const ul_vapro_wdf_coef_t *c, float in)
+{
+    uint32_t wr = (uint32_t)st->comb_pos & 255u;
+    float rpos = (float)wr - c->comb_delay;
+    if (rpos < 0.0f) rpos += 256.0f;
+    if (rpos < 0.0f) rpos = 0.0f;
+    uint32_t i0 = (uint32_t)rpos & 255u;
+    uint32_t i1 = (i0 + 1u) & 255u;
+    float frac = rpos - (float)(uint32_t)rpos;
+    float d0 = st->comb[i0];
+    float d1 = st->comb[i1];
+    float del = d0 + frac * (d1 - d0);
+
+    float lp = st->s[0] + c->comb_damp * (del - st->s[0]);
+    st->s[0] = vp_flushf(lp);
+
+    float drv = 0.72f + 0.38f * (c->drive - 1.0f);
+    float fb_sig = vp_asym_tanh(lp * drv, c->bias * 0.45f) / drv;
+    float next = in * 0.55f + c->comb_fb * fb_sig;
+    next = vp_flushf(vp_tanhf(next * 0.80f) * 1.25f);
+    st->comb[wr] = next;
+    st->comb_pos = (uint16_t)((wr + 1u) & 255u);
+
+    if (c->ftype == 1u)
+        return (next - in * 0.30f) * 0.80f;
+    return next * 0.72f;
+}
+
+/* Model 6: Odin 2 3-Band Parallel Vocal Formant Resonator (A -> E -> I -> O -> U) */
+static inline float vp_tick_formnt(ul_vapro_wdf_state_t *st, const ul_vapro_wdf_coef_t *c, float in)
+{
+    float drv = 0.65f + 0.42f * (c->drive - 1.0f);
+    float x = vp_asym_tanh(in * drv, c->bias * 0.40f) / drv;
+    float *ic1[3] = { &st->s[0], &st->s[2], &st->fb[0] };
+    float *ic2[3] = { &st->s[1], &st->s[3], &st->fb[1] };
+    float bp[3], lp0 = 0.0f;
+    uint32_t b;
+
+    for (b = 0u; b < 3u; b++) {
+        float s1 = *ic1[b];
+        float s2 = *ic2[b];
+        float v3 = x - s2;
+        float v1 = c->fmt_a1[b] * s1 + c->fmt_a2[b] * v3;
+        float v2 = s2 + c->fmt_a2[b] * s1 + c->fmt_a3[b] * v3;
+        *ic1[b] = vp_clampf(2.0f * v1 - s1, -6.0f, 6.0f);
+        *ic2[b] = vp_clampf(2.0f * v2 - s2, -6.0f, 6.0f);
+        bp[b] = v1 * c->fmt_k[b] * c->fmt_amp[b];
+        if (b == 0u) lp0 = v2;
+    }
+
+    float sum;
+    if (c->ftype == 1u)
+        sum = (bp[0] + bp[1] + bp[2]) * 1.55f;
+    else if (c->ftype == 2u)
+        sum = (bp[0] * 0.55f + bp[1] * 1.15f + bp[2] * 1.35f) * 1.45f;
+    else
+        sum = (bp[0] + bp[1] + bp[2]) * 1.35f + lp0 * (0.10f + 0.16f * c->bass);
+    return sum * 1.05f;
+}
+
 /* Unified per-sample WDF filter tick + soft post-limiting + zero-DC blocker */
 static inline float ul_vapro_wdf_tick(ul_vapro_wdf_state_t *st, const ul_vapro_wdf_coef_t *c, float in)
 {
     float y;
     switch (c->model) {
-    case VP_FLT_LAD:   y = vp_tick_lad(st, c, in);   break;
-    case VP_FLT_DIODE: y = vp_tick_diode(st, c, in); break;
-    case VP_FLT_K35:   y = vp_tick_k35(st, c, in);   break;
-    case VP_FLT_OBOTA: y = vp_tick_obota(st, c, in); break;
-    default:           y = vp_tick_lp12(st, c, in);  break;
+    case VP_FLT_LAD:    y = vp_tick_lad(st, c, in);    break;
+    case VP_FLT_DIODE:  y = vp_tick_diode(st, c, in);  break;
+    case VP_FLT_K35:    y = vp_tick_k35(st, c, in);    break;
+    case VP_FLT_OBOTA:  y = vp_tick_obota(st, c, in);  break;
+    case VP_FLT_LP12:   y = vp_tick_lp12(st, c, in);   break;
+    case VP_FLT_COMB:   y = vp_tick_comb(st, c, in);   break;
+    default:            y = vp_tick_formnt(st, c, in); break;
     }
     /* Gentle 10 Hz DC blocker so asymmetric bias never introduces DC offset */
     float dc = y - st->dc_x + 0.9985f * st->dc_y;
@@ -474,18 +595,50 @@ static inline float ul_vapro_wdf_transfer_eval(uint8_t model, float x, uint8_t w
     float drv = 0.70f + ((float)wdf_drive * (1.0f / 127.0f)) * 2.8f;
     float bias = ((float)wdf_bias - 64.0f) * (0.48f / 64.0f);
     switch (model % VP_FLT_N) {
-    case VP_FLT_DIODE: return vp_asym_tanh(x * drv, 0.14f + bias);
-    case VP_FLT_K35:   return vp_asym_tanh(x * drv * 1.15f, 0.08f + bias);
-    case VP_FLT_OBOTA: return vp_atanf(x * drv * 0.85f + bias * 0.35f) * 0.85f;
-    case VP_FLT_LP12:  return vp_asym_tanh(x * drv * 1.05f, bias);
-    default:           return vp_asym_tanh(x * drv, bias * 0.5f);
+    case VP_FLT_DIODE:  return vp_asym_tanh(x * drv, 0.14f + bias);
+    case VP_FLT_K35:    return vp_asym_tanh(x * drv * 1.15f, 0.08f + bias);
+    case VP_FLT_OBOTA:  return vp_atanf(x * drv * 0.85f + bias * 0.35f) * 0.85f;
+    case VP_FLT_LP12:   return vp_asym_tanh(x * drv * 1.05f, bias);
+    case VP_FLT_COMB:   return vp_asym_tanh(x * drv * 0.85f, bias * 0.45f);
+    case VP_FLT_FORMNT: return vp_asym_tanh(x * drv * 0.75f, bias * 0.40f);
+    default:            return vp_asym_tanh(x * drv, bias * 0.5f);
     }
 }
 
-/* Magnitude response approximation (0.0 .. 1.5) for GR_VAPRO_PRO Bode plot */
+/* Magnitude response approximation (0.0 .. 1.85) for GR_VAPRO_PRO Bode plot */
 static inline float ul_vapro_wdf_mag_eval(uint8_t model, float f_norm, float fc_norm,
                                           float res01, uint8_t ftype, uint8_t bass_comp, uint8_t slope)
 {
+    uint8_t mdl = (uint8_t)(model % VP_FLT_N);
+    if (mdl == VP_FLT_COMB) {
+        float fc = fc_norm > 0.04f ? fc_norm : 0.04f;
+        float ph = (f_norm / fc) * FM_TWO_PI;
+        float fb = (0.20f + res01 * 0.68f) * (ftype == 2u ? -1.0f : 1.0f);
+        float den = fm_sqrtf(1.0f + fb * fb - 2.0f * fb * fm_cosf(ph));
+        float mag = (1.0f - (fb < 0.0f ? -fb : fb) * 0.45f) / (den > 0.14f ? den : 0.14f);
+        return vp_clampf(mag, 0.0f, 1.85f);
+    }
+    if (mdl == VP_FLT_FORMNT) {
+        static const float FN[5][3] = {
+            { 0.14f, 0.24f, 0.54f }, { 0.10f, 0.40f, 0.55f },
+            { 0.06f, 0.50f, 0.67f }, { 0.11f, 0.18f, 0.53f }, { 0.07f, 0.19f, 0.49f }
+        };
+        float m = vp_clampf(((fc_norm - 0.04f) / 0.90f) * 4.0f, 0.0f, 4.0f);
+        uint32_t v0 = (uint32_t)m;
+        if (v0 > 3u) v0 = 3u;
+        float fr = m - (float)v0;
+        float bw = 0.07f - res01 * 0.045f;
+        float sum = 0.0f;
+        uint32_t b;
+        for (b = 0u; b < 3u; b++) {
+            float fp = FN[v0][b] + fr * (FN[v0 + 1u][b] - FN[v0][b]);
+            float d = (f_norm - fp) / bw;
+            float w = (b == 0u) ? 1.15f : (b == 1u ? 0.80f : 0.55f);
+            sum += w / (1.0f + d * d);
+        }
+        return vp_clampf(sum, 0.0f, 1.85f);
+    }
+
     float r = f_norm / (fc_norm > 0.02f ? fc_norm : 0.02f);
     float r2 = r * r;
     float q = 0.707f + res01 * res01 * 5.5f;

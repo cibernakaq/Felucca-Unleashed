@@ -1,6 +1,6 @@
 # Tutorial 04 — Effects Chain (`FX`): Triple Inserts 1→2→3, Reverbs, Delays & Master Bus
 
-Pressing **`FX`** in **Felucca Unleashed (`v0.40`)** steps strictly down the physical audio path with no repeated labels or awkward jumps (with enlarged curves, **`128`-pt `FFT SPEC`**, `#46 ORBIT360` spatial panner, and 4-track peak mixer docks in native **`480×360`** widescreen mode):
+Pressing **`FX`** in **Felucca Unleashed (`v0.50`)** steps strictly down the physical audio path with no repeated labels or awkward jumps (with enlarged curves, **`128`-pt `FFT SPEC`**, `#46 ORBIT360` spatial panner, **`SLICER` `USER` 16-bar draw**, and 4-track peak mixer docks in native **`480×360`** widescreen mode):
 
 ```text
 FX (Sends) ─▶ SLICER ─▶ INSERT 1 ─▶ INSRT 1M ─▶ INSERT 2 ─▶ INSRT 2M ─▶ INSERT 3 ─▶ INSRT 3M ─▶ DLY ─▶ DLY 2 ─▶ DLY 3 ─▶ REVERB ─▶ CHORUS ─▶ MI FX ─▶ VOCODER ─▶ MASTER ─▶ MASTER 2 ─▶ AFTER

@@ -13,6 +13,7 @@
 
 #define UL_WP_CORNERS 4u
 #define UL_WP_TRAIL_N 8u
+#define UL_FAV_N      8u
 
 enum {
     UL_WP_ORB_CIRCLE = 0,
@@ -55,6 +56,21 @@ typedef struct {
     uint32_t ph;
     uint32_t trail_div;
 } ul_wp_rt_t;
+
+typedef struct {
+    int16_t p[8];                   /* P_E0..P_E7 */
+    int16_t atk, dec, sus, rel;     /* P_ATK..P_REL */
+    int16_t ed_flt, ed_pit, ed_shp; /* P_ED_FLT, P_ED_PIT, P_ED_SHP */
+    uint8_t valid;                  /* 1 = populated */
+    uint8_t eng;                    /* track engine index (0..NENGINES-1) */
+    uint8_t f2_cut;                 /* duell F2 cutoff (0..127) */
+    uint8_t f2_res;                 /* duell F2 resonance (0..127) */
+    uint8_t wp_x;                   /* Waypoints X (0..127) */
+    uint8_t wp_y;                   /* Waypoints Y (0..127) */
+    uint8_t preset;                 /* track preset index */
+    uint8_t rsv;
+    char    label[10];              /* quick performance tag */
+} ul_fav_slot_t;
 
 #define UL_H8_TMPL_N    8u
 #define UL_H8_TMPL_POTS 5u
@@ -109,10 +125,17 @@ enum {
 static ul_wp_trk_t      ul_wpt_cfg[NTRK]     __attribute__((section(".pool")));
 static ul_wp_rt_t       ul_wp_rt[NTRK]       __attribute__((section(".pool")));
 static ul_h8_tmpl_trk_t ul_h8_tmpl_cfg[NTRK] __attribute__((section(".pool")));
+static ul_fav_slot_t    ul_fav_slots[UL_FAV_N] __attribute__((section(".pool")));
+static uint8_t          ul_fav_active[NTRK]  __attribute__((section(".pool")));
 static uint32_t         ul_mut_smart_rng     __attribute__((section(".pool")));
 static uint8_t          ul_wp_inited         __attribute__((section(".pool")));
 
 static uint8_t ul_wp_ui_sub[NTRK];
+static uint8_t ul_wp_fav_mode;
+static uint8_t ul_fav_save_arm;
+static uint8_t ul_fav_sel;
+static uint8_t ul_fav_down_pad_p1;
+static uint16_t ul_fav_hold_ticks;
 static uint8_t ul_h8_tmpl_ui_bank[NTRK];
 static uint8_t ul_mut_smart_fx_sel[NTRK];
 static uint8_t ul_mut_smart_env_sel[NTRK];
@@ -125,6 +148,10 @@ static void ul_wp_apply_xy(uint32_t ti, uint8_t x, uint8_t y);
 static void ul_wp_apply(uint32_t ti);
 static void ul_wp_orbit_tick(uint32_t ti);
 static void ul_wp_block_tick(uint32_t ti);
+
+static void ul_fav_save(uint32_t ti, uint32_t slot, const char *label);
+static int  ul_fav_recall(uint32_t ti, uint32_t slot);
+static void ul_wp_set_mode(uint8_t fav_mode);
 
 static void ul_h8_tmpl_reset(uint32_t ti);
 static void ul_h8_tmpl_apply(uint32_t ti);

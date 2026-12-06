@@ -59,6 +59,11 @@ typedef struct {
     uint8_t sub_fm;      /* 0..100% audio-rate sub-to-position FM */
     uint8_t pos2;        /* 0..127 secondary table position for UPPER+SUB */
     uint8_t rsv;
+    /* Lote 5 Carril 5A: Odin 2 WaveDraw & SpecDraw per-track state */
+    uint8_t custom_active;   /* 0=table, 1=WaveDraw, 2=SpecDraw */
+    int8_t  wdraw[32];       /* -127..+127 32-node drawable single-cycle */
+    uint8_t sdraw[16];       /* 0..100 16-harmonic additive spectrum amplitudes */
+    int16_t custom_wt[128];  /* derived Q15 single-cycle frame */
 } ul_wp_cfg_t;
 
 typedef struct {
@@ -78,6 +83,12 @@ static int16_t     ul_wp_sub_mip[WT_NF][UL_WP_SUB_PTS] __attribute__((section(".
 static int16_t     ul_wp_sub_have = -1;
 static uint8_t     ul_wp_sub_pg[NTRK] __attribute__((section(".pool")));
 static uint8_t     ul_wp_last_preset_p1[NTRK] __attribute__((section(".pool")));
+static uint8_t     ul_wp_draw_cur[NTRK] __attribute__((section(".pool")));
+static uint8_t     ul_wp_spec_cur[NTRK] __attribute__((section(".pool")));
+static uint8_t     ul_wp_draw_tool[NTRK] __attribute__((section(".pool")));
+static uint8_t     ul_wp_spec_preset[NTRK] __attribute__((section(".pool")));
+static int8_t      ul_wp_touch_last_node[NTRK] __attribute__((section(".pool")));
+static uint32_t    ul_wp_rng __attribute__((section(".pool")));
 
 /* SysEx reply buffer & dirty flag for ED_CRV 107 */
 static uint8_t     ul_wp_syx_rep[32];
@@ -87,7 +98,8 @@ static uint8_t     ul_wp_ui_dirty;
 static inline int ul_wp_is_zero_cfg(const ul_wp_cfg_t *c)
 {
     return c->scan_mode == 0u && c->warp_mode == 0u && c->warp_amt == 0u &&
-           c->flt_mode == 0u && c->tbl2 == 0u && c->sub_fm == 0u && c->pos2 == 0u;
+           c->flt_mode == 0u && c->tbl2 == 0u && c->sub_fm == 0u && c->pos2 == 0u &&
+           c->custom_active == 0u;
 }
 
 static inline int ul_wp_is_legacy(uint32_t ti)
@@ -96,10 +108,16 @@ static inline int ul_wp_is_legacy(uint32_t ti)
     return c->scan_mode == 0u &&
            (c->warp_mode == 0u || c->warp_amt == 0u) &&
            c->flt_mode == 0u &&
-           c->sub_fm == 0u;
+           c->sub_fm == 0u &&
+           c->custom_active == 0u;
 }
 
 /* DSP + SysEx entry points (implemented in lote18/ul_wave_pro.c) */
+static void    ul_wp_rebuild_wdraw(uint32_t ti);
+static void    ul_wp_rebuild_sdraw(uint32_t ti);
+static void    ul_wp_wdraw_preset(uint32_t ti, uint32_t kind);
+static void    ul_wp_sdraw_preset(uint32_t ti, uint32_t kind);
+static int32_t ul_wp_custom_sample(uint32_t ti, uint32_t ph);
 static void ul_wave_pro_ensure_defaults(void);
 static void ul_wave_pro_sync_preset(const track_t *t);
 static void ul_wave_pro_note_on(uint32_t ti, uint32_t vi);

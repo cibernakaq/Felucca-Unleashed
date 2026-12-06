@@ -1,10 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Felucca Unleashed Contributors
  *
- * Lote 16 / Wave 1-4: Contextual 480x360 Help Overlay.
+ * Lote 16 / Wave 1-4 / v0.50: Contextual 480x360 Help Overlay.
  * Triggered by HOLD [GLO] + [EDIT]. Documents all 56/57 synthesis engines
- * (incl. #25 PL:LIT, #35 PLAITS, #38 BRAIDS, #56 VA PRO), Wave 1-4 pages,
- * ORB360 (#46), Slicer USER #17, live FX chain, and HOLD [EDIT] 6 families.
+ * (incl. #0 ANALOG 48 OSS, #5/#52 vocal tracts, #25 PL:LIT, #35 PLAITS,
+ * #38 BRAIDS, #55 HYPER8 K-FOLD/K-HYPR, #56 VA PRO COMB/FORMNT), Wave 1-4 &
+ * Lote 3/5 pages (WAVE+ WaveDraw/SpecDraw, TAPE MOT, WAYPNTS FAVS 1-8,
+ * 26-mode ARP STRUM/ROAM/8 SNAP, 13-row GR_BROWSE), ORB360 (#46), Slicer #17.
  */
 #ifndef UL_HELP_C
 #define UL_HELP_C
@@ -17,12 +19,12 @@ typedef struct {
 
 /* Indexed 0..55 (or 0..56 with ENGI_VAPRO) matching ENGINES[] in engines.c */
 static const ul_help_eng_t UL_HELP_ENG[] = {
-    /*  0 ANALOG  */ {"VIRTUAL ANALOG (SUBTRACTIVE)", "2x VA osc + sub/pwm + 6-mode resonant VCF.", "EDIT 1..2, FILTER, SUB, DUAL, TWIN, VOICE"},
+    /*  0 ANALOG  */ {"VIRTUAL ANALOG (48 OSS PRESETS)", "2x VA osc + sub/pwm + 6-mode VCF + 48 OSS presets.", "EDIT 1..2, FILTER, SUB, DUAL, TWIN, VOICE"},
     /*  1 DIGITAL */ {"4-OP FM (LEGACY)", "Classic 4-operator FM/PM synthesis.", "EDIT 1..2, OP1..4 ENV, OP LEVEL"},
     /*  2 PHASE   */ {"PHASE DISTORTION (CZ-STYLE)", "Resonant phase-shaped waveforms with crisp harmonics.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
     /*  3 LOFI    */ {"LO-FI / BIT-CRUSHED WAVE", "Aliased 8-bit wavetables, sample-rate crunch & grit.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
     /*  4 SAMPLE  */ {"ROMPLER / USER SAMPLE PLAYER", "Built-in PCM sets & custom flash sample playback.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
-    /*  5 VOICE   */ {"FORMANT VOCAL SYNTHESIS", "4-pole cascade vowel formant bank + glottal pulse.", "EDIT 1..2, TWIN FLT, DIGI FRM, VOICE"},
+    /*  5 VOICE   */ {"FORMANT VOCAL (CALIBRATED)", "4-pole calibrated vocal formant bank + glottal pulse.", "EDIT 1..2, TWIN FLT, DIGI FRM, VOICE"},
     /*  6 TRIO    */ {"3-OSC UNISON CHORD / LEAD", "Triple detuned oscillators for thick chords & leads.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
     /*  7 WHEEL   */ {"TONEWHEEL ORGAN (9 DRAWBARS)", "Additive drawbars, percussion & rotary character.", "EDIT 1..2 (drawbar visual), VOICE"},
     /*  8 GRAIN   */ {"GRANULAR SAMPLE CLOUD", "Micro-sound grain spray, density, jitter & pitch.", "EDIT 1..2, TWIN FLT, VOICE"},
@@ -73,12 +75,12 @@ static const ul_help_eng_t UL_HELP_ENG[] = {
     /* 49 DWAVE   */ {"DUELL WAVETABLE + USER .WT", "26 tables + user .wt/.wav slots with phase/fold.", "EDIT 1..2, SUB, DUAL, TWIN, VOICE"},
     /* 50 GRNSM   */ {"GRANULAR + RESONATOR SM", "Stereo granular cloud with feedback comb filter.", "EDIT 1..2, TWIN FLT, VOICE"},
     /* 51 PHYS 2  */ {"WAVEGUIDE + MODAL + BODY", "Coupled acoustic body & dispersion physical model.", "EDIT 1..2, TWIN FLT, VOICE"},
-    /* 52 VOX PRO */ {"5-FORMANT VOCAL + FOF", "Extended FOF synthesis with 5 morphing formants.", "EDIT 1..2, TWIN FLT, VOICE"},
+    /* 52 VOX PRO */ {"5-FORMANT VOCAL + FOF (7 TRACT)", "Extended FOF + 7 calibrated vocal tracts (5 formants).", "EDIT 1..2, TWIN FLT, VOICE"},
     /* 53 SURGE   */ {"SURGE XT MULTI-ALGO", "Classic/Modern/Window/Alias/FM3/WT + 700+ presets.", "EDIT 1..2, SUB, DUAL, TWIN, VOICE"},
     /* 54 VOXSING */ {"BILINGUAL TEXT-TO-SINGING", "Phoneme G2P singing synthesizer (ES/EN <= 60 chars).", "EDIT 1..2 (syllable), TWIN FLT, VOICE"},
-    /* 55 HYPER8  */ {"8-OP PM/FM/PD MATRIX", "8-operator morphing FM/PM/PW/Sync + H8 MACRO rigs.", "EDIT 1..2 (8-op graph), H8 MACRO, TWIN FLT, VOICE"},
+    /* 55 HYPER8  */ {"8-OP PM/FM/PD + KERNEL MATRIX", "8-op FM/PM/PW/Sync + K-FOLD/K-HYPR + H8 MACRO rigs.", "EDIT 1..2 (8-op graph), H8 MACRO, TWIN FLT, VOICE"},
 #ifdef ENGI_VAPRO
-    /* 56 VA PRO  */ {"VA PRO (WDF ANALOG)", "Surge-inspired WDF Ladder/SVF/K35 + dual VCO.", "EDIT 1..2, VA PRO+, TWIN FLT, VOICE"},
+    /* 56 VA PRO  */ {"VA PRO (7 WDF/COMB/FORMNT)", "5 WDF/ZDF Ladder/SVF/K35 + COMB/FORMNT (7 models).", "EDIT 1..2, VA PRO+, TWIN FLT, VOICE"},
 #endif
 };
 
@@ -130,13 +132,15 @@ static const char *ul_help_page_desc_by_title(const char *title)
     if (!title || !title[0])
         return 0;
     if (ul_help_streq(title, "VA PRO+"))
-        return "VA PRO+ Deep Design: WDF Ladder/SVF/K35 filter models, VCO drift, drive & cross-mod.";
+        return "VA PRO+ Deep Design: 7 filters (5 WDF/ZDF + COMB/FORMNT), VCO drift, drive & x-mod.";
     if (ul_help_streq(title, "WAVE+"))
-        return "WAVE+ Pro Scanner: Surge XT / procedural wavetables, frame morph, phase warp & sub.";
+        return "WAVE+ Pro: Surge/PPG+ tables, WaveDraw (32pt) / SpecDraw (16h), phase warp & sub.";
     if (ul_help_streq(title, "WAYPNTS") || ul_help_streq(title, "WAYPOINTS"))
-        return "WAYPNTS: 4-corner & path morphing across saved waypoints with LFO/XYZ trajectories.";
+        return "WAYPNTS: 4-corner A/B/C/D morph + Orbit LFO & FAVS 1-8 instant matrix.";
+    if (ul_help_streq(title, "TAPE MOT"))
+        return "TAPE MOT: 4-track A22 knob motion recorder (FILT/TIMB/MOD/FX, 1/2/4 BAR).";
     if (ul_help_streq(title, "H8 MACRO"))
-        return "H8 MACRO: 8-op HYPER8 macro templates, global env/mod scaling & quick algo rigs.";
+        return "H8 MACRO: 8-op HYPER8 macro templates, K-FOLD/K-HYPR & BITE/FB cross-feedback.";
     if (ul_help_streq(title, "MOD 40"))
         return "40-Slot Super-Matrix: K1 Slot, K2 Src, K3 Dst, K4 Amt; touch 8x5 grid or OCT+ Active.";
     if (ul_help_streq(title, "KOMPLEX"))
@@ -194,16 +198,26 @@ static const char *ul_help_page_desc(uint32_t g, uint32_t fam, const char *title
     case GR_BRAIDS_PRO: return "BRAIDS+ Deep Design: VCO drift, sample-rate decimate, Strike/Meta & post-SVF mode.";
     case GR_PARTS:
     case GR_PARTS2:   return "4-Track Multi-timbral router: MONO, LAYER, SPLIT, ROUND-ROBIN & RANDOM-ROBIN.";
+    case GR_VAPRO_PRO: return "VA PRO+ Deep Design: 7 filters (5 WDF/ZDF + COMB/FORMNT), VCO drift & cross-mod.";
+    case GR_WAVE_PRO:  return "WAVE+ Pro: Surge/PPG+ tables, WaveDraw (32pt) / SpecDraw (16h), warp & sub.";
+    case GR_WAYPNTS:   return "WAYPNTS: 4-corner A/B/C/D morph + Orbit LFO & FAVS 1-8 instant bank (tap pads).";
+    case GR_TAPE_MOT:  return "TAPE MOT: 4-track A22 knob motion recorder (FILT/TIMB/MOD/FX, 32 steps, 1/2/4 BAR).";
+    case GR_H8_TMPL:   return "H8 MACRO: 8-op HYPER8 macro templates, K-FOLD/K-HYPR & BITE/FB kernel feedback.";
+    case GR_ARP:      return "Arp Core: 26 modes (incl. STRUM via MW CC1/AT), Rate, Oct tiers & Gate % fill.";
+    case GR_ARP2:     return "Arp Groove: Swing timing, Probability survival, Hold latch, Order & ROAM/SNAP.";
+    case GR_ARP_PRO:  return "Arp Pro: Euclid ring, Ratchet, Oct+, Mutate, ROAM & 8 Snapshots (CC89/90, LK4).";
+    case GR_ARP_SEQ:  return "Seq Arp: Polyphonic pattern transpose, Root Anchor, Scale/Cont & Entropy %.";
+    case GR_ARP_TAP:  return "Arp Tap: Live Tap BPM pendulum, beat ledger, Division & timing Drift envelope.";
     case GR_BROWSE:
-    case GR_BFIND:    return "Preset browser & 4-char search. K1-4 pick sound/char; OCT+ toggles A-Z sort.";
+    case GR_BFIND:    return "Preset browser (13 rows on 480x360) & 4-char search. K1-4 pick; OCT+ A-Z sort.";
     default:
         if (fam == FAM_EDIT) return "Synthesis path: Osc -> Filter -> Sub/Dual -> Twin -> DIGI FRM -> Audio FM -> Voice.";
         if (fam == FAM_ENV)  return "Envelopes: Amp ADSR -> Env Dest -> Env 2 -> Cycle -> 8-Pt MSEG -> Tides 2.";
         if (fam == FAM_LFO)  return "Modulation: LFO1-4 (KOMPLEX) -> Shaper -> MOD 40 -> NOTE LOCK -> Step LFO.";
         if (fam == FAM_FX)   return "FX Chain: Sends -> Ins 1..3 (ORB360 #46) -> Vocoder/Slicer(#17) -> Chorus -> Dly/Rev -> FFT SPEC.";
         if (fam == FAM_SCL)  return "Pitch & Harmony: Scale, Chord, Chord Ext, Tuning, Microtonal, Strum & Follow.";
-        if (fam == FAM_ARP)  return "Arpeggiator: Classic + FuMi Trill/Oroshi + ARP PRO Ratchet/Mutate + ARP SEQ/TAP.";
-        if (fam == FAM_SAVE) return "Library, Projects, Files, Morph/Mutator, WAYPNTS, H8 MACRO, 8 Macros & XYZ Pad.";
+        if (fam == FAM_ARP)  return "Arp: 26 modes incl. STRUM + ROAM + 8 SNAP (CC89/90) + FuMi/PRO/SEQ/TAP.";
+        if (fam == FAM_SAVE) return "Library, Projects, Files, Morph, WAYPNTS (FAVS 1-8), TAPE MOT, H8 MACRO & XYZ.";
         return "Global Track Mixer, Master Clock & Multitimbral Parts configuration.";
     }
 }
@@ -296,7 +310,7 @@ static void ul_help_draw_content(uint32_t sw, uint32_t sh)
             cv_free_text(16, 248, &AF_S, "OSC->SUB->DUAL->VCF->TWIN ZDF->DIGI FRM->AUDIO FM->VCA", T_TEXT, T_SURF, w - 32);
             cv_free_text(16, 266, &AF_S, "FAM: 1:BASIC 2:FM/PM 3:PHYS 4:SPEC 5:HYB 6:UTIL", T_ACCENT, T_SURF, w - 32);
             cv_free_text(16, 284, &AF_S, "MOD: LFO1-4(KOMPLEX)/SHAPER/MOD 40/NOTE LOCK  ENV: MSEG/TIDES2", T_DIM, T_SURF, w - 32);
-            cv_free_text(16, 301, &AF_S, "#25 PL:LIT  #35 PLAITS+  #38 BRAIDS+  #55 HYPER8  #56 VA PRO+", T_THEME, T_SURF, w - 32);
+            cv_free_text(16, 301, &AF_S, "#0 ANALOG(48) #5/#52 VOX  #55 HYPER8(K-FOLD/HYPR) #56 VA PRO(7)", T_THEME, T_SURF, w - 32);
         }
     } else if (ul_help_tab == UL_HELP_TAB_FX) {
         const ul_ins2_cfg_t *c2 = &ul_ext.ins2[ti];
@@ -335,7 +349,7 @@ static void ul_help_draw_content(uint32_t sw, uint32_t sh)
             cv_text_on(16, 229, &AF_S, "FX PERFORMANCE LAYER (HOLD [FX] + KEYS):", T_MID, T_SURF);
             cv_free_text(16, 247, &AF_S, "WHITE KEYS: Latch/Momentary FX | BLACK 1-4: Mute T1..T4", T_TEXT, T_SURF, w - 32);
             cv_free_text(16, 265, &AF_S, "PLAY x2 (DOUBLE TAP): STOP ALL + Smooth 25ms FX Flush", T_ACCENT, T_SURF, w - 32);
-            cv_free_text(16, 283, &AF_S, "SAVE > MORPH / WAYPNTS / H8 MACRO: Smart Explorers & 1x Undo", T_DIM, T_SURF, w - 32);
+            cv_free_text(16, 283, &AF_S, "SAVE > MORPH / WAYPNTS(FAVS 1-8) / TAPE MOT / H8 MACRO", T_DIM, T_SURF, w - 32);
             cv_free_text(16, 300, &AF_S, "SLICER: PAT #1..16 Factory | PAT #17 USER (touch tile editor)", T_THEME, T_SURF, w - 32);
         }
     } else {
@@ -363,8 +377,8 @@ static void ul_help_draw_content(uint32_t sw, uint32_t sh)
         if (h >= 300) {
             cv_free_text(16, 234, &AF_S, "WAVE 1-2: MOD 40, DIGI FRM, PLAITS+(#35), BRAIDS+(#38)", T_MID, T_SURF, w - 32);
             cv_free_text(16, 252, &AF_S, "WAVE 3:   KOMPLEX, NOTE LOCK, FFT SPEC, ORB360, SLICER #17", T_MID, T_SURF, w - 32);
-            cv_free_text(16, 270, &AF_S, "WAVE 4:   #56 VA PRO (VA PRO+), WAVE+, WAYPNTS, H8 MACRO", T_ACCENT, T_SURF, w - 32);
-            cv_free_text(16, 288, &AF_S, "ENGINES:  #25 PL:LIT, #53 SURGE, #54 VOX SING, #55 HYPER8", T_DIM, T_SURF, w - 32);
+            cv_free_text(16, 270, &AF_S, "WAVE+/v0.50: WaveDraw/SpecDraw, VA PRO COMB/FORMNT, 13-row BROWSE", T_ACCENT, T_SURF, w - 32);
+            cv_free_text(16, 288, &AF_S, "ARP: STRUM/ROAM/8 SNAP | TAPE MOT | FAVS 1-8 | K-FOLD/K-HYPR", T_DIM, T_SURF, w - 32);
         }
     }
 

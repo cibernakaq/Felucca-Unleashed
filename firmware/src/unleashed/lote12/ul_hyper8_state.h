@@ -9,6 +9,13 @@
 #define H8_NALG   32u
 #define H8_MORPH_SLOTS 8u
 
+#ifndef H8_WAVE_WT
+#define H8_WAVE_WT 1
+#endif
+#ifndef H8_KERNEL_EXT
+#define H8_KERNEL_EXT 1
+#endif
+
 enum {
     H8M_PM = 0,    /* Phase Modulation */
     H8M_FM,        /* True Linear Frequency Modulation */
@@ -33,6 +40,10 @@ enum {
     H8W_HOLLOW,    /* Odd-harmonic organ hollow wave */
     H8W_SUPERSW,   /* Harmonic rich saw blend */
     H8W_NOISE,     /* Deterministic crisp noise */
+#if H8_WAVE_WT
+    H8W_KFOLD,     /* K-FOLD: Iridium Kernel self-warped sine-fold */
+    H8W_KHYPR,     /* K-HYPR: Iridium Kernel rich asymmetric harmonic operator */
+#endif
     H8W_N
 };
 
@@ -53,6 +64,9 @@ typedef struct {
     uint8_t mat[H8_NOP][H8_NOP];           /* [dst][src] modulation depth 0..127 */
     uint8_t direct_out[H8_NOP];            /* 0..127 explicit carrier/Direct-Out level */
     h8_op_t op[H8_NOP];
+#if H8_KERNEL_EXT
+    uint8_t kernel_fb;                     /* 0..127: Kernel per-op cross-feedback boost (0 = bit-exact classic) */
+#endif
 } ul_h8_trk_t;
 
 static ul_h8_trk_t ul_h8_cfg[NTRK] __attribute__((section(".pool")));

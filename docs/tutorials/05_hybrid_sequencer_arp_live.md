@@ -6,7 +6,7 @@ Since `v0.26`, **Felucca Unleashed** pairs **Skiff's deterministic step engine**
 
 ## 1. Hybrid Sequencer: `Skiff` Base + `Tessera` Generative Layer (`SEQ MIX`)
 
-In **Felucca Unleashed (`v0.40`)**, `Skiff` is always your solid rhythmic/melodic foundation (now rendered with a dedicated `VEL / RATCHET` lane on `STEP` in native **`480×360`** widescreen mode), while `Tessera` layers on top through 4 selectable blend modes in **`SEQ > SEQ MIX`** (located right between `SPICE` and `LIVE GEN`):
+In **Felucca Unleashed (`v0.50`)**, `Skiff` is always your solid rhythmic/melodic foundation (now rendered with a dedicated `VEL / RATCHET` lane on `STEP` in native **`480×360`** widescreen mode), while `Tessera` layers on top through 4 selectable blend modes in **`SEQ > SEQ MIX`** (located right between `SPICE` and `LIVE GEN`):
 
 ### Step 1: Build Your Base Track (`Skiff`)
 - **`STEP` / `DETAIL`:** Edit up to **`512` steps** (`32` bars) per track, with **independent per-note ties**, step conditions (`1:4`, `FILL`, `CHANCE`), **ratchets `x1..x8`**, and micro-timing **`NUDGE` (`-32..+31`)**.
@@ -35,10 +35,12 @@ On **`SEQ MIX`**:
 
 ## 2. Modern Arpeggiator (`ARP` & `ARP PRO`)
 
-Every `ARP` page includes a live **16-step `graph_arp_visual()` scope** displaying recent triggered pitches, held notes, and ratchets.
+Every `ARP` page includes dedicated visualizers tailored to what you are editing (**Euclidean ring + `SV 1..8` Snapshots in `ARP PRO`**, **transposable step timeline in `ARP SEQ`**, and **animated tempo/swing pendulum + groove grid in `ARP TAP`**).
 
-### 5 Modern Algorithmic Modes (`ARP > K1 MODE`)
-Joining the existing `19` modes (including `CHORD`, `TURING`, `INCL`, `TRILL`, `OROSHI`):
+### `26` Arpeggiator Modes (`ARP > K1 MODE`), `STRUM`, `ROAM` & `8 Arp Snapshots` (`v0.26–v0.50`)
+Joining the existing `25` modes (`OFF..CHORD`, `TURING`, `INCL`, `TRILL`, `OROSHI`, `POLY`, `EUCLID`, `MARKOV`, `BROKEN`, `HOLLOW`, `SEQARP`), **`STRUM` (#25)** (`AM_STRUM` velocity strum via Mod Wheel `CC1`/Aftertouch) completes **`26` total modes**:
+- **`ROAM` (`0..100%`):** Controlled octave & chord inversion wandering (Launchkey MK4 v2.0 parity).
+- **`8 Arp Snapshots` (`SV 1..8`):** Instant recall/save via `ARP PRO` touch strip or MIDI `CC89`/`CC90`.
 - **`19 POLY`:** Polyrhythmic 5-step accent & jump cycle decoupling groove length from chord size.
 - **`20 EUCLID`:** *Bjorklund* Euclidean gate — advances notes only on Euclidean triggers for natural syncopation.
 - **`21 MARKOV`:** Musical weighted transition matrix across held chord tones (`45%` smooth step, third/outer leaps) that stays organic across long phrases.

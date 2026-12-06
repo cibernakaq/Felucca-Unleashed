@@ -1,6 +1,6 @@
 # Tutorial 01 — Getting Started, General Controls & Fast Navigation
 
-Welcome to **Felucca Unleashed (`v0.40`)**, a **32-voice**, **4-part multitimbral**, **56-engine** open-source workstation synthesizer designed exclusively for **Remote FM-1 (`v0.4.0+` / [`RemoteFM1Android v0.4.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.4.0))** on Android — booting out of the box with the vibrant **`PRISM`** spectrum theme, **native `480×360` (4:3) `fb1` dual-pane widescreen visuals**, **direct touchscreen canvas control (`touch1`)**, **`GLO + EDIT` contextual Help Overlay**, and live **3D audio/waveform visualizers (`AUTO`)** active!
+Welcome to **Felucca Unleashed (`v0.50`)**, a **32-voice**, **4-part multitimbral**, **56-engine** open-source workstation synthesizer designed exclusively for **Remote FM-1 (`v0.5.0+` / [`RemoteFM1Android v0.5.0`](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.5.0))** Workstation Android host — booting out of the box with the vibrant **`PRISM`** spectrum theme, **native `480×360` (4:3) `fb1` dual-pane widescreen visuals** (`1×..2×` Settings scale, default `1.50×`), **8 simultaneous rotary Workstation knobs (`PANEL 8` / `MACROS 1–8`)**, **direct touchscreen canvas control (`touch1`)**, **1-tap `HELP` (`GLO + EDIT`) & `PANIC` (`CC 123`)**, and **Novation Launchkey 49 MK4 Plug & Play auto-mapping**!
 
 ---
 
@@ -11,7 +11,7 @@ Since `v0.25`, the panel follows the natural audio signal flow with effortless o
 1. **`SELECT` knob (default):** Turns directly between pages inside the active button group without accidentally altering tempo.
 2. **`GLO` + `SELECT`:** Hold **`GLO`** and turn **`SELECT`** to adjust global **`BPM`** (`40..240`) from *anywhere*. (You can also dial `BPM` directly on `HOME → CLOCK` with `K1`).
 3. **Native `480×360` Widescreen, Companion Knobs & Direct Touch (`touch1`, `GLO + HOME`):**
-   - Since `v0.40`, Felucca Unleashed renders natively at **`480×360` (4:3)** with **`8` simultaneous knobs (`K1..K4` + `[ARP]+K1..K4`)** across Android tablets (`RemoteFM1Android v0.4.0+`) and SBC screens, while **`GLO + HOME`** toggles top-row dual-card visibility (`VIEW: DUAL/STD`).
+   - Felucca Unleashed renders natively at **`480×360` (4:3)** with **13 visible rows** in list browsers (`SAVE > PRESETS`, `USER`, `PHRASES`, `AUTOMATION`), **`8` simultaneous knobs (`PANEL 8`: `K1..4` + `MACROS 1–8`: `CC 56..63`)** in **`RemoteFM1Android v0.5.0+`**, **`Settings → Display → Screen scale` (`1×..2×`, default `1.50×`)**, and either **`Compact Test`** or **`2-Row 8-Oct` (`C0..C8`, zoom `8..28` keys/row)** keybed + left-side Pitch Bend & Mod wheels.
    - You can **touch and drag directly on screen** across parameter cards (`Row 1` & `Row 2`), lower-right `T1..T4` mixer faders, `WAYPNTS` 4-corner pad, `WAVE+` waterfall/scrub, `XYZ PAD`, `FILTER`, `SHAPER`, `MSEG`, `STEP` steps, `PARTS`, lists, and menus — and press **`GLO + EDIT`** anywhere to open the **Contextual Help Overlay** (`ENG`, `FX`, `KEYS`)!
 4. **Bottom Family Color Bar:** Every button group (`ENV`, `LFO`, `FX`, `SCL`, `EDIT`, `SAVE`, `ARP`, `SEQ`, `HOME`) displays a themed color stripe above the footer so you always know which family you are editing.
 5. **Vibrant Default Look (`MENU > DISPLAY`):** Ships with **`PRISM`** as default theme (alongside **`AURORA`**, **`SOLAR`**, `NEON`, `QUARK`, `SKIFF`, `CRYPT`, etc.) and **`3D = AUTO`** spectrum/envelope/filter/LFO visualizers enabled by default.
@@ -28,7 +28,7 @@ Since `v0.25`, the panel follows the natural audio signal flow with effortless o
 | **`LFO`** | `LFO` → `LFO 2` → `LFO DEST` → `LFO 2A/B` → `SHAPER` → `CORDS` → `MOD 24` | Momentary live LFO trigger |
 | **`FX`** | `FX` → `SLICER` → `INSERT 1` → `INSRT 1M` → `INSERT 2..3` → `DLY` → `REVERB` → `CHORUS` → `MASTER` | Live **FX Punch-In** performance layer (white keys) + Track Mutes |
 | **`SCL`** | `SCL` → `CHORD` (`LATCH`/`MEM`) → `TUNING` → `MICRO` → `STRUM` → `FOLLOW` → `MICRO 61` (Scala `.scl`) | Quick root/transpose on keyboard |
-| **`SAVE`** | `USER` → `PRESETS` → `PRST FIND` → `PHRASES` → `PROJECT` → `FILES` (`9` `/data/` folders incl. `WTAB`/`SAMP`/`PRST`/`TXT`/`TUNE`) → `MORPH` → `MACROS 1..3` (`8` Macros) → `XYZ PAD` | `Undo` last load/edit |
+| **`SAVE`** | `USER` → `PRESETS` → `PRST FIND` → `PHRASES` → `PROJECT` → `FILES` (`9` `/data/` folders incl. `WTAB`/`SAMP`/`PRST`/`TXT`/`TUNE`) → `MORPH` → `MACROS 1..3` → `XYZ PAD` → **`WAYPNTS` (`FAVS 1-8`)** → **`TAPE MOT`** | `Undo` last load/edit |
 | **`ARP`** | `ARP` → `ARP 2` → `ARP 3` (`TRILL`/`OROSHI`) → **`ARP PRO`** → **`ARP SEQ` (`SEQARP`)** → **`ARP TAP`** | Quick arpeggiator adjust |
 | **`SEQ`** | Base **`Skiff`** (`STEP`, `DETAIL`, `NOTES`, `FEEL`, `TAKE`, `AUTOMATION`, `MOD LNS`, `SPICE`) → **`SEQ MIX`** → **`Tessera`** (`LIVE GEN`, `EVOLVE`, `TWEAK`, `LOGIC`) | Quick length, swing & gate |
 
@@ -36,7 +36,7 @@ Since `v0.25`, the panel follows the natural audio signal flow with effortless o
 
 ## 3. Advanced Preset Finder (`SAVE > PRESETS`, `PRST FIND` & `FILES > PRST`)
 
-With **1,531 built-in browsable presets** (`1,361` core engine patches + **611** external Surge XT presets via `/data/presets/`), finding the right sound takes seconds:
+With **1,655 built-in browsable presets** (including **`48`** OSS presets in `#0 ANALOG`, `61` in `#29 WAVE`, `24` in `#56 VA PRO`, `120` in `#53 SURGE` + **611** external Surge XT presets via `/data/presets/`), finding the right sound across **13 visible browser rows** takes seconds:
 
 ### Step A: Browse by Engine or Category (`SAVE > PRESETS`)
 - `K1`: Scrolls filtered presets.

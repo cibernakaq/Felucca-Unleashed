@@ -12,7 +12,7 @@ static int ul_arp_euclid_hit(uint32_t step, uint32_t k, uint32_t n)
     return ((step % n) * k) % n < k;
 }
 
-static uint32_t ul_arp_pick(track_t *t, uint32_t m, const uint32_t *list, uint32_t len)
+static __attribute__((noinline)) uint32_t ul_arp_pick(track_t *t, uint32_t m, const uint32_t *list, uint32_t len)
 {
     uint32_t ti = trk_index(t) % NTRK;
     ul_arp_rt_t *rt = &ul_arp_rt[ti];
@@ -73,17 +73,59 @@ static uint32_t ul_arp_pick(track_t *t, uint32_t m, const uint32_t *list, uint32
         if ((i & 3u) == 2u) return (phase >= 3u) ? (len - 2u) : 0u;
         return len - 1u;
     }
+    case AM_STRUM: {
+        /* Launchkey MK4 v2.0 Strum: Mod Wheel CC#1 / Aftertouch sweeps chord strings, or smooth harp cycle */
+        uint32_t ctrl = t->mw > t->at ? (uint32_t)t->mw : (uint32_t)t->at;
+        uint32_t idx;
+        if (ctrl > 0u) {
+            idx = (ctrl * len) >> 7;
+            if (idx >= len) idx = len - 1u;
+        } else {
+            uint32_t cyc = len > 1u ? 2u * len - 2u : 1u;
+            uint32_t k = i % cyc;
+            idx = (k < len) ? k : (cyc - k);
+        }
+        rt->strum_pos = (uint8_t)idx;
+        return idx;
+    }
     default:
         return i % len;
     }
 }
 
-static uint8_t ul_arp_process_note(track_t *t, uint8_t note, uint32_t vel, uint32_t period)
+static __attribute__((noinline)) uint32_t ul_arp_strum_vel(const track_t *t)
+{
+    uint32_t ti = trk_index(t) % NTRK;
+    int32_t base = t->m_vel ? (int32_t)t->m_vel : 96;
+    int32_t shape = ((int32_t)ul_arp_rt[ti].strum_pos * 4) - 8;
+    return (uint32_t)clamp(base + shape, 48, 127);
+}
+
+static __attribute__((noinline)) uint8_t ul_arp_process_note(track_t *t, uint8_t note, uint32_t vel, uint32_t period)
 {
     uint32_t ti = trk_index(t) % NTRK;
     const ul_arp_cfg_t *ac = &ul_arp_cfg[ti];
     ul_arp_rt_t *rt = &ul_arp_rt[ti];
     int32_t out = (int32_t)note;
+
+    /* Roam (Launchkey MK4 v2.0): controlled octave / inversion wandering */
+    if (ac->roam > 0u) {
+        if ((rng() % 100u) < ac->roam) {
+            int32_t max_o = (ac->roam > 60u) ? 2 : 1;
+            int32_t step = (rt->roam_oct > 0) ? (((rng() % 100u) < 60u) ? -1 : 1)
+                         : (rt->roam_oct < 0) ? (((rng() % 100u) < 60u) ? 1 : -1)
+                         : (((rng() & 1u) == 0u) ? 1 : -1);
+            rt->roam_oct = (int8_t)clamp((int32_t)rt->roam_oct + step, -max_o, max_o);
+        }
+        out = clamp(out + (int32_t)rt->roam_oct * 12, 24, 108);
+        if (ac->roam > 45u && (rng() % 100u) < (uint32_t)(ac->roam - 30u)) {
+            static const int8_t INV_OFF[4] = {7, -5, 4, -7};
+            int32_t inv = (int32_t)INV_OFF[rng() & 3u];
+            out = (int32_t)ts_snap_to_scale(t, clamp(out + inv, 24, 108));
+        }
+    } else {
+        rt->roam_oct = 0;
+    }
 
     /* Octave jump probability */
     if (ac->oct_prob && (rng() % 100u) < ac->oct_prob) {
@@ -346,7 +388,7 @@ static int ul_arp_seq_fire(track_t *t, const uint32_t *list, uint32_t len, uint3
     return 1;
 }
 
-static void ul_arp_ratchet_tick(track_t *t, uint32_t n)
+static __attribute__((noinline)) void ul_arp_ratchet_tick(track_t *t, uint32_t n)
 {
     uint32_t ti = trk_index(t) % NTRK;
     ul_arp_rt_t *rt = &ul_arp_rt[ti];
@@ -417,6 +459,8 @@ static void ul_arp_rhythm_tap(track_t *t)
     uint32_t now = fm1_ms;
     uint32_t dt = now - rt->tap_last_ms;
     rt->tap_last_ms = now;
+    rt->tap_cnt++;
+    rt->tap_flash = 8u;
     if (dt >= 80u && dt <= 2500u) {
         uint32_t bpm = (uint32_t)clamp(song.g[G_BPM], 40, 240);
         uint32_t prod = dt * bpm;
@@ -430,6 +474,52 @@ static void ul_arp_rhythm_tap(track_t *t)
         t->p[P_ARATE] = (int16_t)div;
         rt->tap_bpm = (uint16_t)clamp((int32_t)(60000u / dt), 40, 240);
     }
+}
+
+static __attribute__((noinline)) void ul_arp_snap_save(uint32_t ti, uint32_t slot)
+{
+    ti %= NTRK;
+    slot &= (UL_ARP_SNAP_N - 1u);
+    const track_t *t = &trk[ti];
+    const ul_arp_cfg_t *ac = &ul_arp_cfg[ti];
+    ul_arp_snap_t *sn = &ul_arp_snap[ti][slot];
+    sn->mode       = (uint8_t)clamp(t->p[P_AMODE], 0, (int32_t)NELEM(N_AMODE) - 1);
+    sn->rate       = (uint8_t)clamp(t->p[P_ARATE], 0, (int32_t)NELEM(N_DIV) - 1);
+    sn->oct        = (uint8_t)clamp(t->p[P_AOCT], 1, 4);
+    sn->gate       = (uint8_t)clamp(t->p[P_AGATE], 1, 127);
+    sn->swing      = (uint8_t)clamp(t->p[P_ASWING], 0, 100);
+    sn->prob       = (uint8_t)clamp(t->p[P_APROB], 0, 127);
+    sn->ratch_prob = ac->ratch_prob;
+    sn->oct_prob   = ac->oct_prob;
+    sn->mutate     = ac->mutate;
+    sn->roam       = ac->roam;
+    sn->euclid_k   = ac->euclid_k;
+    sn->valid      = 1u;
+    ul_arp_rt[ti].snap_sel = (uint8_t)slot;
+}
+
+static __attribute__((noinline)) int ul_arp_snap_recall(uint32_t ti, uint32_t slot)
+{
+    ti %= NTRK;
+    slot &= (UL_ARP_SNAP_N - 1u);
+    ul_arp_rt[ti].snap_sel = (uint8_t)slot;
+    const ul_arp_snap_t *sn = &ul_arp_snap[ti][slot];
+    if (!sn->valid)
+        return 0;
+    track_t *t = &trk[ti];
+    ul_arp_cfg_t *ac = &ul_arp_cfg[ti];
+    t->p[P_AMODE]  = (int16_t)clamp((int32_t)sn->mode, 0, (int32_t)NELEM(N_AMODE) - 1);
+    t->p[P_ARATE]  = (int16_t)clamp((int32_t)sn->rate, 0, (int32_t)NELEM(N_DIV) - 1);
+    t->p[P_AOCT]   = (int16_t)clamp((int32_t)sn->oct, 1, 4);
+    t->p[P_AGATE]  = (int16_t)clamp((int32_t)sn->gate, 1, 127);
+    t->p[P_ASWING] = (int16_t)clamp((int32_t)sn->swing, 0, 100);
+    t->p[P_APROB]  = (int16_t)clamp((int32_t)sn->prob, 0, 127);
+    ac->ratch_prob = (uint8_t)clamp((int32_t)sn->ratch_prob, 0, 100);
+    ac->oct_prob   = (uint8_t)clamp((int32_t)sn->oct_prob, 0, 100);
+    ac->mutate     = (uint8_t)clamp((int32_t)sn->mutate, 0, 100);
+    ac->roam       = (uint8_t)clamp((int32_t)sn->roam, 0, 100);
+    ac->euclid_k   = (uint8_t)clamp((int32_t)sn->euclid_k, 0, 16);
+    return 1;
 }
 
 #endif /* UNLEASHED_UL_SEQ_ARP_C */

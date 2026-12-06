@@ -1454,7 +1454,7 @@ static uint32_t graph_signature(void)
     h ^= (uint32_t)pg->graph * 131u + TSEL->eng_req + song.sel * 7777u + ui.page * 1291u;
     if (strip_kind() == SK_TITLE)                    /* MENU > LARGE: the page's title (its engine, its number) */
         return h ^ 0x5A17u;
-    if (pg->graph == GR_NONE || pg->graph == GR_ARP || pg->graph == GR_MORPH) h ^= ui.frame / 2u;
+    if (pg->graph == GR_NONE || pg->graph == GR_ARP || pg->graph == GR_ARP2 || pg->graph == GR_ARP_TAP || pg->graph == GR_MORPH) h ^= ui.frame / 2u;
 #if FELUCCA_UNLEASHED
     if (pg->graph == GR_CLOCK) h ^= ui.frame;
     if (pg->graph == GR_XYZ || pg->graph == GR_XYZ_MAP) {
@@ -1607,13 +1607,18 @@ static uint32_t graph_signature(void)
     if (pg->graph == GR_BFIND || pg->graph == GR_BROWSE)
         h ^= ((uint32_t)br_sort_az << 28) ^ ((uint32_t)br_find[0] << 21) ^ ((uint32_t)br_find[1] << 14) ^
              ((uint32_t)br_find[2] << 7) ^ (uint32_t)br_find[3] ^ ((uint32_t)list_mode() * 977u);
-    if (pg->graph == GR_ARP || pg->graph == GR_ARP_PRO || pg->graph == GR_ARP_SEQ || pg->graph == GR_ARP_TAP)
+    if (pg->graph == GR_ARP || pg->graph == GR_ARP2 || pg->graph == GR_ARP_PRO || pg->graph == GR_ARP_SEQ || pg->graph == GR_ARP_TAP)
         h ^= ((uint32_t)ul_arp_rt[song.sel % NTRK].hist_w << 24) ^ ((uint32_t)ul_arp_cfg[song.sel % NTRK].ratch_prob << 16) ^
              ((uint32_t)ul_arp_cfg[song.sel % NTRK].oct_prob << 8) ^ (uint32_t)ul_arp_cfg[song.sel % NTRK].mutate ^
              ((uint32_t)ul_arp_cfg[song.sel % NTRK].euclid_k << 20) ^
              ((uint32_t)ul_arp_cfg[song.sel % NTRK].pat_src << 12) ^
              ((uint32_t)ul_arp_cfg[song.sel % NTRK].entropy << 4) ^
              ((uint32_t)ul_arp_cfg[song.sel % NTRK].step_drift << 10) ^
+             ((uint32_t)ul_arp_cfg[song.sel % NTRK].roam << 6) ^
+             ((uint32_t)ul_arp_rt[song.sel % NTRK].snap_sel << 18) ^
+             ((uint32_t)ul_arp_rt[song.sel % NTRK].arp_sub_pg << 28) ^
+             ((uint32_t)ul_arp_rt[song.sel % NTRK].tap_flash << 2) ^
+             ((uint32_t)t->mw << 14) ^
              (uint32_t)ul_arp_rt[song.sel % NTRK].tap_bpm;
     if (pg->graph == GR_TS_MIX)
         h ^= ts_run[song.sel % NTRK].live_seq ^ ((uint32_t)ts_cfg.trk[song.sel % NTRK].lyr_mode << 16) ^
@@ -1668,6 +1673,8 @@ static uint32_t graph_signature(void)
              ((uint32_t)ul_h8_tmpl_cfg[ti].tmpl << 26) ^ ((uint32_t)(uint8_t)ul_h8_tmpl_cfg[ti].pot[0] << 1) ^
              (ui.frame / 2u);
     }
+    if (pg->graph == GR_TAPE_MOT)
+        h ^= ul_tape_ui_sig(song.sel % NTRK) ^ (song.playing ? (ui.frame / 2u) : 0u);
 #endif
     return h;
 }
@@ -1761,24 +1768,13 @@ static void panel_alert(uint32_t id, const char *a)
  * favourites starred (the accent), the selected row's suggested pattern at its right */
 static void graph_browse_rows(uint32_t cur, uint32_t total, int32_t y0, int32_t nrows)
 {
-    int32_t row, half = nrows / 2;
+    int32_t row;
     for (row = 0; row < nrows; row++) {
         int32_t y = y0 + 17 * row, x1 = 212;
         char tag[6], nm[13], pt[4], pn[13];
-        uint32_t first = cur < total && cur > (uint32_t)half ? cur - (uint32_t)half : 0u;
-        uint32_t last = total > (uint32_t)nrows ? total - (uint32_t)nrows : 0u;
-        uint32_t index, e, k;
+        uint32_t index = preset_visible_n(cur, total, (uint32_t)row, (uint32_t)nrows), e, k;
         int sel;
         int32_t hint;
-#if FELUCCA_UNLEASHED
-        if (nrows == 7 && !list_mode() && !br_has_find() && !br_sort_az)
-            index = preset_visible(cur, total, (uint32_t)row);
-        else
-#endif
-        {
-            if (first > last) first = last;
-            index = first + (uint32_t)row < total ? first + (uint32_t)row : total;
-        }
         if (index >= total) continue;
         sel = index == cur;
         hint = sel ? preset_pat_hint() : -1;
@@ -1832,13 +1828,17 @@ static void graph_browse(void)
         panel_note(b, "[K4] ANOTHER LIST", "TAG YOURS WHEN SAVING");
         return;
     }
-    graph_browse_rows(cur, total, 3, 7);
+    {
+        int32_t nrows = clamp(((int32_t)graph_h() - 6) / 17, 7, 18);
+        graph_browse_rows(cur, total, 3, nrows);
+    }
 }
 
 #if FELUCCA_UNLEASHED
 static void graph_bfind(void)
 {
     uint32_t total, cur = preset_pos(&total), i;
+    int32_t nrows = clamp(((int32_t)graph_h() - 25) / 17, 5, 16);
     char cnt[12];
     for (i = 0; i < 4u; i++) {
         int32_t bx = 10 + (int32_t)i * 25;
@@ -1856,7 +1856,7 @@ static void graph_bfind(void)
         panel_note("NO MATCH", "[OCT-] CLEAR FIND", "TURN K1-K4 TO FILTER");
         return;
     }
-    graph_browse_rows(cur, total, 23, 5);
+    graph_browse_rows(cur, total, 23, nrows);
 }
 #endif
 /* the EDIT layer (ui_layer.c): the sound loaded, as the browser's selected row: "03" (its place in KNOB 2's list,
@@ -1891,8 +1891,11 @@ static void engine_sound_row(int32_t y)
 /* user preset slots around the selected one: "U07  NAME" / EMPTY */
 static void graph_user(void)
 {
-    int32_t row, first = clamp((int32_t)ui.uslot - 3, 0, UP_SLOTS - 7);
-    for (row = 0; row < 7; row++) {
+    int32_t nrows = clamp(((int32_t)graph_h() - 6) / 17, 7, 18);
+    int32_t half = nrows / 2;
+    int32_t max_first = (int32_t)UP_SLOTS > nrows ? (int32_t)UP_SLOTS - nrows : 0;
+    int32_t row, first = clamp((int32_t)ui.uslot - half, 0, max_first);
+    for (row = 0; row < nrows && (uint32_t)(first + row) < UP_SLOTS; row++) {
         uint32_t k = (uint32_t)(first + row);
         char tag[4], nm[13];
         int used = up_used(k);
@@ -1908,8 +1911,10 @@ static void graph_user(void)
 static void graph_pats(void)
 {
     uint32_t n = pat_count(), cur = pat_pick();
-    int32_t row, first = clamp((int32_t)cur - 3, 0, (int32_t)n > 7 ? (int32_t)n - 7 : 0);
-    for (row = 0; row < 7 && (uint32_t)(first + row) < n; row++) {
+    int32_t nrows = clamp(((int32_t)graph_h() - 6) / 17, 7, 18);
+    int32_t half = nrows / 2;
+    int32_t row, first = clamp((int32_t)cur - half, 0, (int32_t)n > nrows ? (int32_t)n - nrows : 0);
+    for (row = 0; row < nrows && (uint32_t)(first + row) < n; row++) {
         uint32_t k = (uint32_t)(first + row);
         char tag[4], nm[13];
         pat_label(k, tag, nm);
@@ -1940,8 +1945,10 @@ static void graph_events(void)
     const track_t *t = TSEL;
     uint16_t *rw = ev_rw_buf;
     uint32_t n = ev_list(rw), cur = ev_row(n), k;
-    int32_t row, first = clamp((int32_t)cur - 3, 0, (int32_t)n > 7 ? (int32_t)n - 7 : 0);
-    for (row = 0; row < 7 && (uint32_t)(first + row) < n; row++) {
+    int32_t nrows = clamp(((int32_t)graph_h() - 6) / 17, 7, 18);
+    int32_t half = nrows / 2;
+    int32_t row, first = clamp((int32_t)cur - half, 0, (int32_t)n > nrows ? (int32_t)n - nrows : 0);
+    for (row = 0; row < nrows && (uint32_t)(first + row) < n; row++) {
         int32_t y = LIST_Y(row);
         int sel;
         uint16_t bg, c;
@@ -2046,8 +2053,10 @@ static void graph_events(void)
 /* project slots: the name (none: USED) / EMPTY, the selected one filled */
 static void graph_slots(void)
 {
-    uint32_t first = (uint32_t)clamp(song.g[G_SLOT] - 3, 0, (int32_t)PROJ_SLOTS - 4), row;
-    for (row = 0; row < 4u; row++) {
+    int32_t nrows = clamp(((int32_t)graph_h() - 16) / 26, 4, (int32_t)PROJ_SLOTS);
+    int32_t half = nrows / 2;
+    uint32_t first = (uint32_t)clamp((song.g[G_SLOT] - 1) - half, 0, (int32_t)PROJ_SLOTS - nrows), row;
+    for (row = 0; row < (uint32_t)nrows && (first + row) < PROJ_SLOTS; row++) {
         uint32_t i = first + row;
         int32_t y = 12 + (int32_t)row * 26;
         char b[4];
@@ -2064,6 +2073,8 @@ static void graph_files(void)
     static const char *const TABS[FS1_KIND_N] = {"PRJ", "PAT", "SNG", "P60", "WTB", "SMP", "PRS", "TXT", "TUN"};
     uint32_t kind = fs1_ui_kind() % FS1_KIND_N, cnt = fs1_ui_count(), cur = fs1_ui_cur();
     uint32_t bopen = (uint32_t)fs1_ui_bank_open(), total = bopen ? cnt : cnt + 1u, i;
+    int32_t nrows = clamp(((int32_t)graph_h() - 30) / 23, 4, 12);
+    int32_t half = nrows / 2;
     int32_t first;
     for (i = 0; i < FS1_KIND_N; i++) {
         int32_t x = 4 + (int32_t)i * 26;
@@ -2075,8 +2086,8 @@ static void graph_files(void)
         cv_text_in(6, 56, 228, &AF_M, "NO /data FOLDER", T_DIM, T_SURF);
         return;
     }
-    first = clamp((int32_t)cur - 2, 0, (int32_t)total > 4 ? (int32_t)total - 4 : 0);
-    for (i = 0; i < 4u && (uint32_t)(first + (int32_t)i) < total; i++) {
+    first = clamp((int32_t)cur - half, 0, (int32_t)total > nrows ? (int32_t)total - nrows : 0);
+    for (i = 0; i < (uint32_t)nrows && (uint32_t)(first + (int32_t)i) < total; i++) {
         uint32_t idx = (uint32_t)(first + (int32_t)i);
         int32_t y = 26 + (int32_t)i * 23;
         char num[6];
@@ -3637,6 +3648,9 @@ static void draw_graph_right_480(const page_t *pg, const track_t *t, uint16_t c)
     case GR_H8_TMPL:
         ul_h8_tmpl_ui_graph_right(pg->graph, c);
         break;
+    case GR_TAPE_MOT:
+        ul_tape_ui_graph_right(pg->graph, c);
+        break;
     case GR_VAPRO_PRO: {
         uint8_t mdl = vapro_sync_model((track_t *)t, ti);
         const ul_vapro_cfg_t *cfg = &ul_vapro_cfg[ti];
@@ -3997,6 +4011,10 @@ static void draw_graph(void)
         case GR_H8_TMPL:
             graph_duell(pg->graph, c);
             break;
+        case GR_TAPE_MOT:
+            cv_oy = 0;
+            ul_tape_ui_graph(c);
+            break;
         case GR_PLAITS_PRO:
         case GR_BRAIDS_PRO:
             cv_oy = 0;
@@ -4013,6 +4031,10 @@ static void draw_graph(void)
         case GR_ARP:
             cv_oy = 0;
             graph_arp_visual(t, c);
+            break;
+        case GR_ARP2:
+            cv_oy = 0;
+            graph_arp2_visual(t, c);
             break;
 #endif
         case GR_TOOLS:

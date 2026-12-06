@@ -31,6 +31,9 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "unleashed/stallion/stallion_banks.h"
 #endif
 #include "../engines/src/eng_analog.c"   /* Felucca-Engines (MIT): ANALOG LOFI TRIO WHEEL NOISE */
+#if FELUCCA_UNLEASHED
+#include "unleashed/ul_analog_bank.h"
+#endif
 #include "../engines/src/eng_phase.c"   /* Felucca-Engines (MIT): PHASE */
 #include "../engines/src/eng_lofi.c"
 #include "eng_sample.c"
@@ -102,7 +105,11 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
 static const engine_t *const ENGINES[NENGINES] = {
+#if FELUCCA_UNLEASHED
+    &ENG_ANALOG_UL,              /* 0 */
+#else
     &ENG_ANALOG,                 /* 0 */
+#endif
 #if FELUCCA_FM4
     &ENG_DIGITAL,                /* 1 (ENGI_DIGITAL) */
 #else

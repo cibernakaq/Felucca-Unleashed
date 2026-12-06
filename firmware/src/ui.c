@@ -615,7 +615,7 @@ static int page_visible(uint32_t i)
         return TSEL->eng_req % NENGINES == ENGI_DRUM;
 #endif
     if (PAGES[i].id[0] == P_FTYPE)                    /* FILTER (1.5, #104): ANALOG's */
-        return ENGINES[TSEL->eng_req % NENGINES] == &ENG_ANALOG;
+        return (TSEL->eng_req % NENGINES) == 0u;
     if (PAGES[i].graph >= GR_FMOP && PAGES[i].graph <= GR_FMENV)
         return TSEL->eng_req % NENGINES == ENGI_FM6;
 #if FELUCCA_UNLEASHED
@@ -2535,22 +2535,28 @@ static void preset_jump(int32_t direction, uint32_t by)
               (cur + (direction > 0 ? step : total - step)) % total);
 }
 
-/* Seven display rows. FAV and a category use a bounded window, not a repeating carousel.
+/* Dynamic nrows display rows (7 on 240x240). FAV and a category use a bounded window, not a repeating carousel.
  * Return total for an empty row; a current sound not in the list shows the start. */
-static uint32_t preset_visible(uint32_t cur, uint32_t total, uint32_t row)
+static uint32_t preset_visible_n(uint32_t cur, uint32_t total, uint32_t row, uint32_t nrows)
 {
-    uint32_t first, last;
-    if (!total || row >= 7u) return total;
+    uint32_t first, last, half;
+    if (!total || !nrows || row >= nrows) return total;
+    half = nrows / 2u;
 #if FELUCCA_UNLEASHED
-    if (!list_mode() && !br_has_find() && !br_sort_az)
+    if (!list_mode() && !br_has_find() && !br_sort_az && total >= nrows)
 #else
-    if (!list_mode())
+    if (!list_mode() && total >= nrows)
 #endif
-        return (cur + total * 4u + row - 3u) % total;
-    first = cur < total && cur > 3u ? cur - 3u : 0u;
-    last = total > 7u ? total - 7u : 0u;
+        return (cur + total + row - half) % total;
+    first = cur < total && cur > half ? cur - half : 0u;
+    last = total > nrows ? total - nrows : 0u;
     if (first > last) first = last;
     return first + row < total ? first + row : total;
+}
+
+static uint32_t preset_visible(uint32_t cur, uint32_t total, uint32_t row)
+{
+    return preset_visible_n(cur, total, row, 7u);
 }
 
 /* HOME: the track KNOB k edits (MENU > HOME LEVELS, 1.5: track k; else the selected one) and what: the engine's four

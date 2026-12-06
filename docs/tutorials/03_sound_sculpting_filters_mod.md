@@ -1,6 +1,6 @@
 # Tutorial 03 — Sound Sculpting: ZDF Filters, Envelopes, LFOs & Super-Matrix
 
-Every track in **Felucca Unleashed (`v0.40`)** shares a unified modulation architecture laid out in logical signal-flow order (**Signal → Filter → Envelopes → LFOs → Super-Matrix**), with direct touchscreen editing (`FILTER`, `SHAPER`, `MSEG`, `XYZ PAD`, `WAYPNTS`), live **F1 + Twin F2 overlaid Bode curves**, **40-slot Super-Matrix (`SMAT 40`)**, **`KOMPLEX` 4D LFO**, **`NOTE LOCK`**, and 8-bar Macro visualizers across the native **`480×360`** widescreen UI.
+Every track in **Felucca Unleashed (`v0.50`)** shares a unified modulation architecture laid out in logical signal-flow order (**Signal → Filter → Envelopes → LFOs → Super-Matrix**), with direct touchscreen editing (`FILTER`, `SHAPER`, `MSEG`, `XYZ PAD`, **`WAYPNTS` w/ `FAVS 1-8`**, **`SAVE > TAPE MOT` 4-track knob motion**), live **F1 + Twin F2 overlaid Bode curves**, **40-slot Super-Matrix (`SMAT 40`)**, **`KOMPLEX` 4D LFO**, **`NOTE LOCK`**, and 8-bar Macro visualizers across the native **`480×360`** widescreen UI.
 
 ---
 

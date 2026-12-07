@@ -1,6 +1,6 @@
 # Tutorial 09 — Sound Lab, Custom Wavetables & Live Set Workflow
 
-Prev: [08 — Workstation, Pads & Benchmark](08_workstation_controllers_pads_reset_benchmark.md) | [Manual Hub](../MANUAL.md) | Next: —
+Prev: [08 — Workstation, Pads & Benchmark](08_workstation_controllers_pads_reset_benchmark.md) | [Manual Hub](../MANUAL.md) | Next: [10 — MIDI File Import & Export](10_midi_file_import_export_guide.md)
 
 *From Night-Room Studio Setup to Live Set:* this hands-on walkthrough combines **FrankenLucca Studio's `Sound Lab` (`LAB`)**, custom **`#61 VITALIS`** wavetables, **`#62 FAUNA`**, **`#26 JUNO`** Dual-BBD layering, and glitch-free performance tools into a complete 10-minute music-making workflow.
 
@@ -63,4 +63,4 @@ Prev: [08 — Workstation, Pads & Benchmark](08_workstation_controllers_pads_res
 
 ---
 
-Prev: [08 — Workstation, Pads & Benchmark](08_workstation_controllers_pads_reset_benchmark.md) | [Manual Hub](../MANUAL.md) | Next: —
+Prev: [08 — Workstation, Pads & Benchmark](08_workstation_controllers_pads_reset_benchmark.md) | [Manual Hub](../MANUAL.md) | Next: [10 — MIDI File Import & Export](10_midi_file_import_export_guide.md)

@@ -1,9 +1,9 @@
-# FrankenLucca Unleashed `v1.13` — Complete User & Workstation Manual
+# FrankenLucca Unleashed `v1.14` — Complete User & Workstation Manual
 
-> **Accessible Open-Source Flagship:** **FrankenLucca Unleashed** (`v1.13`) is an open-source multi-engine workstation synthesizer forked from **Felucca 1.8.4**, designed to bring flagship multi-engine synthesis, deep per-voice modulation, integrated studio effects, and hybrid generative sequencing to anyone pairing a capable **Android tablet** with a **value 3+ octave MIDI controller** (or running in a modern browser at **[`480×360` Live Wasm Demo](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** or natively inside desktop/SBC DAWs). It is **not compatible with physical M-VAVE FM-1 hardware** — it runs inside **FrankenLucca Studio `1.1.3+`** (`org.frankenlucca.studio`) via **Hybrid Native ARM64 Multi-Core (`libfm1core_frankenlucca.so`)** and portable **`.rfm1` WebAssembly** cores, and compiles natively as **`VST3` / `CLAP` / `LV2` DAW plugins** (`daw/` for Windows 11 & Linux `x86_64`/`aarch64` Raspberry Pi 5).
+> **Accessible Open-Source Flagship:** **FrankenLucca Unleashed** (`v1.14`) is an open-source multi-engine workstation synthesizer forked from **Felucca 1.8.4**, designed to bring flagship multi-engine synthesis, deep per-voice modulation, integrated studio effects, and hybrid generative sequencing to anyone pairing a capable **Android tablet** with a **value 3+ octave MIDI controller** (or running in a modern browser at **[`480×360` Live Wasm Demo](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** or natively inside desktop/SBC DAWs). It is **not compatible with physical M-VAVE FM-1 hardware** — it runs inside **FrankenLucca Studio `1.1.4+`** (`org.frankenlucca.studio`) via **Hybrid Native ARM64 Multi-Core (`libfm1core_frankenlucca.so`)** and portable **`.rfm1` WebAssembly** cores, and compiles natively as **`VST3` / `CLAP` / `LV2` DAW plugins** (`daw/` for Windows 11 & Linux `x86_64`/`aarch64` Raspberry Pi 5).
 
 > **Step-by-Step Tutorials & Cookbook (`docs/tutorials/`):**
-> - **[Live Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** | **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)** | **[Sound Design Cookbook Hub (`64` Engines × `3` Levels)](tutorials/cookbook/00_sound_design_cookbook_hub.md)** | **[`v1.13` Release Notes](RELEASE-NOTES-v1.13.md)**
+> - **[Live Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** | **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)** | **[Sound Design Cookbook Hub (`64` Engines × `3` Levels)](tutorials/cookbook/00_sound_design_cookbook_hub.md)** | **[`v1.14` Release Notes](RELEASE-NOTES-v1.14.md)**
 > 1. [Tutorial 01 — Getting Started, General Controls, Navigation & DAW Plugins](tutorials/01_getting_started_controls.md)
 > 2. [Tutorial 02 — Synthesis Engines (Part 1): Classic Analog, FM/Organ & Wavetable](tutorials/02_synthesis_engines_guide.md)
 > 2b. [Tutorial 02b — Synthesis Engines (Part 2): Physical, Bioacoustic, Sample/Vocal & Drums](tutorials/02b_synthesis_engines_physical_vocal_drums.md)
@@ -14,6 +14,7 @@
 > 7. [Tutorial 07 — Spectral Wavetables, Bioacoustics, Physical Keys, Bass/Acid & Dark Ambient (`VITALIS`, `FAUNA`, `FRODHES`, `BS-MONO`, `GRIMM`, `B3`, `P600`)](tutorials/07_spectral_wavetables_physical_dark_engines.md)
 > 8. [Tutorial 08 — Workstation Surfaces, MIDI Controllers, 4×4 RGB Pads, 1-Tap Reset & Tablet Benchmark](tutorials/08_workstation_controllers_pads_reset_benchmark.md)
 > 9. [Tutorial 09 — Sound Lab, `VITALIS` Wavetable Creation, `FAUNA` & Live Workstation Workflow](tutorials/09_sound_lab_vitalis_fauna_live_workflow.md)
+> 10. [Tutorial 10 — Bidirectional Standard MIDI File (`.mid`) Import & Export (`1 / 4 / 7+` Tracks)](tutorials/10_midi_file_import_export_guide.md)
 
 ---
 
@@ -41,13 +42,14 @@
    - **Live Browser Wasm Workstation (`web/emu/` → [`/demo/`](https://cibernakaq.github.io/Felucca-Unleashed/demo/)):** Built with Emscripten (`-DFELUCCA_UNLEASHED=1 -msimd128`), running the interactive `480×360` `touch1` interface directly in WebAudio + WebAssembly (`~6.3%` real-time PC benchmark CPU load) with quick engine buttons for **`#56 VA PRO`**, **`#61 VITALIS`**, **`#62 FAUNA`**, and **`#64 NOISE PRO`**.
 2. **Virtual Cart `fs1` Persistent Storage (`/data/frankenlucca_unleashed/`):**
    - Granting FrankenLucca Studio a Storage Access Framework (SAF) folder maps `/data/` to `RemoteFM1/data/frankenlucca_unleashed/` (while preserving and migrating legacy `/data/felucca_unleashed/` libraries).
-   - On boot, the core initializes 9 categorized directories accessible in **`SAVE > FILES`**:
+   - On boot, the core initializes 10 categorized directories accessible in **`SAVE > FILES`**:
      - `presets/` (`*.u1p` single `ULP1` & multi-preset `ULB1` banks, auto-synced with strict dedup)
      - `wavetables/` (`*.wt` `"vawt"` & `*.wav` wavetables, up to 192 extended `#49 DWAVE` slots)
      - `tunings/` (Scala `*.scl` & `*.kbm` microtunings)
      - `samples/` (`*.wav` user samples for `USR1..USR4` + clean-room `*.sfz` multi-sample instruments for `#12 SAMPLE` & `#50 GRNSM` `SFZ1`)
      - `soundfonts/` (`*.sf2` SoundFont 2.04 banks for `#12 SAMPLE` `SAMPLE PRO` Data Pack 2 `felucca_unleashed-soundfont_pack.zip`)
      - `text/` (`*.txt` bilingual singing lyrics for `#54 VOX SING`, incl. `14` EN/ES lyric presets in `data_pack/text/`)
+     - `midi/` (`*.mid` / `*.midi` Standard MIDI Files for `SAVE > FILES > MIDI` import/export)
      - `projects/` (`*.f11` 4-part projects), `patterns/` (`*.fpt`), `songs/` (`*.fsg`), and `p600/` (`*.syx` Prophet-600 dumps)
 3. **Standalone SBC Roadmap:** The C/C++ core also builds cleanly on Linux `aarch64` (**Raspberry Pi 5** + USB/I2S DAC + USB/UART DIN MIDI) toward an open-hardware **DIY MIDI Hardware Synthesizer**.
 
@@ -77,7 +79,7 @@ Turning **`SELECT`** steps smoothly through pages inside the active button group
 - **`SEQ` cycle:** `STEP` → `DETAIL` → `NOTES` → `FEEL` → `TAKE` → `AUTOMATION` → `MOD LNS` → `SPICE` → `SEQ MIX` → `LIVE GEN` → `GEN MOD` → `EVOLVE` → `TWEAK` → `LOGIC` → `GEN` → `GEN 2` → `CAPTURE` → `CHNCE+TX` → `FORM` → `LENGTH` → `TIMING`.
 - **`SAVE` cycle:** `USER` → `PRESETS` → `PRST FIND` → `PHRASES` → `PROJECT` → `TOOLS` → `FILES` → `MORPH` → `MACROS` → `MACROS 2` → `MACROS 3` → `PERF` → `XYZ PAD` → `XYZ MAP` → `WAYPNTS` → `TAPE MOT`.
 
-### 2.3 Direct Touch (`touch1`), Contextual Help & Workstation Protocol (`ED_CRV 112–124`)
+### 2.3 Direct Touch (`touch1`), Contextual Help & Workstation Protocol (`ED_CRV 112–125`)
 - **`touch1` Direct Canvas Interaction:** Drag vertically on any of the 8 top-row cards (`K1..K8`), drag horizontal mixer bars (`HOME`), drag vertical FX send faders (`FX > FX`), draw `WaveDraw`/`SpecDraw` (`WAVE+`), draw `Wave Lines` / 32–64 harmonic bars or toggle Dual-Warp (`WARP B`, `CUBIC`, `A>B`) on `EDIT > VITALIS` (`480×360`), paint 16-band `DRAW FLT` curves on `FILTER`, drag `PATH 2D` nodes on `LFO`, launch `SCENE MATRIX 4×4` clips, drag `WAYPNTS` corners, sculpt `MSEG`/`SHAPER` nodes, tap `HOLD = FX` pads, or touch-navigate `MENU` and `NAME` QWERTY overlays directly on screen.
 - **21 Hardware-Inspired Palettes & Display Tone (`MENU > DISPLAY > TONE`):** Switch LCD intensity between `FULL`, `SOFT` (low-glare studio default), and `NIGHT`, and pick from **21 `UI_PALETTES`** led by **`FREAK`** (`UI_DEFAULT_INDEX` matte charcoal + signal orange/cyan), **`LEVIA`** (dark teal-slate + turquoise + amber), **`TITAN`** (satin slate-gray + amber/silver), and **`SOFT SLATE`** (`UI_SLATE_INDEX = 17`), paired with **`Stellar Freak`**, **`Leviathan Teal`**, and **`Titanium MK2`** chassis themes in **FrankenLucca Studio**.
 
@@ -93,7 +95,7 @@ Turning **`SELECT`** steps smoothly through pages inside the active button group
   - `op 116`: Factory/Preset Reset (`ul_reset_apply`: `mode 0` current page, `mode 1` active family, `mode 2` full track reset, `mode 3` readiness probe).
   - `op 117`: `4×4` Punch-In FX Pad trigger, latch/toggle, and per-pad configuration (`ul_fx_pad_cfg_t`).
   - `op 118`: Workstation extensions — `subop 0` live `PARAM 8` modulation-delta & `JOIN` catch-direction state, `subop 1` `MANUAL` live-knob snapshot (`param_manual_snapshot`), `subop 2` `Quick Recall 1–4` save/load, `subop 3` `Voice Alloc`, `Takeover`, `Voice Spread`, `LCD Tone`, `JUNO` & `VITALIS` Osc FM/RM config, `subop 4–5` `USR1..USR4` `Wave Lines` & `Harmonic Editor` streaming, and `subop 6` `Audio → Wavetable` import.
-  - `ops 119–124`: V1.00 DSP & Scene controls — `op 119` `VITALIS` Dual-Warp (`WARP B` mode/amt, `CUBIC`, `A>B`/`B>A`), `op 120` `LORENZ`/`ROSSLER` Chaos & `PATH 2D` 16-node XY spline LFO, `op 121` `DRAW FLT` 16-band peaking EQ, `op 122` `MB-SPLT`/`CONVL`/`NN-TUBE` insert config, `op 123` `SCENE MATRIX 4×4` clip/scene launch & quantization, and `op 124` `#63 USER DSP` + `IT_USER` parameter/bypass/hash bridge.
+  - `ops 119–125`: V1.00+ DSP, Scene & MIDI File controls — `op 119` `VITALIS` Dual-Warp (`WARP B` mode/amt, `CUBIC`, `A>B`/`B>A`), `op 120` `LORENZ`/`ROSSLER` Chaos & `PATH 2D` 16-node XY spline LFO, `op 121` `DRAW FLT` 16-band peaking EQ, `op 122` `MB-SPLT`/`CONVL`/`NN-TUBE` insert config, `op 123` `SCENE MATRIX 4×4` clip/scene launch & quantization, `op 124` `#63 USER DSP` + `IT_USER` parameter/bypass/hash bridge, and **`op 125`** Bidirectional Standard MIDI File (`.mid`) chunked import/export (`sub 0` `.mid` upload + track-mapping/quantize/long-split options, `sub 1` Pattern or `SONG Chain` Type 0/1 `.mid` export + CRC-32 telemetry).
 
 ---
 
@@ -115,6 +117,7 @@ Inside **FrankenLucca Studio**, the faceplate adapts cleanly to studio sound des
   - **`SKIFF` (`16-Step Skiff`):** 16 illuminated sequencer step pads across 4 pages (`PG 1..4`, steps `1..64`) that likewise expand vertically when `RibbonStrip` is hidden.
 - **8 Plug-and-Play External MIDI Controller Profiles:** Automatic zero-config transport, encoder, pot, fader, and pad mapping for **Novation Launchkey MK4** (with bidirectional DAW RGB pad & OLED display SysEx feedback in Studio `1.1.2+`), **Arturia MiniLab 37**, **Arturia KeyLab Essential**, **Akai MPK**, **M-Audio Oxygen Pro**, **Nektar Impact**, **Novation Launchpad X**, and **Generic MIDI**.
 - **Built-in Tablet Stress Benchmark:** Measures sustained multi-core audio buffer headroom, DSP frame time, and zero-dropout polyphony across heavy 32-voice layered patches so you can verify your tablet's real-time performance margin.
+- **`MIDI Files (.mid)` Studio (`ED_CRV op 125`):** Open **Controls › MIDI Files (.mid)** or **MIDI & audio › MIDI Files (.mid)** (or tap any `.mid`/`.midi` file in an Android file manager via `ACTION_VIEW`) to inspect 1-, 4-, or 7+-track Standard MIDI Files, choose `Smart 4-Track` / `Multi-Map` / `Merge Roles` / `Long Song (>512)` folding, toggle GM-to-engine auto-matching, and export Patterns or full `SONG Chain` arrangements back to Type 1 or Type 0 `.mid` files. See [Tutorial 10](tutorials/10_midi_file_import_export_guide.md).
 
 ---
 
@@ -343,6 +346,9 @@ Holding **`FX`** (or double-tapping to lock) opens the `480×360` performance la
 - **`Tessera` Generative Layer (`SEQ MIX` + `LIVE GEN` + `GEN` / `GEN 2`):** Blend generative output over your `Skiff` sequence via `OVR`, `FILL`, `HARM`, or live keyboard-following `ACMP`, and `COMMIT` (`OVR`/`ADD`/`APPND` + `UNDO`). Includes **13 generative algorithms** (`TURING`, `EUCLID`, `MARKOV`, `ATLAS`, `CONSTL`, `CHORD`, `ANSWER`, etc.) plus `GRIDS`, `MARBL`, `TB3PO`, and `HARM`.
 - **`26`-Mode Arpeggiator (`ARP` .. `ARP TAP`):** `26` modes including `STRUM` (MW/AT velocity strum), `ROAM`, `8 Arp Snapshots` (`CC89/90`), `POLY`, `EUCLID`, `MARKOV`, `BROKEN`, `HOLLOW`, `SEQARP` (transposable pattern arp), `TRILL`/`OROSHI`, `ARP PRO` (`RATCH%`, `OCT+%`, `MUTAT%`, `ARP>SEQ`), and `ARP TAP` (`TAP` + `DRIFT %`).
 - **Scales, Chords & Microtuning (`SCL`):** `61` scales (incl. Japanese `IN`/`YO`/`MINYO`/`HIRA`/`IWATO`/`KUMOI`/`RYUKYU`), `SUIKO`/`KOTO`/`USER` temperaments, **16 Scala `.scl` + 16 `.kbm` slots** (`SCL > MICRO 61`), `CHORD MEM`, `CHORD EXT`, `STRUM`, and `FOLLOW`.
+- **Bidirectional Standard MIDI File (`.mid`) Import & Export (`SAVE > FILES > MIDI` & `ED_CRV op 125`):**
+  - **Firmware LCD (`SAVE > FILES > MIDI`):** Browse `.mid`/`.midi` files in `/data/midi/` (`FS1_KIND_MIDI`) to import directly via `ul_smf_import` (`1`-track active-track load, `2–4`-track `1:1` mapping, `7+`-track `Smart 4-Track Fold` across Bass/Chords/Lead/Drums with `<= 4` voices/step chord thinning and Ch 10 -> `#10 DRUM`, plus `>512`-step `SONG Chain` segmentation). Select **`[EXP TYPE1.MID]`** to export the active Pattern (`MIDI_XX.mid`), **`[EXP SONG.MID]`** to export the full `SONG Chain` (`SONG_XX.mid`), or press **`SAVE`** to write a named `.mid` file to `/data/midi/`.
+  - **Android Studio (`MIDI Files (.mid)`):** Provides interactive track/role inspection, `Smart 4-Track` / `Multi-Map` / `Merge Roles` / `Long Song (>512)` strategies, `Auto` / `1/16` / `1/8` / `1/4` step quantization, `Assign GM -> Synth Engines` toggle, and Type 1 / Type 0 `.mid` Pattern & Song Chain export to SAF, Share sheet, or `/data/midi/`. See [Tutorial 10](tutorials/10_midi_file_import_export_guide.md).
 
 ---
 

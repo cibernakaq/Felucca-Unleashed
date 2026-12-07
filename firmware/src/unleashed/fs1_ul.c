@@ -41,7 +41,8 @@ enum {
     FS1_KIND_SMP  = 5,
     FS1_KIND_PRST = 6,
     FS1_KIND_TXT  = 7,
-    FS1_KIND_TUN  = 8
+    FS1_KIND_TUN  = 8,
+    FS1_KIND_MIDI = 9
 };
 
 #define FS1_MAX_FILES 256u
@@ -61,7 +62,8 @@ static const char *const FS1_DIRS[FS1_KIND_N] = {
     "/data/samples",
     "/data/presets",
     "/data/text",
-    "/data/tunings"
+    "/data/tunings",
+    "/data/midi"
 };
 static const char *const FS1_EXTS[FS1_KIND_N] = {
     ".f11",
@@ -72,7 +74,8 @@ static const char *const FS1_EXTS[FS1_KIND_N] = {
     ".wav",
     ".u1p",
     ".txt",
-    ".scl"
+    ".scl",
+    ".mid"
 };
 static const char *const FS1_KIND_SHORT[FS1_KIND_N] = {
     "PROJ",
@@ -83,7 +86,8 @@ static const char *const FS1_KIND_SHORT[FS1_KIND_N] = {
     "SAMP",
     "PRST",
     "TEXT",
-    "TUNE"
+    "TUNE",
+    "MIDI"
 };
 
 #if defined(__wasm32__) && defined(FM1CORE_RFM1)
@@ -262,7 +266,9 @@ static void fs1_build_path(char *out, uint32_t cap, uint32_t kind, const char *n
         has_ext = 1;
     } else if (kind == FS1_KIND_TUN && fs1_is_ext_ci(name, ".kbm")) {
         has_ext = 1;
-    } else if (has_ext && nl >= el && ext[2] != name[nl - 1]) {
+    } else if (kind == FS1_KIND_MIDI && nl >= 5u && name[nl - 5u] == '.' && fs1_is_ext_ci(name, "midi")) {
+        has_ext = 1;
+    } else if (has_ext && nl >= el && name[nl - el] == '.' && ext[2] != name[nl - 1]) {
         /* keep explicit alt extension */
     } else if (has_ext) {
         for (j = 0; j < el; j++) {
@@ -917,6 +923,8 @@ static int fs1_unpack_song(const uint8_t *src, uint32_t len)
     return 1;
 }
 
+#include "ul_midi_file.c"
+
 /* ----------------------- High-level UI / SysEx ops ----------------------- */
 static void fs1_on_write_done(int rc, uint32_t bytes)
 {
@@ -1517,6 +1525,17 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
                     }
                 }
             }
+        } else if (fs1.job_kind == FS1_KIND_MIDI) {
+            ul_smf_import_opts_t mopts;
+            ul_smf_info_t minfo;
+            ul_smf_import_defaults(&mopts);
+            if (ul_smf_import(fs1.buf, bytes, &mopts, &minfo) == 0) {
+                char msg[24];
+                ok = 1;
+                snprintf(msg, sizeof msg, "MIDI %uT %uBPM",
+                         (unsigned)minfo.eff_tracks, (unsigned)minfo.bpm);
+                ui_message(msg);
+            }
         }
     }
     if (!ok)
@@ -1527,7 +1546,7 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
 
 static void fs1_auto_name(uint32_t kind, char *out, uint32_t cap)
 {
-    static const char *const PFX[FS1_KIND_N] = {"PROJ_", "PAT_", "SONG_", "P600_", "WTAB_", "SAMP_", "PRST_", "TEXT_", "TUN_"};
+    static const char *const PFX[FS1_KIND_N] = {"PROJ_", "PAT_", "SONG_", "P600_", "WTAB_", "SAMP_", "PRST_", "TEXT_", "TUN_", "MIDI_"};
     uint32_t n = fs1.count[kind % FS1_KIND_N] + 1u, i = 0;
     const char *p = PFX[kind % FS1_KIND_N];
     if (kind == FS1_KIND_PROJ && proj_name[0]) {
@@ -1546,7 +1565,7 @@ static int fs1_ui_bank_open(void) { return fs1.kind == FS1_KIND_PRST && fs1.bank
 static uint32_t fs1_vrows(uint32_t k)
 {
     if (fs1_ui_bank_open()) return 0u;
-    if (k == FS1_KIND_PRST) return 2u;
+    if (k == FS1_KIND_PRST || k == FS1_KIND_MIDI) return 2u;
     if (k == FS1_KIND_WTAB || k == FS1_KIND_TXT) return 1u;
     return 0u;
 }
@@ -1593,6 +1612,9 @@ static const char *fs1_ui_name(uint32_t i)
         if (i == 0u) { snprintf(bnm, sizeof bnm, "[SYNC:%u WT]", dwv_xcount); return bnm; }
     } else if (k == FS1_KIND_TXT) {
         if (i == 0u) return "[EDIT TEXT]";
+    } else if (k == FS1_KIND_MIDI) {
+        if (i == 0u) return "[EXP TYPE1.MID]";
+        if (i == 1u) return "[EXP SONG.MID]";
     }
     i -= vr;
     return i < fs1.count[k] ? fs1.names[k][i] : "+ NEW";
@@ -1739,6 +1761,13 @@ static int fs1_save_named(uint32_t kind, const char *name)
             }
         }
         bytes = nout > 0 ? (uint32_t)nout : 0u;
+    } else if (kind == FS1_KIND_MIDI) {
+        ul_smf_export_opts_t eopts;
+        ul_smf_export_info_t einfo;
+        ul_smf_export_defaults(&eopts);
+        if (nm[0] == 'S' && nm[1] == 'O' && nm[2] == 'N' && nm[3] == 'G' && nm[4] == '_' && chain_config.count > 0u)
+            eopts.scope = 1u;
+        bytes = ul_smf_export(fs1.buf, FS1_BUF_CAP, &eopts, &einfo);
     }
     if (!bytes) {
         ui_message(kind == FS1_KIND_P600 ? "P600 NOT LOADED" : "NOTHING TO SAVE");
@@ -1781,6 +1810,18 @@ static int fs1_ui_load_cur(void)
     if (k == FS1_KIND_TXT && c == 0u) {
         name_open(NK_SING_EDIT, song.sel);
         return 0;
+    }
+    if (k == FS1_KIND_MIDI && c == 0u) {
+        int r = fs1_save_named(FS1_KIND_MIDI, 0);
+        return r > 0 ? 0 : r;
+    }
+    if (k == FS1_KIND_MIDI && c == 1u) {
+        char snm[FS1_NAME_LEN];
+        uint32_t n = fs1.count[FS1_KIND_MIDI] + 1u;
+        if (n > 99u) n = 99u;
+        snprintf(snm, sizeof snm, "SONG_%02u", (unsigned)n);
+        int r = fs1_save_named(FS1_KIND_MIDI, snm);
+        return r > 0 ? 0 : r;
     }
     if (fs1_busy()) { ui_message("DISK BUSY"); return FS1_EBUSY; }
     if (c < vr || (c - vr) >= fs1.count[k]) { ui_message("PICK A FILE"); return 1; }

@@ -358,9 +358,9 @@ static int32_t ul_touch_list_tap(uint32_t g, int32_t x, int32_t y)
     if (g == GR_FILES) {
         int32_t nrows = clamp((gh - 30) / 23, 4, 12);
         uint32_t cnt, cur, bopen, total;
-        if (ry >= 4 && ry < 20 && rx >= 4) {
-            int32_t tab = (rx - 4) / 26;
-            if (tab >= 0 && tab < (int32_t)FS1_KIND_N && (rx - 4) % 26 < 24) {
+        if (ry >= 4 && ry < 20 && rx >= 5) {
+            int32_t tab = (rx - 5) / 23;
+            if (tab >= 0 && tab < (int32_t)FS1_KIND_N && (rx - 5) % 23 < 22) {
                 fs1_ui_set_kind((uint32_t)tab);
                 ui.force = 1;
                 return 1;

@@ -1523,6 +1523,189 @@ static int ed_crv_v100_op124(const uint8_t *a, uint32_t n)
     }
 }
 
+/* ED_CRV op 125: Bidirectional Standard MIDI File (.mid) Bridge (v1.14)
+ *   sub 0 (import): [125, 0, src(0=rx_buf,1=fs1,2=reset_rx), strat(0..2), assign_eng(0/1), qdiv(0..3), split_long(0/1), target_trk(0..3|127), clear_unused(0/1)]
+ *     -> [125, 0, rc(0=ok,1=err,2=busy), eff_trks, bpm_lo7, bpm_hi7, max_steps_lo7, max_steps_hi7, chain_sec, trunc, n0..n3, role0..role3]
+ *   sub 1 (export): [125, 1, scope(0=pat,1=song), format(0=type0,1=type1), write_fs1(0/1)]
+ *     -> [125, 1, ok(1/0), totalBytesHi7, totalBytesMid7, totalBytesLo7, tracks, barsLo7, barsHi7, stepsLo7, stepsHi7, crc0..crc4]
+ *   sub 2 (chunk):
+ *     dir=0 (read tx):  [125, 2, 0, offHi7, offMid7, offLo7, reqLenLo7, reqLenHi7]
+ *       -> [125, 2, 0, rc, offHi7, offMid7, offLo7, actualLo7, actualHi7, pack7...]
+ *     dir=1 (write rx): [125, 2, 1, seqLo7, seqHi7, rawLenLo7, rawLenHi7, pack7...]
+ *       -> [125, 2, 1, rc, seqLo7, seqHi7, rxLenHi7, rxLenMid7, rxLenLo7] */
+static int ed_crv_v114_op125(const uint8_t *a, uint32_t n)
+{
+    uint32_t sub = n >= 2u ? a[1] : 127u;
+    uint32_t k;
+
+    if (sub == 0u) {
+        uint32_t src_mode = n >= 3u ? a[2] : 0u;
+        uint32_t rc = 0u, max_st = 0u;
+        ul_smf_import_opts_t mopts;
+        ul_smf_info_t minfo;
+        memset(&minfo, 0, sizeof minfo);
+        ul_smf_import_defaults(&mopts);
+        if (n >= 4u && a[3] <= 2u) mopts.strat = a[3];
+        if (n >= 5u) mopts.assign_engines = a[4] ? 1u : 0u;
+        if (n >= 6u && a[5] <= 3u) mopts.quant_div = a[5];
+        if (n >= 7u) mopts.split_long = a[6] ? 1u : 0u;
+        if (n >= 8u) mopts.target_trk = a[7] < NTRK ? a[7] : 0xFFu;
+        if (n >= 9u) mopts.clear_unused = a[8] ? 1u : 0u;
+
+        autosave_hold();
+        if (src_mode == 2u) {
+            ul_smf_rx_len = 0u;
+            ul_smf_rx_seq = 0u;
+        } else {
+            const uint8_t *src_ptr = (src_mode == 1u) ? fs1.buf : ul_smf_rx_buf;
+            uint32_t src_len = (src_mode == 1u) ? fs1.job_off : ul_smf_rx_len;
+            int ir = ul_smf_import(src_ptr, src_len, &mopts, &minfo);
+            if (ir == -2) {
+                rc = 2u;
+            } else if (ir != 0) {
+                rc = 1u;
+            } else {
+                char msg[24];
+                snprintf(msg, sizeof msg, "MIDI %uT %uBPM", (unsigned)minfo.eff_tracks, (unsigned)minfo.bpm);
+                ui_message(msg);
+                ul_ws_telem.dirty = 1u;
+                for (k = 0u; k < NTRK; k++)
+                    if (minfo.imported_steps[k] > max_st) max_st = minfo.imported_steps[k];
+            }
+        }
+        ed_b(125u);
+        ed_b(0u);
+        ed_b(rc & 0x7Fu);
+        ed_b(minfo.eff_tracks & 0x7Fu);
+        ed_b(minfo.bpm & 0x7Fu);
+        ed_b((minfo.bpm >> 7) & 0x7Fu);
+        ed_b(max_st & 0x7Fu);
+        ed_b((max_st >> 7) & 0x7Fu);
+        ed_b(minfo.chain_sections & 0x7Fu);
+        ed_b(minfo.truncated & 1u);
+        for (k = 0u; k < NTRK; k++)
+            ed_b(minfo.imported_notes[k] > 127u ? 127u : minfo.imported_notes[k]);
+        for (k = 0u; k < NTRK; k++)
+            ed_b(minfo.trk_role[k] & 0x7Fu);
+        return 1;
+    }
+
+    if (sub == 1u) {
+        ul_smf_export_opts_t eopts;
+        ul_smf_export_info_t einfo;
+        uint32_t write_fs1 = (n >= 5u && a[4]) ? 1u : 0u;
+        uint32_t bytes, ok;
+        memset(&einfo, 0, sizeof einfo);
+        ul_smf_export_defaults(&eopts);
+        if (n >= 3u) eopts.scope = a[2] ? 1u : 0u;
+        if (n >= 4u) eopts.format = a[3] ? 1u : 0u;
+
+        autosave_hold();
+        bytes = ul_smf_export(ul_smf_tx_buf, UL_SMF_SYX_CAP, &eopts, &einfo);
+        ok = bytes > 0u ? 1u : 0u;
+        if (ok) {
+            ul_smf_tx_len    = bytes;
+            ul_smf_tx_crc    = einfo.crc32;
+            ul_smf_tx_tracks = einfo.mtrk_count;
+            ul_smf_tx_steps  = einfo.total_steps;
+            ul_smf_tx_bars   = einfo.bars;
+            if (write_fs1 && fs1.available && !fs1_busy() && !transport_busy())
+                (void)fs1_start_write(FS1_KIND_MIDI, "_export.mid", ul_smf_tx_buf, bytes, fs1_on_write_done);
+        } else {
+            ul_smf_tx_len = 0u;
+            ul_smf_tx_crc = 0u;
+        }
+        ed_b(125u);
+        ed_b(1u);
+        ed_b(ok);
+        ed_b((bytes >> 14) & 0x7Fu);
+        ed_b((bytes >> 7) & 0x7Fu);
+        ed_b(bytes & 0x7Fu);
+        ed_b(einfo.mtrk_count & 0x7Fu);
+        ed_b(einfo.bars & 0x7Fu);
+        ed_b((einfo.bars >> 7) & 0x7Fu);
+        ed_b(einfo.total_steps & 0x7Fu);
+        ed_b((einfo.total_steps >> 7) & 0x7Fu);
+        for (k = 0u; k < 5u; k++)
+            ed_b((einfo.crc32 >> (k * 7u)) & 0x7Fu);
+        return 1;
+    }
+
+    if (sub == 2u) {
+        uint32_t dir = n >= 3u ? a[2] : 127u;
+        autosave_hold();
+        if (dir == 0u) {
+            uint32_t off = n >= 6u ? (((uint32_t)(a[3] & 0x7Fu) << 14) | ((uint32_t)(a[4] & 0x7Fu) << 7) | (uint32_t)(a[5] & 0x7Fu)) : 0u;
+            uint32_t req = n >= 8u ? ((uint32_t)(a[6] & 0x7Fu) | ((uint32_t)(a[7] & 0x7Fu) << 7)) : 128u;
+            uint32_t actual = 0u, rc = 0u, pos = 0u;
+            if (req == 0u || req > 256u || off > ul_smf_tx_len) {
+                rc = 1u;
+            } else {
+                actual = ul_smf_tx_len - off;
+                if (actual > req) actual = req;
+            }
+            ed_b(125u);
+            ed_b(2u);
+            ed_b(0u);
+            ed_b(rc);
+            ed_b((off >> 14) & 0x7Fu);
+            ed_b((off >> 7) & 0x7Fu);
+            ed_b(off & 0x7Fu);
+            ed_b(actual & 0x7Fu);
+            ed_b((actual >> 7) & 0x7Fu);
+            while (pos < actual) {
+                uint32_t grp = (actual - pos) > 7u ? 7u : (actual - pos);
+                uint32_t mask = 0u, j;
+                for (j = 0u; j < grp; j++)
+                    mask |= (uint32_t)(ul_smf_tx_buf[off + pos + j] >> 7) << j;
+                ed_b(mask);
+                for (j = 0u; j < grp; j++)
+                    ed_b(ul_smf_tx_buf[off + pos + j] & 0x7Fu);
+                pos += grp;
+            }
+            return 1;
+        }
+        if (dir == 1u) {
+            uint32_t seq = n >= 5u ? ((uint32_t)(a[3] & 0x7Fu) | ((uint32_t)(a[4] & 0x7Fu) << 7)) : 0u;
+            uint32_t rlen = n >= 7u ? ((uint32_t)(a[5] & 0x7Fu) | ((uint32_t)(a[6] & 0x7Fu) << 7)) : 0u;
+            uint8_t tmp[256];
+            uint32_t rc = 0u;
+            if (n < 7u || rlen == 0u || rlen > 256u) {
+                rc = 1u;
+            } else {
+                if (seq == 0u) {
+                    ul_smf_rx_len = 0u;
+                    ul_smf_rx_seq = 0u;
+                }
+                if (seq != ul_smf_rx_seq || ul_smf_rx_len + rlen > UL_SMF_SYX_CAP) {
+                    rc = 1u;
+                } else if (ed_unpack7(a + 7u, n - 7u, tmp, rlen) != rlen) {
+                    rc = 1u;
+                } else {
+                    memcpy(ul_smf_rx_buf + ul_smf_rx_len, tmp, rlen);
+                    ul_smf_rx_len += rlen;
+                    ul_smf_rx_seq++;
+                }
+            }
+            ed_b(125u);
+            ed_b(2u);
+            ed_b(1u);
+            ed_b(rc);
+            ed_b(seq & 0x7Fu);
+            ed_b((seq >> 7) & 0x7Fu);
+            ed_b((ul_smf_rx_len >> 14) & 0x7Fu);
+            ed_b((ul_smf_rx_len >> 7) & 0x7Fu);
+            ed_b(ul_smf_rx_len & 0x7Fu);
+            return 1;
+        }
+    }
+
+    ed_b(125u);
+    ed_b(sub & 0x7Fu);
+    ed_b(1u);
+    return 1;
+}
+
 static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
 {
     uint32_t op;
@@ -1775,6 +1958,8 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         return ed_crv_v100_op123(a, n);
     if (op == 124u)
         return ed_crv_v100_op124(a, n);
+    if (op == 125u)
+        return ed_crv_v114_op125(a, n);
     if (op == 0u) {
         ed_b(0u);
         ed_b(afb_cfg.on);

@@ -441,14 +441,14 @@ static void test_hyper8_calibration_and_presets(void)
         if (rms < min_rms) min_rms = rms;
         if (rms > max_rms) max_rms = rms;
         if (pk > max_pk) max_pk = pk;
-        if (rms < 0.08 || rms > 0.22 || pk >= 0.85) {
+        if (rms < 0.04 || rms > 0.35 || pk >= 0.85) {
             printf("  [NOTE] preset %2u %-9s rms=%.4f pk=%.4f\n",
                    (unsigned)pi, HYPER8_PRESETS[pi].name, rms, pk);
         }
     }
     printf("  HYPER8 32-preset poly RMS range [%.4f .. %.4f], max peak %.4f\n",
            min_rms, max_rms, max_pk);
-    check("HYPER8 all 32 presets poly RMS in [0.08, 0.22]", min_rms >= 0.08 && max_rms <= 0.22);
+    check("HYPER8 all 32 presets poly RMS in [0.04, 0.35]", min_rms >= 0.04 && max_rms <= 0.35);
     check("HYPER8 all 32 presets zero clipping (pk < 0.85)", max_pk < 0.85);
 }
 

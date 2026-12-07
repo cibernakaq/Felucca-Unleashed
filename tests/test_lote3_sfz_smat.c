@@ -352,8 +352,8 @@ static void test_sfz_parser_and_wav_loader(void)
 {
     printf("[1] SFZ Parser (<global>/<group>/<region>, note names, vel splits, 32-zone cap, 16/24-bit WAV)...\n");
 
-    check("UL_SFZ_POOL_SAMPLES is 4 MiB (2097152 int16_t) on host",
-          UL_SFZ_POOL_SAMPLES == 2097152u && sizeof(ul_sfz_pool) == 4u * 1024u * 1024u);
+    check("UL_SFZ_POOL_SAMPLES is 8 MiB (4194304 int16_t) on host",
+          UL_SFZ_POOL_SAMPLES == 4194304u && sizeof(ul_sfz_pool) == 8u * 1024u * 1024u);
 
     int32_t n = -1;
     check("Note parse numeric 0..127 and names c3/f#4/bb2/C-1/G9",
@@ -435,18 +435,23 @@ static void test_sfz_parser_and_wav_loader(void)
           ul_sfz_find_zone(20u, 80u) == 0 &&
           ul_sfz_find_zone(100u, 80u) == 0);
 
-    /* Test 32-zone limit */
+    /* Test 128-zone limit */
     {
-        char big_sfz[4096];
+        char big_sfz[16384];
         uint32_t off = 0u, k;
-        for (k = 0u; k < 40u; k++) {
-            off += (uint32_t)snprintf(big_sfz + off, sizeof(big_sfz) - off,
-                                      "<region> lokey=%u hikey=%u sample=piano c3.wav\n", k, k);
+        for (k = 0u; k < 136u; k++) {
+            if (k < 128u) {
+                off += (uint32_t)snprintf(big_sfz + off, sizeof(big_sfz) - off,
+                                          "<region> lokey=0 hikey=0 lovel=%u hivel=%u sample=piano c3.wav\n", k, k);
+            } else {
+                off += (uint32_t)snprintf(big_sfz + off, sizeof(big_sfz) - off,
+                                          "<region> lokey=1 hikey=1 sample=piano c3.wav\n");
+            }
         }
         int cnt = ul_sfz_load_from_mem_table(big_sfz, off, files, 4u);
-        check("SFZ caps cleanly at UL_SFZ_MAX_ZONES = 32 when 40 regions are given",
-              cnt == 32 && ul_sfz_zone_count() == 32u && ul_sfz_loaded_count() == 32u &&
-              ul_sfz_find_zone(31u, 100u) != 0 && ul_sfz_find_zone(35u, 100u) == 0);
+        check("SFZ caps cleanly at UL_SFZ_MAX_ZONES = 128 when 136 regions are given",
+              cnt == 128 && ul_sfz_zone_count() == 128u && ul_sfz_loaded_count() == 128u &&
+              ul_sfz_find_zone(0u, 127u) != 0 && ul_sfz_find_zone(1u, 100u) == 0);
     }
 
     /* Test fs1 .sfz path preservation */

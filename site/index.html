@@ -38,14 +38,14 @@
       <div class="container hero-grid">
         <div class="hero-copy">
           <div class="pill-row">
-            <span class="pill pill-accent">v1.13 Flagship &bull; 64 Engines &bull; 1,989 Presets</span>
+            <span class="pill pill-accent">v1.14 Flagship &bull; 64 Engines &bull; 1,989 Presets</span>
             <span class="pill">GPL-3.0-only</span>
-            <span class="pill">Android 1.1.3 &bull; Win11 &bull; Linux &bull; RPi 5</span>
+            <span class="pill">Android 1.1.4 &bull; Win11 &bull; Linux &bull; RPi 5</span>
           </div>
           <h1>Flagship Multi-Engine Workstation.<br /><span>Zero Gatekeeping.</span></h1>
           <p class="lead">
             Open Source (<code>GPL-3.0-only</code>) <strong>64-engine</strong>, <strong>1,989-preset</strong>, <strong>32-voice</strong>, <strong>4-part</strong> synthesizer workstation.
-            Runs natively on Android Tablets via <strong>FrankenLucca Studio 1.1.3</strong> (<code>NATIVE MC</code> ARM64 + <code>.rfm1</code>),
+            Runs natively on Android Tablets via <strong>FrankenLucca Studio 1.1.4</strong> (<code>NATIVE MC</code> ARM64 + <code>.rfm1</code> + Bidirectional <code>.mid</code> Studio),
             in any browser at <a href="demo/"><strong><code>/demo/</code></strong></a>, on Windows &amp; Linux DAWs (<code>VST3</code> / <code>CLAP</code> / <code>LV2</code>), and on ARM64 SBCs.
           </p>
           <div class="hero-actions">
@@ -133,16 +133,15 @@
           </article>
 
           <article class="card">
-            <div class="card-tag">Sequencing &amp; Generative</div>
-            <h3><code>Skiff + Tessera</code> 512-Step &amp; <code>SCENE MATRIX</code></h3>
+            <div class="card-tag">Sequencing &amp; MIDI Files</div>
+            <h3><code>Skiff + Tessera</code> 512-Step &amp; Bidirectional <code>.mid</code> Studio</h3>
             <p>
               4 independent multitimbral parts sharing 32 voices with 23 ms soft voice steal.
-              Combine 512-step <code>Skiff</code> recording (flam, nudge, ties, free take) with
-              13 <code>Tessera</code> generative algorithms, 61 scales, 26 ARP modes, and quantized <code>SCENE MATRIX 4&times;4</code>.
+              Combine 512-step <code>Skiff</code> recording with 13 <code>Tessera</code> generative algorithms, 26 ARP modes, quantized <code>SCENE MATRIX 4&times;4</code>, and <strong>Bidirectional Standard MIDI File (<code>.mid</code>) Import &amp; Export</strong> across <strong>1 / 4 / 7+ tracks</strong>.
             </p>
             <ul class="mini-list">
-              <li><code>MONO</code> / <code>LAYER</code> / <code>SPLIT</code> / <code>XFADE</code> / <code>R-RBN</code></li>
-              <li><code>ARP 3</code> Oroshi &amp; Ka-ta + 4-corner <code>WAYPNTS</code></li>
+              <li><code>Smart 4-Track Fold</code>, <code>Merge Roles</code>, <code>Multi-Map</code> &amp; <code>Long Song (&gt;512)</code> &rarr; <code>SONG Chain</code></li>
+              <li>Export Pattern or <code>SONG Chain</code> to Type 1 / Type 0 <code>.mid</code> via <code>SAVE &gt; FILES &gt; MIDI</code> (<code>/data/midi/</code>) or <code>ED_CRV op 125</code></li>
             </ul>
           </article>
 
@@ -163,10 +162,10 @@
 
           <article class="card">
             <div class="card-tag">Hybrid Multi-Core &amp; Host</div>
-            <h3><code>NATIVE MC</code>, Taller <code>PADS/SKIFF</code> &amp; Native DAWs</h3>
+            <h3><code>NATIVE MC</code>, <code>.mid</code> Studio &amp; Native DAWs</h3>
             <p>
-              <strong>FrankenLucca Studio 1.1.3</strong> (Android) unlocks adaptive ARM64 <code>NATIVE MC</code> (up to 6
-              Big/Prime futex workers + ADPF), taller <strong><code>4&times;4 RGB Pads</code></strong> &amp; <strong><code>16-Step Skiff</code></strong> surfaces when <code>RibbonStrip</code> is hidden (<code>Always show touch strip</code> in Settings),
+              <strong>FrankenLucca Studio 1.1.4</strong> (Android) unlocks adaptive ARM64 <code>NATIVE MC</code> (up to 6
+              Big/Prime futex workers + ADPF), <code>MIDI Files (.mid)</code> Studio with <code>ACTION_VIEW</code> file opening, taller <strong><code>4&times;4 RGB Pads</code></strong> &amp; <strong><code>16-Step Skiff</code></strong> surfaces,
               8 plug-and-play MIDI profiles (incl. Launchkey MK4 RGB/OLED sync), and Hexagon NPU AI. On desktop &amp; SBC, compile
               zero-SDK <code>VST3</code> / <code>CLAP</code> / <code>LV2</code> plugins.
             </p>
@@ -301,7 +300,7 @@
               <tr>
                 <td><strong>Modulation &amp; Seq</strong></td>
                 <td>64-step seq, 7–40 mod slots</td>
-                <td><strong>512-step <code>Skiff</code></strong> + <strong>13 <code>Tessera</code></strong> + <strong><code>SMAT 40</code></strong> (<code>PATH 2D</code>, Chaos, <code>Perlin</code>) + <code>SCENE MATRIX</code></td>
+                <td><strong>512-step <code>Skiff</code></strong> + <strong>13 <code>Tessera</code></strong> + <strong>Bidirectional <code>.mid</code> (1/4/7+ Tracks)</strong> + <strong><code>SMAT 40</code></strong> + <code>SCENE MATRIX</code></td>
               </tr>
               <tr>
                 <td><strong>Platform &amp; License</strong></td>
@@ -322,13 +321,13 @@
             <p class="eyebrow">Documentation &amp; Knowledge Base</p>
             <h2>Manuals, Tutorials &amp; Sound Design Cookbook</h2>
             <p class="section-sub">
-              Complete firmware &amp; Android workstation manuals, step-by-step tutorials (01–09), and 64-engine progressive sound design recipes.
+              Complete firmware &amp; Android workstation manuals, step-by-step tutorials (01–10), and 64-engine progressive sound design recipes.
             </p>
           </div>
           <div class="docs-filter-bar" role="group" aria-label="Filter documentation">
             <button type="button" class="docs-filter-btn is-active" data-docs-filter="all" aria-pressed="true">All</button>
             <button type="button" class="docs-filter-btn" data-docs-filter="manuals" aria-pressed="false">Core Manuals</button>
-            <button type="button" class="docs-filter-btn" data-docs-filter="tutorials" aria-pressed="false">Tutorials 01–09</button>
+            <button type="button" class="docs-filter-btn" data-docs-filter="tutorials" aria-pressed="false">Tutorials 01–10</button>
             <button type="button" class="docs-filter-btn" data-docs-filter="cookbook" aria-pressed="false">Cookbook (64 Engines)</button>
             <button type="button" class="docs-filter-btn" data-docs-filter="android-daw" aria-pressed="false">Android &amp; DAW</button>
           </div>
@@ -376,24 +375,24 @@
             <span class="doc-link-hint">RemoteFM1Android/README.md &nearr;</span>
           </a>
 
-          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/RELEASE-NOTES-v1.13.md" target="_blank" rel="noopener">
+          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/RELEASE-NOTES-v1.14.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--manual">Release Notes</span>
-              <span class="doc-meta">v1.13</span>
+              <span class="doc-meta">v1.14</span>
             </div>
-            <h3>Firmware Release Notes (v1.13)</h3>
-            <p>What&rsquo;s new in v1.13: <code>#12 SAMPLE PRO</code> <code>.sf2</code> + CC0 SoundFont Pack 2, Helmholtz <code>OCARNA</code>, 8v <code>DRONE</code> &amp; Wasm <code>/demo/</code>.</p>
-            <span class="doc-link-hint">docs/RELEASE-NOTES-v1.13.md &nearr;</span>
+            <h3>Firmware Release Notes (v1.14)</h3>
+            <p>What&rsquo;s new in v1.14: Bidirectional Standard MIDI File (<code>.mid</code>) Import &amp; Export (1/4/7+ tracks), <code>SAVE &gt; FILES &gt; MIDI</code>, and <code>ED_CRV op 125</code>.</p>
+            <span class="doc-link-hint">docs/RELEASE-NOTES-v1.14.md &nearr;</span>
           </a>
 
-          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/RemoteFM1Android/blob/main/docs/RELEASE-NOTES-v1.1.3.md" target="_blank" rel="noopener">
+          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/RemoteFM1Android/blob/main/docs/RELEASE-NOTES-v1.1.4.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--manual">Release Notes</span>
-              <span class="doc-meta">v1.1.3</span>
+              <span class="doc-meta">v1.1.4</span>
             </div>
-            <h3>Android Host Release Notes (v1.1.3)</h3>
-            <p>FrankenLucca Studio 1.1.3 updates: taller <code>PADS</code>/<code>SKIFF</code> layout, <code>Always show touch strip</code>, and paired v1.13 core.</p>
-            <span class="doc-link-hint">RemoteFM1Android/docs/RELEASE-NOTES-v1.1.3.md &nearr;</span>
+            <h3>Android Host Release Notes (v1.1.4)</h3>
+            <p>FrankenLucca Studio 1.1.4 updates: <code>MIDI Files (.mid)</code> Studio, <code>ACTION_VIEW</code> <code>.mid</code> opening, Pattern/Song export, and paired v1.14 core.</p>
+            <span class="doc-link-hint">RemoteFM1Android/docs/RELEASE-NOTES-v1.1.4.md &nearr;</span>
           </a>
 
           <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/DESIGN_GUIDELINES.md" target="_blank" rel="noopener">
@@ -515,6 +514,16 @@
             <h3>Sound Lab &amp; Live Workflow</h3>
             <p>Hands-on <code>MANUAL</code> Snapshot, Quick Recall 1&ndash;4, custom <code>VITALIS</code> wavetable creation, and live performance sets.</p>
             <span class="doc-link-hint">09_sound_lab_vitalis_fauna_live_workflow.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="tutorials android-daw" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/10_midi_file_import_export_guide.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--tutorial">Tutorial 10</span>
+              <span class="doc-meta">MIDI Files</span>
+            </div>
+            <h3>Bidirectional <code>.mid</code> Import &amp; Export</h3>
+            <p>Map 1-, 4-, and 7+-track Standard MIDI Files onto <code>T1..T4</code> + <code>SONG Chain</code>, and export Patterns/Songs via Android or <code>SAVE &gt; FILES &gt; MIDI</code>.</p>
+            <span class="doc-link-hint">10_midi_file_import_export_guide.md &nearr;</span>
           </a>
 
           <!-- Sound Design Cookbook (64 Engines x 3 Progressive Examples) -->
@@ -643,7 +652,7 @@
         <div class="deploy-grid">
           <div class="card deploy-card">
             <h3>1. Android Tablet Workstation</h3>
-            <p>Install <strong>FrankenLucca Studio 1.1.3</strong> on any modern Android tablet or phone, then load the <code>v1.13</code> firmware package, Surge Data Pack 1 &amp; SoundFont CC0 Data Pack 2.</p>
+            <p>Install <strong>FrankenLucca Studio 1.1.4</strong> on any modern Android tablet or phone, then load the <code>v1.14</code> firmware package, Surge Data Pack 1 &amp; SoundFont CC0 Data Pack 2.</p>
             <div class="link-stack">
               <a class="btn btn-primary" href="https://github.com/cibernakaq/RemoteFM1Android/releases" target="_blank" rel="noopener">
                 FrankenLucca Studio APK Releases

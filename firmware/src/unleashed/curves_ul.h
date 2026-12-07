@@ -97,7 +97,8 @@ static const uint8_t ENG_RES_SLOT[NENGINES] = {
     7, 4, 3, 255, 6, 6, 255, 3, 3, 255, 4, 255, 1, 4, 255, 255,
     255, 5, 255, 255, 255, 255, 5, 255, 4, 5, 5, 255, 6, 5, 255, 1,
     255, 7, 6, 255, 255, 5, 255, 255, 5,
-    255, 255, 255, 255, 255, 255, 255, 255 /* 57 SEEDS..64 NOISE PRO: 0xFF = none */
+    255, 255, 255, 255, 255, 255, 255, 255, /* 57 SEEDS..64 NOISE PRO: 0xFF = none */
+    255, 255, 255, 255, 255, 255            /* 65 PULSAR, 66 SCANNED, 67 NEURAL, 68 MOSAIC, 69 ATTRACTOR, 70 SPECTRA */
 };
 
 /* 6. Envelopes (ATK / DEC / REL): 3-segment musical curve (1..15 ms, 15..1500 ms, 1.5..10 s). */

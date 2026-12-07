@@ -32,6 +32,18 @@ typedef struct {
 
 static ul_vitalis_dual_t ul_vitalis_dual[NTRK] __attribute__((section(".pool")));
 
+#ifndef UL_OSC_VIEW_STATE_DEFINED
+#define UL_OSC_VIEW_STATE_DEFINED
+enum {
+    UL_OSC_VIEW_WAVE = 0,
+    UL_OSC_VIEW_3DWT = 1,
+    UL_OSC_VIEW_SPEC = 2,
+    UL_OSC_VIEW_XY   = 3,
+    UL_OSC_VIEW_N    = 4
+};
+static uint8_t ul_osc_view_mode[NTRK] __attribute__((section(".pool")));
+#endif
+
 /* -------------------------------------------------------------------------
  * 2. LFO Chaos (LORENZ, ROSSLER) & PATH 2D (op 120 + voice.c + ul_smat.c)
  * ------------------------------------------------------------------------- */
@@ -85,9 +97,18 @@ static ul_draw_flt_t ul_draw_flt[NTRK] __attribute__((section(".pool")));
 /* -------------------------------------------------------------------------
  * 4. MB-SPLT + CONVL + NN-TUBE/TAPE Config & Buffers (op 122 + fx.c)
  * ------------------------------------------------------------------------- */
-#define UL_CONVL_IR_N   8u
-#define UL_CONVL_TAPS   32u
-#define UL_NN_MODEL_N   3u
+#define UL_CONVL_IR_N     8u
+#define UL_CONVL_TAPS     32u
+#define UL_NN_MODEL_N     5u
+#define UL_NN_CUSTOM_SLOT 4u
+
+enum {
+    UL_NN_TUBE = 0,
+    UL_NN_TAPE,
+    UL_NN_TRANS,
+    UL_NN_FUZZ,
+    UL_NN_CRISP
+};
 
 typedef struct {
     uint8_t splt_mode;   /* 0=LR4-LP/HP, 1=LR4-M/S, 2=LR4-SUB */
@@ -95,7 +116,7 @@ typedef struct {
     uint8_t lo_byp;      /* 0/1: bypass Insert 2/3 on low band */
     uint8_t convl_ir;    /* 0..7 */
     uint8_t convl_damp;  /* 0..100 */
-    uint8_t nn_model;    /* 0=TUBE, 1=TAPE, 2=TRANS */
+    uint8_t nn_model;    /* 0=NN-TUBE, 1=NN-TAPE, 2=NN-TRANS, 3=NN-FUZZ, 4=NN-CRISP/CUSTOM */
     uint8_t nn_drive;    /* 0..100 */
     uint8_t nn_bias;     /* 0..100 */
     uint8_t inited;
@@ -149,6 +170,9 @@ static void ul_draw_flt_set_band(uint32_t ti, uint32_t band, uint8_t gain_p50, u
 static void ul_draw_flt_process(uint32_t ti, int32_t *buf, int32_t *sd, uint32_t n);
 
 static void ul_ins_v100_ensure(uint32_t ti);
+static void ul_nn_set_custom_weights(const float w1[4][2], const float b1[4],
+                                     const float w2[4], float skip);
+static void ul_nn_reset_custom_weights(void);
 static void ul_scene_mat_ensure(void);
 static uint32_t ul_scene_mat_launch_clip(uint32_t ti, uint32_t col);
 static uint32_t ul_scene_mat_launch_scene(uint32_t scene);

@@ -21,7 +21,8 @@
 #include "../ul_dsp_compat.h"
 #include "ul_v220_engines.h"
 
-#define NEURAL_POLY 16u
+#define NEURAL_POLY    16u
+#define NRL_PERC_MODES 24u
 
 typedef struct {
     float       ph;
@@ -32,6 +33,10 @@ typedef struct {
     float       svf_s1_r, svf_s2_r;
     float       dc_x, dc_y;
     float       dc_xs, dc_ys;
+    float       wt_lp;
+    float       perc_burst;
+    float       modal_re[NRL_PERC_MODES];
+    float       modal_im[NRL_PERC_MODES];
 #if !defined(__PI32V2__)
     fm_adaa2_t  adaa_drv_l;
     fm_adaa2_t  adaa_drv_s;
@@ -48,6 +53,10 @@ typedef struct {
 
 typedef struct {
     neural_vst_t v[NEURAL_POLY];
+    float        wt_buf[UL_NEURAL_WT_SIZE];
+    float        wt_last_morph;
+    uint8_t      wt_inited;
+    uint8_t      wt_has_ext;
 } neural_mem_t;
 
 #ifdef ENG_MEM_FITS
@@ -89,10 +98,12 @@ static void neural_c_ddsp_eval(uint32_t model, const float *ctrl6, float *out_ha
         { 0.90f, 0.24f, 0.78f, 0.28f, 0.62f, 0.22f, 0.48f, 0.20f, 0.34f, 0.14f, 0.22f, 0.10f, 0.14f, 0.06f, 0.09f, 0.04f },
         { 0.94f, 0.66f, 0.56f, 0.24f, 0.48f, 0.18f, 0.16f, 0.36f, 0.12f, 0.10f, 0.22f, 0.08f, 0.07f, 0.12f, 0.05f, 0.04f },
         { 0.76f, 0.54f, 0.68f, 0.42f, 0.58f, 0.64f, 0.36f, 0.48f, 0.42f, 0.28f, 0.32f, 0.22f, 0.18f, 0.14f, 0.11f, 0.08f },
-        { 0.86f, 0.44f, 0.74f, 0.66f, 0.32f, 0.58f, 0.68f, 0.42f, 0.26f, 0.48f, 0.52f, 0.30f, 0.22f, 0.32f, 0.24f, 0.16f }
+        { 0.86f, 0.44f, 0.74f, 0.66f, 0.32f, 0.58f, 0.68f, 0.42f, 0.26f, 0.48f, 0.52f, 0.30f, 0.22f, 0.32f, 0.24f, 0.16f },
+        { 0.92f, 0.72f, 0.56f, 0.44f, 0.34f, 0.26f, 0.20f, 0.16f, 0.13f, 0.10f, 0.08f, 0.06f, 0.05f, 0.04f, 0.03f, 0.02f },
+        { 0.96f, 0.28f, 0.68f, 0.18f, 0.54f, 0.42f, 0.14f, 0.46f, 0.12f, 0.34f, 0.10f, 0.26f, 0.08f, 0.18f, 0.06f, 0.12f }
     };
-    static const float FORM_C[NRL_MODEL_N] = { 3.2f, 5.0f, 4.0f, 2.5f, 6.2f, 3.8f, 7.4f, 8.5f };
-    static const float NZ_B[NRL_MODEL_N]   = { 0.14f, 0.10f, 0.08f, 0.06f, 0.22f, 0.28f, 0.12f, 0.26f };
+    static const float FORM_C[NRL_MODEL_N] = { 3.2f, 5.0f, 4.0f, 2.5f, 6.2f, 3.8f, 7.4f, 8.5f, 4.4f, 5.6f };
+    static const float NZ_B[NRL_MODEL_N]   = { 0.14f, 0.10f, 0.08f, 0.06f, 0.22f, 0.28f, 0.12f, 0.26f, 0.10f, 0.32f };
 
     uint32_t m = model % NRL_MODEL_N;
     float pitch_n = ctrl6[0];
@@ -120,8 +131,8 @@ static void neural_c_ddsp_eval(uint32_t model, const float *ctrl6, float *out_ha
 
 static inline float neural_c_waveshape(uint32_t model, float x, float morph01, float drive01, float hex_lat)
 {
-    static const float ASYM[NRL_MODEL_N] = { 0.22f, 0.12f, 0.04f, 0.18f, 0.34f, 0.26f, 0.08f, 0.28f };
-    static const float FOLD[NRL_MODEL_N] = { 0.10f, 0.24f, 0.06f, 0.18f, 0.16f, 0.28f, 0.68f, 0.82f };
+    static const float ASYM[NRL_MODEL_N] = { 0.22f, 0.12f, 0.04f, 0.18f, 0.34f, 0.26f, 0.08f, 0.28f, 0.14f, 0.16f };
+    static const float FOLD[NRL_MODEL_N] = { 0.10f, 0.24f, 0.06f, 0.18f, 0.16f, 0.28f, 0.68f, 0.82f, 0.22f, 0.34f };
     uint32_t m = model % NRL_MODEL_N;
     float g = 1.0f + 2.4f * drive01;
     float bias = ASYM[m] * (0.25f + 0.75f * morph01) + 0.15f * hex_lat;
@@ -148,6 +159,7 @@ static void neural_note_on(track_t *t, voice_t *v)
     vs->model = (uint8_t)clamp(t->p[P_E0], 0, NRL_MODEL_N - 1);
     vs->ph = 0.0f;
     vs->lat_ph = 0.0f;
+    vs->perc_burst = 1.0f;
 
     /* Seed initial harmonic envelope cleanly so first sample has zero ramp delay */
     float ctrl[6] = {
@@ -277,6 +289,76 @@ static void neural_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
     float ctrl_wave[6] = { pitch_norm, morph_eff, drive01, bright01, env01, hex_eff };
     int use_rtneural = (ul_v220_neural_hooks.ddsp_step != 0);
 
+    /* Mode-specific block setup for NEUR-WT (8) & DDSP-PERC (9) */
+    if (model == NRL_NEUR_WT) {
+        uint32_t wt_act = 0u;
+        ul_v220_get_wt256(ti, nm->wt_buf, &wt_act);
+        if (!wt_act) {
+            if (!nm->wt_inited || nm->wt_has_ext || fm_fabsf(morph_eff - nm->wt_last_morph) > 0.015f) {
+                float wt32[UL_NEURAL_WT_CTRL_N];
+                float s_freq = 1.0f + 3.0f * morph_eff + 1.2f * hex_eff;
+                float s_phase = 0.25f + 1.5f * bright01;
+                for (k = 0u; k < UL_NEURAL_WT_CTRL_N; k++) {
+                    float th = (float)k * (1.0f / (float)UL_NEURAL_WT_CTRL_N);
+                    float carrier = fm_sin_turns(th);
+                    float siren_mod = fm_sin_turns(th * 2.0f + 0.15f * s_freq * fm_sin_turns(th * 3.0f + s_phase * 0.2f));
+                    float harm3 = 0.35f * fm_sin_turns(th * 3.0f + 0.3f * morph_eff);
+                    wt32[k] = carrier * (0.65f + 0.35f * morph_eff) + 0.45f * siren_mod + harm3;
+                }
+                ul_v220_expand_wt32_to_256(wt32, nm->wt_buf);
+                nm->wt_last_morph = morph_eff;
+                nm->wt_inited = 1u;
+                nm->wt_has_ext = 0u;
+            }
+        } else {
+            nm->wt_has_ext = 1u;
+            nm->wt_inited = 1u;
+        }
+    }
+
+    float perc_cm[NRL_PERC_MODES], perc_sm[NRL_PERC_MODES];
+    float perc_damp[NRL_PERC_MODES], perc_gain[NRL_PERC_MODES];
+    if (model == NRL_DDSP_PERC) {
+        static const float PERC_RATIOS[NRL_PERC_MODES] = {
+            1.000f, 1.500f, 2.000f, 2.756f, 3.000f, 3.872f,
+            4.000f, 5.404f, 5.950f, 6.820f, 7.210f, 8.180f,
+            8.920f, 9.760f, 10.65f, 11.42f, 12.31f, 13.18f,
+            14.07f, 14.95f, 15.84f, 16.73f, 17.62f, 18.51f
+        };
+        float inharm = 0.25f + 0.75f * morph_eff;
+        float decay_base = 0.9920f + 0.0068f * res01;
+        float p_energy = 0.0f;
+        for (k = 0u; k < NRL_PERC_MODES; k++) {
+            float hk = (float)(k + 1u);
+            float ratio = hk * (1.0f - inharm) + PERC_RATIOS[k] * inharm;
+            float m_dt = dt * ratio;
+            float aa = (m_dt >= 0.45f) ? 0.0f : ((m_dt > 0.33f) ? ((0.45f - m_dt) / 0.12f) : 1.0f);
+            uint32_t h_idx = (k * (UL_NEURAL_HARM_N - 1u)) / (NRL_PERC_MODES - 1u);
+            float lat_k = hex_act ? hex_lat[k & 3u] : hex_eff;
+            float sparse_w = 0.55f + 0.45f * fm_cosf(FM_TWO_PI * ((float)k * 0.21f + lat_k * 0.5f));
+            float bright_w = 1.0f - (1.0f - bright01) * 0.72f * ((float)k / (float)(NRL_PERC_MODES - 1u));
+            float g = vs->harm_cur[h_idx] * aa * sparse_w * bright_w * (1.0f / (1.0f + 0.08f * (float)k));
+            float d = neural_clampf(decay_base - (0.0025f * (1.0f - 0.5f * bright01)) * ((float)k / (float)(NRL_PERC_MODES - 1u)),
+                                    0.9750f, 0.9990f);
+            perc_cm[k] = fm_cosf(FM_TWO_PI * m_dt);
+            perc_sm[k] = fm_sin_turns(m_dt);
+            perc_damp[k] = d;
+            perc_gain[k] = g;
+            p_energy += g * g;
+        }
+        {
+            float inv_p = 1.0f / fm_sqrtf(p_energy > 0.04f ? p_energy : 0.04f);
+            for (k = 0u; k < NRL_PERC_MODES; k++) {
+                float d = perc_damp[k];
+                float bw_scale = fm_sqrtf(1.0f - d * d);
+                perc_gain[k] *= inv_p * bw_scale * 3.10f;
+            }
+        }
+    }
+
+    float wt_lp = vs->wt_lp;
+    float perc_burst = vs->perc_burst;
+
     for (i = 0u; i < n; i++) {
         /* Complex-phasor recurrence generates all 16 harmonics with 1 sin + 1 cos */
         float c1 = fm_cosf(FM_TWO_PI * ph);
@@ -296,8 +378,6 @@ static void neural_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
             c_k = c_next;
             s_k = s_next;
         }
-        ph += dt;
-        if (ph >= 1.0f) ph -= fm_floorf(ph);
 
         /* ZDF SVF filtered noise exciter (left/mid + decorrelated stereo) */
         float wn = ((int32_t)(neural_rng(&vs->rng) >> 16) - 32768) * (1.0f / 32768.0f);
@@ -306,9 +386,67 @@ static void neural_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
         float v2 = svf_s2 + a2_nz * svf_s1 + a3_nz * v3;
         svf_s1 = 2.0f * v1 - svf_s1;
         svf_s2 = 2.0f * v2 - svf_s2;
-        float nz_sig = (v1 * 0.72f + v2 * 0.38f) * nz_gain;
+        float svf_band = v1 * 0.72f + v2 * 0.38f;
+        float nz_sig = svf_band * nz_gain;
 
-        float raw_l = h_sum * 0.62f + nz_sig * 0.48f;
+        float osc_l = h_sum;
+        float osc_side = h_side;
+        float nz_mix_w = 0.48f;
+
+        if (model == NRL_NEUR_WT) {
+            float pos = ph * (float)UL_NEURAL_WT_SIZE;
+            uint32_t i1 = ((uint32_t)pos) & (UL_NEURAL_WT_SIZE - 1u);
+            float frac = pos - (float)((uint32_t)pos);
+            float y0 = nm->wt_buf[(i1 + UL_NEURAL_WT_SIZE - 1u) & (UL_NEURAL_WT_SIZE - 1u)];
+            float y1 = nm->wt_buf[i1];
+            float y2 = nm->wt_buf[(i1 + 1u) & (UL_NEURAL_WT_SIZE - 1u)];
+            float y3 = nm->wt_buf[(i1 + 2u) & (UL_NEURAL_WT_SIZE - 1u)];
+            float f2 = frac * frac;
+            float f3 = f2 * frac;
+            float wt_s = 0.5f * ((2.0f * y1) + (-y0 + y2) * frac +
+                                 (2.0f * y0 - 5.0f * y1 + 4.0f * y2 - y3) * f2 +
+                                 (-y0 + 3.0f * y1 - 3.0f * y2 + y3) * f3);
+            float aa_lp_a = neural_clampf(1.0f - (dt - 0.025f) * 4.5f, 0.25f, 1.0f);
+            wt_lp += aa_lp_a * (wt_s - wt_lp);
+            {
+                float wt_clean = (dt > 0.025f) ? wt_lp : wt_s;
+                float aa_wt = 1.0f - neural_clampf((dt - 0.045f) * 6.5f, 0.0f, 0.85f);
+                float wt_share = (0.85f - 0.55f * morph_eff) * aa_wt;
+                osc_l = wt_share * (wt_clean * 0.92f) + (1.0f - wt_share) * h_sum;
+                if (has_stereo) {
+                    uint32_t i1r = (i1 + 64u) & (UL_NEURAL_WT_SIZE - 1u);
+                    float wt_r = nm->wt_buf[i1r];
+                    osc_side = wt_share * ((wt_r - wt_clean) * 0.48f) + (1.0f - wt_share) * h_side;
+                }
+            }
+        } else if (model == NRL_DDSP_PERC) {
+            float burst_exc = perc_burst * (wn * 0.72f + svf_band * 0.62f) * (0.65f + 0.55f * noise01);
+            float sust_exc = (0.58f + 0.52f * env01) * (0.50f + 0.50f * noise01) * svf_band;
+            float exc = burst_exc * 0.92f + sust_exc;
+            float m_sum = 0.0f;
+            float m_side = 0.0f;
+            perc_burst *= 0.9945f;
+            for (k = 0u; k < NRL_PERC_MODES; k++) {
+                float r_old = vs->modal_re[k];
+                float i_old = vs->modal_im[k];
+                float d = perc_damp[k];
+                float r_new = d * (r_old * perc_cm[k] - i_old * perc_sm[k]) + exc * perc_gain[k];
+                float i_new = d * (i_old * perc_cm[k] + r_old * perc_sm[k]);
+                vs->modal_re[k] = neural_clampf(r_new, -4.0f, 4.0f);
+                vs->modal_im[k] = neural_clampf(i_new, -4.0f, 4.0f);
+                m_sum += i_new;
+                if (has_stereo)
+                    m_side += (k & 1u) ? -i_new : i_new;
+            }
+            osc_l = m_sum;
+            osc_side = m_side;
+            nz_mix_w = 0.28f;
+        }
+
+        ph += dt;
+        if (ph >= 1.0f) ph -= fm_floorf(ph);
+
+        float raw_l = osc_l * 0.62f + nz_sig * nz_mix_w;
         float y_shaped;
 
         if (use_rtneural) {
@@ -342,7 +480,7 @@ static void neural_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
             svf_s1_r = 2.0f * v1r - svf_s1_r;
             svf_s2_r = 2.0f * v2r - svf_s2_r;
             float nz_s = (v1r * 0.72f + v2r * 0.38f - (v1 * 0.72f + v2 * 0.38f)) * 0.5f * nz_gain;
-            float side_raw = (h_side * 0.34f + nz_s * 0.45f) * stereo01;
+            float side_raw = (osc_side * 0.34f + nz_s * 0.45f) * stereo01;
             float side_dc = side_raw - dc_xs + 0.9965f * dc_ys;
             dc_xs = side_raw; dc_ys = side_dc;
 #if !defined(__PI32V2__)
@@ -357,7 +495,15 @@ static void neural_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
     if (has_stereo)
         ul_voice_side_commit();
 
-    vs->ph       = ph;
+    vs->ph         = ph;
+    vs->wt_lp      = neural_flushf(wt_lp);
+    vs->perc_burst = neural_flushf(perc_burst);
+    if (model == NRL_DDSP_PERC) {
+        for (k = 0u; k < NRL_PERC_MODES; k++) {
+            vs->modal_re[k] = neural_flushf(vs->modal_re[k]);
+            vs->modal_im[k] = neural_flushf(vs->modal_im[k]);
+        }
+    }
     vs->svf_s1   = neural_flushf(svf_s1);
     vs->svf_s2   = neural_flushf(svf_s2);
     vs->svf_s1_r = neural_flushf(svf_s1_r);
@@ -419,8 +565,13 @@ static const preset_t NEURAL_PRESETS[N_NEURAL_PRESETS] = {
     { "RESO PLUCK",   { NRL_MARIMBA,  72,  82,  22,  92,  36,  40,  46 }, {  0, 72,  38, 44 }, 24, 0, FX(0, 22, 30, 52), PAT(3)  },
     { "METAL VOX",    { NRL_FM_MORPH, 92,  76,  24,  96,  62,  72,  68 }, { 10, 86, 104, 58 }, 20, 0, FX(4, 30, 32, 62), PAT(6)  },
     { "WARM STRG",    { NRL_CELLO,    36,  38,  20,  68,  22,  58,  76 }, { 34, 94, 118, 76 }, 12, 0, FX(0, 42, 28, 70), PAT(5)  },
-    { "LATENT BASS",  { NRL_BIOMECH,  48,  62,  18,  70,  72,  92,  28 }, {  0, 72, 110, 28 }, 30, 1, FX(8, 12, 14, 24), PAT(2)  },
-    { "NEURAL DRN",   { NRL_BRASS,    86,  74,  36,  74,  54,  88,  86 }, { 48, 98, 122, 92 }, 16, 0, FX(2, 44, 42, 84), PAT(5)  },
+    { "LATENT BASS",  { NRL_BIOMECH,   48,  62,  18,  70,  72,  92,  28 }, {  0, 72, 110, 28 }, 30, 1, FX(8, 12, 14, 24), PAT(2)  },
+    { "NEURAL DRN",   { NRL_BRASS,     86,  74,  36,  74,  54,  88,  86 }, { 48, 98, 122, 92 }, 16, 0, FX(2, 44, 42, 84), PAT(5)  },
+
+    { "SIREN WT",     { NRL_NEUR_WT,   46,  52,  16,  88,  34,  62,  58 }, {  4, 86, 108, 56 }, 20, 0, FX(0, 32, 28, 64), PAT(3)  },
+    { "HEX WT PAD",   { NRL_NEUR_WT,   64,  48,  22,  76,  24,  84,  82 }, { 38, 94, 120, 78 }, 14, 0, FX(0, 42, 36, 76), PAT(5)  },
+    { "DDSP MALLET",  { NRL_DDSP_PERC, 42,  68,  44,  92,  28,  48,  54 }, {  0, 78,  46, 52 }, 22, 0, FX(0, 24, 30, 58), PAT(7)  },
+    { "MODAL BELL",   { NRL_DDSP_PERC, 76,  82,  26,  98,  22,  66,  74 }, {  0, 92,  68, 76 }, 18, 0, FX(0, 30, 38, 70), PAT(7)  },
 };
 
 static const engine_t ENG_NEURAL = {

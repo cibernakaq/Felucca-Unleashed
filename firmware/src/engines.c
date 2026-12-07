@@ -320,6 +320,9 @@ static const engine_t ENG_TRIO_UL = {
 #include "unleashed/lote23/eng_pulsar.c"         /* 65 PULSAR: Pulsar, IRCAM FOF, VOSIM & Stochastic Microsound */
 #include "unleashed/lote23/eng_scanned.c"        /* 66 SCANNED: Scanned Synthesis & 2D Mass-Spring Membrane */
 #include "unleashed/lote23/eng_neural.c"         /* 67 NEURAL: Real-Time RTNeural DDSP Resonator */
+#include "unleashed/lote24/eng_mosaic.c"         /* 68 MOSAIC: Corpus-Based Concatenative Synthesis */
+#include "unleashed/lote24/eng_attractor.c"      /* 69 ATTRACTOR: Audio-Rate Chaotic ODEs & Cellular Automata */
+#include "unleashed/lote24/eng_spectra_sms.c"    /* 70 SPECTRA: Sinusoidal + Noise + Transient SMS */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -421,6 +424,9 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_PULSAR,                 /* 65 (ENGI_PULSAR) */
     &ENG_SCANNED,                /* 66 (ENGI_SCANNED) */
     &ENG_NEURAL,                 /* 67 (ENGI_NEURAL) */
+    &ENG_MOSAIC,                 /* 68 (ENGI_MOSAIC) */
+    &ENG_ATTRACTOR,              /* 69 (ENGI_ATTRACTOR) */
+    &ENG_SPECTRA,                /* 70 (ENGI_SPECTRA) */
 #endif
 };
 
@@ -499,7 +505,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_CZ,                     /* CZ */
     2,                           /* PHASE */
     7,                           /* WHEEL */
-    /* Family 3: Wavetable, Hybrid, String Ensemble, Vector, Additive & Chiptune (15) */
+    /* Family 3: Wavetable, Hybrid, String Ensemble, Vector, Additive & Chiptune (17) */
     ENGI_WAVE,                   /* WAVE */
     ENGI_DWAVE,                  /* DWAVE */
     ENGI_SURGE,                  /* SURGE */
@@ -510,6 +516,8 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_SEEDS,                  /* SEEDS */
     ENGI_VPS,                    /* VPS */
     ENGI_TERRAIN,                /* TERRAIN */
+    ENGI_ATTRACTOR,              /* ATTRACTOR */
+    ENGI_SPECTRA,                /* SPECTRA */
     ENGI_STRINGS,                /* STRINGS */
     ENGI_ENSEMBLE,               /* ENSEMB */
     ENGI_ADDTV,                  /* ADDTV */
@@ -527,13 +535,14 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_FRODHES,                /* FRODHES */
     ENGI_SCANNED,                /* SCANNED */
     ENGI_FAUNA,                  /* FAUNA */
-    /* Family 5: Samples, Granular, Vocal, Drone & Noise (16) */
+    /* Family 5: Samples, Granular, Vocal, Drone & Noise (17) */
     4,                           /* SAMPLE */
     14,                          /* ADPCM */
     13,                          /* SLICE */
     8,                           /* GRAIN */
     ENGI_STRETCH,                /* STRETCH */
     ENGI_GRNSM,                  /* GRNSM */
+    ENGI_MOSAIC,                 /* MOSAIC */
     5,                           /* VOICE */
     ENGI_VOXPRO,                 /* VOX PRO */
     ENGI_VOXSING,                /* VOX SING */

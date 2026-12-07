@@ -29,6 +29,8 @@ namespace {
 
 constexpr uint32_t kNeuralModels = NRL_MODEL_N;
 constexpr uint32_t kMaxParts = 8u;
+constexpr uint32_t kWtCtrlN = UL_NEURAL_WT_CTRL_N;
+constexpr uint32_t kWtSize  = UL_NEURAL_WT_SIZE;
 
 using DDSPNet = RTNeural::ModelT<
     float, 6, 17,
@@ -52,6 +54,64 @@ struct HexLatentAtomic {
 };
 
 static HexLatentAtomic g_hex_latents[kMaxParts];
+
+struct NeuralWtSlot {
+    float                 wt32[2][kWtCtrlN];
+    float                 frame256[2][kWtSize];
+    std::atomic<uint32_t> front_idx{0u};
+    std::atomic<uint32_t> seq{0u};
+    std::atomic<uint32_t> active{0u};
+};
+
+static NeuralWtSlot g_neural_wt[kMaxParts];
+
+static void expand_wt32_catmull_rom(const float *wt32, float *out32, float *out256)
+{
+    float ctrl[kWtCtrlN];
+    for (uint32_t k = 0u; k < kWtCtrlN; ++k) {
+        float v = wt32[k];
+        if (!std::isfinite(v) || v < -4.0f || v > 4.0f) {
+            v = std::isfinite(v) ? (v < -4.0f ? -4.0f : 4.0f) : 0.0f;
+        }
+        ctrl[k] = v;
+        if (out32 != nullptr)
+            out32[k] = v;
+    }
+
+    float mean = 0.0f;
+    for (uint32_t i = 0u; i < kWtSize; ++i) {
+        float pos = static_cast<float>(i) * (static_cast<float>(kWtCtrlN) / static_cast<float>(kWtSize));
+        uint32_t i1 = static_cast<uint32_t>(pos) & (kWtCtrlN - 1u);
+        float t = pos - static_cast<float>(static_cast<uint32_t>(pos));
+        float y0 = ctrl[(i1 + kWtCtrlN - 1u) & (kWtCtrlN - 1u)];
+        float y1 = ctrl[i1];
+        float y2 = ctrl[(i1 + 1u) & (kWtCtrlN - 1u)];
+        float y3 = ctrl[(i1 + 2u) & (kWtCtrlN - 1u)];
+        float t2 = t * t;
+        float t3 = t2 * t;
+        float v = 0.5f * ((2.0f * y1) + (-y0 + y2) * t +
+                          (2.0f * y0 - 5.0f * y1 + 4.0f * y2 - y3) * t2 +
+                          (-y0 + 3.0f * y1 - 3.0f * y2 + y3) * t3);
+        out256[i] = v;
+        mean += v;
+    }
+
+    mean /= static_cast<float>(kWtSize);
+    float peak = 0.0f;
+    for (uint32_t i = 0u; i < kWtSize; ++i) {
+        float v = out256[i] - mean;
+        out256[i] = v;
+        float av = std::fabs(v);
+        if (av > peak)
+            peak = av;
+    }
+
+    if (peak > 1e-4f) {
+        float inv = 1.0f / peak;
+        for (uint32_t i = 0u; i < kWtSize; ++i)
+            out256[i] *= inv;
+    }
+}
 
 struct ModelSpec {
     float harm_base[16];     // Base harmonic profile (0..1)
@@ -128,6 +188,22 @@ static const ModelSpec kSpecs[kNeuralModels] = {
         { -0.2f, 0.34f, 0.18f, -0.2f, 0.52f, 0.46f, 0.28f, 0.54f,
           0.48f, 0.36f, 0.42f, 0.46f, 0.38f, 0.30f, 0.26f, 0.22f },
         8.5f, 2.6f, 0.26f, 0.28f, 0.82f, 1.35f
+    },
+    // 8: NEUR-WT — balanced harmonic bank for anti-aliased morphing with 256-pt SIREN wavetable
+    {
+        { 0.92f, 0.72f, 0.56f, 0.44f, 0.34f, 0.26f, 0.20f, 0.16f,
+          0.13f, 0.10f, 0.08f, 0.06f, 0.05f, 0.04f, 0.03f, 0.02f },
+        { -0.15f, 0.18f, 0.34f, 0.42f, 0.38f, 0.32f, 0.28f, 0.24f,
+          0.20f, 0.18f, 0.15f, 0.12f, 0.10f, 0.08f, 0.06f, 0.04f },
+        4.4f, 2.4f, 0.10f, 0.14f, 0.22f, 1.18f
+    },
+    // 9: DDSP-PERC — sparse resonant modal-bank profile + crisp transient noise exciter
+    {
+        { 0.96f, 0.28f, 0.68f, 0.18f, 0.54f, 0.42f, 0.14f, 0.46f,
+          0.12f, 0.34f, 0.10f, 0.26f, 0.08f, 0.18f, 0.06f, 0.12f },
+        { 0.00f, 0.36f, 0.18f, 0.44f, 0.22f, 0.38f, 0.30f, 0.26f,
+          0.34f, 0.20f, 0.28f, 0.16f, 0.22f, 0.14f, 0.16f, 0.10f },
+        5.6f, 1.8f, 0.32f, 0.16f, 0.34f, 1.24f
     }
 };
 
@@ -342,6 +418,65 @@ void ul_neural_eval_curve(uint32_t model_id, float morph, float drive,
     }
 }
 
+void ul_neural_set_wt32(uint32_t part, const float *wt32, uint32_t active)
+{
+    uint32_t p = part % kMaxParts;
+    NeuralWtSlot &slot = g_neural_wt[p];
+    if (wt32 != nullptr) {
+        uint32_t cur = slot.front_idx.load(std::memory_order_relaxed) & 1u;
+        uint32_t back = cur ^ 1u;
+        expand_wt32_catmull_rom(wt32, slot.wt32[back], slot.frame256[back]);
+        std::atomic_thread_fence(std::memory_order_release);
+        slot.front_idx.store(back, std::memory_order_release);
+        slot.seq.fetch_add(1u, std::memory_order_release);
+    }
+    slot.active.store(active ? 1u : 0u, std::memory_order_release);
+}
+
+void ul_neural_get_wt32(uint32_t part, float *out32, uint32_t *out_active)
+{
+    uint32_t p = part % kMaxParts;
+    const NeuralWtSlot &slot = g_neural_wt[p];
+    uint32_t act = slot.active.load(std::memory_order_acquire);
+    if (out32 != nullptr) {
+        uint32_t s1 = slot.seq.load(std::memory_order_acquire);
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            uint32_t front = slot.front_idx.load(std::memory_order_acquire) & 1u;
+            for (uint32_t k = 0u; k < kWtCtrlN; ++k)
+                out32[k] = slot.wt32[front][k];
+            std::atomic_thread_fence(std::memory_order_acquire);
+            uint32_t s2 = slot.seq.load(std::memory_order_acquire);
+            if (s1 == s2)
+                break;
+            s1 = s2;
+        }
+    }
+    if (out_active != nullptr)
+        *out_active = act;
+}
+
+void ul_neural_get_wt256(uint32_t part, float *out256, uint32_t *out_active)
+{
+    uint32_t p = part % kMaxParts;
+    const NeuralWtSlot &slot = g_neural_wt[p];
+    uint32_t act = slot.active.load(std::memory_order_acquire);
+    if (out256 != nullptr) {
+        uint32_t s1 = slot.seq.load(std::memory_order_acquire);
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            uint32_t front = slot.front_idx.load(std::memory_order_acquire) & 1u;
+            for (uint32_t i = 0u; i < kWtSize; ++i)
+                out256[i] = slot.frame256[front][i];
+            std::atomic_thread_fence(std::memory_order_acquire);
+            uint32_t s2 = slot.seq.load(std::memory_order_acquire);
+            if (s1 == s2)
+                break;
+            s1 = s2;
+        }
+    }
+    if (out_active != nullptr)
+        *out_active = act;
+}
+
 void mi_v220_bind_neural(ul_v220_neural_hooks_t *h)
 {
     if (!h)
@@ -350,6 +485,9 @@ void mi_v220_bind_neural(ul_v220_neural_hooks_t *h)
     h->set_hex_latent = ul_neural_set_hexagon_latent;
     h->get_hex_latent = ul_neural_get_hexagon_latent;
     h->eval_curve = ul_neural_eval_curve;
+    h->set_wt32 = ul_neural_set_wt32;
+    h->get_wt32 = ul_neural_get_wt32;
+    h->get_wt256 = ul_neural_get_wt256;
 }
 
 } // extern "C"

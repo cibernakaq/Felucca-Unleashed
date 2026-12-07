@@ -1,9 +1,9 @@
-# FrankenLucca Unleashed `v2.21` — Complete User & Workstation Manual
+# FrankenLucca Unleashed `v2.30` — Complete User & Workstation Manual
 
-> **Accessible Open-Source Flagship:** **FrankenLucca Unleashed** (`v2.21`) is an open-source multi-engine workstation synthesizer forked from **Felucca 1.8.4**, designed to bring flagship multi-engine synthesis, deep per-voice modulation, integrated studio effects, and hybrid generative sequencing to anyone pairing a capable **Android tablet** with a **value 3+ octave MIDI controller** (or running in a modern browser at **[`480×360` Live Wasm Demo](https://cibernakaq.github.io/FrankenLucca/demo/)** or natively inside desktop/SBC DAWs). It runs directly inside **FrankenLucca Studio `2.2.1+`** (`org.frankenlucca.studio`) via **Hybrid Native ARM64 Multi-Core (`libfm1core_frankenlucca.so` float32 engine)**, and compiles natively as **`VST3` / `CLAP` / `LV2` DAW plugins** (`daw/` for Windows 11 & Linux `x86_64`/`aarch64` Raspberry Pi 5).
+> **Accessible Open-Source Flagship:** **FrankenLucca Unleashed** (`v2.30`) is an open-source multi-engine workstation synthesizer forked from **Felucca 1.8.4**, designed to bring flagship multi-engine synthesis, deep per-voice modulation, integrated studio effects, and hybrid generative sequencing to anyone pairing a capable **Android tablet** with a **value 3+ octave MIDI controller** (or running in a modern browser at **[`480×360` Live Wasm Demo](https://cibernakaq.github.io/FrankenLucca/demo/)** or natively inside desktop/SBC DAWs). It runs directly inside **FrankenLucca Studio `2.3.0+`** (`org.frankenlucca.studio`) via **Hybrid Native ARM64 Multi-Core (`libfm1core_frankenlucca.so` float32 engine + LiteRT `2.4.1` QNN Hexagon NPU)**, and compiles natively as **`VST3` / `CLAP` / `LV2` DAW plugins** (`daw/` for Windows 11 & Linux `x86_64`/`aarch64` Raspberry Pi 5).
 
 > **Step-by-Step Tutorials & Cookbook (`docs/tutorials/`):**
-> - **[Live Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)** | **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/FrankenLucca/#docs)** | **[Sound Design Cookbook Hub (`67` Engines × `3` Levels)](tutorials/cookbook/00_sound_design_cookbook_hub.md)** | **[**`v2.21` Release Notes**](RELEASE-NOTES-v2.21.md)**
+> - **[Live Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)** | **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/FrankenLucca/#docs)** | **[Sound Design Cookbook Hub](tutorials/cookbook/00_sound_design_cookbook_hub.md)** | **[**`v2.30` Release Notes**](RELEASE-NOTES-v2.30.md)**
 > 1. [Tutorial 01 — Getting Started, General Controls, Navigation & DAW Plugins](tutorials/01_getting_started_controls.md)
 > 2. [Tutorial 02 — Synthesis Engines (Part 1): Classic Analog, FM/Organ & Wavetable](tutorials/02_synthesis_engines_guide.md)
 > 2b. [Tutorial 02b — Synthesis Engines (Part 2): Physical, Bioacoustic, Sample/Vocal & Drums](tutorials/02b_synthesis_engines_physical_vocal_drums.md)
@@ -17,6 +17,8 @@
 > 10. [Tutorial 10 — Bidirectional Standard MIDI File (`.mid`) Import & Export (`1 / 4 / 7+` Tracks & `16`-Ch GM Bus)](tutorials/10_midi_file_import_export_guide.md)
 > 11. [Tutorial 11 — Ordered Installation, Setup & Verified Tablet Specs (`APK → Data Folder → Data Packs`)](tutorials/11_installation_setup_order_guide.md)
 > 12. [Tutorial 12 — Complete 20-Band Vocoder Guide (`WAV` / `MP3` / `FLAC` / `OGG`, Live Tablet Mic & DAW Sidechain)](tutorials/12_vocoder_wav_mp3_mic_sidechain_guide.md)
+> 13. [Tutorial 13 — Hexagon NPU AI, `Neural-INR` Wavetables & `NN-AMP`](tutorials/13_hexagon_npu_neural_inr_ai_guide.md)
+> 14. [Tutorial 14 — `#68 MOSAIC`, `#69 ATTRACTOR`, `#70 SPECTRA` & Visual Renovation](tutorials/14_mosaic_attractor_spectra_engines_guide.md)
 
 ---
 
@@ -27,7 +29,7 @@
 3. [Android Studio Host: `WS | CTRL`, Playing Surfaces, Controllers & Tablet Benchmark](#3-android-studio-host-ws--ctrl-playing-surfaces-controllers--tablet-benchmark)
 4. [32-Voice Shared Polyphony & 4-Timbral `PARTS` / `PARTS 2`](#4-32-voice-shared-polyphony--4-timbral-parts--parts-2)
 5. [MIDI Routing (`ROUTE_FOLW`), Safeguards, MPE & CC Reference](#5-midi-routing-route_folw-safeguards-mpe--cc-reference)
-6. [All 67 Selectable Synthesis Engines Across 6 Families + Dual-Engine `ENG B`](#6-all-67-selectable-synthesis-engines-across-6-families--dual-engine-eng-b)
+6. [All 70 Selectable Synthesis Engines Across 6 Families + Dual-Engine `ENG B`](#6-all-67-selectable-synthesis-engines-across-6-families--dual-engine-eng-b)
 7. [Preset Library, Zero `"INIT"` Default Policy, Search, `Compare A/B` & 1-Tap Reset](#7-preset-library-zero-init-default-policy-search-compare-ab--1-tap-reset)
 8. [Sound Sculpting: Filters, `DRAW FLT`, Envelopes, LFOs (`LORENZ`/`ROSSLER`/`PATH 2D`), `SMAT 40` & `WAYPNTS`](#8-sound-sculpting-filters-draw-flt-envelopes-lfos-lorenzrosslerpath-2d-smat-40--waypnts)
 9. [Effects Signal Chain (`FX`), `HOLD = FX`, `RE-201` Echo & Master Bus](#9-effects-signal-chain-fx-hold--fx-re-201-echo--master-bus)

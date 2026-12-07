@@ -5,7 +5,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>FrankenLucca Unleashed — Open-Source Multi-Engine Workstation</title>
-  <meta name="description" content="Flagship Open Source (GPL-3.0-only) 67-engine, 32-voice, 4-part synthesizer workstation. Runs on Android Tablets (FrankenLucca Studio), Windows/Linux DAWs (VST3/CLAP/LV2) &amp; ARM64 SBCs." />
+  <meta name="description" content="Flagship Open Source (GPL-3.0-only) 70-engine, 32-voice, 4-part synthesizer workstation with Qualcomm Hexagon NPU AI, runs on Android Tablets (FrankenLucca Studio), Windows/Linux DAWs (VST3/CLAP/LV2) &amp; ARM64 SBCs." />
   <meta name="theme-color" content="#11141B" />
   <link rel="icon" type="image/svg+xml" href="assets/frankenlucca-icon.svg" />
   <link rel="stylesheet" href="styles.css" />
@@ -38,14 +38,14 @@
       <div class="container hero-grid">
         <div class="hero-copy">
           <div class="pill-row">
-            <span class="pill pill-accent">v2.21 Flagship &bull; 67 Engines &bull; 2,005 Presets</span>
+            <span class="pill pill-accent">v2.30 Flagship &bull; 70 Engines &bull; 2,081 Presets</span>
             <span class="pill">GPL-3.0-only</span>
-            <span class="pill">Android 2.2.1 &bull; Win11 &bull; Linux &bull; ARM64 SBC</span>
+            <span class="pill">Android 2.3.0 &bull; Win11 &bull; Linux &bull; ARM64 SBC</span>
           </div>
           <h1>Flagship Multi-Engine Workstation.<br /><span>Zero Gatekeeping.</span></h1>
           <p class="lead">
-            Open Source (<code>GPL-3.0-only</code>) <strong>67-engine</strong>, <strong>2,005-preset</strong>, <strong>32-voice</strong>, <strong>4-part</strong> synthesizer workstation.
-            Runs natively on Android Tablets via <strong>FrankenLucca Studio 2.2.1</strong> (<code>NATIVE MC</code> ARM64 <code>float32</code> &bull; Wave 4 Signalsmith/RTNeural DSP &bull; <strong>Live Concert Mode</strong> &bull; Pro MIDI/Audio &amp; Tablet Mic Controls &bull; <code>WAV/MP3/FLAC/OGG</code> Vocoder &bull; <code>16</code>-Ch GM Bus),
+            Open Source (<code>GPL-3.0-only</code>) <strong>70-engine</strong>, <strong>2,081-preset</strong>, <strong>32-voice</strong>, <strong>4-part</strong> synthesizer workstation.
+            Runs natively on Android Tablets via <strong>FrankenLucca Studio 2.3.0</strong> (<code>NATIVE MC</code> ARM64 <code>float32</code> &bull; <strong>LiteRT 2.4.1 Hexagon NPU</strong> &bull; <code>#68 MOSAIC</code> / <code>#69 ATTRACTOR</code> / <code>#70 SPECTRA</code> &bull; <strong>Live Concert Mode</strong> &bull; Pro MIDI/Audio &amp; Tablet Mic &bull; <code>WAV/MP3/FLAC/OGG</code> Vocoder &bull; <code>16</code>-Ch GM Bus),
             in any browser with Turbo Wasm, Mic-In &amp; drag-and-drop at <a href="demo/"><strong><code>/demo/</code></strong></a>, on Windows &amp; Linux DAWs (<code>VST3</code> / <code>CLAP</code> / <code>LV2</code> w/ Sidechain), and targets 2027+ ARM64 SBCs.
           </p>
           <div class="hero-actions">
@@ -63,7 +63,7 @@
             </a>
           </div>
           <dl class="hero-metrics" aria-label="Verified Workstation Metrics">
-            <div><dt>67</dt><dd>Selectable Engines</dd></div>
+            <div><dt>70</dt><dd>Selectable Engines</dd></div>
             <div><dt>32</dt><dd>Shared Voices / 4 Parts</dd></div>
             <div><dt>512</dt><dd>Skiff + Tessera Steps</dd></div>
             <div><dt>50</dt><dd>Insert FX &amp; 40-Slot Mod</dd></div>
@@ -122,12 +122,12 @@
         <div class="pillars-grid">
           <article class="card">
             <div class="card-tag">Synthesis Core</div>
-            <h3>67 Engines, Pulsar/Scanned/Neural &amp; <code>SAMPLE PRO</code> <code>.sf2</code></h3>
+            <h3>70 Engines, Mosaic/Attractor/Spectra &amp; <code>SAMPLE PRO</code></h3>
             <p>
-              Six complete families upgraded with genuine <strong>SignalsmithStretch</strong>, <strong><code>ADAA2</code> / <code>HIIR 2&times; OS</code></strong>, <strong><code>RTNeural::ModelT</code></strong>, and three frontier engines: <strong><code>#65 PULSAR</code></strong> (FOF/VOSIM), <strong><code>#66 SCANNED</code></strong> (64-node 2D touch-to-pluck membrane), and <strong><code>#67 NEURAL</code></strong> (DDSP + Hexagon NPU latent bridge) alongside <strong><code>#56 VA PRO</code> Tri-VCO</strong>, <code>VITALIS</code>, <code>FAUNA</code>, <code>FRODHES</code>, <code>BS-MONO</code>, <code>GRIMM</code>, <code>NOISE PRO</code>, and <code>#63 USER DSP</code>.
+              Six complete families powered by genuine <strong>SignalsmithStretch</strong>, <strong><code>ADAA2</code> / <code>HIIR 2&times; OS</code></strong>, <strong><code>RTNeural::ModelT</code></strong>, and frontier engines: <strong><code>#68 MOSAIC</code></strong> (Corpus Concatenative), <strong><code>#69 ATTRACTOR</code></strong> (Lorenz/Chua/Rossler ODEs &amp; CA-R110), <strong><code>#70 SPECTRA</code></strong> (Sinusoidal + Noise + Transient SMS), <strong><code>#65 PULSAR</code></strong>, <strong><code>#66 SCANNED</code></strong>, and <strong><code>#67 NEURAL</code></strong> (`NRL_NEUR_WT` + Hexagon NPU bridge) alongside <strong><code>#56 VA PRO</code> Tri-VCO</strong>, <code>VITALIS</code>, <code>FAUNA</code>, <code>FRODHES</code>, <code>BS-MONO</code>, <code>GRIMM</code>, <code>NOISE PRO</code>, and <code>#63 USER DSP</code>.
             </p>
             <ul class="mini-list">
-              <li>2,005 built-in presets (`2,064` audited slots, <code>0</code> silent/NaN/clip/clicks) + 611 Surge XT <code>.u1p</code> banks</li>
+              <li>2,081 built-in preset slots (`2,143` audited slots, <code>0</code> silent/NaN/clip/clicks) + 611 Surge XT <code>.u1p</code> banks</li>
               <li>Data Pack 2: 19 <code>CC0 1.0</code> <code>.sf2</code> + 3 <code>.sfz</code> banks + 177 <code>.wt</code> wavetables + Universal <code>INIT</code></li>
             </ul>
           </article>
@@ -161,8 +161,7 @@
             <div class="card-tag">Native Multi-Core &amp; Host</div>
             <h3><code>NATIVE MC</code>, Turbo Browser <code>/demo/</code> &amp; Native DAWs</h3>
             <p>
-              <strong>FrankenLucca Studio 2.2.1</strong> (Android) embeds the <code>NATIVE MC</code> ARM64 <code>float32</code> core (up to 6
-              Big/Prime futex workers + ADPF), <strong>Live Concert Mode</strong> (sustained performance, wake/screen locks, exclusive audio focus), Pro Audio/MIDI controls (<code>Exclusive/Shared</code> Oboe, 2&ndash;6 bursts, <code>Soft/Linear/Hard</code> velocity curves, <code>MPE</code>, <code>&plusmn;2..48</code> Pitch Bend), configurable Tablet <code>Microphone</code> Vocoder preamp, proportional <code>Cxx% Ryy%</code> telemetry, enlarged tactile <code>SEL -/+</code> &amp; <code>VAL -/+</code> buttons, active <strong>OLED Side Rails</strong>, 8 auto-mapped MIDI profiles, and Hexagon NPU <code>#67 NEURAL</code> sync.
+              <strong>FrankenLucca Studio 2.3.0</strong> (Android) embeds the <code>NATIVE MC</code> ARM64 <code>float32</code> core (up to 6 Big/Prime futex workers + ADPF) + <strong>LiteRT 2.4.1 Qualcomm QNN Hexagon NPU</strong> (`HEXAGON NEURAL-INR` 32-node WT + `NN-FUZZ`/`NN-CRISP`), <strong>Live Concert Mode</strong>, Pro Audio/MIDI controls, `PARAM 8` `SMAT 40` micro-badges, Sound Lab `MIXER` tab, configurable Tablet <code>Microphone</code> Vocoder preamp, proportional <code>Cxx% Ryy%</code> telemetry, and 8 auto-mapped MIDI profiles.
             </p>
             <ul class="mini-list">
               <li>Verified Tablet Spec: Minimum <code>4 GB</code> RAM / Android 10+; Recommended <code>8 GB+</code> RAM / octa-core <code>2.4 GHz+</code> / Android 13+ ADPF</li>
@@ -202,6 +201,26 @@
           <figure class="shot" data-cat="engines">
             <img src="assets/img/fw_vitalis.png" alt="VITALIS 480x360 spectrum and harmonic editor" loading="lazy" />
             <figcaption><strong>#61 VITALIS</strong><span>256-pt IFFT Spectral Morph &amp; Dual-Warp</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="engines">
+            <img src="assets/img/vitalis_3d_480.png" alt="VITALIS 3D-WT 12-slice isometric waterfall" loading="lazy" />
+            <figcaption><strong>VITALIS 3D-WT Waterfall</strong><span>[W | 3D | SP | XY] Multi-Mode Oscillator View</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="engines">
+            <img src="assets/img/fw_mosaic.png" alt="MOSAIC corpus concatenative scatter map" loading="lazy" />
+            <figcaption><strong>#68 MOSAIC</strong><span>64-Atom Corpus Concatenative Granular Synth</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="engines">
+            <img src="assets/img/fw_attractor.png" alt="ATTRACTOR chaotic ODE phase orbit screen" loading="lazy" />
+            <figcaption><strong>#69 ATTRACTOR</strong><span>Lorenz/Chua/Rossler ODEs &amp; CA Rule-110</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="engines">
+            <img src="assets/img/fw_spectra.png" alt="SPECTRA SMS 32-partial and noise screen" loading="lazy" />
+            <figcaption><strong>#70 SPECTRA</strong><span>Sinusoidal + Bark Noise + Transient SMS</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="fx">
+            <img src="assets/img/fw_edit_filter.png" alt="Dual Filter SER/PAR/SPLIT Diagram and Mixer Bus Card" loading="lazy" />
+            <figcaption><strong>Dual Filter &amp; Mixer Bus</strong><span>FLT1/FLT2 Topology Schematic &amp; 4-Track/GM Meter</span></figcaption>
           </figure>
           <figure class="shot" data-cat="engines">
             <img src="assets/img/fw_fauna.png" alt="FAUNA bioacoustic syrinx synthesizer screen" loading="lazy" />
@@ -313,12 +332,12 @@
               <tr>
                 <td><strong>Synthesis Engines</strong></td>
                 <td>15–22 fixed oscillator modes</td>
-                <td><strong>67 selectable engines</strong> (<code>PULSAR</code>, <code>SCANNED</code> 2D membrane, <code>NEURAL</code> RTNeural+NPU, <code>VA PRO</code> Tri-VCO, <code>OCARNA</code>, <code>SAMPLE PRO</code> <code>.sf2</code>, <code>FAUNA</code>, <code>NOISE PRO</code>, <code>VITALIS</code>, <code>MI</code>, <code>USER DSP</code>)</td>
+                <td><strong>70 selectable engines</strong> (<code>MOSAIC</code>, <code>ATTRACTOR</code>, <code>SPECTRA</code>, <code>PULSAR</code>, <code>SCANNED</code>, <code>NEURAL</code> RTNeural+Hexagon NPU, <code>VA PRO</code> Tri-VCO, <code>OCARNA</code>, <code>SAMPLE PRO</code> <code>.sf2</code>, <code>FAUNA</code>, <code>NOISE PRO</code>, <code>VITALIS</code>, <code>MI</code>, <code>USER DSP</code>)</td>
               </tr>
               <tr>
                 <td><strong>Factory &amp; Expansion</strong></td>
                 <td>256–512 closed presets</td>
-                <td><strong>2,005 curated presets</strong> (`2,064` audit slots) + <strong>19 CC0 <code>.sf2</code> SoundFont</strong> banks + <strong>611 Surge XT</strong> presets + <strong>177 <code>.wt</code></strong> wavetables + Scala <code>.scl</code>/<code>.kbm</code></td>
+                <td><strong>2,081 built-in preset slots</strong> (`2,143` audit slots) + <strong>19 CC0 <code>.sf2</code> SoundFont</strong> banks + <strong>611 Surge XT</strong> presets + <strong>177 <code>.wt</code></strong> wavetables + Scala <code>.scl</code>/<code>.kbm</code></td>
               </tr>
               <tr>
                 <td><strong>Modulation &amp; Seq</strong></td>
@@ -398,24 +417,24 @@
             <span class="doc-link-hint">FrankenLucca-Studio/README.md &nearr;</span>
           </a>
 
-          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/RELEASE-NOTES-v2.21.md" target="_blank" rel="noopener">
+          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/RELEASE-NOTES-v2.30.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--manual">Release Notes</span>
-              <span class="doc-meta">v2.21</span>
+              <span class="doc-meta">v2.30</span>
             </div>
-            <h3>Core Bundle Release Notes (v2.21)</h3>
-            <p>Anti-silence Vocoder &amp; boot safety guards, IEEE-754 float32 mix protection, calibrated <code>#65 PULSAR</code> headroom, and compressed CC0 Vocoder test suite.</p>
-            <span class="doc-link-hint">docs/RELEASE-NOTES-v2.21.md &nearr;</span>
+            <h3>Core Bundle Release Notes (v2.30)</h3>
+            <p>Hexagon NPU <code>Neural-INR</code> bridge, `#68 MOSAIC` / `#69 ATTRACTOR` / `#70 SPECTRA` (70 engines), 5 `NN-AMP` curves, &amp; Serum 2 `[W|3D|SP|XY]` visuals.</p>
+            <span class="doc-link-hint">docs/RELEASE-NOTES-v2.30.md &nearr;</span>
           </a>
 
-          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/RELEASE-NOTES-v2.2.1.md" target="_blank" rel="noopener">
+          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/RELEASE-NOTES-v2.3.0.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--manual">Release Notes</span>
-              <span class="doc-meta">2.2.1</span>
+              <span class="doc-meta">2.3.0</span>
             </div>
-            <h3>Android Host Release Notes (2.2.1)</h3>
-            <p>FrankenLucca Studio 2.2.1: Live Concert Mode, Pro Audio/MIDI settings (<code>Velocity/MPE/Bend/Exclusive/Bursts</code>), Tablet Mic Vocoder settings, &amp; fixed <code>VuHealthPill</code>.</p>
-            <span class="doc-link-hint">RemoteFM1Android/docs/RELEASE-NOTES-v2.2.1.md &nearr;</span>
+            <h3>Android Host Release Notes (2.3.0)</h3>
+            <p>FrankenLucca Studio 2.3.0: Standard-APK <code>LiteRT 2.4.1</code> QNN HTP NPU, `PARAM 8` mod badges, Sound Lab `MIXER` tab &amp; `NRL_NEUR_WT` stream.</p>
+            <span class="doc-link-hint">RemoteFM1Android/docs/RELEASE-NOTES-v2.3.0.md &nearr;</span>
           </a>
 
           <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/DESIGN_GUIDELINES.md" target="_blank" rel="noopener">
@@ -569,6 +588,26 @@
             <span class="doc-link-hint">12_vocoder_wav_mp3_mic_sidechain_guide.md &nearr;</span>
           </a>
 
+          <a class="doc-card" data-docs-cat="tutorials android-daw" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/13_hexagon_npu_neural_inr_ai_guide.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--tutorial">Tutorial 13</span>
+              <span class="doc-meta">Hexagon NPU</span>
+            </div>
+            <h3>Hexagon NPU, Neural-INR &amp; NN-AMP</h3>
+            <p>Run <code>LiteRT 2.4.1</code> Qualcomm QNN HTP inference, stream 32-node wavetables to `#67 NEURAL`, and stack 5 neural amp curves.</p>
+            <span class="doc-link-hint">13_hexagon_npu_neural_inr_ai_guide.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="tutorials" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/14_mosaic_attractor_spectra_engines_guide.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--tutorial">Tutorial 14</span>
+              <span class="doc-meta">v2.30 Engines</span>
+            </div>
+            <h3>MOSAIC, ATTRACTOR, SPECTRA &amp; UI</h3>
+            <p>Master concatenative grains, chaotic attractors, SMS partials, `[W|3D|SP|XY]` osc views, Dual-Filter diagram &amp; Mixer Bus.</p>
+            <span class="doc-link-hint">14_mosaic_attractor_spectra_engines_guide.md &nearr;</span>
+          </a>
+
           <!-- Sound Design Cookbook (67 Engines x 3 Progressive Examples) -->
           <a class="doc-card" data-docs-cat="cookbook" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/cookbook/00_sound_design_cookbook_hub.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
@@ -684,7 +723,7 @@
         <div class="wasm-banner card">
           <div class="wasm-banner-copy">
             <span class="card-tag">Instant WebAudio + WebAssembly</span>
-            <h3>Audition the Android-Parity 67-Engine Workstation in Your Browser</h3>
+            <h3>Audition the Android-Parity 70-Engine Workstation in Your Browser</h3>
             <p>No install required: launch the interactive 480&times;360 Workstation WS emulator (<code>KEYS | 2ROW | PADS | SKIFF</code>, <code>KN1..K8</code>, themes, <code>.mid</code> &amp; <code>WAV/MP3/FLAC/OGG</code> Vocoder loader) powered by the exact C/C++ firmware + MI + RTNeural DSP engine.</p>
           </div>
           <a class="btn btn-primary" href="demo/">
@@ -695,7 +734,7 @@
         <div class="deploy-grid">
           <div class="card deploy-card">
             <h3>1. Android Tablet Workstation</h3>
-            <p>Install <strong>FrankenLucca Studio 2.2.1</strong> (which embeds the <code>v2.21</code> native ARM64 core directly — zero <code>.rfm1</code> needed), then follow <a href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md" target="_blank" rel="noopener">Tutorial 11</a> to mount your Data Folder and add Surge Data Pack 1 &amp; SoundFont CC0 Data Pack 2.</p>
+            <p>Install <strong>FrankenLucca Studio 2.3.0</strong> (which embeds the <code>v2.30</code> native ARM64 core + LiteRT QNN NPU directly — zero <code>.rfm1</code> needed), then follow <a href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md" target="_blank" rel="noopener">Tutorial 11</a> to mount your Data Folder and add Surge Data Pack 1 &amp; SoundFont CC0 Data Pack 2.</p>
             <div class="link-stack">
               <a class="btn btn-primary" href="https://github.com/cibernakaq/FrankenLucca-Studio/releases" target="_blank" rel="noopener">
                 FrankenLucca Studio APK Releases

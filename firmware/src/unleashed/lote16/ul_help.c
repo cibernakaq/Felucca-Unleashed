@@ -115,8 +115,17 @@ static const ul_help_eng_t UL_HELP_ENG[] = {
 #ifdef ENGI_NEURAL
     /* 67 NEURAL  */ {"RTNEURAL DDSP & HEXAGON RESONATOR", "Compile-time RTNeural DDSP harmonic+noise+shaper + Hexagon NPU latents.", "EDIT 1..2, TWIN FLT, VOICE"},
 #endif
+#ifdef ENGI_MOSAIC
+    /* 68 MOSAIC  */ {"CORPUS CONCATENATIVE GRAIN SYNTH", "64-atom MFCC/centroid corpus grain matcher w/ k-NN scatter & LIVE AIN.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_ATTRACTOR
+    /* 69 ATTRACTOR */ {"CHAOTIC ODE & CELLULAR LATTICE", "Lorenz/Chua/Rossler/Halvorsen RK2 orbits, CA Rule-110 & Gray-Scott.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_SPECTRA
+    /* 70 SPECTRA */ {"SINUSOIDAL + NOISE + TRANSIENT SMS", "32-partial harmonic stretch + formant tilt + bark residual + punch.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
 };
-#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && defined(ENGI_FRODHES) && defined(ENGI_BSMONO) && defined(ENGI_GRIMM) && defined(ENGI_VITALIS) && defined(ENGI_FAUNA) && defined(ENGI_USERDSP) && defined(ENGI_NOISEPRO) && defined(ENGI_PULSAR) && defined(ENGI_SCANNED) && defined(ENGI_NEURAL) && FELUCCA_SLICE && FELUCCA_ADPCM
+#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && defined(ENGI_FRODHES) && defined(ENGI_BSMONO) && defined(ENGI_GRIMM) && defined(ENGI_VITALIS) && defined(ENGI_FAUNA) && defined(ENGI_USERDSP) && defined(ENGI_NOISEPRO) && defined(ENGI_PULSAR) && defined(ENGI_SCANNED) && defined(ENGI_NEURAL) && defined(ENGI_MOSAIC) && defined(ENGI_ATTRACTOR) && defined(ENGI_SPECTRA) && FELUCCA_SLICE && FELUCCA_ADPCM
 _Static_assert(NELEM(UL_HELP_ENG) == NENGINES, "UL_HELP_ENG matches NENGINES");
 #endif
 

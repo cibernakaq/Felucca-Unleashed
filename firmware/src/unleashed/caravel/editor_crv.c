@@ -1294,7 +1294,7 @@ static int ed_crv_v100_op122(const uint8_t *a, uint32_t n)
     }
     if (act == 1u) {
         if (n < 11u || a[2] >= NTRK || a[3] > 2u || a[4] > 127u || a[5] > 1u ||
-            a[6] > 7u || a[7] > 100u || a[8] > 2u || a[9] > 100u || a[10] > 100u) {
+            a[6] > 7u || a[7] > 100u || a[8] >= UL_NN_MODEL_N || a[9] > 100u || a[10] > 100u) {
             rc = 1u;
         } else {
             ul_ins_v100_t *ic = &ul_ins_v100[a[2]];
@@ -1330,7 +1330,7 @@ static int ed_crv_v100_op122(const uint8_t *a, uint32_t n)
     }
     if (act == 2u) {
         uint32_t style_id = n >= 4u ? (a[3] & 0x7Fu) : 0u;
-        if (n < 11u || a[2] >= NTRK || a[4] > 2u || a[5] > 100u || a[6] > 100u) {
+        if (n < 11u || a[2] >= NTRK || a[4] >= UL_NN_MODEL_N || a[5] > 100u || a[6] > 100u) {
             rc = 1u;
         } else {
             ul_ins_v100_t *ic = &ul_ins_v100[a[2]];
@@ -1920,6 +1920,53 @@ static int ed_crv_v126_op126(const uint8_t *a, uint32_t n)
     return 1;
 }
 
+static int ed_crv_v230_op82(const uint8_t *a, uint32_t n)
+{
+    uint32_t ti = n >= 2u ? a[1] : 127u;
+    uint32_t mode = n >= 3u ? a[2] : 0u;
+    uint32_t rc = (n < 3u || ti >= NTRK || mode >= UL_OSC_VIEW_N) ? 1u : 0u;
+    if (!rc) {
+        ul_osc_view_mode[ti] = (uint8_t)mode;
+        ui.force = 1;
+    } else if (ti >= NTRK) {
+        ti = song.sel % NTRK;
+    }
+    ed_b(82u);
+    ed_b(ti & 0x7Fu);
+    ed_b(ul_osc_view_mode[ti] & 0x7Fu);
+    ed_b(rc & 0x7Fu);
+    return 1;
+}
+
+static int ed_crv_v230_op127(const uint8_t *a, uint32_t n)
+{
+    uint32_t ti = n >= 2u ? a[1] : 127u;
+    uint32_t dds_gain = n >= 3u ? (a[2] & 0x7Fu) : 84u;
+    uint32_t rc = (n < 35u || ti >= NTRK) ? 1u : 0u;
+    if (!rc) {
+        float wt32[UL_NEURAL_WT_CTRL_N];
+        uint32_t k;
+        for (k = 0u; k < UL_NEURAL_WT_CTRL_N; k++) {
+            float v = ((float)(a[3u + k] & 0x7Fu) - 64.0f) * (1.0f / 63.0f);
+            if (v < -1.0f) v = -1.0f;
+            else if (v > 1.0f) v = 1.0f;
+            wt32[k] = v;
+        }
+        ul_v220_set_wt32(ti, wt32, 1u);
+        if (trk[ti].eng_req % NENGINES == ENGI_NEURAL)
+            trk[ti].p[P_E6] = (int16_t)dds_gain;
+        ul_ws_telem.dirty = 1u;
+        ui.force = 1;
+    } else if (ti >= NTRK) {
+        ti = song.sel % NTRK;
+    }
+    ed_b(127u);
+    ed_b(ti & 0x7Fu);
+    ed_b(dds_gain & 0x7Fu);
+    ed_b(rc & 0x7Fu);
+    return 1;
+}
+
 static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
 {
     uint32_t op;
@@ -2176,6 +2223,10 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         return ed_crv_v114_op125(a, n);
     if (op == 126u)
         return ed_crv_v126_op126(a, n);
+    if (op == 82u)
+        return ed_crv_v230_op82(a, n);
+    if (op == 127u)
+        return ed_crv_v230_op127(a, n);
     if (op == 0u) {
         ed_b(0u);
         ed_b(afb_cfg.on);

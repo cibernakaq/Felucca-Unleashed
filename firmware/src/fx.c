@@ -1777,6 +1777,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
                                             250, 220, 210, 240, 260, 250,   /* SEEDS, FRODHES, BS-MONO, GRIMM, VITALIS, FAUNA */
                                             230, 220,                       /* USER DSP, NOISE PRO */
                                             210, 220, 240,                  /* PULSAR, SCANNED, NEURAL */
+                                            230, 220, 240,                  /* MOSAIC, ATTRACTOR, SPECTRA */
 #endif
 };
 #endif

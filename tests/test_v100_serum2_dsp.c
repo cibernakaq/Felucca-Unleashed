@@ -324,7 +324,7 @@ int main(void)
 
     /* 1. Metadata & Engine #63 USER DSP */
     reset_all();
-    check("NENGINES == 68", NENGINES == 68);
+    check("NENGINES == 71", NENGINES == 71);
     check("ENGI_USERDSP == 63", ENGI_USERDSP == 63u);
     check("N_ENGNAME[63] == USER DSP", strcmp(N_ENGNAME[ENGI_USERDSP], "USER DSP") == 0);
     check("ENG_USERDSP presets == 16", ENG_USERDSP.npresets == 16u);

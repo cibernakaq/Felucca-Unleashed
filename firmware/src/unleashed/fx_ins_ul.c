@@ -1239,7 +1239,7 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
     case 49: { /* IT_NNTUBE: chowdsp_wdf 12AX7 Triode WDF (bound) or C99 asymmetrical triode + MLP fallback: A=MODEL, B=DRIVE, C=BIAS */
         uint32_t mod_idx = (uint32_t)((a * (int32_t)UL_NN_MODEL_N) >> 7);
         if (mod_idx >= UL_NN_MODEL_N) mod_idx = 0u;
-        if (ul_w3_hooks.wdf_tube_f32) {
+        if (ul_w3_hooks.wdf_tube_f32 && mod_idx < 3u) {
             float fbuf[CTL];
             uint32_t blk = n > CTL ? CTL : n;
             float drv01 = (float)pb * (1.0f / 127.0f);

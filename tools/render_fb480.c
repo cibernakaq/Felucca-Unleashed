@@ -173,6 +173,11 @@ int main(int argc, char **argv)
     step_ms(ctx, 60u);
     write_ppm(out_dir, "vitalis_dual_480");
 
+    ul_osc_view_mode[0] = UL_OSC_VIEW_3DWT;
+    step_ms(ctx, 40u);
+    write_ppm(out_dir, "vitalis_3d_480");
+    ul_osc_view_mode[0] = UL_OSC_VIEW_WAVE;
+
     /* 3b. #63 USER DSP */
     pick_engine(ctx, ENGI_USERDSP);
     go_page_title(ctx, "EDIT 1");
@@ -230,6 +235,27 @@ int main(int argc, char **argv)
     go_page_title(ctx, "EDIT 1");
     step_ms(ctx, 80u);
     write_ppm(out_dir, "fw_neural");
+
+    pick_engine(ctx, ENGI_MOSAIC);
+    send_midi3(0x90u, 60u, 112u);
+    press_btn(ctx, B_EDIT, 45u);
+    go_page_title(ctx, "EDIT 1");
+    step_ms(ctx, 80u);
+    write_ppm(out_dir, "fw_mosaic");
+
+    pick_engine(ctx, ENGI_ATTRACTOR);
+    send_midi3(0x90u, 57u, 110u);
+    press_btn(ctx, B_EDIT, 45u);
+    go_page_title(ctx, "EDIT 1");
+    step_ms(ctx, 80u);
+    write_ppm(out_dir, "fw_attractor");
+
+    pick_engine(ctx, ENGI_SPECTRA);
+    send_midi3(0x90u, 64u, 112u);
+    press_btn(ctx, B_EDIT, 45u);
+    go_page_title(ctx, "EDIT 1");
+    step_ms(ctx, 80u);
+    write_ppm(out_dir, "fw_spectra");
 
     {
         uint32_t total_presets = 0u, ei;

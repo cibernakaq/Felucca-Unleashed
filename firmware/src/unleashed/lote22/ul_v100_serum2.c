@@ -508,26 +508,68 @@ static const int16_t UL_CONVL_IRS[UL_CONVL_IR_N][UL_CONVL_TAPS] = {
       1100, 0, 0, -900, 0, 750, 0, -620, 0, 500, 0, -400, 0, 310, -220, 150 },
 };
 
-/* 2-Layer Tanh MLP Weights for NN-TUBE (0), NN-TAPE (1), NN-TRANS (2) */
-static const float UL_NN_W1[UL_NN_MODEL_N][4][2] = {
-    /* 0: TUBE (warm asymmetric triode curve + mild slew) */
+/* 2-Layer Tanh MLP Weights for NN-TUBE (0), NN-TAPE (1), NN-TRANS (2), NN-FUZZ (3), NN-CRISP / Custom (4) */
+static float UL_NN_W1[UL_NN_MODEL_N][4][2] = {
+    /* 0: NN-TUBE (warm asymmetric triode curve + mild slew) */
     { { 1.35f,  0.12f}, {-0.95f,  0.08f}, { 1.80f, -0.15f}, { 0.65f,  0.22f} },
-    /* 1: TAPE (hysteresis bias + HF compression) */
+    /* 1: NN-TAPE (hysteresis bias + HF compression) */
     { { 1.15f, -0.35f}, { 0.90f,  0.32f}, {-1.40f,  0.18f}, { 0.75f, -0.24f} },
-    /* 2: TRANS (transformer core saturation + low-end punch) */
+    /* 2: NN-TRANS (transformer core saturation + low-end punch) */
     { { 1.60f,  0.28f}, {-1.25f, -0.20f}, { 0.85f,  0.40f}, { 1.10f, -0.12f} },
+    /* 3: NN-FUZZ (high-gain asymmetric fuzz clipper + harmonic fold) */
+    { { 2.85f,  0.42f}, {-2.40f, -0.35f}, { 3.10f,  0.55f}, {-1.95f,  0.30f} },
+    /* 4: NN-CRISP (tight modern presence/exciter; user-updatable via ul_nn_set_custom_weights) */
+    { { 1.25f,  0.58f}, {-1.10f,  0.46f}, { 1.45f, -0.42f}, { 0.90f,  0.64f} },
 };
-static const float UL_NN_B1[UL_NN_MODEL_N][4] = {
+static float UL_NN_B1[UL_NN_MODEL_N][4] = {
     {  0.18f, -0.12f,  0.08f, -0.05f },
     {  0.04f, -0.04f,  0.10f, -0.08f },
     {  0.12f,  0.06f, -0.10f,  0.05f },
+    {  0.32f, -0.28f,  0.16f, -0.18f },
+    {  0.06f, -0.06f,  0.14f, -0.10f },
 };
-static const float UL_NN_W2[UL_NN_MODEL_N][4] = {
+static float UL_NN_W2[UL_NN_MODEL_N][4] = {
     {  0.46f, -0.34f,  0.28f,  0.22f },
     {  0.42f,  0.32f, -0.26f,  0.24f },
     {  0.44f, -0.30f,  0.26f,  0.24f },
+    {  0.52f, -0.44f,  0.38f, -0.30f },
+    {  0.38f, -0.26f,  0.32f,  0.28f },
 };
-static const float UL_NN_SKIP[UL_NN_MODEL_N] = { 0.25f, 0.30f, 0.22f };
+static float UL_NN_SKIP[UL_NN_MODEL_N] = { 0.25f, 0.30f, 0.22f, 0.14f, 0.34f };
+
+static inline float ul_nn_sanf(float x, float lo, float hi)
+{
+    if (!(x >= -1e6f && x <= 1e6f))
+        return 0.0f;
+    return fm_clampf(x, lo, hi);
+}
+
+static void ul_nn_set_custom_weights(const float w1[4][2], const float b1[4],
+                                     const float w2[4], float skip)
+{
+    uint32_t h;
+    for (h = 0u; h < 4u; h++) {
+        if (w1) {
+            UL_NN_W1[UL_NN_CUSTOM_SLOT][h][0] = ul_nn_sanf(w1[h][0], -16.0f, 16.0f);
+            UL_NN_W1[UL_NN_CUSTOM_SLOT][h][1] = ul_nn_sanf(w1[h][1], -16.0f, 16.0f);
+        }
+        if (b1)
+            UL_NN_B1[UL_NN_CUSTOM_SLOT][h] = ul_nn_sanf(b1[h], -8.0f, 8.0f);
+        if (w2)
+            UL_NN_W2[UL_NN_CUSTOM_SLOT][h] = ul_nn_sanf(w2[h], -8.0f, 8.0f);
+    }
+    UL_NN_SKIP[UL_NN_CUSTOM_SLOT] = ul_nn_sanf(skip, -4.0f, 4.0f);
+}
+
+static void ul_nn_reset_custom_weights(void)
+{
+    static const float DEF_W1[4][2] = {
+        { 1.25f, 0.58f }, { -1.10f, 0.46f }, { 1.45f, -0.42f }, { 0.90f, 0.64f }
+    };
+    static const float DEF_B1[4] = { 0.06f, -0.06f, 0.14f, -0.10f };
+    static const float DEF_W2[4] = { 0.38f, -0.26f, 0.32f, 0.28f };
+    ul_nn_set_custom_weights(DEF_W1, DEF_B1, DEF_W2, 0.34f);
+}
 
 /* -------------------------------------------------------------------------
  * 4. Config Defaults & Scene Matrix 4x4 & #63 USER DSP

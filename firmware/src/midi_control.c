@@ -403,6 +403,7 @@ static const uint8_t MIDI_CC_ENG[NENGINES] = {
     0x56, 0x52, 0x23, 0x56,                           /* SURGE (CUT/RES), VOX SING, HYPER8 (MORPH/MOD), VA PRO (CUT/RES) */
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x45,   /* SEEDS..USER DSP (0), NOISE PRO (CUT/RES -> E4/E5) */
     0x32, 0x23, 0x67,                                 /* PULSAR (FORM/DUTY), SCANNED (STIF/DAMP), NEURAL (BRGT/WARM) */
+    0x25, 0x25, 0x24,                                 /* MOSAIC (CENT/LEN), ATTRACTOR (CHAOS/DAMP), SPECTRA (FORM/SMEAR) */
 #endif
 };
 static volatile uint16_t cc_hit;

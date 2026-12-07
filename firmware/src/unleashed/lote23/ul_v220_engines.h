@@ -30,7 +30,7 @@ extern "C" {
 
 #define N_PULSAR_PRESETS  24u
 #define N_SCANNED_PRESETS 24u
-#define N_NEURAL_PRESETS  24u
+#define N_NEURAL_PRESETS  28u
 
 /* ---- #65 ENG_PULSAR Modes ---- */
 enum {
@@ -70,19 +70,24 @@ enum {
     NRL_TABLA,
     NRL_FM_MORPH,
     NRL_BIOMECH,
+    NRL_NEUR_WT,
+    NRL_DDSP_PERC,
     NRL_MODEL_N
 };
 
 static const char *const N_NEURAL_MODEL[NRL_MODEL_N] = {
     "CELLO BOW", "NEUR BRS", "MARIMBA", "WARM MOOG",
-    "VOCL REED", "TABLA SKN", "FM MORPH", "BIOMECH"
+    "VOCL REED", "TABLA SKN", "FM MORPH", "BIOMECH",
+    "NEUR-WT", "DDSP-PERC"
 };
 
 /* ---- RTNeural DDSP & Hexagon NPU C/C++ Hook Bridge ---- */
-#define UL_NEURAL_HARM_N  16u
-#define UL_NEURAL_CURVE_N 33u
-#define UL_NEURAL_CTRL_N  6u
-#define UL_NEURAL_LATENT_N 4u
+#define UL_NEURAL_HARM_N    16u
+#define UL_NEURAL_CURVE_N   33u
+#define UL_NEURAL_CTRL_N    6u
+#define UL_NEURAL_LATENT_N  4u
+#define UL_NEURAL_WT_CTRL_N 32u
+#define UL_NEURAL_WT_SIZE   256u
 
 typedef struct {
     void (*ddsp_step)(uint32_t model_id, const float *in_ctrl6, float x_audio,
@@ -91,6 +96,10 @@ typedef struct {
     void (*get_hex_latent)(uint32_t part, float *out_latent4, uint32_t *out_active);
     void (*eval_curve)(uint32_t model_id, float morph, float drive,
                        const float *latent4, float *out_curve33);
+    /* Appended at tail for 100% ABI compatibility with existing hook structs */
+    void (*set_wt32)(uint32_t part, const float *wt32, uint32_t active);
+    void (*get_wt32)(uint32_t part, float *out32, uint32_t *out_active);
+    void (*get_wt256)(uint32_t part, float *out256, uint32_t *out_active);
 } ul_v220_neural_hooks_t;
 
 void ul_neural_ddsp_step(uint32_t model_id, const float *in_ctrl6, float x_audio,
@@ -99,6 +108,9 @@ void ul_neural_set_hexagon_latent(uint32_t part, const float *latent4, uint32_t 
 void ul_neural_get_hexagon_latent(uint32_t part, float *out_latent4, uint32_t *out_active);
 void ul_neural_eval_curve(uint32_t model_id, float morph, float drive,
                           const float *latent4, float *out_curve33);
+void ul_neural_set_wt32(uint32_t part, const float *wt32, uint32_t active);
+void ul_neural_get_wt32(uint32_t part, float *out32, uint32_t *out_active);
+void ul_neural_get_wt256(uint32_t part, float *out256, uint32_t *out_active);
 void mi_v220_bind_neural(ul_v220_neural_hooks_t *h);
 
 #ifdef __cplusplus
@@ -148,6 +160,109 @@ static inline void ul_v220_get_hexagon_latent(uint32_t part, float *out_latent4,
     }
     if (out_active)
         *out_active = ul_v220_hex_fallback[p].active;
+}
+
+/* C-side Neural-INR 32-to-256 Catmull-Rom Wavetable fallback storage */
+typedef struct {
+    float   wt32[UL_NEURAL_WT_CTRL_N];
+    float   frame256[UL_NEURAL_WT_SIZE];
+    uint8_t active;
+} ul_v220_wt_slot_t;
+
+static ul_v220_wt_slot_t ul_v220_wt_fallback[NPART] __attribute__((section(".pool")));
+
+static inline void ul_v220_expand_wt32_to_256(const float *wt32, float *out256)
+{
+    uint32_t i;
+    float c[UL_NEURAL_WT_CTRL_N];
+    float mean = 0.0f;
+    float peak = 0.0f;
+    if (!wt32 || !out256)
+        return;
+    for (i = 0u; i < UL_NEURAL_WT_CTRL_N; i++) {
+        float v = wt32[i];
+        if (!(v >= -4.0f && v <= 4.0f))
+            v = 0.0f;
+        c[i] = v;
+    }
+    for (i = 0u; i < UL_NEURAL_WT_SIZE; i++) {
+        float pos = (float)i * ((float)UL_NEURAL_WT_CTRL_N / (float)UL_NEURAL_WT_SIZE);
+        uint32_t i1 = ((uint32_t)pos) & (UL_NEURAL_WT_CTRL_N - 1u);
+        float t = pos - (float)((uint32_t)pos);
+        float y0 = c[(i1 + UL_NEURAL_WT_CTRL_N - 1u) & (UL_NEURAL_WT_CTRL_N - 1u)];
+        float y1 = c[i1];
+        float y2 = c[(i1 + 1u) & (UL_NEURAL_WT_CTRL_N - 1u)];
+        float y3 = c[(i1 + 2u) & (UL_NEURAL_WT_CTRL_N - 1u)];
+        float t2 = t * t;
+        float t3 = t2 * t;
+        float v = 0.5f * ((2.0f * y1) + (-y0 + y2) * t +
+                          (2.0f * y0 - 5.0f * y1 + 4.0f * y2 - y3) * t2 +
+                          (-y0 + 3.0f * y1 - 3.0f * y2 + y3) * t3);
+        out256[i] = v;
+        mean += v;
+    }
+    mean *= (1.0f / (float)UL_NEURAL_WT_SIZE);
+    for (i = 0u; i < UL_NEURAL_WT_SIZE; i++) {
+        float v = out256[i] - mean;
+        float av = v < 0.0f ? -v : v;
+        out256[i] = v;
+        if (av > peak)
+            peak = av;
+    }
+    if (peak > 1e-4f) {
+        float inv = 1.0f / peak;
+        for (i = 0u; i < UL_NEURAL_WT_SIZE; i++)
+            out256[i] *= inv;
+    }
+}
+
+static inline void ul_v220_set_wt32(uint32_t part, const float *wt32, uint32_t active)
+{
+    uint32_t p = part % NPART;
+    uint32_t k;
+    if (wt32) {
+        for (k = 0u; k < UL_NEURAL_WT_CTRL_N; k++) {
+            float v = wt32[k];
+            if (!(v >= -4.0f && v <= 4.0f)) v = 0.0f;
+            ul_v220_wt_fallback[p].wt32[k] = v;
+        }
+        ul_v220_expand_wt32_to_256(ul_v220_wt_fallback[p].wt32, ul_v220_wt_fallback[p].frame256);
+    }
+    ul_v220_wt_fallback[p].active = active ? 1u : 0u;
+    if (ul_v220_neural_hooks.set_wt32)
+        ul_v220_neural_hooks.set_wt32(p, wt32 ? ul_v220_wt_fallback[p].wt32 : 0, active);
+}
+
+static inline void ul_v220_get_wt32(uint32_t part, float *out32, uint32_t *out_active)
+{
+    uint32_t p = part % NPART;
+    uint32_t k;
+    if (ul_v220_neural_hooks.get_wt32) {
+        ul_v220_neural_hooks.get_wt32(p, out32, out_active);
+        return;
+    }
+    if (out32) {
+        for (k = 0u; k < UL_NEURAL_WT_CTRL_N; k++)
+            out32[k] = ul_v220_wt_fallback[p].wt32[k];
+    }
+    if (out_active)
+        *out_active = ul_v220_wt_fallback[p].active;
+}
+
+static inline void ul_v220_get_wt256(uint32_t part, float *out256, uint32_t *out_active)
+{
+    uint32_t p = part % NPART;
+    uint32_t k;
+    if (ul_v220_neural_hooks.get_wt256) {
+        ul_v220_neural_hooks.get_wt256(p, out256, out_active);
+        return;
+    }
+    if (out256) {
+        for (k = 0u; k < UL_NEURAL_WT_SIZE; k++)
+            out256[k] = ul_v220_wt_fallback[p].frame256[k];
+    }
+    if (out_active)
+        *out_active = ul_v220_wt_fallback[p].active;
 }
 
 typedef struct {
@@ -664,6 +779,24 @@ static int ul_v220_eng_graph_left(uint32_t eng, const track_t *t, uint16_t c, in
         ul_neural_draw_left(t, c, h);
         return 1;
     }
+#ifdef UNLEASHED_UL_MOSAIC_VIS_UI_H
+    if (eng == ENGI_MOSAIC) {
+        ul_mosaic_draw_left(t, c, h);
+        return 1;
+    }
+#endif
+#ifdef UNLEASHED_UL_ATTRACTOR_VIS_UI_H
+    if (eng == ENGI_ATTRACTOR) {
+        ul_attractor_draw_240(t, c, h);
+        return 1;
+    }
+#endif
+#ifdef UNLEASHED_UL_SPECTRA_UI_H
+    if (eng == ENGI_SPECTRA) {
+        ul_spectra_draw_240(t, c, h);
+        return 1;
+    }
+#endif
     return 0;
 }
 
@@ -681,6 +814,12 @@ static int ul_v220_eng_graph_right(uint32_t eng, const track_t *t, uint16_t c, i
         ul_neural_draw_right(t, c, h);
         return 1;
     }
+#ifdef UNLEASHED_UL_MOSAIC_VIS_UI_H
+    if (eng == ENGI_MOSAIC) {
+        ul_mosaic_draw_right(t, c, h);
+        return 1;
+    }
+#endif
     return 0;
 }
 

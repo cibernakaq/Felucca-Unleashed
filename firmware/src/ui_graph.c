@@ -26,8 +26,12 @@ static void trk_short_name(uint32_t c, char *b);
 #include "unleashed/ui_parts.c"                      /* HOME > PARTS / PARTS 2 (Lote 18) */
 #include "unleashed/duell_ui.c"                      /* DUELL 1.5.1 Suite (v0.14) */
 #include "unleashed/mi/ui_mi_pro.c"                  /* Mutable Instruments PLAITS+ & BRAIDS+ deep edit */
+#include "unleashed/lote24/ul_v230_ui_panels.h"     /* v2.30 Serum 2 Multi-Mode Osc View [W|3D|SP|XY], Dual-Filter & Mixer Bus */
 #include "unleashed/lote21/ul_vitalis_ui.c"          /* VITALIS 480x360 Wave Lines & Harmonic Editor */
-#include "unleashed/lote23/ul_v220_engines.h"        /* #65 PULSAR, #66 SCANNED, #67 NEURAL Visualizers */
+#include "unleashed/lote24/ul_mosaic_vis.h"        /* #68 MOSAIC Scatter Visualizer */
+#include "unleashed/lote24/ul_attractor_vis.h"     /* #69 ATTRACTOR Phase Orbit & CA Visualizer */
+#include "unleashed/lote24/ul_spectra_vis.h"       /* #70 SPECTRA SMS Partial + Noise Visualizer */
+#include "unleashed/lote23/ul_v220_engines.h"        /* #65..#70 Visualizers */
 #endif
 
 /* Matches voice.c: attack is linear, decay and release are exponential
@@ -2193,12 +2197,18 @@ static uint32_t graph_signature(void)
              ((uint32_t)trk[song.sel % NTRK].p[P_E4] << 8) ^
              ((uint32_t)ul_h8_cfg[song.sel % NTRK].active_custom << 24) ^
              h8_ui_sig(song.sel % NTRK);
+    if (pg->scope == SC_ENGINE && trk[song.sel % NTRK].eng_req % NENGINES >= ENGI_PULSAR)
+        h ^= ((uint32_t)trk[song.sel % NTRK].p[P_E0] << 20) ^
+             ((uint32_t)trk[song.sel % NTRK].p[P_E1] << 14) ^
+             ((uint32_t)trk[song.sel % NTRK].p[P_E2] << 8) ^
+             (ui.frame / 2u);
     if (pg->graph == GR_VITALIS ||
         (pg->scope == SC_ENGINE && trk[song.sel % NTRK].eng_req % NENGINES == ENGI_VITALIS)) {
         const track_t *vt = &trk[song.sel % NTRK];
         h ^= ((uint32_t)vt->p[P_E0] << 24) ^ ((uint32_t)vt->p[P_E1] << 20) ^
              ((uint32_t)vt->p[P_E2] << 12) ^ ((uint32_t)vt->p[P_E3] << 8) ^
-             ((uint32_t)vt->p[P_E4]) ^ ul_vitalis_ui_sig(song.sel % NTRK) ^ (ui.frame / 2u);
+             ((uint32_t)vt->p[P_E4]) ^ ul_vitalis_ui_sig(song.sel % NTRK) ^
+             ((uint32_t)ul_osc_view_mode[song.sel % NTRK] << 29) ^ (ui.frame / 2u);
     }
     if (pg->graph == GR_SK_NOTES || pg->graph == GR_SK_FEEL || pg->graph == GR_SK_TAKE)
         h ^= ((uint32_t)sk_ui_note_slot << 12) ^ ((uint32_t)sk_take_cnt << 16) ^
@@ -2250,6 +2260,8 @@ static uint32_t graph_signature(void)
     if (pg->graph == GR_FILT || pg->graph == GR_TWIN1) {
         uint32_t ti = song.sel % NTRK;
         h ^= ((uint32_t)ul_draw_flt[ti].on << 28) ^
+             ((uint32_t)ul_ext.duell[ti].f2_route << 24) ^
+             ((uint32_t)ul_ext.duell[ti].f2_link << 20) ^
              fnv(0x811C9DC5u, ul_draw_flt[ti].gain_p50, sizeof ul_draw_flt[ti].gain_p50);
     }
     if (pg->graph == GR_LFO && t->p[P_LWAVE] >= 8) {
@@ -2285,7 +2297,7 @@ static const char *eng_abbr(const char *name)
                                        {"ADDTV", "ADDT"}, {"DRUM-X", "DRMX"}, {"PLAITS", "PLTS"},
                                        {"RINGS", "RNGS"}, {"BRAIDS", "BRDS"}, {"BEADS", "BEDS"},
                                        {"HADES", "HADS"}, {"ENSEMB", "ENSM"},
-                                       {"RODEO", "RODO"}, {"HYBRID", "HYBR"}, {"P600", "P600"}, {"DWAVE", "DWAV"}, {"GRNSM", "GRNS"}, {"PHYS 2", "PHY2"}, {"VOX PRO", "VOXP"}, {"SURGE", "SURG"}, {"VOX SING", "SING"}, {"HYPER8", "HYP8"}, {"VA PRO", "VAPR"}, {"FRODHES", "FRDH"}, {"BS-MONO", "BSMN"}, {"GRIMM", "GRIM"}, {"VITALIS", "VITL"}, {"FAUNA", "FAUN"}
+                                       {"RODEO", "RODO"}, {"HYBRID", "HYBR"}, {"P600", "P600"}, {"DWAVE", "DWAV"}, {"GRNSM", "GRNS"}, {"PHYS 2", "PHY2"}, {"VOX PRO", "VOXP"}, {"SURGE", "SURG"}, {"VOX SING", "SING"}, {"HYPER8", "HYP8"}, {"VA PRO", "VAPR"}, {"FRODHES", "FRDH"}, {"BS-MONO", "BSMN"}, {"GRIMM", "GRIM"}, {"VITALIS", "VITL"}, {"FAUNA", "FAUN"}, {"PULSAR", "PLSR"}, {"SCANNED", "SCAN"}, {"NEURAL", "NRL"}, {"MOSAIC", "MOSC"}, {"ATTRACTOR", "ATTR"}, {"SPECTRA", "SPCT"}
 #endif
     };
     uint32_t i;
@@ -2811,67 +2823,7 @@ static void graph_hyper8(const track_t *t, uint16_t col)
 }
 static void graph_vitalis(const track_t *t, uint16_t col)
 {
-    uint32_t ti = (uint32_t)(t - trk) % NTRK;
-    uint8_t bins32[32], wave64[64];
-    int32_t gh = (int32_t)graph_h();
-    int32_t wide = (gh >= 150);
-    uint32_t spct_m = (uint32_t)clamp(t->p[P_E1], 0, VTL_SPCT_N - 1);
-    uint32_t warp_m = (uint32_t)clamp(t->p[P_E3], 0, VTL_WARP_N - 1);
-    int32_t spec_y0 = 18;
-    int32_t spec_h = wide ? (gh * 42 / 100) : 44;
-    int32_t spec_bot = spec_y0 + spec_h;
-    int32_t wave_y0 = spec_bot + (wide ? 16 : 6);
-    int32_t wave_h = gh - wave_y0 - (wide ? 16 : 4);
-    uint32_t i;
-    char hdr[32], fr_s[12];
-
-    ul_vitalis_vis_spec(ti, bins32, wave64);
-
-    str_cpy(hdr, N_VTL_SPCT[spct_m], 8);
-    str_cpy(hdr + str_len(hdr), " / ", 4);
-    str_cpy(hdr + str_len(hdr), N_VTL_WARP[warp_m], 8);
-    cv_text(8, 2, &AF_S, hdr, col);
-
-    str_cpy(fr_s, "FRM ", 5);
-    fmt_int(fr_s + 4, clamp(t->p[P_E0], 0, 127));
-    cv_text_r(232, 2, &AF_S, fr_s, T_ACCENT, T_SURF);
-
-    /* 32-bin live harmonic spectrum */
-    cv_rect(8, spec_bot + 1, 224, 1, T_RAISE);
-    for (i = 0u; i < 32u; i++) {
-        int32_t bh = (int32_t)bins32[i] * spec_h / 255;
-        int32_t bx = 8 + (int32_t)i * 7;
-        uint16_t bc = (bins32[i] > 180u) ? T_ACCENT : (bins32[i] > 64u ? col : T_DIM);
-        if (bh < 2 && bins32[i] > 0u) bh = 2;
-        if (bh > 0)
-            cv_rrect(bx, spec_bot - bh, 5, bh, 1, bc, T_SURF);
-    }
-
-    /* 64-pt warped waveform canvas */
-    if (wave_h >= 24) {
-        int32_t mid_y = wave_y0 + wave_h / 2;
-        int32_t amp_h = (wave_h - 6) / 2;
-        int32_t px = 10, py = mid_y;
-        if (wide)
-            cv_text(8, spec_bot + 4, &AF_S, "WARPED WAVE", T_MID);
-        cv_rrect(8, wave_y0, 224, wave_h, 3, T_BG, T_SURF);
-        cv_rect(10, mid_y, 220, 1, T_RAISE);
-        for (i = 0u; i < 64u; i++) {
-            int32_t x = 10 + (int32_t)i * 219 / 63;
-            int32_t s_rel = (int32_t)wave64[i] - 128;
-            int32_t y = clamp(mid_y - (s_rel * amp_h) / 120, wave_y0 + 2, wave_y0 + wave_h - 3);
-            if (i > 0u)
-                cv_line_t(px, py, x, y, T_ACCENT, 2);
-            px = x;
-            py = y;
-        }
-        if (wide) {
-            char foot[24];
-            str_cpy(foot, "UNI ", 5);
-            fmt_int(foot + 4, clamp(t->p[P_E5], 1, 8));
-            cv_text(8, gh - 13, &AF_S, foot, T_MID);
-        }
-    }
+    ul_v230_osc_view_draw(t, col, (int32_t)graph_h());
 }
 #endif
 /* MIXER page: four SURF columns, one under each card: the track number on its cushion (in the accent:
@@ -5785,6 +5737,15 @@ static void draw_graph_right_480(const page_t *pg, const track_t *t, uint16_t c)
     }
 
     switch (pg->graph) {
+    case GR_FILT: {
+        int32_t df_h = clamp(h / 2 - 10, 64, 112);
+        int32_t mb_y = 8 + df_h + 6;
+        int32_t mb_h = h - mb_y - 6;
+        ul_v230_draw_dual_filter_diagram(t, 10, 8, 220, df_h, T_SURF);
+        if (mb_h >= 92)
+            ul_v230_draw_mixer_bus_card(10, mb_y, 220, mb_h, T_SURF);
+        break;
+    }
     case GR_FX:
         draw_graph_fx_chain_480(t, c, h);
         break;

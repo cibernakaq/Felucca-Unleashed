@@ -296,9 +296,9 @@ int main(void)
 
     reset_all();
     /* 1. Core Wiring Checks */
-    check("UNLEASHED_NENG == 53", UNLEASHED_NENG == 53u);
-    check("NENGINES == 68", NENGINES == 68u);
-    check("NENG_SHOWN == 67", NENG_SHOWN == 67u);
+    check("UNLEASHED_NENG == 56", UNLEASHED_NENG == 56u);
+    check("NENGINES == 71", NENGINES == 71u);
+    check("NENG_SHOWN == 70", NENG_SHOWN == 70u);
     check("ENGI_NOISEPRO == 64", ENGI_NOISEPRO == 64u);
     check("ENGINES[64] == &ENG_NOISEPRO", ENGINES[ENGI_NOISEPRO] == &ENG_NOISEPRO);
     check("strcmp(N_ENGNAME[64], NOISE PRO) == 0", strcmp(N_ENGNAME[ENGI_NOISEPRO], "NOISE PRO") == 0);

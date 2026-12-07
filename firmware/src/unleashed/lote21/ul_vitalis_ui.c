@@ -40,15 +40,19 @@ static uint32_t ul_vitalis_ui_sig(uint32_t ti)
     uint16_t ver = (cfg->usr_bank >= 1u && cfg->usr_bank <= VTL_USR_SLOTS)
                  ? vtl_usr_ver[cfg->usr_bank - 1u]
                  : vtl_usr_ver[st->edit_slot % VTL_USR_SLOTS];
-    uint32_t dsig = 0u;
+    uint32_t dsig = 0u, ovm = 0u;
 #ifdef UNLEASHED_UL_V100_SERUM2_H
     dsig = vtl_dual_sig(ti);
+#endif
+#ifdef UNLEASHED_UL_V230_UI_PANELS_H
+    ovm = ul_osc_view_mode[ti % NTRK];
 #endif
     return ((uint32_t)st->harm_64 << 28) ^
            ((uint32_t)st->edit_slot << 24) ^
            ((uint32_t)st->edit_frame << 20) ^
            ((uint32_t)cfg->usr_bank << 16) ^
            ((uint32_t)cfg->mod_mode << 12) ^
+           ((uint32_t)ovm << 10) ^
            (dsig * 131u) ^
            (uint32_t)ver;
 }
@@ -233,17 +237,36 @@ static void ul_vitalis_draw_480_inner(const track_t *t, uint16_t col, int32_t gh
     uint32_t i;
     char hdr[32], fr_s[12], bank_s[16], foot_s[24];
 
+#ifdef UNLEASHED_UL_V230_UI_PANELS_H
+    uint32_t osc_mode = ul_osc_view_mode[ti] % UL_OSC_VIEW_N;
+#else
+    uint32_t osc_mode = 0u;
+#endif
+    uint32_t m;
+
     ul_vitalis_vis_spec(ti, bins32, wave64);
 
-    /* Top Header */
-    str_cpy(hdr, N_VTL_SPCT[spct_m], 8);
-    str_cpy(hdr + str_len(hdr), " / ", 4);
-    str_cpy(hdr + str_len(hdr), N_VTL_WARP[warp_m], 8);
-    cv_text_on(10, 3, &AF_S, hdr, col, T_SURF);
-
-    str_cpy(fr_s, "FRM ", 5);
-    fmt_int(fr_s + 4, clamp(t->p[P_E0], 0, 127));
-    cv_text_r(232, 3, &AF_S, fr_s, T_ACCENT, T_SURF);
+    if (osc_mode != 0u) {
+#ifdef UNLEASHED_UL_V230_UI_PANELS_H
+        ul_v230_osc_view_draw(t, col, gh);
+#endif
+    } else {
+        static const char *const PILL_LBL[4] = {"W", "3D", "SP", "XY"};
+        str_cpy(hdr, N_VTL_SPCT[spct_m], 8);
+        str_cpy(hdr + str_len(hdr), "/", 2);
+        str_cpy(hdr + str_len(hdr), N_VTL_WARP[warp_m], 8);
+        cv_free_text(10, 3, &AF_S, hdr, col, T_SURF, 120);
+        for (m = 0u; m < 4u; m++) {
+            int32_t px = 134 + (int32_t)m * 25;
+            int act = (m == 0u);
+            uint16_t bg = act ? T_ACCENT : T_BG;
+            uint16_t fg = act ? T_INK : T_MID;
+            cv_rrect(px, 2, 23, 14, 2, bg, T_SURF);
+            if (!act)
+                cv_frame(px, 2, 23, 14, T_RAISE);
+            cv_text_in(px, 3, 23, &AF_S, PILL_LBL[m], fg, bg);
+        }
+    }
 
     cv_text_on(246, 3, &AF_S, "HARMONIC EDITOR", T_THEME, T_SURF);
     if (cfg->usr_bank >= 1u && cfg->usr_bank <= VTL_USR_SLOTS) {
@@ -259,6 +282,7 @@ static void ul_vitalis_draw_480_inner(const track_t *t, uint16_t col, int32_t gh
     cv_text_r(470, 3, &AF_S, bank_s, cfg->usr_bank ? T_ACCENT : T_MID, T_SURF);
     cv_rect(10, 18, 460, 1, T_RAISE);
 
+    if (osc_mode == 0u) {
     /* Left Top: 32-Bin Live Spectral Analyzer (y = 21..110) */
     {
         int32_t spec_bot = 109;
@@ -311,6 +335,8 @@ static void ul_vitalis_draw_480_inner(const track_t *t, uint16_t col, int32_t gh
     }
     cv_text_on(10, gh - 15, &AF_S, "DRAG WAVE", T_MID, T_SURF);
     cv_text_r(232, gh - 15, &AF_S, has_usr ? "USR LIVE" : "WARPED", T_DIM, T_SURF);
+    }
+    (void)fr_s;
 
     /* Right Top: Harmonic Editor (32 or 64 bars, y = 21..gh-81) */
     {
@@ -469,6 +495,11 @@ static int ul_vitalis_ui_touch(int32_t kind, int32_t rx, int32_t ry, int32_t gw,
     if (kind == UL_TOUCH_DOWN) {
         st->drag_zone = VTL_UI_ZONE_NONE;
         st->last_idx = -1;
+
+#ifdef UNLEASHED_UL_V230_UI_PANELS_H
+        if (ul_v230_osc_view_touch(ti, rx, ry, gh))
+            return 1;
+#endif
 
 #ifdef UNLEASHED_UL_V100_SERUM2_H
         /* Row 0: Dual-Warp (WARP B mode/amt, CUBIC, ORDER A>B/B>A) */

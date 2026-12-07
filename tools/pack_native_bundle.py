@@ -92,7 +92,7 @@ def main() -> int:
             "  - sdk/ (fl_daw_core.h, POSIX MC worker pool fl_mc_posix, sbc_host_stub.c)\n"
             "  - sbc/ (CMakePresets.json, aarch64-linux-gnu toolchain, SBC-ARM64-PORT-2027.md)\n\n"
             "Note: Android users receive the native ARM64 engine directly inside\n"
-            "FrankenLucca Studio APK (v2.0.0+), plus optional Surge & SoundFont Data Packs.\n"
+            "FrankenLucca Studio APK (v2.1.0+), plus optional Surge & SoundFont Data Packs.\n"
         )
         zf.writestr("MANIFEST.txt", manifest_txt)
         files_added += 1

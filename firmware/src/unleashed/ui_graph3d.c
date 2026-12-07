@@ -55,18 +55,6 @@ enum {
 };
 static __attribute__((minsize)) int g3_on(void) { return ui_ul_g3d != G3M_OFF; }
 static uint32_t g3_pstyle = G3S_DISC;
-static __attribute__((minsize)) uint32_t g3_page_style(const page_t *pg)
-{
-    static const struct { const char *t; uint8_t s; } M[] = {
-        {"REVERB", G3S_CELL}, {"CHORUS", G3S_WALLS}, {"DLY", G3S_TUNNEL}, {"ARP 2", G3S_SPARKS}, {"ENV DEST", G3S_WAVES},
-        {"ARP", G3S_BLOCKS}, {"OSC 2", G3S_CASCADE}, {"POLY MOD", G3S_RIBBON}, {"LFO 2", G3S_HELIX},
-    };
-    uint32_t i;
-    for (i = 0; i < NELEM(M); i++)
-        if (str_eq(pg->title, M[i].t))
-            return M[i].s;
-    return 0xFFu;
-}
 static __attribute__((minsize)) uint32_t g3_style(void) { return g3_pstyle; }
 static __attribute__((minsize)) uint32_t g3_kind(void)
 {
@@ -80,36 +68,11 @@ static __attribute__((minsize)) uint32_t g3_kind(void)
         g3_pstyle = m >= G3M_DISC ? (m - G3M_DISC) : G3S_DISC;
         return G3_HOME;
     }
-    if (pg->graph == GR_CLOCK)
-        return G3_NONE;
-    if (m >= G3M_DISC) {
-        if (g3_page_style(pg) != 0xFFu || pg->graph == GR_NONE || pg->graph == GR_ADSR ||
-            pg->graph == GR_LFO || pg->graph == GR_ARP ||
-            (TSEL->eng_req % NENGINES == ENGI_P600 && pg->eng == ENGI_P600 + 1u &&
-             (str_eq(pg->title, "FILTER") || str_eq(pg->title, "EDIT 1")))) {
-            g3_pstyle = m - G3M_DISC;
-            return G3_HOME;
-        }
-        return G3_NONE;
-    }
-    if (g3_page_style(pg) != 0xFFu) {
-        g3_pstyle = g3_page_style(pg);
+    if (pg->graph == GR_FFT_SPEC &&
+        (m == G3M_BLOCKS || m == G3M_WAVES || m == G3M_CASCADE)) {
+        g3_pstyle = m - G3M_DISC;
         return G3_HOME;
     }
-    if (TSEL->eng_req % NENGINES == ENGI_P600) {
-        if (str_eq(pg->title, "EDIT 1")) {
-            g3_pstyle = G3S_CASCADE;
-            return G3_HOME;
-        }
-        if (pg->eng == ENGI_P600 + 1u && str_eq(pg->title, "MIXER"))
-            return G3_TRACKS;
-    }
-    if (pg->graph == GR_ADSR)
-        return str_eq(pg->title, "FLT ENV") ? G3_FENV : G3_ENV;
-    if (pg->graph == GR_LFO)
-        return G3_LFO;
-    if (TSEL->eng_req % NENGINES == ENGI_P600 && pg->eng == ENGI_P600 + 1u && str_eq(pg->title, "FILTER"))
-        return G3_FLT;
     return G3_NONE;
 }
 
@@ -194,68 +157,90 @@ static __attribute__((minsize)) q16 g3_norm(q16 sd)                             
 }
 
 /* ----------------------------------------------------------------------------------------------- colour --- */
+static __attribute__((minsize)) int g3_is_mono(void)
+{
+    return ux.mono || (ux.surf == ux.bg && ux.mid == ux.text);
+}
 static __attribute__((minsize)) uint16_t g3_mix(uint16_t a, uint16_t b, int32_t k)   /* a -> b, k 0..256 */
 {
     int32_t r = a >> 11, g = (a >> 5) & 63, l = a & 31;
     if (k <= 0) return a;
     if (k >= 256) return b;
+    if (ux.mono)
+        return ux_mix(a, b, (k * 100) >> 8);
     r += (((b >> 11) - r) * k) >> 8;
     g += ((((b >> 5) & 63) - g) * k) >> 8;
     l += (((b & 31) - l) * k) >> 8;
     return (uint16_t)(r << 11 | g << 5 | l);
 }
 static __attribute__((minsize)) uint16_t g3_dim(uint16_t c, q16 k) { return g3_mix(T_SURF, c, fclamp(k) >> 8); }   /* toward the panel */
-typedef struct { uint16_t k; uint8_t r, g, b; } g3stop_t;   /* k 0..1000 */
-static __attribute__((minsize)) uint16_t g3_ramp(const g3stop_t *s, uint32_t n, q16 k)
+enum { G3R_HOT, G3R_LAVA, G3R_ICE, G3R_AURORA, G3R_COLDWARM };
+static __attribute__((minsize)) uint16_t g3_ramp_stops(const uint16_t *st, uint32_t n, q16 k)
 {
-    int32_t kk = (int32_t)(((int64_t)fclamp(k) * 1000) >> 16);
-    uint32_t i;
-    for (i = 1; i < n; i++)
-        if (kk <= s[i].k) {
-            int32_t u = (kk - s[i - 1].k) * 256 / (s[i].k - s[i - 1].k);
-            return RGB(s[i - 1].r + ((s[i].r - s[i - 1].r) * u >> 8), s[i - 1].g + ((s[i].g - s[i - 1].g) * u >> 8),
-                       s[i - 1].b + ((s[i].b - s[i - 1].b) * u >> 8));
-        }
-    return RGB(s[n - 1].r, s[n - 1].g, s[n - 1].b);
+    int32_t s = (int32_t)n - 1, kk, seg, u;
+    if (n == 0u) return T_TEXT;
+    if (s <= 0) return st[0];
+    kk = (int32_t)(((int64_t)fclamp(k) * 1000) >> 16);
+    seg = kk * s / 1000;
+    if (seg >= s) seg = s - 1;
+    u = ((kk * s - seg * 1000) * 256) / 1000;
+    return g3_mix(st[seg], st[seg + 1], u);
 }
-static const g3stop_t G3_HOT[] = {{0, 60, 10, 20}, {350, 255, 80, 70}, {650, 244, 150, 56}, {850, 255, 228, 40}, {1000, 255, 250, 230}};
-static const g3stop_t G3_LAVA[] = {{0, 50, 8, 12}, {300, 200, 40, 30}, {600, 255, 120, 30}, {850, 255, 220, 80}, {1000, 255, 250, 230}};
-static const g3stop_t G3_ICE[] = {{0, 10, 18, 50}, {350, 30, 70, 170}, {700, 60, 170, 230}, {1000, 210, 245, 255}};
-static const g3stop_t G3_AURORA[] = {{0, 40, 15, 70}, {350, 110, 50, 170}, {650, 40, 170, 160}, {850, 110, 235, 130}, {1000, 230, 255, 220}};
-static const g3stop_t G3_COLDWARM[] = {{0, 40, 50, 230}, {250, 50, 140, 255}, {450, 80, 220, 240}, {650, 255, 225, 80},
-                                       {820, 255, 140, 40}, {1000, 255, 50, 40}};
+static __attribute__((minsize)) uint16_t g3_ramp_col(uint32_t id, q16 k)
+{
+    if (g3_is_mono()) {
+        const uint16_t ms[4] = {T_RAISE, T_DIM, T_MID, T_TEXT};
+        return g3_ramp_stops(ms, 4u, k);
+    }
+    switch (id) {
+    case G3R_LAVA: {
+        const uint16_t st[5] = {T_RAISE, ux_mix(T_SURF, T_REC, 75), T_REC, ux_mix(T_REC, T_ACCENT, 50), T_TEXT};
+        return g3_ramp_stops(st, 5u, k);
+    }
+    case G3R_ICE: {
+        const uint16_t st[4] = {T_RAISE, ux_mix(T_SURF, T_THEME, 60), T_THEME, ux_mix(T_THEME, T_TEXT, 55)};
+        return g3_ramp_stops(st, 4u, k);
+    }
+    case G3R_AURORA: {
+        const uint16_t st[5] = {T_RAISE, T_TRK(3), T_TRK(1), T_ACCENT, T_TEXT};
+        return g3_ramp_stops(st, 5u, k);
+    }
+    case G3R_COLDWARM: {
+        const uint16_t st[6] = {T_TRK(1), T_THEME, T_ACCENT, T_TRK(2), T_REC, T_TEXT};
+        return g3_ramp_stops(st, 6u, k);
+    }
+    default: {
+        const uint16_t st[5] = {T_RAISE, ux_mix(T_SURF, T_REC, 65), T_REC, ux_mix(T_THEME, T_ACCENT, 45), T_TEXT};
+        return g3_ramp_stops(st, 5u, k);
+    }
+    }
+}
 static __attribute__((minsize)) uint16_t g3_hsv(uint32_t h, q16 s, q16 v)        /* h a phase (a turn), s, v 0..1 */
 {
     uint64_t h6 = (uint64_t)h * 6u;
-    uint32_t sec = (uint32_t)(h6 >> 32);
-    q16 f = (q16)((h6 & 0xFFFFFFFFu) >> 16);
-    q16 p = fmul(v, 65536 - s), q = fmul(v, 65536 - fmul(s, f)), t = fmul(v, 65536 - fmul(s, 65536 - f));
-    q16 r, g, b;
-    switch (sec) {
-    case 0: r = v; g = t; b = p; break;
-    case 1: r = q; g = v; b = p; break;
-    case 2: r = p; g = v; b = t; break;
-    case 3: r = p; g = q; b = v; break;
-    case 4: r = t; g = p; b = v; break;
-    default: r = v; g = p; b = q; break;
+    uint32_t sec = (uint32_t)(h6 >> 32) % 6u;
+    int32_t f = (int32_t)((h6 & 0xFFFFFFFFu) >> 24);
+    if (g3_is_mono())
+        return g3_dim(ux_mix(T_DIM, T_TEXT, (int32_t)(fclamp(v) * 100 >> 16)), v);
+    {
+        const uint16_t ring[6] = {T_THEME, T_TRK(0), T_ACCENT, T_TRK(1), T_TRK(2), T_TRK(3)};
+        uint16_t c = g3_mix(ring[sec], ring[(sec + 1u) % 6u], f);
+        c = g3_mix(T_TEXT, c, (int32_t)(fclamp(s) >> 8));
+        return g3_dim(c, v);
     }
-    r = fclamp(r) * 255 >> 16;
-    g = fclamp(g) * 255 >> 16;
-    b = fclamp(b) * 255 >> 16;
-    return RGB(r, g, b);
 }
 static __attribute__((minsize)) uint16_t g3_wheel(uint32_t th, q16 v)           /* the colour wheel round the disc (th 0 at the back), lit by v */
 {
     q16 s = FXC(0.85) - (v > FXC(0.75) ? fmul(FXC(2.0), v - FXC(0.75)) : 0);
     return g3_dim(g3_hsv(th, s, 65536), 65536);       /* (full light always: the height says the level) */
 }
-#define G3_RED RGB(255, 80, 70)
-#define G3_ORANGE RGB(244, 150, 56)
-#define G3_PINK RGB(250, 124, 196)
-#define G3_CYAN RGB(80, 200, 232)
-#define G3_VIOLET RGB(168, 132, 255)
-#define G3_BLUE RGB(70, 110, 255)
-#define G3_WHITE RGB(255, 255, 255)
+#define G3_RED    (g3_is_mono() ? T_TEXT : T_REC)
+#define G3_ORANGE (g3_is_mono() ? T_MID : ux_mix(T_THEME, T_REC, 45))
+#define G3_PINK   (g3_is_mono() ? T_TEXT : T_THEME)
+#define G3_CYAN   (g3_is_mono() ? T_MID : T_ACCENT)
+#define G3_VIOLET (g3_is_mono() ? T_MID : ux_mix(T_THEME, T_ACCENT, 45))
+#define G3_BLUE   (g3_is_mono() ? T_DIM : T_TRK(1))
+#define G3_WHITE  T_TEXT
 
 /* the screens' work arrays: one at a time, one place (POOL) */
 static union {
@@ -289,9 +274,13 @@ static __attribute__((minsize)) void g3_plot(int32_t x, int32_t y, uint16_t c, i
     p = &cv_px[(uint32_t)y * cv_w + (uint32_t)x];
     o = swap16(*p);
     if (g3_add) {
-        int32_t r = (o >> 11) + (((c >> 11) * a) >> 8), g = ((o >> 5) & 63) + ((((c >> 5) & 63) * a) >> 8),
-                l = (o & 31) + (((c & 31) * a) >> 8);
-        *p = swap16((uint16_t)((r > 31 ? 31 : r) << 11 | (g > 63 ? 63 : g) << 5 | (l > 31 ? 31 : l)));
+        if (ux.light) {
+            *p = swap16(g3_mix(o, c, a > 256 ? 256 : a));
+        } else {
+            int32_t r = (o >> 11) + (((c >> 11) * a) >> 8), g = ((o >> 5) & 63) + ((((c >> 5) & 63) * a) >> 8),
+                    l = (o & 31) + (((c & 31) * a) >> 8);
+            *p = swap16((uint16_t)((r > 31 ? 31 : r) << 11 | (g > 63 ? 63 : g) << 5 | (l > 31 ? 31 : l)));
+        }
     } else {
         *p = swap16(g3_mix(o, c, a > 256 ? 256 : a));
     }
@@ -766,6 +755,18 @@ static __attribute__((minsize)) void g3s_disc(void)
             g3_disc_pt(th + da, rm, py, &px1, &py1);
             g3_line(px0, py0, px1, py1, 256, g3_dim(G3_WHITE, FXC(0.25) + fmul(FXC(0.6), pk)));
         }
+    {
+        g3note_t nt[NVOICE];
+        uint32_t nn = g3_notes(nt), vi;
+        for (vi = 0; vi < nn; vi++) {
+            q16 rr = fclamp(fdiv((nt[vi].n - 24) << 16, FXC(72)));
+            uint32_t th = (uint32_t)(fmul(rr, FXC(0.5)) * 0xFFFFFFFFu >> 16);
+            int32_t vx, vy;
+            if (vi & 1u) th = 0u - th;
+            g3_disc_pt(th, r1 + FXC(0.08), base + FXC(0.05) + fmul(nt[vi].w, FXC(0.35)), &vx, &vy);
+            g3_dot(vx, vy, nt[vi].w >= 65536 ? 420 : 280, g3_is_mono() ? T_TEXT : T_ACCENT);
+        }
+    }
 }
 
 /* WALLS: two walls, each with its channel's wave: together in mono (one), apart in stereo (a corridor), the louder the
@@ -783,7 +784,8 @@ static __attribute__((minsize)) void g3s_walls(void)
     int32_t (*tx)[N] = g3w.walls.tx, (*ty)[N] = g3w.walls.ty;
     q16 lv = g3a.lev, d, g, op;
     int32_t i, k, w, nw;
-    uint32_t run = g3a.n % 100u;
+    uint32_t run = ((song.playing ? (TSEL->seq_idx * 8u + (fm1_ms / 40u)) : 0u) + (uint32_t)(g3a.lev >> 10)) % 100u;
+    uint16_t grid_c = ux_mix(T_SURF, T_DIM, 45);
     d = fmul(fmul(g3a.side, FXC(16)), FXC(0.25) + fmul(FXC(1.1), lv));
     if (d > FXC(2.4)) d = FXC(2.4);
     g3w_turn = fclamp(65536 - fdiv(d, FXC(0.8)));
@@ -796,14 +798,14 @@ static __attribute__((minsize)) void g3s_walls(void)
         int32_t x0, y0, x1, y1;
         g3_wall_pt(FXC(0.5) * (k - 5), FXC(-1.0), 0, &x0, &y0);
         g3_wall_pt(FXC(0.5) * (k - 5), FXC(-1.0), FXC(9), &x1, &y1);
-        g3_line(x0, y0, x1, y1, 256, RGB(40, 37, 34));
+        g3_line(x0, y0, x1, y1, 256, grid_c);
     }
     for (k = 0; k < 10; k++) {
         int32_t x0, y0, x1, y1;
         q16 z = fmul(FXC(0.9), FXC(1) * (k + 1) - (q16)(run * 655));
         g3_wall_pt(FXC(-2.5), FXC(-1.0), z, &x0, &y0);
         g3_wall_pt(FXC(2.5), FXC(-1.0), z, &x1, &y1);
-        g3_line(x0, y0, x1, y1, 256, RGB(40, 37, 34));
+        g3_line(x0, y0, x1, y1, 256, grid_c);
     }
     if (nw == 2)                                       /* the corridor's floor, lit between the walls */
         for (i = 0; i < N - 1; i++) {
@@ -813,7 +815,7 @@ static __attribute__((minsize)) void g3s_walls(void)
             g3_wall_pt(d, FXC(-1.0), z0, &x[1], &y[1]);
             g3_wall_pt(d, FXC(-1.0), z1, &x[2], &y[2]);
             g3_wall_pt(-d, FXC(-1.0), z1, &x[3], &y[3]);
-            g3_fill(x, y, 4, g3_dim(RGB(90, 60, 120), fmul(fmul(fmul(FXC(0.35), op), kk), FXC(0.4) + fmul(FXC(0.6), lv))), 256);
+            g3_fill(x, y, 4, g3_dim(G3_VIOLET, fmul(fmul(fmul(FXC(0.35), op), kk), FXC(0.4) + fmul(FXC(0.6), lv))), 256);
         }
     for (w = 0; w < nw; w++) {                         /* the walls: the left (red) first, behind */
         q16 x = nw == 2 ? (w ? d : -d) : 0;
@@ -861,7 +863,7 @@ static struct { int8_t w[G3_TR][G3_TP]; uint8_t lv[G3_TR]; uint32_t n; } g3tun _
 static __attribute__((minsize)) void g3s_tunnel(void)
 {
     uint32_t j, i, slot = g3tun.n % G3_TR;
-    uint32_t rot = g3a.n * 34172000u;                   /* (0.05 rad a frame) */
+    uint32_t rot = TSEL->lfo_ph + (uint32_t)(g3a.cent << 14) + (song.playing ? TSEL->seq_idx * 0x08000000u : 0u);
     for (i = 0; i < G3_TP; i++) {
         q16 m = g3_mid(i * 5u) >> 9;
         g3tun.w[slot][i] = (int8_t)(m > 127 ? 127 : m < -127 ? -127 : m);
@@ -881,7 +883,7 @@ static __attribute__((minsize)) void g3s_tunnel(void)
         dimk = 65536 - 65536 * (int32_t)age / (int32_t)G3_TR;
         if (dimk < FXC(0.08)) dimk = FXC(0.08);
         wd = FXC(0.6) + fmul(FXC(1.6), age < 8u ? 65536 - 65536 * (int32_t)age / 8 : 0);
-        c = g3_dim(g3_ramp(G3_HOT, 5, FXC(0.25) + fmul(FXC(0.75), g3tun.lv[s] * 257)), dimk);
+        c = g3_dim(g3_ramp_col(G3R_HOT, FXC(0.25) + fmul(FXC(0.75), g3tun.lv[s] * 257)), dimk);
         for (i = 0; i <= G3_TP; i++) {
             uint32_t a = (i % G3_TP) * (0xFFFFFFFFu / G3_TP) + rot;
             q16 r = FXC(0.75) + fmul(FXC(0.45), g3tun.w[s][i % G3_TP] * 516);
@@ -956,11 +958,14 @@ static __attribute__((minsize)) void g3_cell_one(int32_t cx, q16 sharp, q16 spik
 }
 static __attribute__((minsize)) void g3s_cell(void)
 {
-    q16 lv = g3a.lev, sharp = fclamp(fmul(g3a.cent - FXC(0.25), FXC(2.4))), spikes = fclamp(fmul(g3a.onset, FXC(2.5)));
-    q16 scale = FXC(0.75) + fmul(FXC(0.35), lv), sep = fclamp(fmul(fmul(g3a.side, FXC(7)), FXC(0.3) + lv)), R;
+    g3note_t nt[NVOICE];
+    uint32_t nn = g3_notes(nt);
+    q16 lv = g3a.lev, cut = TSEL->p[P_E4] * 516;
+    q16 sharp = fclamp(fmul((g3a.cent + cut / 4) - FXC(0.25), FXC(2.4))), spikes = fclamp(fmul(g3a.onset, FXC(2.5)) + (nn ? FXC(0.15) : 0));
+    q16 scale = FXC(0.75) + fmul(FXC(0.35), lv) + (nn ? FXC(0.08) : 0), sep = fclamp(fmul(fmul(g3a.side, FXC(7)), FXC(0.3) + lv)), R;
     q16 rev = TSEL->p[P_REV] * 516, tail = FXC(0.4) + fmul(FXC(0.6), fclamp(fmul(lv, FXC(1.5))));
-    uint32_t ry = fm1_ms * 3006477u;                    /* (t * 0.7 rad) */
-    q16 rx = FXC(0.45) + fmul(FXC(0.2), fsin(fm1_ms * 343597u));
+    uint32_t ry = TSEL->lfo_ph + (uint32_t)(g3a.cent << 15) + (song.playing ? TSEL->seq_idx * 0x10000000u : 0u);
+    q16 rx = FXC(0.45) + fmul(FXC(0.2), fsin(TSEL->lfo_ph / 2u));
     int32_t cx[2], nc, i;
     R = fmul(FXC(20.7 * 1.9), scale);
     nc = sep < FXC(0.04) ? 1 : 2;
@@ -1057,7 +1062,7 @@ static __attribute__((minsize)) void g3s_sparks(void)
     for (i = 0; i < nn; i++)
         wsum += nt[i].w;
     n = 0;                                             /* (few at a time: the pool holds 400, each must live to reach the edges) */
-    if (nn) {
+    if (nn || g3a.onset > FXC(0.18) || (song.playing && g3a.lev > FXC(0.05))) {
         static q16 acc;
         acc += fmul(FXC(1.0) + fmul(FXC(20), g3a.onset) + fmul(FXC(2.5), g3a.lev), g3_dt);
         n = (uint32_t)(acc >> 16);
@@ -1088,7 +1093,7 @@ static __attribute__((minsize)) void g3s_sparks(void)
         SVY(p, fmul(fsin(TURN(a)), v));
         SAGE(p, FXC(0.2));
         SLIFE(p, 65536);
-        p->c = g3_ramp(G3_COLDWARM, 6, rg + g3_uni(FXC(-0.06), FXC(0.06)));
+        p->c = g3_ramp_col(G3R_COLDWARM, rg + g3_uni(FXC(-0.06), FXC(0.06)));
     }
     for (i = 0; i < G3_NP; i++) {                     /* slow: they drift out */
         g3p_t *p = &g3pt[i];
@@ -1225,7 +1230,7 @@ static __attribute__((minsize)) void g3s_flower(void)
 static __attribute__((minsize)) void g3s_blocks(void)
 {
     static const g3pj_t C = {FXC(120), FXC(10), FXC(200), FXC(3.2), FXC(2.2), FXC(0.62)};
-    int32_t j, b;
+    int32_t j, b, cut_b = (int32_t)TSEL->p[P_E4] * (G3_HB - 1) / 127;
     for (j = 15; j >= 0; j--) {                        /* the far rows first */
         const uint8_t *sp = G3_HSV((uint32_t)j);
         q16 z = FXC(0.42) * j, fade = 65536 - 65536 * j / 16;
@@ -1233,7 +1238,7 @@ static __attribute__((minsize)) void g3s_blocks(void)
             q16 v = sp[b] * 257, x0 = FXC(-2.0) + FXC(4.0) * b / G3_HB, x1 = FXC(-2.0) + fdiv(FXC(4.0) * b + FXC(3.4), FXC(G3_HB)) ;
             q16 top = FXC(-0.8) + fmul(v, FXC(1.6));
             int32_t ax, ay, bx, by, cx0, cy0, cx1, cy1, tax, tay, tbx, tby;
-            uint16_t c = g3_ramp(G3_HOT, 5, v);
+            uint16_t c = (j == 0 && b == cut_b) ? (g3_is_mono() ? T_TEXT : T_ACCENT) : g3_ramp_col(G3R_HOT, v);
             g3_pj(&C, x0, top, z, &ax, &ay);
             g3_pj(&C, x1, top, z, &bx, &by);
             g3_pj(&C, x0, FXC(-0.8), z, &cx0, &cy0);
@@ -1290,11 +1295,13 @@ static __attribute__((minsize)) void g3_rb(q16 u, q16 v, q16 w, int32_t *X, int3
 }
 static __attribute__((minsize)) void g3s_ribbon(const track_t *t)
 {
-    const page_t *pg = cur_page();
-    q16 a = FXC(0.06) + t->p[pg->id[0]] * FXC(0.55) / 127, d = FXC(0.1) + t->p[pg->id[1]] * FXC(0.8) / 127;
-    q16 s = t->p[pg->id[2]] * 65536 / 127, r = FXC(0.1) + t->p[pg->id[3] != 0xFFu ? pg->id[3] : pg->id[1]] * FXC(0.9) / 127;
+    g3note_t nt[NVOICE];
+    uint32_t nn = g3_notes(nt);
+    q16 a = FXC(0.06) + t->p[P_ATK] * FXC(0.55) / 127, d = FXC(0.1) + t->p[P_DEC] * FXC(0.8) / 127;
+    q16 s = t->p[P_SUS] * 65536 / 127, r = FXC(0.1) + t->p[P_REL] * FXC(0.9) / 127;
     q16 L = a + d + FXC(0.55) + r, depth = FXC(0.42);
-    uint32_t yaw = (uint32_t)(sine_i(fm1_ms * 715828u) * 11469);   /* (+-0.55 rad, a sway in 6 s) */
+    q16 live = FXC(0.75) + fmul(FXC(0.45), g3a.lev) + (nn ? FXC(0.15) : 0);
+    uint32_t yaw = (uint32_t)(fmul(g3a.cent - FXC(0.5), FXC(0.7)) * 10430);
     static int32_t fx_[64], fy_[64], bx_[64], by_[64];
     int32_t i, x0, y0, x1, y1;
     g3r_L = L;
@@ -1307,6 +1314,7 @@ static __attribute__((minsize)) void g3s_ribbon(const track_t *t)
         else if (u <= a + d) v = s + fmul(65536 - s, fexp(-fmul(FXC(4.6), fdiv(u - a, d))));
         else if (u <= a + d + FXC(0.55)) v = s;
         else v = fmul(s, fexp(-fmul(FXC(4.6), fdiv(u - a - d - FXC(0.55), r))));
+        v = fmul(v, live);
         G3RB(u, v, -depth, fx_[i], fy_[i]);
         G3RB(u, v, depth, bx_[i], by_[i]);
     }
@@ -1319,11 +1327,11 @@ static __attribute__((minsize)) void g3s_ribbon(const track_t *t)
         g3_line(bx_[i - 1], by_[i - 1], bx_[i], by_[i], 256, g3_dim(G3_VIOLET, FXC(0.45)));
     for (i = 1; i < 64; i++)
         g3_gline(fx_[i - 1], fy_[i - 1], fx_[i], fy_[i], 460, G3_VIOLET, 90);
-    G3RB(a, 65536, -depth, x0, y0);
+    G3RB(a, live, -depth, x0, y0);
     g3_dot(x0, y0, 768, G3_WHITE);
-    G3RB(a + d, s, -depth, x0, y0);
+    G3RB(a + d, fmul(s, live), -depth, x0, y0);
     g3_dot(x0, y0, 768, G3_WHITE);
-    G3RB(a + d + FXC(0.55), s, -depth, x0, y0);
+    G3RB(a + d + FXC(0.55), fmul(s, live), -depth, x0, y0);
     g3_dot(x0, y0, 768, G3_WHITE);
 #undef G3RB
 }
@@ -1333,7 +1341,9 @@ static __attribute__((minsize)) void g3s_helix(const track_t *t)
 {
     static const g3pj_t C = {FXC(120), FXC(0), FXC(230), FXC(3.2), FXC(1.6), FXC(0.62)};
     const uint32_t n = 200u, turns = 5u;
-    uint32_t i;
+    g3note_t nt[NVOICE];
+    uint32_t i, nn = g3_notes(nt);
+    q16 lv_scale = FXC(0.22) + fmul(FXC(0.24), g3a.lev) + (nn ? FXC(0.08) : 0);
     int32_t px = 0, py = 0, a0x, a0y, a1x, a1y;
     g3_pj(&C, FXC(-1.6), 0, FXC(0.9) - FXC(0.56), &a0x, &a0y);   /* the axis */
     g3_pj(&C, FXC(1.6), 0, FXC(0.9) + FXC(0.56), &a1x, &a1y);
@@ -1345,7 +1355,7 @@ static __attribute__((minsize)) void g3s_helix(const track_t *t)
         w = lfo_wave((track_t *)t, cyc);
         if (t->p[P_LWAVE] == 4)
             w = (int32_t)(((i * turns * 4u / n) * 2654435761u) >> 16) - 32768;
-        r = FXC(0.55) + fmul(FXC(0.28), w * 2);
+        r = FXC(0.55) + fmul(lv_scale, w * 2);
         s = fsin(cyc);
         x = FXC(3.2) * (int32_t)i / (int32_t)(n - 1u) - FXC(1.6);
         y = fmul(fmul(r, fcos(cyc)), FXC(1.3));
@@ -1470,7 +1480,7 @@ static __attribute__((minsize)) void g3s_fenv(void)
         v = G3_HCV(side, (uint32_t)age)[band] * 257;
         top = base + FXC(0.02) + fmul(v, FXC(1.1));
         fade = FXC(0.3) + fmul(FXC(0.7), fpow(65536 - fclamp(rr), FXC(0.8)));
-        c = g3_ramp(G3_AURORA, 5, FXC(0.12) + fmul(FXC(0.88), v));
+        c = g3_ramp_col(G3R_AURORA, FXC(0.12) + fmul(FXC(0.88), v));
         xs[0] = cell * (bb - N / 2);
         xs[1] = xs[0] + fmul(cell, FXC(0.88));
         zs[0] = cell * (jj - N / 2);
@@ -1539,9 +1549,9 @@ static __attribute__((minsize)) void g3s_lfo(const track_t *t)
         g3_lfo_pt(u, rad, 0, &px, &py);
         for (i = 1; i < G3_NRP; i++) {
             g3_lfo_pt(u, rad, i * (0xFFFFFFFFu / (G3_NRP - 1)), &x, &y);
-            g3_add = 1;                                /* the glow: a blue-cyan halo round the line */
+            g3_add = 1;                                /* the glow: a theme-aligned halo round the line */
             g3_alpha = g * 2 / 3;
-            g3_line(px, py, x, y, 256 * 4, RGB(70, 150, 245));
+            g3_line(px, py, x, y, 256 * 4, G3_BLUE);
             g3_alpha = 256;
             g3_add = 0;
             g3_line(px, py, x, y, (int32_t)((FXC(1.1) + fmul(FXC(0.6), near)) >> 8), c);
@@ -1574,7 +1584,7 @@ static __attribute__((minsize)) void g3s_filter(const track_t *t)
     int32_t j, b, q, s;
     q16 bc = fmul(FXC(G3_NB - 1), t->p[P_E4] * 516), rq = t->p[P_E5] * 516, lv = g3a.lev;
     const q16 TH = FXC(0.55);
-    const uint16_t lc = RGB(120, 230, 255), lava = g3_ramp(G3_LAVA, 5, FXC(0.9)), ice = g3_ramp(G3_ICE, 4, FXC(0.9));
+    const uint16_t lc = G3_CYAN, lava = g3_ramp_col(G3R_LAVA, FXC(0.9)), ice = g3_ramp_col(G3R_ICE, FXC(0.9));
     g3_own(3);
     for (j = 0; j < H; j++)                            /* the rows, smoothed across */
         for (b = 0; b < BH; b++) {
@@ -1600,7 +1610,7 @@ static __attribute__((minsize)) void g3s_filter(const track_t *t)
             x[1] = ax[b + 1]; y[1] = ay[b + 1];
             x[2] = bx_[b + 1]; y[2] = by_[b + 1];
             x[3] = bx_[b]; y[3] = by_[b];
-            g3_fill(x, y, 4, g3_dim(below ? g3_ramp(G3_LAVA, 5, fmul(v, FXC(0.9))) : g3_ramp(G3_ICE, 4, fmul(v, FXC(0.9))), fmul(light, fade)), 256);
+            g3_fill(x, y, 4, g3_dim(below ? g3_ramp_col(G3R_LAVA, fmul(v, FXC(0.9))) : g3_ramp_col(G3R_ICE, fmul(v, FXC(0.9))), fmul(light, fade)), 256);
         }
         tx = ax; ty = ay;                              /* (row j - 1 becomes the far one) */
         ax = bx_; ay = by_;

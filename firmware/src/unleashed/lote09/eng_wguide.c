@@ -21,16 +21,28 @@
 enum { WG_BOW = 0, WG_JET, WG_PLK, WG_BAR, WG_OCARINA, WG_MOD_N };
 static const char *const N_WG_MODEL[WG_MOD_N] = { "STRBOW", "AIRJET", "PLUCK+", "BARBEL", "OCARNA" };
 
+#if !defined(__PI32V2__)
+#define WG_BAR_MODES  8u
+#define WG_BODY_MODES 6u
+#else
+#define WG_BAR_MODES  4u
+#define WG_BODY_MODES 3u
+#endif
+
 typedef struct {
     int32_t ap_x[3], ap_y[3];
     int32_t lp_z, dc_x, dc_y;
     int32_t jet_lp;
-    int32_t bar_s1[4], bar_s2[4];
+    int32_t bar_s1[WG_BAR_MODES], bar_s2[WG_BAR_MODES];
     int32_t bow_vel;
     uint32_t wp, ex_rem, rng;
     uint32_t oca_age, oca_vib_ph;
     int32_t oca_scoop;
     adaa1_q15_t adaa_loop, adaa_out;
+#if !defined(__PI32V2__)
+    float th_s1, th_s2;
+    float body_shelf;
+#endif
 } wg_vst_t;
 
 typedef struct {
@@ -38,7 +50,7 @@ typedef struct {
     wg_vst_t vst[WG_POLY];
     int16_t  sym[WG_SYM_N];
     uint32_t sym_wp;
-    int32_t  body_b1[3], body_b2[3];
+    int32_t  body_b1[WG_BODY_MODES], body_b2[WG_BODY_MODES];
     int32_t  sym_lp;
     uint32_t tail_env;
 } wg_mem_t;
@@ -85,7 +97,10 @@ static void wg_note_on(track_t *t, voice_t *v)
         st->adaa_loop.x1 = 0; st->adaa_loop.F1 = 0;
         st->adaa_out.x1 = 0;  st->adaa_out.F1 = 0;
         st->lp_z = st->dc_x = st->dc_y = st->jet_lp = 0;
-        for (i = 0; i < 4u; i++) st->bar_s1[i] = st->bar_s2[i] = 0;
+        for (i = 0; i < WG_BAR_MODES; i++) st->bar_s1[i] = st->bar_s2[i] = 0;
+#if !defined(__PI32V2__)
+        st->th_s1 = st->th_s2 = st->body_shelf = 0.0f;
+#endif
         /* Seed warm initial Helmholtz cavity energy so speech starts on sample 0 */
         int32_t seed = 650000 + exct * 3000 + vel * 2000;
         st->bar_s1[0] = ((vi ^ v->age) & 1u) ? -seed : seed;
@@ -123,7 +138,10 @@ static void wg_note_on(track_t *t, voice_t *v)
     st->adaa_loop.x1 = 0; st->adaa_loop.F1 = 0;
     st->adaa_out.x1 = 0;  st->adaa_out.F1 = 0;
     st->lp_z = st->dc_x = st->dc_y = st->jet_lp = 0;
-    for (i = 0; i < 4u; i++) st->bar_s1[i] = st->bar_s2[i] = 0;
+    for (i = 0; i < WG_BAR_MODES; i++) st->bar_s1[i] = st->bar_s2[i] = 0;
+#if !defined(__PI32V2__)
+    st->th_s1 = st->th_s2 = st->body_shelf = 0.0f;
+#endif
 
     st->ex_rem = (model == WG_PLK) ? ex_len : (model == WG_BAR ? clamp(128 - t->p[P_E1], 16, 160) : 64u);
     st->bow_vel = 0;
@@ -384,16 +402,21 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         : (16180 + (symp * 180) / 127);
     if (fb_q14 > 16360) fb_q14 = 16360;
 
-    /* Bar/Bell modal ratios (4 modes interpolated marimba -> gamelan bell via timb) */
+    /* Bar/Bell modal ratios (4..8 modes interpolated marimba -> gamelan bell via timb) */
+#if !defined(__PI32V2__)
+    static const uint16_t MAR_R[8] = { 256u, 706u, 1383u, 2286u, 3412u, 4760u, 6330u, 8120u };
+    static const uint16_t BEL_R[8] = { 256u, 512u,  624u,  986u, 1210u, 1580u, 1940u, 2410u };
+#else
     static const uint16_t MAR_R[4] = { 256u, 706u, 1383u, 2286u }; /* 1.0, 2.756, 5.40, 8.93 Q8 */
     static const uint16_t BEL_R[4] = { 256u, 512u, 624u,  986u  }; /* 1.0, 2.0, 2.44, 3.85 Q8 */
-    int32_t bar_g[4], bar_q;
+#endif
+    int32_t bar_g[WG_BAR_MODES], bar_q;
     uint32_t k, i;
     bar_q = 16320 - ((127 - damp_p) * 180) / 127;
-    for (k = 0; k < 4u; k++) {
+    for (k = 0; k < WG_BAR_MODES; k++) {
         uint32_t ratio = ((uint32_t)MAR_R[k] * (127u - (uint32_t)timb) + (uint32_t)BEL_R[k] * (uint32_t)timb) / 127u;
         uint32_t mf = ((uint64_t)inc * ratio) >> 24; /* Q16 normalized */
-        int32_t f = clamp((int32_t)(mf >> 2), 16, 12000);
+        int32_t f = clamp((int32_t)(mf >> 2), 16, 11800);
         bar_g[k] = f;
     }
 
@@ -401,14 +424,37 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     uint32_t wp = st->wp;
 
     for (i = 0; i < n; i++) {
-        /* Read main fractional delay tap with 4-point Catmull-Rom Cubic Hermite interpolation */
+        /* Read main fractional delay tap with 2nd-order Thiran allpass (or 4-pt Hermite on PI32V2) */
         uint32_t rd_i = (d_q8 >> 8);
         uint32_t frac = d_q8 & 255u;
+#if !defined(__PI32V2__)
+        int32_t y_dl;
+        if (rd_i >= 4u) {
+            float df = 2.0f + (float)frac * (1.0f / 256.0f);
+            float a1 = -2.0f * (df - 2.0f) / (df + 1.0f);
+            float a2 = (df - 1.0f) * (df - 2.0f) / ((df + 1.0f) * (df + 2.0f));
+            uint32_t p_th = (wp + WG_DLEN - (rd_i - 2u)) % WG_DLEN;
+            float x_f = (float)dl[p_th];
+            float y_f = a2 * x_f + st->th_s1;
+            st->th_s1 = a1 * x_f - a1 * y_f + st->th_s2;
+            st->th_s2 = x_f - a2 * y_f;
+            if (!(st->th_s1 >= -1e7f && st->th_s1 <= 1e7f))
+                st->th_s1 = st->th_s2 = 0.0f;
+            y_dl = clamp((int32_t)y_f, -32767, 32767);
+        } else {
+            uint32_t p1 = (wp + WG_DLEN - rd_i) % WG_DLEN;
+            uint32_t p0 = (p1 + 1u) % WG_DLEN;
+            uint32_t p2 = (p1 + WG_DLEN - 1u) % WG_DLEN;
+            uint32_t p3 = (p2 + WG_DLEN - 1u) % WG_DLEN;
+            y_dl = hermite4_q15((int32_t)(frac << 7), dl[p0], dl[p1], dl[p2], dl[p3]);
+        }
+#else
         uint32_t p1 = (wp + WG_DLEN - rd_i) % WG_DLEN;
         uint32_t p0 = (p1 + 1u) % WG_DLEN;
         uint32_t p2 = (p1 + WG_DLEN - 1u) % WG_DLEN;
         uint32_t p3 = (p2 + WG_DLEN - 1u) % WG_DLEN;
         int32_t y_dl = hermite4_q15((int32_t)(frac << 7), dl[p0], dl[p1], dl[p2], dl[p3]);
+#endif
 
         /* Pickup comb tap at bridge position with 4-point Hermite interpolation */
         uint32_t bt_i = bridge_tap_q8 >> 8;
@@ -420,9 +466,17 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         int32_t y_bridge = hermite4_q15((int32_t)(bt_f << 7), dl[bp0], dl[bp1], dl[bp2], dl[bp3]);
         int32_t y_pick = (y_dl * 3 - y_bridge) >> 2;
 
-        /* Loop lowpass + 1st-order / 3-stage cascaded allpass dispersion */
+        /* Loop lowpass + frequency-dependent body damping + 1st-order / 3-stage cascaded allpass dispersion */
         st->lp_z += ((y_dl - st->lp_z) * lp_g) >> 14;
         int32_t ap_sig = st->lp_z;
+#if !defined(__PI32V2__)
+        {
+            float xf = (float)ap_sig;
+            st->body_shelf += 0.055f * (xf - st->body_shelf);
+            if (!(st->body_shelf >= -1e7f && st->body_shelf <= 1e7f)) st->body_shelf = 0.0f;
+            ap_sig = clamp((int32_t)(xf - 0.025f * (xf - st->body_shelf)), -32767, 32767);
+        }
+#endif
         int ap_stages = use_ap3 ? 3 : 1;
         int st_idx;
         for (st_idx = 0; st_idx < ap_stages; st_idx++) {
@@ -474,15 +528,16 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
 
         int32_t dry = y_pick;
         if (model == WG_BAR) {
-            /* Mix 4-mode resonant bar/bell bank driven by waveguide impulse */
+            /* Mix resonant bar/bell modal bank driven by waveguide impulse */
             int32_t b_acc = 0;
             int32_t drv = y_dl >> 1;
-            for (k = 0; k < 4u; k++) {
+            for (k = 0; k < WG_BAR_MODES; k++) {
+                int32_t mq = (k < 4u) ? bar_q : (bar_q - 45 * (int32_t)(k - 3u));
                 int32_t s1 = st->bar_s1[k] + (((drv - ((st->bar_s2[k] * bar_g[k]) >> 14)) * bar_g[k]) >> 14);
                 int32_t s2 = st->bar_s2[k] + ((s1 * bar_g[k]) >> 14);
-                st->bar_s1[k] = clamp((s1 * bar_q) >> 14, -32000, 32000);
-                st->bar_s2[k] = clamp((s2 * bar_q) >> 14, -32000, 32000);
-                b_acc += st->bar_s2[k] >> (k == 0u ? 0 : 1);
+                st->bar_s1[k] = clamp((s1 * mq) >> 14, -32000, 32000);
+                st->bar_s2[k] = clamp((s2 * mq) >> 14, -32000, 32000);
+                b_acc += st->bar_s2[k] >> (k == 0u ? 0 : (k < 4u ? 1 : 2));
             }
             dry = (dry * (127 - (timb >> 1)) + b_acc * (80 + (timb >> 1))) >> 7;
         }
@@ -505,9 +560,14 @@ static uint32_t wg_post(track_t *t, int32_t *out, uint32_t n)
 
     if (!body && !symp) return 0u;
     if (model == WG_OCARINA) {
-        /* Earthen ceramic/clay chamber triad (~223 Hz, ~621 Hz, ~1800 Hz inside 180 Hz-2.2 kHz) */
+        /* Earthen ceramic/clay chamber resonance (6 modes on FPU hosts, 3 on PI32V2) */
+#if !defined(__PI32V2__)
+        static const int32_t OC_BG[6] = { 520, 1450, 4200, 910, 2650, 6100 };
+        static const int32_t OC_BQ[6] = { 16180, 16080, 15800, 15950, 15750, 15450 };
+#else
         static const int32_t OC_BG[3] = { 520, 1450, 4200 };
         static const int32_t OC_BQ[3] = { 16180, 16080, 15800 };
+#endif
         int32_t sym_g = (symp * 8200) / 127;
         uint32_t sym_tap_q8 = (180u << 8) + ((uint32_t)clamp(t->p[P_E3], 0, 127) * 444u);
 
@@ -531,12 +591,12 @@ static uint32_t wg_post(track_t *t, int32_t *out, uint32_t n)
             }
             if (body) {
                 int32_t b_sum = 0, k;
-                for (k = 0; k < 3; k++) {
+                for (k = 0; k < (int32_t)WG_BODY_MODES; k++) {
                     int32_t b1 = wm->body_b1[k] + ((((acc >> 2) - wm->body_b2[k]) * OC_BG[k]) >> 14);
                     int32_t b2 = wm->body_b2[k] + ((b1 * OC_BG[k]) >> 14);
                     wm->body_b1[k] = clamp((b1 * OC_BQ[k]) >> 14, -32000, 32000);
                     wm->body_b2[k] = clamp((b2 * OC_BQ[k]) >> 14, -32000, 32000);
-                    b_sum += wm->body_b1[k];
+                    b_sum += (k < 3) ? wm->body_b1[k] : (wm->body_b1[k] >> 1);
                 }
                 acc = acc + ((b_sum * body) >> 9);
             }
@@ -547,9 +607,14 @@ static uint32_t wg_post(track_t *t, int32_t *out, uint32_t n)
         wm->tail_env = active ? 1u : 0u;
         return active ? 1u : 0u;
     }
-    /* 3-mode wooden/metallic body frequencies + sympathetic tail */
+    /* Wooden/metallic body resonator modes + sympathetic tail */
+#if !defined(__PI32V2__)
+    static const int32_t B_G[6] = { 1600, 3700, 8100, 2350, 5600, 10800 };
+    static const int32_t B_Q[6] = { 15400, 15100, 14600, 15250, 14800, 14100 };
+#else
     static const int32_t B_G[3] = { 1600, 3700, 8100 };
     static const int32_t B_Q[3] = { 15400, 15100, 14600 };
+#endif
     int32_t sym_g = (symp * 9500) / 127;
     uint32_t sym_tap_q8 = (140u << 8) + ((uint32_t)clamp(t->p[P_E3], 0, 127) * 444u);
 
@@ -573,12 +638,12 @@ static uint32_t wg_post(track_t *t, int32_t *out, uint32_t n)
         }
         if (body) {
             int32_t b_sum = 0, k;
-            for (k = 0; k < 3; k++) {
+            for (k = 0; k < (int32_t)WG_BODY_MODES; k++) {
                 int32_t b1 = wm->body_b1[k] + ((((acc >> 2) - wm->body_b2[k]) * B_G[k]) >> 14);
                 int32_t b2 = wm->body_b2[k] + ((b1 * B_G[k]) >> 14);
                 wm->body_b1[k] = clamp((b1 * B_Q[k]) >> 14, -32000, 32000);
                 wm->body_b2[k] = clamp((b2 * B_Q[k]) >> 14, -32000, 32000);
-                b_sum += wm->body_b1[k];
+                b_sum += (k < 3) ? wm->body_b1[k] : (wm->body_b1[k] >> 1);
             }
             acc = acc + ((b_sum * body) >> 8);
         }

@@ -229,6 +229,11 @@ static int ts_cord_any_voice(uint32_t ti)
     return 0;
 }
 
+#if !defined(__PI32V2__)
+static float ts_cord_out_f[TS_CORD_LIVE] __attribute__((section(".pool")));
+static float ts_blk_bak_pf[NTRK][8] __attribute__((section(".pool")));
+#endif
+
 static void ts_cord_tick(uint32_t n)
 {
     uint32_t i;
@@ -261,6 +266,9 @@ static void ts_cord_tick(uint32_t n)
         if (!c->on || !c->src) {
             ts_rt.cord_gate[i] = 0u;
             ts_rt.cord_out[i] = 0;
+#if !defined(__PI32V2__)
+            ts_cord_out_f[i] = 0.0f;
+#endif
             continue;
         }
         if (c->kind == TS_CK_GATE || c->dst == TS_CD_CLOCK) {
@@ -313,7 +321,13 @@ static void ts_cord_tick(uint32_t n)
 
     for (i = 0; i < TS_CORD_LIVE; i++) {
         const ts_cord_t *c = &ts_cfg.cords[i];
-        if (!c->on || !c->src || !c->dst) { ts_rt.cord_out[i] = 0; continue; }
+        if (!c->on || !c->src || !c->dst) {
+            ts_rt.cord_out[i] = 0;
+#if !defined(__PI32V2__)
+            ts_cord_out_f[i] = 0.0f;
+#endif
+            continue;
+        }
         int32_t x = ts_cord_eval_src(i);
         int32_t a = ((int32_t)eff_amt[i] * m_scale_q12[i]) >> 12;
         if (c->dst != TS_CD_BUSA && c->dst != TS_CD_BUSB &&
@@ -323,6 +337,19 @@ static void ts_cord_tick(uint32_t n)
         if (c->kind == TS_CK_GATE || c->dst == TS_CD_CLOCK) off_q15 = 0;
         int32_t out = ts_cclamp((x * a) / 100 + off_q15, -32767, 32767);
         ts_rt.cord_out[i] = (int16_t)out;
+#if !defined(__PI32V2__)
+        {
+            float af = ((float)eff_amt[i] * (float)m_scale_q12[i]) / 4096.0f;
+            if (c->dst != TS_CD_BUSA && c->dst != TS_CD_BUSB &&
+                !(c->dst >= TS_CD_M1_AMT && c->dst <= TS_CD_M16_AMT) && c->dst != TS_CD_MOD_DEPTH)
+                af *= (float)mod_dep_pct * 0.01f;
+            float offf = (c->kind == TS_CK_GATE || c->dst == TS_CD_CLOCK) ? 0.0f : ((float)c->off * 0.01f);
+            float outf = ((float)x * (1.0f / 32767.0f)) * (af * 0.01f) + offf;
+            if (outf < -1.0f) outf = -1.0f;
+            if (outf > 1.0f)  outf = 1.0f;
+            ts_cord_out_f[i] = outf;
+        }
+#endif
 
         uint32_t dtr = c->dst_trk % NTRK;
         if (c->dst == TS_CD_BUSA || c->dst == TS_CD_BUSB) {
@@ -448,6 +475,9 @@ static void ts_cord_block_begin(track_t *t, uint32_t ti)
     uint32_t i, j;
     ts_blk_bak_n[ti] = 0u;
     if (!ts_cord_any_block(ti)) return;
+#if !defined(__PI32V2__)
+    ul_pf_sync_track(t);
+#endif
     for (i = 0; i < TS_CORD_LIVE; i++) {
         const ts_cord_t *c = &ts_cfg.cords[i];
         if (!c->on || !c->src || c->dst_trk != ti) continue;
@@ -458,10 +488,20 @@ static void ts_cord_block_begin(track_t *t, uint32_t ti)
             if (j == ts_blk_bak_n[ti] && j < 8u) {
                 ts_blk_bak_id[ti][j] = (uint8_t)pid;
                 ts_blk_bak_p[ti][j]  = t->p[pid];
+#if !defined(__PI32V2__)
+                ts_blk_bak_pf[ti][j] = ul_pf[ti][pid];
+#endif
                 ts_blk_bak_n[ti]++;
             }
+#if !defined(__PI32V2__)
+            {
+                float vf = ul_pf_get(t, pid) + ts_cord_out_f[i] * (float)(pd->max - pd->min);
+                ul_pf_set(t, pid, vf, pd->min, pd->max);
+            }
+#else
             int32_t rng = pd->max - pd->min;
             t->p[pid] = (int16_t)ts_cclamp((int32_t)t->p[pid] + ((ts_rt.cord_out[i] * rng) >> 15), pd->min, pd->max);
+#endif
         }
     }
 }
@@ -469,8 +509,16 @@ static void ts_cord_block_begin(track_t *t, uint32_t ti)
 static void ts_cord_block_end(track_t *t, uint32_t ti)
 {
     uint32_t j;
-    for (j = 0; j < ts_blk_bak_n[ti]; j++)
-        t->p[ts_blk_bak_id[ti][j]] = ts_blk_bak_p[ti][j];
+    for (j = 0; j < ts_blk_bak_n[ti]; j++) {
+        uint32_t pid = ts_blk_bak_id[ti][j];
+        t->p[pid] = ts_blk_bak_p[ti][j];
+#if !defined(__PI32V2__)
+        if (ti < NTRK && pid < P_COUNT) {
+            ul_pf_snap[ti][pid] = ts_blk_bak_p[ti][j];
+            ul_pf[ti][pid] = ts_blk_bak_pf[ti][j];
+        }
+#endif
+    }
     ts_blk_bak_n[ti] = 0u;
 }
 

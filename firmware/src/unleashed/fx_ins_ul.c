@@ -17,6 +17,9 @@
 #ifndef UNLEASHED_FX_INS_UL_H
 #define UNLEASHED_FX_INS_UL_H
 
+#include "ul_wave3_bridge.h"
+#include "dsp_float.h"
+
 #define JUNO_CHO_WIDE 1
 #include "juno_cho.h"
 
@@ -95,6 +98,17 @@ typedef struct {
     fm_adaa2_t td_tanh_st, td_fold_st, nn_out_st;
     int32_t convl_lp;
     uint16_t convl_wp;
+    /* Wave 3 Sub-batch 1B: Jiles-Atherton Tape/Head-Bump, NE570 BBD Compander, LR4 Phase-Matched OTT, C99 Convl Tail */
+    float ja_m, ja_h_prev, ja_dc_x, ja_dc_y, ja_hb_ic1, ja_hb_ic2, ja_hf_lp;
+    float ja_ring[128];
+    uint32_t ja_ph;
+    uint8_t ja_wi;
+    float ne_rms_in, ne_rms_out, ne_lp_in, ne_lp_out_m, ne_lp_out_s;
+    float ott_lp1[2], ott_lp2[2], ott_hp1[2], ott_hp2[2];
+    float ott_lp3[2], ott_lp4[2], ott_hp3[2], ott_hp4[2];
+    float ott_ap_z1, ott_ap_z2;
+    float ott_rms[3], ott_pk[3];
+    float cnv_ap[4];
     uint8_t init;            /* nonzero once initialised for current type */
 } ins_ul_t;
 
@@ -190,11 +204,79 @@ static void ins_ul_reset(uint32_t slot, uint32_t ti)
     ins_ul[si].jc.ln = ins_ul_jbuf[si];
     ins_ul[si].comp.g13 = 8192;
     ins_ul[si].lc_cp = ins_ul[si].lc_cg = 32768;
+    ins_ul[si].ne_rms_in = 0.02f;
+    ins_ul[si].ne_rms_out = 0.02f;
     mi_wrp_reset(si);
     ul_perf6_ins_reset(slot, ti);
     ul_orbit360_reset(si);
     if (!slot && ti < NPART)
         ins_ul_sd[ti] = 0;
+}
+
+/* Shared Jiles-Atherton magnetic hysteresis + head-bump SVF step for IT_TAPE & IT_TAPE2 */
+static inline float ul_ja_tape_step(ins_ul_t *u, float xf, float drv, float bias_off,
+                                    float hb_amt, float hf_k)
+{
+    const float a_ja = 0.48f, c_ja = 0.22f, k_ja = 0.35f, alpha_ja = 0.08f;
+    float H = xf * drv + bias_off;
+    float dH = H - u->ja_h_prev;
+    float He = H + alpha_ja * u->ja_m;
+    float man = fm_tanhf(He / a_ja);
+    float dman_dhe = (1.0f - man * man) / a_ja;
+    float delta = (dH >= 0.0f) ? 1.0f : -1.0f;
+    float diff = man - u->ja_m;
+    float denom = delta * k_ja - alpha_ja * diff;
+    float dM_dH, irr, dc;
+    float hb_g = 0.0108f; /* ~75 Hz @ 44.1 kHz */
+    float hb_k = 0.90f;
+    float hb_a1 = 1.0f / (1.0f + hb_g * (hb_g + hb_k));
+    float hb_a2 = hb_g * hb_a1;
+    float hb_a3 = hb_g * hb_a2;
+    float v3, v1, v2, bp, bumped;
+
+    u->ja_h_prev = H;
+    if (fm_fabsf(denom) < 0.12f)
+        denom = (denom >= 0.0f) ? 0.12f : -0.12f;
+    irr = (delta * diff > 0.0f) ? ((1.0f - c_ja) * diff / (delta * denom)) : 0.0f;
+    dM_dH = fm_clampf(irr + c_ja * dman_dhe, 0.0f, 3.5f);
+    u->ja_m = fm_clampf(u->ja_m + dH * dM_dH, -1.35f, 1.35f);
+
+    /* DC block removes asymmetric bias offset while preserving warm even harmonics */
+    dc = u->ja_m - u->ja_dc_x + 0.995f * u->ja_dc_y;
+    u->ja_dc_x = u->ja_m;
+    u->ja_dc_y = dc;
+
+    /* Head-bump resonant low-frequency SVF (~75 Hz) */
+    v3 = dc - u->ja_hb_ic2;
+    v1 = hb_a1 * u->ja_hb_ic1 + hb_a2 * v3;
+    v2 = u->ja_hb_ic2 + hb_a2 * u->ja_hb_ic1 + hb_a3 * v3;
+    u->ja_hb_ic1 = 2.0f * v1 - u->ja_hb_ic1;
+    u->ja_hb_ic2 = 2.0f * v2 - u->ja_hb_ic2;
+    bp = hb_k * v1;
+    bumped = dc + hb_amt * bp;
+
+    /* Tape HF gap roll-off */
+    u->ja_hf_lp += hf_k * (bumped - u->ja_hf_lp);
+    return u->ja_hf_lp;
+}
+
+static inline void ul_lr4_stage(float x, float a1, float a2, float a3, float k,
+                                float *lp1, float *lp2, float *hp1, float *hp2,
+                                float *out_lo, float *out_hi)
+{
+    float v3 = x - lp1[1], v1 = a1 * lp1[0] + a2 * v3, v2 = lp1[1] + a2 * lp1[0] + a3 * v3;
+    float l1, l2, h1, h2;
+    lp1[0] = 2.0f * v1 - lp1[0]; lp1[1] = 2.0f * v2 - lp1[1]; l1 = v2;
+    v3 = l1 - lp2[1]; v1 = a1 * lp2[0] + a2 * v3; v2 = lp2[1] + a2 * lp2[0] + a3 * v3;
+    lp2[0] = 2.0f * v1 - lp2[0]; lp2[1] = 2.0f * v2 - lp2[1]; l2 = v2;
+
+    v3 = x - hp1[1]; v1 = a1 * hp1[0] + a2 * v3; v2 = hp1[1] + a2 * hp1[0] + a3 * v3;
+    hp1[0] = 2.0f * v1 - hp1[0]; hp1[1] = 2.0f * v2 - hp1[1]; h1 = x - k * v1 - v2;
+    v3 = h1 - hp2[1]; v1 = a1 * hp2[0] + a2 * v3; v2 = hp2[1] + a2 * hp2[0] + a3 * v3;
+    hp2[0] = 2.0f * v1 - hp2[0]; hp2[1] = 2.0f * v2 - hp2[1]; h2 = h1 - k * v1 - v2;
+
+    *out_lo = l2;
+    *out_hi = h2;
 }
 
 static void ul_mbsplt_split(uint32_t slot, uint32_t ti, const int32_t *in, int32_t *lo, int32_t *hi,
@@ -379,10 +461,37 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
         }
         break;
     }
-    case 16:   /* TAPE: A = CHAR, B = RATE, C = TONE */
+    case 16: { /* IT_TAPE: Jiles-Atherton magnetic hysteresis + head bump SVF + wandering tape roll-off (A=CHAR, B=RATE, C=TONE) */
+        uint32_t old = u->ph;
+        int32_t fresh = (u->rnd == 0);
+        float drv = 1.15f + (float)a * (2.65f / 127.0f);
+        float bias_off, hf_k, hb_amt, comp;
+        if (fresh)
+            u->rnd = (int32_t)(0x2545F491u ^ (ti * 2654435761u));
+        u->ph += (LFO_INC[clamp(18 + (pb >> 2), 0, 127)] >> CTL_LOG2) * n;
+        if (fresh || u->ph < old)
+            u->r = (int32_t)(noise32(&u->rnd) >> 25);
+        bias_off = ((float)(u->r - 64) * (1.0f / 64.0f)) * ((float)a * (0.14f / 127.0f));
+        hf_k = fm_clampf(0.18f + (float)pc * (0.72f / 127.0f) - (float)a * (0.12f / 127.0f), 0.12f, 0.92f);
+        hb_amt = 0.22f + (float)a * (0.35f / 127.0f);
+        comp = 1.0f / (0.85f + 0.38f * drv);
+        for (i = 0; i < n; i++) {
+            int32_t x = b[i];
+            float xf = fm_clampf((float)x * (1.0f / 32768.0f), -4.0f, 4.0f);
+            float yt = ul_ja_tape_step(u, xf, drv, bias_off, hb_amt, hf_k) * comp;
+            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+            b[i] = ul_ins_mix(x, clamp((int32_t)(yt * 32768.0f), -262144, 262144), s->w);
+        }
+        u->ja_m = fm_flush(u->ja_m);
+        u->ja_dc_y = fm_flush(u->ja_dc_y);
+        u->ja_hb_ic1 = fm_flush(u->ja_hb_ic1);
+        u->ja_hb_ic2 = fm_flush(u->ja_hb_ic2);
+        u->ja_hf_lp = fm_flush(u->ja_hf_lp);
+        break;
+    }
     case 17: { /* SPIT: A = AMT, B = RATE, C = TONE */
-        uint32_t spit = (ty == 17u), old = u->ph, kk;
-        int32_t rate_idx = spit ? (40 + (pb >> 1)) : (18 + (pb >> 2));
+        uint32_t spit = 1u, old = u->ph, kk;
+        int32_t rate_idx = 40 + (pb >> 1);
         int32_t tv[3], pk = 0, drv = 1 + (a >> 3), m = 64 + (a >> 1);
         tsvf_t c[3];
         int fresh = (u->rnd == 0);
@@ -396,64 +505,74 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
             if (v < 0) v = -v;
             if (v > pk) pk = v;
         }
-        if (spit) {
-            tv[0] = 9277 + ((u->r * 18074) >> 7);
-            tv[1] = tv[2] = tv[0];
-            u->kq = 81920 / (20 + 3 * a);
-            u->env = fresh ? pk : u->env - (u->env >> 4);
-            if (pk > u->env) u->env = pk;
-            u->g = (int32_t)(0x80000000u / (uint32_t)(u->env > 256 ? u->env : 256));
-        } else {
-            int32_t d = (u->r - 64) * a;
-            tv[0] = 9823 + ((d * 45) >> 8);
-            tv[1] = 19901 + ((d * 161) >> 8);
-            if (tv[1] < tv[0] + 2048) tv[1] = tv[0] + 2048;
-            tv[2] = clamp(18000 + pc * 95 - a * 40, 8000, 30000);
-            u->tb = a > 32 && (u->r & 64) ? -8192 : 0;
-        }
+        tv[0] = 9277 + ((u->r * 18074) >> 7);
+        tv[1] = tv[2] = tv[0];
+        u->kq = 81920 / (20 + 3 * a);
+        u->env = fresh ? pk : u->env - (u->env >> 4);
+        if (pk > u->env) u->env = pk;
+        u->g = (int32_t)(0x80000000u / (uint32_t)(u->env > 256 ? u->env : 256));
         for (kk = 0; kk < 3u; kk++) {
             u->c[kk] = fresh ? tv[kk] : u->c[kk] + ((tv[kk] - u->c[kk]) >> 3);
-            tsvf_coef_k(&c[kk], u->c[kk], spit ? u->kq : 8192);
+            tsvf_coef_k(&c[kk], u->c[kk], u->kq);
         }
-        if (fresh)
-            u->bl = u->tb;
         for (i = 0; i < n; i++) {
             int32_t x = b[i], xs = clamp(x >> 3, -37500, 37500), y, bp;
+            int32_t uu;
             s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
-            if (spit) {
-                int32_t uu;
-                tsvf_tick(&c[0], xs >> 3, &u->z[0][0], &u->z[0][1], &bp);
-                uu = clamp(((bp * u->kq) >> 9), -100000, 100000) * drv;
-                y = (int32_t)(((int64_t)softclip((int32_t)(((int64_t)uu * u->g) >> 16)) * u->env) >> 15);
-                y = xs + (((y - xs) * m) >> 7);
-            } else {
-                int32_t lo = tsvf_tick(&c[0], xs, &u->z[0][0], &u->z[0][1], &bp);
-                int32_t up = tsvf_tick(&c[1], xs, &u->z[1][0], &u->z[1][1], &bp);
-                u->bl += clamp(u->tb - u->bl, -12, 12);
-                y = tsvf_tick(&c[2], clamp(xs + (((up - lo) * u->bl) >> 12), -120000, 120000),
-                              &u->z[2][0], &u->z[2][1], &bp);
-            }
+            tsvf_tick(&c[0], xs >> 3, &u->z[0][0], &u->z[0][1], &bp);
+            uu = clamp(((bp * u->kq) >> 9), -100000, 100000) * drv;
+            y = (int32_t)(((int64_t)softclip((int32_t)(((int64_t)uu * u->g) >> 16)) * u->env) >> 15);
+            y = xs + (((y - xs) * m) >> 7);
             b[i] = ul_ins_mix(x, y << 3, s->w);
         }
         break;
     }
-    case 18: { /* JUNO: A = MODE (0..42 I, 43..84 II, 85..127 I+II), B = DEPTH, C = LEVEL */
+    case 18: { /* JUNO: Roland MN3009 BBD chorus + NE570 RMS Compander + BBD clocking LPF (A=MODE, B=DEPTH, C=LEVEL) */
         int32_t mid[CTL], sd[CTL];
         uint32_t mode = a < 43 ? 0u : a < 85 ? 1u : 2u;
         int32_t lvl = LEVEL_Q12[pc & 127];
-        for (i = 0; i < n; i++)
-            mid[i] = b[i];
+        const float rms_k = 0.00151f; /* ~15 ms NE570 RMS detector */
+        const float bbd_lpk = 0.72f;  /* ~9.5 kHz BBD anti-alias / reconstruction clocking LPF */
+        float rms_in = u->ne_rms_in, rms_out = u->ne_rms_out;
+        float lp_in = u->ne_lp_in, lp_om = u->ne_lp_out_m, lp_os = u->ne_lp_out_s;
+        for (i = 0; i < n; i++) {
+            float xf = (float)b[i] * (1.0f / 32768.0f);
+            float sq, r_in, cg;
+            lp_in += bbd_lpk * (xf - lp_in);
+            sq = lp_in * lp_in;
+            rms_in += rms_k * (sq - rms_in);
+            r_in = fm_sqrtf(rms_in > 1.0e-6f ? rms_in : 1.0e-6f);
+            cg = 1.0f / fm_sqrtf(r_in > 0.002f ? r_in : 0.002f);
+            cg = fm_clampf(cg, 0.35f, 3.2f);
+            mid[i] = clamp((int32_t)(lp_in * cg * 32768.0f), -262144, 262144);
+        }
         juno_cho_ms(&u->jc, mode, (uint32_t)pb, mid, sd, n, 0);
         for (i = 0; i < n; i++) {
             int32_t x = b[i];
+            float mf = (float)mid[i] * (1.0f / 32768.0f);
+            float sf = (float)sd[i] * (1.0f / 32768.0f);
+            float r_out, eg, out_m, out_s;
+            lp_om += bbd_lpk * (mf - lp_om);
+            lp_os += bbd_lpk * (sf - lp_os);
+            rms_out += rms_k * (lp_om * lp_om - rms_out);
+            r_out = fm_sqrtf(rms_out > 1.0e-6f ? rms_out : 1.0e-6f);
+            eg = fm_clampf(fm_sqrtf(r_out > 0.002f ? r_out : 0.002f), 0.15f, 1.8f);
+            out_m = lp_om * eg;
+            out_s = lp_os * eg;
             s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
-            b[i] = ul_ins_mix(x, (mid[i] * lvl) >> 12, s->w);
+            b[i] = ul_ins_mix(x, (clamp((int32_t)(out_m * 32768.0f), -262144, 262144) * lvl) >> 12, s->w);
             if (ti < NPART) {
-                int32_t sdv = mulq16((sd[i] * lvl) >> 12, (uint32_t)s->w << 1);
+                int32_t sdv = mulq16((clamp((int32_t)(out_s * 32768.0f), -262144, 262144) * lvl) >> 12,
+                                     (uint32_t)s->w << 1);
                 if (ins_ul_sd[ti]) ins_ul_side[ti][i] += sdv;
                 else ins_ul_side[ti][i] = sdv;
             }
         }
+        u->ne_rms_in = fm_flush(rms_in);
+        u->ne_rms_out = fm_flush(rms_out);
+        u->ne_lp_in = fm_flush(lp_in);
+        u->ne_lp_out_m = fm_flush(lp_om);
+        u->ne_lp_out_s = fm_flush(lp_os);
         if (ti < NPART)
             ins_ul_sd[ti] = 1;
         break;
@@ -661,21 +780,36 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
     }
     case 28:   /* WARPS (Mutable Instruments Warps: 6x-OS Xmod + 20-Band Vocoder) */
     case 29: { /* FREQS (Mutable Instruments Warps Easter Egg: Bode Frequency Shifter) */
-        int32_t mid[CTL], sd[CTL];
         float note = (t->m_key >= 24u && t->m_key <= 96u) ? (float)t->m_key : 60.0f;
-        mi_wrp_process(si, ty == 29u ? 1 : 0, b, mid, sd, n,
-                       (float)a * (1.0f / 127.0f),
-                       (float)pb * (1.0f / 127.0f),
-                       (float)pc * (1.0f / 127.0f),
-                       note);
-        for (i = 0; i < n; i++) {
-            int32_t x = b[i];
-            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
-            b[i] = ul_ins_mix(x, mid[i], s->w);
-            if (ti < NPART) {
-                int32_t sdv = mulq16(sd[i], (uint32_t)s->w << 1);
-                if (ins_ul_sd[ti]) ins_ul_side[ti][i] += sdv;
-                else ins_ul_side[ti][i] = sdv;
+        float pa = (float)a * (1.0f / 127.0f), fpb = (float)pb * (1.0f / 127.0f), fpc = (float)pc * (1.0f / 127.0f);
+        if (ul_w3_hooks.wrp_f32) {
+            float in_f[CTL], om_f[CTL], os_f[CTL];
+            uint32_t blk = n > CTL ? CTL : n;
+            for (i = 0u; i < blk; i++)
+                in_f[i] = (float)b[i] * (1.0f / 32768.0f);
+            ul_w3_hooks.wrp_f32(si, ty == 29u ? 1 : 0, in_f, om_f, os_f, blk, pa, fpb, fpc, note);
+            for (i = 0u; i < blk; i++) {
+                int32_t x = b[i];
+                s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+                b[i] = ul_ins_mix(x, clamp((int32_t)(om_f[i] * 32768.0f), -262144, 262144), s->w);
+                if (ti < NPART) {
+                    int32_t sdv = mulq16(clamp((int32_t)(os_f[i] * 32768.0f), -262144, 262144), (uint32_t)s->w << 1);
+                    if (ins_ul_sd[ti]) ins_ul_side[ti][i] += sdv;
+                    else ins_ul_side[ti][i] = sdv;
+                }
+            }
+        } else {
+            int32_t mid[CTL], sd[CTL];
+            mi_wrp_process(si, ty == 29u ? 1 : 0, b, mid, sd, n, pa, fpb, fpc, note);
+            for (i = 0; i < n; i++) {
+                int32_t x = b[i];
+                s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+                b[i] = ul_ins_mix(x, mid[i], s->w);
+                if (ti < NPART) {
+                    int32_t sdv = mulq16(sd[i], (uint32_t)s->w << 1);
+                    if (ins_ul_sd[ti]) ins_ul_side[ti][i] += sdv;
+                    else ins_ul_side[ti][i] = sdv;
+                }
             }
         }
         if (ti < NPART)
@@ -923,7 +1057,103 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
         }
         break;
     }
-    case 38: case 39: case 40: case 41: case 42: case 43: case 44: case 45:
+    case 38: { /* IT_OTT: Phase-Matched LR4 3-band OTT w/ RMS+Peak dual-envelope up/down compression (A=DEPTH, B=AMT, C=GAIN) */
+        const float k = 1.41421356f;
+        const float g_lo = 0.017811f; /* tan(pi * 250 / 44100) */
+        const float a1_lo = 1.0f / (1.0f + g_lo * (g_lo + k));
+        const float a2_lo = g_lo * a1_lo, a3_lo = g_lo * a2_lo;
+        const float g_hi = 0.17998f;  /* tan(pi * 2500 / 44100) */
+        const float a1_hi = 1.0f / (1.0f + g_hi * (g_hi + k));
+        const float a2_hi = g_hi * a1_hi, a3_hi = g_hi * a2_hi;
+        /* 2nd-order allpass phase-matcher at 2.5 kHz for low band (matches LR4 mid+high phase) */
+        const float ap_w0 = 6.2831853f * (2500.0f / 44100.0f);
+        const float ap_alpha = fm_sinf(ap_w0) / (2.0f * 0.70710678f);
+        const float ap_c0 = fm_cosf(ap_w0), ap_norm = 1.0f / (1.0f + ap_alpha);
+        const float ap_b0 = (1.0f - ap_alpha) * ap_norm;
+        const float ap_b1 = (-2.0f * ap_c0) * ap_norm;
+        const float ap_b2 = (1.0f + ap_alpha) * ap_norm;
+        float depth = (float)a * (1.0f / 127.0f);
+        float amt = (float)pb * (1.0f / 127.0f);
+        float mk = 0.65f + (float)pc * (1.0f / 64.0f);
+        for (i = 0u; i < n; i++) {
+            int32_t x = b[i];
+            float xf = (float)x * (1.0f / 32768.0f);
+            float lo_raw, mid_hi, lo_ap, mid_b, hi_b;
+            float bd[3], sum = 0.0f, y;
+            uint32_t band;
+            ul_lr4_stage(xf, a1_lo, a2_lo, a3_lo, k, u->ott_lp1, u->ott_lp2, u->ott_hp1, u->ott_hp2, &lo_raw, &mid_hi);
+            ul_lr4_stage(mid_hi, a1_hi, a2_hi, a3_hi, k, u->ott_lp3, u->ott_lp4, u->ott_hp3, u->ott_hp4, &mid_b, &hi_b);
+            lo_ap = ap_b0 * lo_raw + u->ott_ap_z1;
+            u->ott_ap_z1 = ap_b1 * (lo_raw - lo_ap) + u->ott_ap_z2;
+            u->ott_ap_z2 = ap_b2 * lo_raw - ap_b0 * lo_ap;
+            bd[0] = lo_ap;
+            bd[1] = mid_b;
+            bd[2] = hi_b;
+            for (band = 0u; band < 3u; band++) {
+                float v = bd[band];
+                float av = v < 0.0f ? -v : v;
+                float pk_c = av > u->ott_pk[band] ? 0.14f : 0.0025f;
+                float e, g;
+                u->ott_rms[band] += 0.0009f * (v * v - u->ott_rms[band]);
+                u->ott_pk[band] += (av - u->ott_pk[band]) * pk_c;
+                e = 0.65f * fm_sqrtf(u->ott_rms[band] > 1.0e-8f ? u->ott_rms[band] : 1.0e-8f)
+                  + 0.35f * u->ott_pk[band] + 0.0005f;
+                if (e < 0.15f) {
+                    g = 1.0f + depth * 2.6f * ((0.15f - e) / 0.15f);
+                } else if (e > 0.24f) {
+                    g = 0.24f / (0.24f + (e - 0.24f) * (1.0f + depth * 2.8f)) * 1.45f;
+                } else {
+                    g = 1.0f + depth * 0.45f;
+                }
+                g = fm_clampf(1.0f + (g - 1.0f) * amt, 0.2f, 4.0f);
+                sum += v * g;
+            }
+            y = fm_tanhf(sum * mk * 0.85f) * 32767.0f;
+            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+            b[i] = ul_ins_mix(x, clamp((int32_t)y, -32767, 32767), s->w);
+        }
+        for (i = 0u; i < 3u; i++) {
+            u->ott_rms[i] = fm_flush(u->ott_rms[i]);
+            u->ott_pk[i] = fm_flush(u->ott_pk[i]);
+        }
+        break;
+    }
+    case 42: { /* IT_TAPE2: Jiles-Atherton hysteresis + head bump SVF + HF bias + flutter (A=DRIVE, B=BIAS, C=FLUTT) */
+        float drv = 1.0f + (float)a * (3.8f / 127.0f);
+        float bias_norm = (float)pb * (1.0f / 127.0f);
+        float bias_off = (bias_norm - 0.5f) * 0.28f;
+        float hf_k = 0.25f + bias_norm * 0.58f;
+        float fl_depth = (float)pc * (22.0f / 127.0f);
+        float comp = 1.0f / (1.0f + (drv - 1.0f) * 0.42f);
+        uint32_t inc_fl = 535000u; /* ~5.5 Hz flutter */
+        uint8_t wi = u->ja_wi;
+        for (i = 0u; i < n; i++) {
+            int32_t x = b[i];
+            float xf = fm_clampf((float)x * (1.0f / 32768.0f), -4.0f, 4.0f);
+            float dc = ul_ja_tape_step(u, xf, drv, bias_off, 0.28f, hf_k);
+            float mod = (float)osc_sine(u->ja_ph) * (1.0f / 32768.0f);
+            float dly = (pc == 0) ? 0.0f : (16.0f + fl_depth * (0.5f + 0.5f * mod));
+            int32_t d0 = (int32_t)dly;
+            float frac = dly - (float)d0;
+            uint32_t r0 = ((uint32_t)wi - (uint32_t)d0) & 127u;
+            uint32_t r1 = (r0 - 1u) & 127u;
+            float tap;
+            u->ja_ring[wi] = dc;
+            tap = u->ja_ring[r0] + frac * (u->ja_ring[r1] - u->ja_ring[r0]);
+            wi = (uint8_t)((wi + 1u) & 127u);
+            u->ja_ph += inc_fl;
+            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+            b[i] = ul_ins_mix(x, clamp((int32_t)(tap * comp * 32000.0f), -32767, 32767), s->w);
+        }
+        u->ja_wi = wi;
+        u->ja_m = fm_flush(u->ja_m);
+        u->ja_dc_y = fm_flush(u->ja_dc_y);
+        u->ja_hb_ic1 = fm_flush(u->ja_hb_ic1);
+        u->ja_hb_ic2 = fm_flush(u->ja_hb_ic2);
+        u->ja_hf_lp = fm_flush(u->ja_hf_lp);
+        break;
+    }
+    case 39: case 40: case 41: case 43: case 44: case 45:
         ul_perf6_ins_run(si, u, b, n, tw, ty, a, pb, pc, &s->w, ti);
         break;
     case UL_ORBIT360_INS_ID: { /* ORB360 (Wave 3 360 Spatial Orbit Panner): A=RATE, B=DEPTH, C=AZIM */
@@ -938,29 +1168,61 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
         }
         break;
     }
-    case 47: { /* IT_CONVL: 8 compact mathematical 32-tap FIR IRs: A=IR(0..7), B=DAMP, C=LVL */
+    case 47: { /* IT_CONVL: Signalsmith RealFFT Partitioned Convolution (bound) or 32-tap FIR + 4-stage Allpass Tail fallback: A=IR(0..7), B=DAMP, C=LVL */
         uint32_t ir_idx = (uint32_t)((a * (int32_t)UL_CONVL_IR_N) >> 7);
-        int32_t damp_k = ins_lpk(127 - ((pb * 110) >> 7));
         int32_t lvl = LEVEL_Q12[pc & 127];
-        const int16_t *ir = UL_CONVL_IRS[ir_idx < UL_CONVL_IR_N ? ir_idx : 0u];
-        int16_t *hist = ins_ul_comb[si];
-        uint32_t wp = u->convl_wp & 31u, k;
-        int32_t lp = u->convl_lp;
-        for (i = 0u; i < n; i++) {
-            int32_t x = b[i], y;
-            int64_t acc = 0;
-            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
-            hist[wp] = (int16_t)clamp((x + 4) >> 3, -32767, 32767);
-            for (k = 0u; k < UL_CONVL_TAPS; k++)
-                acc += (int64_t)hist[(wp - k) & 31u] * (int64_t)ir[k];
-            wp = (wp + 1u) & 31u;
-            y = (int32_t)(acc >> 14) << 3;
-            lp += mulq16(y - lp, (uint32_t)damp_k);
-            y = clamp((lp * lvl) >> 12, -262144, 262144);
-            b[i] = ul_ins_mix(x, y, s->w);
+        if (ir_idx >= UL_CONVL_IR_N) ir_idx = 0u;
+        if (ul_w3_hooks.convl_f32) {
+            float fbuf[CTL];
+            uint32_t blk = n > CTL ? CTL : n;
+            float tone01 = 1.0f - (float)pb * (0.85f / 127.0f);
+            for (i = 0u; i < blk; i++)
+                fbuf[i] = (float)b[i] * (1.0f / 32768.0f);
+            ul_w3_hooks.convl_f32(si, fbuf, blk, ir_idx, 1.0f, 0.0f, tone01);
+            for (i = 0u; i < blk; i++) {
+                int32_t x = b[i];
+                int32_t y = clamp((((int32_t)(fbuf[i] * 32768.0f)) * lvl) >> 12, -262144, 262144);
+                s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+                b[i] = ul_ins_mix(x, y, s->w);
+            }
+        } else {
+            static const uint16_t AP_LEN[4] = {113u, 179u, 263u, 373u};
+            int32_t damp_k = ins_lpk(127 - ((pb * 110) >> 7));
+            const int16_t *ir = UL_CONVL_IRS[ir_idx];
+            int16_t *hist = ins_ul_comb[si];
+            int16_t *tail = ins_ul_line[si];
+            uint32_t wp = u->convl_wp & 31u, twp = u->ps_wp, k;
+            int32_t lp = u->convl_lp;
+            float ap_g = (ir_idx == 4u) ? 0.15f : 0.48f;
+            for (i = 0u; i < n; i++) {
+                int32_t x = b[i], y;
+                int64_t acc = 0;
+                float yf, tap;
+                s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+                hist[wp] = (int16_t)clamp((x + 4) >> 3, -32767, 32767);
+                for (k = 0u; k < UL_CONVL_TAPS; k++)
+                    acc += (int64_t)hist[(wp - k) & 31u] * (int64_t)ir[k];
+                wp = (wp + 1u) & 31u;
+                yf = (float)(acc >> 14) * (8.0f / 32768.0f);
+                /* 4-stage Schroeder allpass dispersion tail for C99 fallback */
+                for (k = 0u; k < 4u; k++) {
+                    uint32_t base = k * 512u;
+                    float bo = (float)tail[base + ((twp - AP_LEN[k]) & 511u)] * (1.0f / 32768.0f);
+                    float v = yf + ap_g * bo;
+                    tail[base + (twp & 511u)] = (int16_t)clamp((int32_t)(fm_clampf(v, -1.0f, 1.0f) * 32767.0f), -32767, 32767);
+                    yf = bo - ap_g * v;
+                }
+                tap = yf * 0.55f + (float)(acc >> 14) * (4.0f / 32768.0f);
+                twp++;
+                y = (int32_t)(tap * 32768.0f);
+                lp += mulq16(y - lp, (uint32_t)damp_k);
+                y = clamp((lp * lvl) >> 12, -262144, 262144);
+                b[i] = ul_ins_mix(x, y, s->w);
+            }
+            u->convl_wp = (uint16_t)wp;
+            u->ps_wp = (uint16_t)twp;
+            u->convl_lp = lp;
         }
-        u->convl_wp = (uint16_t)wp;
-        u->convl_lp = lp;
         break;
     }
     case 48: { /* IT_MBSPLT (fallback when used in Insert 2/3): LR4 crossover + M/S width */
@@ -974,38 +1236,56 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
         }
         break;
     }
-    case 49: { /* IT_NNTUBE: 2-Layer Tanh MLP (TUBE / TAPE / TRANS): A=MODEL, B=DRIVE, C=BIAS */
+    case 49: { /* IT_NNTUBE: chowdsp_wdf 12AX7 Triode WDF (bound) or C99 asymmetrical triode + MLP fallback: A=MODEL, B=DRIVE, C=BIAS */
         uint32_t mod_idx = (uint32_t)((a * (int32_t)UL_NN_MODEL_N) >> 7);
-        float drv = 0.8f + ((float)pb * (1.0f / 127.0f)) * 3.8f;
-        float bias = (((float)pc * (1.0f / 127.0f)) - 0.5f) * 0.65f;
-        float prev_x = u->nn_prev_x, dcx = u->nn_dc_x, dcy = u->nn_dc_y;
-        float mk = 1.0f / (0.85f + 0.35f * drv);
-        uint32_t h;
         if (mod_idx >= UL_NN_MODEL_N) mod_idx = 0u;
-        for (i = 0u; i < n; i++) {
-            int32_t x = b[i];
-            float xf = fm_clampf((float)x * (1.0f / 32768.0f), -4.0f, 4.0f);
-            float x0 = xf * drv + bias;
-            float x1 = (xf - prev_x) * 0.5f * drv;
-            float out_f = UL_NN_SKIP[mod_idx] * x0;
-            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
-            prev_x = xf;
-            for (h = 0u; h < 4u; h++) {
-                float act = fm_tanh_adaa1(UL_NN_W1[mod_idx][h][0] * x0 + UL_NN_W1[mod_idx][h][1] * x1 + UL_NN_B1[mod_idx][h],
-                                          &u->nn_h_x1[h], &u->nn_h_F1[h]);
-                out_f += UL_NN_W2[mod_idx][h] * act;
+        if (ul_w3_hooks.wdf_tube_f32) {
+            float fbuf[CTL];
+            uint32_t blk = n > CTL ? CTL : n;
+            float drv01 = (float)pb * (1.0f / 127.0f);
+            float bias_f = (((float)pc * (1.0f / 127.0f)) - 0.5f) * 2.0f;
+            float tone_f = (mod_idx == 0u) ? 0.78f : (mod_idx == 1u ? 0.45f : 0.92f);
+            for (i = 0u; i < blk; i++)
+                fbuf[i] = (float)b[i] * (1.0f / 32768.0f);
+            ul_w3_hooks.wdf_tube_f32(si, fbuf, blk, drv01, bias_f, tone_f);
+            for (i = 0u; i < blk; i++) {
+                int32_t x = b[i];
+                s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+                b[i] = ul_ins_mix(x, clamp((int32_t)(fbuf[i] * 32768.0f), -262144, 262144), s->w);
             }
-            out_f = fm_tanh_adaa2(out_f, &u->nn_out_st) * mk * 1.15f;
-            {
-                float dc = out_f - dcx + 0.995f * dcy;
-                dcx = out_f;
-                dcy = dc;
-                b[i] = ul_ins_mix(x, clamp((int32_t)(dc * 32768.0f), -262144, 262144), s->w);
+        } else {
+            float drv = 0.8f + ((float)pb * (1.0f / 127.0f)) * 3.8f;
+            float bias = (((float)pc * (1.0f / 127.0f)) - 0.5f) * 0.65f;
+            float prev_x = u->nn_prev_x, dcx = u->nn_dc_x, dcy = u->nn_dc_y;
+            float mk = 1.0f / (0.85f + 0.35f * drv);
+            uint32_t h;
+            for (i = 0u; i < n; i++) {
+                int32_t x = b[i];
+                float xf = fm_clampf((float)x * (1.0f / 32768.0f), -4.0f, 4.0f);
+                float x0 = xf * drv + bias;
+                float x1 = (xf - prev_x) * 0.5f * drv;
+                float out_f = UL_NN_SKIP[mod_idx] * x0;
+                /* Asymmetrical triode conduction blend + 2-layer Tanh MLP */
+                float tri = (x0 >= 0.0f) ? fm_tanhf(x0 * 1.15f) : (fm_tanhf(x0 * 0.75f) * 0.85f);
+                s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+                prev_x = xf;
+                for (h = 0u; h < 4u; h++) {
+                    float act = fm_tanh_adaa1(UL_NN_W1[mod_idx][h][0] * x0 + UL_NN_W1[mod_idx][h][1] * x1 + UL_NN_B1[mod_idx][h],
+                                              &u->nn_h_x1[h], &u->nn_h_F1[h]);
+                    out_f += UL_NN_W2[mod_idx][h] * act;
+                }
+                out_f = fm_tanh_adaa2(0.75f * out_f + 0.25f * tri, &u->nn_out_st) * mk * 1.15f;
+                {
+                    float dc = out_f - dcx + 0.995f * dcy;
+                    dcx = out_f;
+                    dcy = dc;
+                    b[i] = ul_ins_mix(x, clamp((int32_t)(dc * 32768.0f), -262144, 262144), s->w);
+                }
             }
+            u->nn_prev_x = fm_flush(prev_x);
+            u->nn_dc_x   = fm_flush(dcx);
+            u->nn_dc_y   = fm_flush(dcy);
         }
-        u->nn_prev_x = fm_flush(prev_x);
-        u->nn_dc_x   = fm_flush(dcx);
-        u->nn_dc_y   = fm_flush(dcy);
         break;
     }
     case 50: { /* IT_USER: Programmable parameter gain/morph bridge: A=PRM1, B=MORPH, C=LVL */

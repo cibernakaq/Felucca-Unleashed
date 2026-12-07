@@ -240,39 +240,109 @@ static void graph_fumi(uint32_t g, uint32_t c)
     uint32_t ti = song.sel % NTRK;
     const ul_fumi_trk_t *ft = &ul_ext.fumi[ti];
     int32_t h = (int32_t)graph_h(), mid = h / 2, x;
+    int32_t wide = (h >= 150);
+    char b[24];
     (void)c;
 
     if (g == GR_FUMI_TUN || g == GR_FUMI_MIC) {
         uint32_t k;
-        cv_line(12, mid, 228, mid, T_DIM);
+        int32_t top_y = wide ? 22 : 4;
+        int32_t box_h = wide ? (h - 46) : (h - 8);
+        int32_t wmid = top_y + box_h / 2;
+        int32_t max_bar = box_h / 2 - 6;
+        if (wide) {
+            uint32_t tm = ul_ext.fumi_temper % FUMI_TN_N;
+            cv_text_on(10, 4, &AF_S, g == GR_FUMI_TUN ? "MICROTONAL TEMPER" : "MICROTONAL DEGREE", T_THEME, T_SURF);
+            cv_rrect(176, 3, 54, 15, 3, tm != FUMI_TN_EQUAL ? T_ACCENT : T_RAISE, T_SURF);
+            cv_text_in(176, 4, 54, &AF_S, FUMI_TN_NAMES[tm], tm != FUMI_TN_EQUAL ? T_INK : T_TEXT,
+                       tm != FUMI_TN_EQUAL ? T_ACCENT : T_RAISE);
+            cv_rrect(10, top_y, 220, box_h, 4, T_BG, T_SURF);
+        }
+        cv_line(14, wmid, 226, wmid, T_DIM);
         for (k = 0; k < 12u; k++) {
             int32_t bx = 20 + (int32_t)k * 17;
             int32_t c10 = fumi_temper_c10(k);
-            int32_t bar = clamp((c10 * (h / 2 - 6)) / 500, -(h / 2 - 5), h / 2 - 5);
+            int32_t bar = clamp((c10 * max_bar) / 500, -max_bar, max_bar);
             int sel = (g == GR_FUMI_MIC && k == (fumi_ui_deg % 12u));
-            uint32_t col = sel ? T_ACCENT : c10 ? T_THEME : T_DIM;
-            int32_t top = bar >= 0 ? mid - bar : mid;
+            uint16_t col = sel ? T_ACCENT : c10 ? T_THEME : T_DIM;
+            int32_t top = bar >= 0 ? wmid - bar : wmid;
             int32_t bh = bar >= 0 ? (bar ? bar : 2) : -bar;
-            cv_rrect(bx, top, 11, bh < 2 ? 2 : bh, 1, col, col);
+            cv_rrect(bx, top, 11, bh < 2 ? 2 : bh, 1, col, wide ? T_BG : T_SURF);
+        }
+        if (wide) {
+            if (g == GR_FUMI_TUN) {
+                str_cpy(b, "A4 ", sizeof b);
+                fmt_int(b + 3, fumi_a4_hz());
+                str_cpy(b + str_len(b), "Hz", sizeof b - str_len(b));
+                cv_text_on(10, h - 18, &AF_S, b, T_MID, T_SURF);
+                str_cpy(b, "DEPTH ", sizeof b);
+                fmt_int(b + 6, fumi_depth_pct());
+                str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
+                cv_text_r(230, h - 18, &AF_S, b, T_TEXT, T_SURF);
+            } else {
+                static const char *const DEG_N[12] = {"MI", "FA", "F#", "SO", "G#", "LA", "Bb", "TI", "DO", "C#", "RE", "Eb"};
+                uint32_t deg = fumi_ui_deg % 12u;
+                int32_t c10 = fumi_temper_c10(deg);
+                int32_t ct = c10 >= 0 ? (c10 + 5) / 10 : -((-c10 + 5) / 10);
+                str_cpy(b, "DEG ", sizeof b);
+                str_cpy(b + 4, DEG_N[deg], sizeof b - 4);
+                cv_text_on(10, h - 18, &AF_S, b, T_ACCENT, T_SURF);
+                duell_fmt_signed(b, ct);
+                str_cpy(b + str_len(b), " ct", sizeof b - str_len(b));
+                cv_text_r(230, h - 18, &AF_S, b, ct ? T_TEXT : T_MID, T_SURF);
+            }
         }
         return;
     }
     if (g == GR_FUMI_BND) {
-        int32_t prev_y = h - 8;
-        cv_line(18, h - 8, 222, h - 8, T_DIM);
+        int32_t top_y = wide ? 22 : 4;
+        int32_t box_h = wide ? (h - 46) : (h - 8);
+        int32_t pbot = top_y + box_h - 6, ptop = top_y + 6, ph = pbot - ptop;
+        int32_t prev_y = pbot;
+        uint32_t bt = ft->bend_tgt % FUMI_BT_N;
+        if (wide) {
+            cv_text_on(10, 4, &AF_S, "PITCH BEND PROFILE", T_THEME, T_SURF);
+            cv_rrect(176, 3, 54, 15, 3, fumi_bend[ti].active ? T_ACCENT : T_RAISE, T_SURF);
+            cv_text_in(176, 4, 54, &AF_S, FUMI_BT_NAMES[bt], fumi_bend[ti].active ? T_INK : T_TEXT,
+                       fumi_bend[ti].active ? T_ACCENT : T_RAISE);
+            cv_rrect(10, top_y, 220, box_h, 4, T_BG, T_SURF);
+        }
+        cv_line(18, pbot, 222, pbot, T_DIM);
         for (x = 18; x <= 220; x += 2) {
             float u = (float)(x - 18) / 202.0f;
             float s = u * u * (3.0f - 2.0f * u);   /* Hermite S-curve preview */
-            int32_t py = h - 8 - (int32_t)(s * (float)(h - 16));
+            int32_t py = pbot - (int32_t)(s * (float)ph);
             if (x > 18)
-                cv_line(x - 2, prev_y, x, py, fumi_bend[ti].active ? T_ACCENT : T_THEME);
+                cv_line_t(x - 2, prev_y, x, py, fumi_bend[ti].active ? T_ACCENT : T_THEME, 2);
             prev_y = py;
+        }
+        if (wide) {
+            int32_t ms = fumi_bend_time_ms(ft);
+            str_cpy(b, "TIME ", sizeof b);
+            fmt_int(b + 5, ms);
+            str_cpy(b + str_len(b), "ms", sizeof b - str_len(b));
+            cv_text_on(10, h - 18, &AF_S, b, T_MID, T_SURF);
+            cv_text_r(230, h - 18, &AF_S,
+                      fumi_bend[ti].hold_dir == 1u ? "UP HOLD" : fumi_bend[ti].hold_dir == 2u ? "DN HOLD" : "FREE",
+                      fumi_bend[ti].hold_dir ? T_ACCENT : T_MID, T_SURF);
         }
         return;
     }
     if (g == GR_FUMI_ART) {
-        int32_t prev_y = mid;
-        cv_line(18, mid, 222, mid, T_DIM);
+        int32_t top_y = wide ? 22 : 4;
+        int32_t box_h = wide ? (h - 46) : (h - 8);
+        int32_t wmid = top_y + box_h / 2;
+        int32_t max_a = box_h / 2 - 6;
+        int32_t prev_y = wmid;
+        if (wide) {
+            cv_text_on(10, 4, &AF_S, "SHAMISEN / KOTO ART", T_THEME, T_SURF);
+            str_cpy(b, "YOIN ", sizeof b);
+            fmt_int(b + 5, ft->yoin);
+            cv_rrect(172, 3, 58, 15, 3, ft->yoin ? T_ACCENT : T_RAISE, T_SURF);
+            cv_text_in(172, 4, 58, &AF_S, b, ft->yoin ? T_INK : T_TEXT, ft->yoin ? T_ACCENT : T_RAISE);
+            cv_rrect(10, top_y, 220, box_h, 4, T_BG, T_SURF);
+        }
+        cv_line(18, wmid, 222, wmid, T_DIM);
         for (x = 18; x <= 220; x += 2) {
             float ms = (float)(x - 18) * (320.0f / 202.0f);
             float dc = (float)ft->oshide * (100.0f / 127.0f);
@@ -280,24 +350,32 @@ static void graph_fumi(uint32_t g, uint32_t c)
                 dc -= (0.4f * (float)ft->hikiiro) * (1.0f - ms / 150.0f);
             if (ft->atooshi > 0u && ms > 200.0f)
                 dc += (float)ft->atooshi * (ms >= 260.0f ? 1.0f : (ms - 200.0f) / 60.0f);
-            int32_t py = clamp(mid - (int32_t)(dc * (float)(h / 2 - 6) / 140.0f), 6, h - 6);
+            int32_t py = clamp(wmid - (int32_t)(dc * (float)max_a / 140.0f), top_y + 4, top_y + box_h - 4);
             if (x > 18)
-                cv_line(x - 2, prev_y, x, py, T_THEME);
+                cv_line_t(x - 2, prev_y, x, py, T_THEME, 2);
             prev_y = py;
+        }
+        if (wide) {
+            str_cpy(b, "HIK ", sizeof b); fmt_int(b + 4, ft->hikiiro);
+            cv_text_on(10, h - 18, &AF_S, b, ft->hikiiro ? T_TEXT : T_MID, T_SURF);
+            str_cpy(b, "OSH ", sizeof b); fmt_int(b + 4, ft->oshide);
+            cv_text_on(92, h - 18, &AF_S, b, ft->oshide ? T_THEME : T_MID, T_SURF);
+            str_cpy(b, "ATO ", sizeof b); fmt_int(b + 4, ft->atooshi);
+            cv_text_r(230, h - 18, &AF_S, b, ft->atooshi ? T_ACCENT : T_MID, T_SURF);
         }
         return;
     }
     if (g == GR_FUMI_ARP) {
-        /* Animated KA-ta active step + exponential Oroshi accelerando curve + Shamisen strings */
+        /* KA-ta active step + exponential Oroshi accelerando curve + Shamisen strings */
         uint32_t om = ft->oro_len % FUMI_ORO_N;
         int32_t pg_pct = fumi_pair_gap(ft);
         int32_t tl_pct = fumi_ta_lvl(ft);
         int32_t jt_pct = fumi_jitter_pct(ft);
         int32_t top = 24, bot = h - 24, area_h = bot - top;
-        uint32_t act_k = (ui.frame / 4u) % 10u;
+        int arp_run = (song.playing || trk[ti].nheld > 0u || trk[ti].arp_note > 0u);
+        uint32_t act_k = arp_run ? ((trk[ti].arp_idx + (ui.frame / 4u)) % 10u) : 0u;
         int32_t step = 36, px = 18, k, prev_cx = 0, prev_cy = 0;
         int32_t oro_decay = (om == FUMI_ORO_NONE) ? 100 : (om == FUMI_ORO_SHORT) ? 74 : (om == FUMI_ORO_LONG) ? 88 : 82;
-        char b[20];
         if (area_h < 32) area_h = 32;
 
         cv_text_on(10, 4, &AF_S, "OROSHI & KA-TA", T_THEME, T_SURF);
@@ -314,7 +392,7 @@ static void graph_fumi(uint32_t g, uint32_t c)
 
         for (k = 0; k < 10 && px < 220; k++) {
             int ka = (k & 1) == 0;
-            int is_act = ((uint32_t)k == act_k);
+            int is_act = arp_run && ((uint32_t)k == act_k);
             int32_t bar_max = area_h - 14;
             int32_t bh = ka ? bar_max : clamp((tl_pct * bar_max) / 100, 6, bar_max);
             int32_t curve_y = top + 6 + ((step - 10) * (area_h - 18)) / 28;
@@ -346,6 +424,7 @@ static void graph_fumi(uint32_t g, uint32_t c)
         str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
         cv_text_r(230, h - 18, &AF_S, b, jt_pct ? T_ACCENT : T_MID, T_SURF);
     }
+    (void)mid;
 }
 
 #endif /* UNLEASHED_FUMI_UI_C */

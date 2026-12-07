@@ -89,6 +89,59 @@ static uint32_t mod_param(uint32_t d)
     return MD_ENGINE(d) ? P_E0 + d - MD_E1 : ID[d];
 }
 
+#if !defined(__PI32V2__)
+/* Float32 shadow parameter bank (NPARAM = P_COUNT) synced with t->p[] so 14-bit NRPN,
+ * matrix modulation, and Tessera cords preserve sub-integer resolution without touching track_t ABI. */
+static float   ul_pf[NTRK][P_COUNT];
+static int16_t ul_pf_snap[NTRK][P_COUNT];
+static uint8_t ul_pf_init[NTRK];
+
+static inline void ul_pf_sync_track(track_t *t)
+{
+    uint32_t ti = (uint32_t)(t - trk), id;
+    if (ti >= NTRK) return;
+    if (!ul_pf_init[ti]) {
+        for (id = 0u; id < P_COUNT; id++) {
+            ul_pf_snap[ti][id] = t->p[id];
+            ul_pf[ti][id] = (float)t->p[id];
+        }
+        ul_pf_init[ti] = 1u;
+        return;
+    }
+    for (id = 0u; id < P_COUNT; id++) {
+        if (t->p[id] != ul_pf_snap[ti][id]) {
+            ul_pf_snap[ti][id] = t->p[id];
+            ul_pf[ti][id] = (float)t->p[id];
+        }
+    }
+}
+
+static inline void ul_pf_set(track_t *t, uint32_t id, float vf, int32_t pmin, int32_t pmax)
+{
+    uint32_t ti = (uint32_t)(t - trk);
+    int32_t vi;
+    if (ti >= NTRK || id >= P_COUNT) return;
+    if (vf < (float)pmin) vf = (float)pmin;
+    if (vf > (float)pmax) vf = (float)pmax;
+    vi = (int32_t)(vf + (vf >= 0.0f ? 0.5f : -0.5f));
+    if (vi < pmin) vi = pmin;
+    if (vi > pmax) vi = pmax;
+    t->p[id] = (int16_t)vi;
+    ul_pf_snap[ti][id] = (int16_t)vi;
+    ul_pf[ti][id] = vf;
+    ul_pf_init[ti] = 1u;
+}
+
+static inline float ul_pf_get(const track_t *t, uint32_t id)
+{
+    uint32_t ti = (uint32_t)(t - trk);
+    if (ti >= NTRK || id >= P_COUNT) return 0.0f;
+    if (!ul_pf_init[ti] || t->p[id] != ul_pf_snap[ti][id])
+        return (float)t->p[id];
+    return ul_pf[ti][id];
+}
+#endif
+
 typedef struct {                 /* a part's, while mix_part renders it (one per part: two cores render at once, fx.c mix_block) */
     uint8_t on;                  /* a slot is active: track_render calls mod_voice */
     uint8_t amp;                 /* an AMP slot: the voice gain applies */
@@ -99,6 +152,9 @@ typedef struct {                 /* a part's, while mix_part renders it (one per
     int8_t vamt[NMSLOT_ALL];
     uint8_t kid[NMSLOT_ALL];     /* per-block: the parameter, its stored value */
     int16_t keep[NMSLOT_ALL];
+#if !defined(__PI32V2__)
+    float keep_f[NMSLOT_ALL];
+#endif
 } modw_t;
 #if FELUCCA_CPU2
 static modw_t mod_w[NTRK];
@@ -213,8 +269,11 @@ static __attribute__((noinline)) int32_t mod_depth(const track_t *t, int32_t lfo
 
 /* mod_begin's slot (s, d, a): a per-voice term into mw, or a per-block offset into off (inlined: the matrix's loop
  * as it was, AFTERTOUCH's slot after it) */
-static inline __attribute__((always_inline)) void mod_slot(track_t *t, modw_t *mw, int32_t *off, int32_t lfo,
-                                                           uint32_t s, uint32_t d, int32_t a)
+static inline __attribute__((always_inline)) void mod_slot(track_t *t, modw_t *mw, int32_t *off,
+#if !defined(__PI32V2__)
+                                                           float *off_f,
+#endif
+                                                           int32_t lfo, uint32_t s, uint32_t d, int32_t a)
 {
     const int16_t *p = t->p;
     uint32_t j;
@@ -255,9 +314,19 @@ static inline __attribute__((always_inline)) void mod_slot(track_t *t, modw_t *m
             mw->kid[j] = (uint8_t)id;
             mw->keep[j] = p[id];
             off[j] = 0;
+#if !defined(__PI32V2__)
+            {
+                uint32_t ti_m = (uint32_t)(t - trk);
+                mw->keep_f[j] = ti_m < NTRK ? ul_pf[ti_m][id] : (float)p[id];
+                off_f[j] = 0.0f;
+            }
+#endif
             mw->nk++;
         }
         off[j] += (((x * a) >> 6) * (pd->max - pd->min)) >> 15;
+#if !defined(__PI32V2__)
+        off_f[j] += ((float)x * (1.0f / 32768.0f)) * ((float)a * (1.0f / 64.0f)) * (float)(pd->max - pd->min);
+#endif
     }
 }
 
@@ -267,6 +336,9 @@ static __attribute__((noinline)) int mod_begin(track_t *t)
 {
     const int16_t *p = t->p;
     int32_t lfo, off[NMSLOT_ALL];
+#if !defined(__PI32V2__)
+    float off_f[NMSLOT_ALL];
+#endif
     uint32_t k, j, at = p[P_ATDST] && p[P_ATAMT] && (p[P_ATDST] < MD_VEL || p[P_ATDST] >= MD_CUT2);
     modw_t *mw = &MOD(t);
 #if FELUCCA_UNLEASHED
@@ -284,6 +356,9 @@ static __attribute__((noinline)) int mod_begin(track_t *t)
             break;
     if (k == NMSLOT && !at)
         return 0;
+#if !defined(__PI32V2__)
+    ul_pf_sync_track(t);
+#endif
     lfo = mulq15(t->lfo_val, t->lfo_fade);              /* (the LFO of the block before: track_render ticks it) */
     mw->on = 1;
     mw->amp = 0;
@@ -294,13 +369,26 @@ static __attribute__((noinline)) int mod_begin(track_t *t)
     if (mw->ldep < 32767)
         lfo = mulq15(lfo, mw->ldep);
     for (; k < NMSLOT; k++)
-        mod_slot(t, mw, off, lfo, (uint32_t)p[P_M1SRC + 3u * k], (uint32_t)p[P_M1DST + 3u * k], p[P_M1AMT + 3u * k]);
+        mod_slot(t, mw, off,
+#if !defined(__PI32V2__)
+                 off_f,
+#endif
+                 lfo, (uint32_t)p[P_M1SRC + 3u * k], (uint32_t)p[P_M1DST + 3u * k], p[P_M1AMT + 3u * k]);
     if (at)                                             /* 1.8: AFTERTOUCH's */
-        mod_slot(t, mw, off, lfo, MS_AT, (uint32_t)p[P_ATDST], p[P_ATAMT]);
+        mod_slot(t, mw, off,
+#if !defined(__PI32V2__)
+                 off_f,
+#endif
+                 lfo, MS_AT, (uint32_t)p[P_ATDST], p[P_ATAMT]);
     for (j = 0; j < mw->nk; j++) {
         uint32_t id = mw->kid[j];
         const param_desc_t *pd = id >= P_E0 ? &ENGINES[t->engine]->edit[id - P_E0] : &TP[id];
+#if !defined(__PI32V2__)
+        ul_pf_set(t, id, mw->keep_f[j] + off_f[j], pd->min, pd->max);
+        (void)off;
+#else
         t->p[id] = (int16_t)clamp(mw->keep[j] + off[j], pd->min, pd->max);
+#endif
     }
     return 1;
 }
@@ -310,8 +398,19 @@ static __attribute__((noinline)) void mod_end(track_t *t)
 {
     uint32_t j;
     modw_t *mw = &MOD(t);
-    for (j = 0; j < mw->nk; j++)
-        t->p[mw->kid[j]] = mw->keep[j];
+#if !defined(__PI32V2__)
+    uint32_t ti = (uint32_t)(t - trk);
+#endif
+    for (j = 0; j < mw->nk; j++) {
+        uint32_t id = mw->kid[j];
+        t->p[id] = mw->keep[j];
+#if !defined(__PI32V2__)
+        if (ti < NTRK && id < P_COUNT) {
+            ul_pf_snap[ti][id] = mw->keep[j];
+            ul_pf[ti][id] = mw->keep_f[j];
+        }
+#endif
+    }
     mw->on = 0;
 }
 

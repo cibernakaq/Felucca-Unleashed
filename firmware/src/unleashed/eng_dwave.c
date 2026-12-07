@@ -76,6 +76,13 @@ static uint8_t dwv_stk[NTRK][NVOICE], dwv_stn[NTRK][NVOICE];
 static dsp_hiir_2x_t dwv_hiir_up[NTRK][NVOICE] __attribute__((section(".pool")));
 static dsp_hiir_2x_t dwv_hiir_dn[NTRK][NVOICE] __attribute__((section(".pool")));
 static fm_adaa2_t    dwv_adaa[NTRK][NVOICE] __attribute__((section(".pool")));
+#if !defined(__PI32V2__)
+#define DWV_F32_NL  7u
+#define DWV_F32_PTS 256u
+static float   dwv_f32_tab[NPART][DWV_F][DWV_F32_NL][DWV_F32_PTS] __attribute__((section(".pool")));
+static uint8_t dwv_f32_have[NPART] __attribute__((section(".pool")));
+static uint8_t dwv_f32_uver[NPART] __attribute__((section(".pool")));
+#endif
 
 static const uint32_t DWV_AMP[16] = {
     65536, 62757, 60097, 57549, 55109, 52773, 50535, 48393,
@@ -646,7 +653,41 @@ static uint8_t dwv_uver_of(uint32_t tb)
     return x < dwv_xcount ? dwv_xver[x] : 0u;
 }
 
-static void dwv_frame(uint32_t tb, uint32_t f, int8_t *out)
+static void dwv_frame_f32(uint32_t part, uint32_t tb, uint32_t f, const int32_t *a, uint64_t g_q32)
+{
+#if !defined(__PI32V2__)
+    const float sc = ((float)g_q32 * (1.0f / 4294967296.0f)) * (32767.0f / 128.0f);
+    uint32_t l, n, k;
+    for (l = 0; l < DWV_F32_NL; l++) {
+        uint32_t H = DWV_H >> l;
+        uint32_t h_fade = (H >= 4u) ? ((H * 3u) >> 2) : H;
+        float *dst = dwv_f32_tab[part][f][l];
+        for (n = 0; n < DWV_F32_PTS; n++) {
+            float acc = 0.0f;
+            float base_t = (float)n * (1.0f / (float)DWV_F32_PTS);
+            for (k = 1u; k <= H; k++) {
+                int32_t ak = a[k];
+                if (!ak) continue;
+                float w = 1.0f;
+                if (H >= 4u && k > h_fade) {
+                    float u = (float)(k - h_fade) / (float)(H - h_fade + 1u);
+                    w = 0.5f * (1.0f + fm_cosf(FM_PI * u));
+                }
+                acc += (float)ak * w * fm_sin_turns((float)k * base_t);
+            }
+            dst[n] = acc * sc;
+        }
+    }
+#else
+    (void)part; (void)tb; (void)f; (void)a; (void)g_q32;
+#endif
+}
+
+static void dwv_frame(uint32_t tb, uint32_t f, int8_t *out
+#if !defined(__PI32V2__)
+                      , uint32_t part_idx
+#endif
+                      )
 {
     int32_t *a = dwv_build_a, *oe = dwv_build_oe, big = 0;
     uint32_t l, k, n, at = 0, top = 0;
@@ -685,6 +726,10 @@ static void dwv_frame(uint32_t tb, uint32_t f, int8_t *out)
         if (pk && (uint64_t)127 << 32 < g * pk)
             g = ((uint64_t)127 << 32) / pk;
     }
+#if !defined(__PI32V2__)
+    if (part_idx < NPART)
+        dwv_frame_f32(part_idx, tb, f, a, g);
+#endif
     out[DWV_FUND] = (int8_t)dwv_q8((a[1] * 32767) >> 1, g);
     for (l = 0, at = 0; l < DWV_NL; l++) {
         uint32_t N = DWV_N[l], q = N / 4u;
@@ -699,14 +744,24 @@ static void dwv_frame(uint32_t tb, uint32_t f, int8_t *out)
     }
 }
 
-static void dwave_build_all(dwv_mem_t *w, uint32_t tb)
+static void dwave_build_all(dwv_mem_t *w, uint32_t part_idx, uint32_t tb)
 {
     uint32_t f;
     for (f = 0; f < DWV_F; f++)
-        dwv_frame(tb, f, w->tab + f * DWV_FS);
+        dwv_frame(tb, f, w->tab + f * DWV_FS
+#if !defined(__PI32V2__)
+                  , part_idx
+#endif
+                  );
     w->h.want = (uint8_t)(tb + 1u);
     w->h.have = (uint8_t)(tb + 1u);
     w->h.uver = dwv_uver_of(tb);
+#if !defined(__PI32V2__)
+    if (part_idx < NPART) {
+        dwv_f32_have[part_idx] = (uint8_t)(tb + 1u);
+        dwv_f32_uver[part_idx] = w->h.uver;
+    }
+#endif
 }
 
 static void dwave_block(track_t *t)
@@ -717,8 +772,13 @@ static void dwave_block(track_t *t)
         return;
     tb = (uint32_t)clamp(t->p[P_E0], 0, (int32_t)DWV_NT - 1);
     if (w->h.have != (uint8_t)(tb + 1u) ||
-        (tb >= DWV_NTF && w->h.uver != dwv_uver_of(tb)))
-        dwave_build_all(w, tb);
+        (tb >= DWV_NTF && w->h.uver != dwv_uver_of(tb))
+#if !defined(__PI32V2__)
+        || dwv_f32_have[p] != (uint8_t)(tb + 1u) ||
+        (tb >= DWV_NTF && dwv_f32_uver[p] != dwv_uver_of(tb))
+#endif
+        )
+        dwave_build_all(w, p, tb);
 }
 
 static void dwave_note_on(track_t *t, voice_t *v)
@@ -726,8 +786,13 @@ static void dwave_note_on(track_t *t, voice_t *v)
     uint32_t ti = (uint32_t)(t - trk) % NTRK, vi = (uint32_t)(v - t->v) % NVOICE;
     dwv_mem_t *w = (dwv_mem_t *)ENG_MEM(ti);
     uint32_t k, tb = (uint32_t)clamp(t->p[P_E0], 0, (int32_t)DWV_NT - 1);
-    if (w && (w->h.have != (uint8_t)(tb + 1u) || (tb >= DWV_NTF && w->h.uver != dwv_uver_of(tb))))
-        dwave_build_all(w, tb);
+    if (w && (w->h.have != (uint8_t)(tb + 1u) || (tb >= DWV_NTF && w->h.uver != dwv_uver_of(tb))
+#if !defined(__PI32V2__)
+              || dwv_f32_have[ti] != (uint8_t)(tb + 1u) ||
+              (tb >= DWV_NTF && dwv_f32_uver[ti] != dwv_uver_of(tb))
+#endif
+              ))
+        dwave_build_all(w, ti, tb);
     for (k = 0; k < 8u; k++)
         v->s[k] = 0;
     v->s[0] = -1;
@@ -931,6 +996,93 @@ static void dwave_steps_shape(track_t *t, voice_t *v, vmod_t *m)
     m->shape = (64 << 8) + k * (127 << 8) / n1 - base;
 }
 
+#if !defined(__PI32V2__)
+static void dwv_read_f32_lvl(uint32_t part, uint32_t l, const uint32_t *rp,
+                             int32_t fp, int32_t dfp, float *dst, uint32_t n)
+{
+    uint32_t i;
+    const uint32_t mask = DWV_F32_PTS - 1u;
+    for (i = 0; i < n; i++) {
+        uint32_t ph = rp[i];
+        uint32_t fi = (uint32_t)fp >> 16;
+        float wf = (float)((uint32_t)fp & 0xFFFFu) * (1.0f / 65536.0f);
+        if (fi >= DWV_F - 1u) { fi = DWV_F - 2u; wf = 1.0f; }
+        const float *f0 = dwv_f32_tab[part][fi][l];
+        const float *f1 = dwv_f32_tab[part][fi + 1u][l];
+        uint32_t k1 = (ph >> 24) & mask;
+        uint32_t k0 = (k1 - 1u) & mask;
+        uint32_t k2 = (k1 + 1u) & mask;
+        uint32_t k3 = (k1 + 2u) & mask;
+        float mu = (float)(ph & 0xFFFFFFu) * (1.0f / 16777216.0f);
+        float v0 = fm_hermite4(mu, f0[k0], f0[k1], f0[k2], f0[k3]);
+        float v1 = fm_hermite4(mu, f1[k0], f1[k1], f1[k2], f1[k3]);
+        dst[i] = v0 + (v1 - v0) * wf;
+        fp += dfp;
+    }
+}
+
+static uint32_t dwv_level_f32(uint64_t ie, float *lw)
+{
+    float fn = (float)ie * (1.0f / 4294967296.0f);
+    uint32_t l = 0u;
+    while (l + 1u < DWV_F32_NL) {
+        float f_max = 0.42f / (float)(DWV_H >> l);
+        if (fn <= f_max) {
+            float f_lo = 0.75f * f_max;
+            *lw = (fn > f_lo) ? (fn - f_lo) / (f_max - f_lo) : 0.0f;
+            if (*lw > 1.0f) *lw = 1.0f;
+            return l;
+        }
+        l++;
+    }
+    *lw = 0.0f;
+    return DWV_F32_NL - 1u;
+}
+
+static void dwv_osc_f32(uint32_t part, uint32_t l, float lw, const uint32_t *rp,
+                        int32_t fp, int32_t dfp, float *dst, uint32_t n)
+{
+    dwv_read_f32_lvl(part, l, rp, fp, dfp, dst, n);
+    if (lw > 0.001f && l + 1u < DWV_F32_NL) {
+        float tmp[CTL];
+        uint32_t i;
+        dwv_read_f32_lvl(part, l + 1u, rp, fp, dfp, tmp, n);
+        for (i = 0; i < n; i++)
+            dst[i] += (tmp[i] - dst[i]) * lw;
+    }
+}
+
+static void dwv_line_f32(uint32_t part, voice_t *v, uint32_t k, uint32_t inc, uint32_t r16,
+                         const dwv_warp_t *wp, uint32_t l, float lw, int32_t fp, int32_t dfp,
+                         int32_t *dst, uint32_t n)
+{
+    uint32_t rp[CTL], ne, sp = (uint32_t)v->s[4u + k], i;
+    uint8_t ev[CTL];
+    uint16_t et[CTL];
+    float fdst[CTL];
+    ne = dwv_phases(&v->ph[k], &sp, inc, r16, rp, ev, et, n);
+    v->s[4u + k] = (int32_t)sp;
+    if (wp)
+        dwv_warp(wp, rp, n);
+    dwv_osc_f32(part, l, lw, rp, fp, dfp, fdst, n);
+    for (i = 0; i < n; i++)
+        dst[i] = (int32_t)(fdst[i] * 32768.0f);
+    if (r16 > 65536u) {
+        uint32_t pe = (r16 & 0xFFFFu) << 16;
+        int32_t end_s = 0;
+        if (ne) {
+            float es = 0.0f;
+            if (wp) dwv_warp(wp, &pe, 1);
+            dwv_read_f32_lvl(part, l, &pe, fp + dfp * (int32_t)ev[0], 0, &es, 1);
+            end_s = (int32_t)(es * 32768.0f);
+        }
+        dwv_blep(dst, n, ev, et, ne, end_s, &v->s[2u + k]);
+    } else {
+        v->s[2u + k] = 0;
+    }
+}
+#endif
+
 static void dwave_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
     const int16_t *p = t->p;
@@ -961,16 +1113,42 @@ static void dwave_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     v->s[0] = fp0 + dfp * (int32_t)n;
 
     l = dwv_speed(inc, sync, bend, &r16, &wp, &lw);
-    dwv_line(w, v, 0, inc, r16, bend > 0 ? &wp : 0, l, lw, fp0, dfp, s1, n);
-    d1 = dtn ? (d0 < (int32_t)DWV_DF ? d0 + 1 : (int32_t)DWV_DF) : (d0 ? d0 - 1 : 0);
-    v->s[7] = d1 << 16;
-    if (dtn || d0) {
-        dwv_line(w, v, 1, cents_inc(lm.pitch16, dtn, lm.fine), r16, bend > 0 ? &wp : 0, l, lw, fp0, dfp, s2, n);
-        for (i = 0; i < n; i++)
-            s1[i] = (s1[i] + s2[i]) >> 1;
-    } else {
-        v->ph[1] += inc * n;
-        v->s[5] = (int32_t)v->ph[1];
+#if !defined(__PI32V2__)
+    if (dwv_f32_have[ti]) {
+        uint64_t ie_f32 = ((uint64_t)inc * r16) >> 16;
+        if (bend > 0) ie_f32 = (ie_f32 * wp.slope) >> 16;
+        float lw_f = 0.0f;
+        uint32_t l_f = dwv_level_f32(ie_f32, &lw_f);
+        dwv_line_f32(ti, v, 0, inc, r16, bend > 0 ? &wp : 0, l_f, lw_f, fp0, dfp, s1, n);
+        d1 = dtn ? (d0 < (int32_t)DWV_DF ? d0 + 1 : (int32_t)DWV_DF) : (d0 ? d0 - 1 : 0);
+        v->s[7] = d1 << 16;
+        if (dtn || d0) {
+            uint32_t inc2 = cents_inc(lm.pitch16, dtn, lm.fine);
+            uint64_t ie2 = ((uint64_t)inc2 * r16) >> 16;
+            if (bend > 0) ie2 = (ie2 * wp.slope) >> 16;
+            float lw2 = 0.0f;
+            uint32_t l2 = dwv_level_f32(ie2, &lw2);
+            dwv_line_f32(ti, v, 1, inc2, r16, bend > 0 ? &wp : 0, l2, lw2, fp0, dfp, s2, n);
+            for (i = 0; i < n; i++)
+                s1[i] = (s1[i] + s2[i]) >> 1;
+        } else {
+            v->ph[1] += inc * n;
+            v->s[5] = (int32_t)v->ph[1];
+        }
+    } else
+#endif
+    {
+        dwv_line(w, v, 0, inc, r16, bend > 0 ? &wp : 0, l, lw, fp0, dfp, s1, n);
+        d1 = dtn ? (d0 < (int32_t)DWV_DF ? d0 + 1 : (int32_t)DWV_DF) : (d0 ? d0 - 1 : 0);
+        v->s[7] = d1 << 16;
+        if (dtn || d0) {
+            dwv_line(w, v, 1, cents_inc(lm.pitch16, dtn, lm.fine), r16, bend > 0 ? &wp : 0, l, lw, fp0, dfp, s2, n);
+            for (i = 0; i < n; i++)
+                s1[i] = (s1[i] + s2[i]) >> 1;
+        } else {
+            v->ph[1] += inc * n;
+            v->s[5] = (int32_t)v->ph[1];
+        }
     }
     if (bend > 0 || sync > 0 || v->s[6]) {
         int32_t dc = v->s[6];

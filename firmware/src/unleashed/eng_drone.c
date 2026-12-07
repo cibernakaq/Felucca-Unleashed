@@ -17,6 +17,10 @@ typedef struct {
     int32_t c_drive[4], c_act[4], c_amp[4];
     int32_t c_rough[4], c_pmlp[4], c_fcpl[4], c_chrk[4], c_bred[4];
     uint32_t c_breath[4], c_slow, c_ready;
+#if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
+    dsp_hiir_2x_t hiir_ear[2];
+    fm_adaa2_t adaa_ear[2];
+#endif
 } drone_pt_t;
 
 typedef struct {
@@ -259,6 +263,41 @@ static void drone_cell_slow_tick(drone_pt_t *d, const int32_t *rough_goal, int32
 
 AINL int32_t drone_ear(drone_pt_t *d, uint32_t e, const uint32_t *st, int32_t off, int32_t g1)
 {
+#if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
+    const float inv32 = 1.0f / 4294967296.0f;
+    const float q15_inv = 1.0f / 32768.0f;
+    float sub[2] = {0.0f, 0.0f};
+    uint32_t os, g;
+    float cpl = (float)d->ctl[DR_CPL] * q15_inv;
+    float chr_base = (float)d->ctl[DR_CHR] * q15_inv;
+    for (os = 0u; os < 2u; os++) {
+        int32_t nx[4];
+        float acc = 0.0f;
+        for (g = 0u; g < 4u; g++) {
+            int32_t hf = drone_hf_damp(st[g]);
+            float hff = (float)hf * q15_inv;
+            float pm = (float)drone_src(d->prev[e], g, d->ctl[DR_TOPO]) * q15_inv * cpl * hff;
+            float chr = chr_base * hff;
+            uint32_t ph = d->ph[e][g] + (uint32_t)(int32_t)(pm * 32768.0f) * 32768u;
+            float y = fm_sin_turns((float)ph * inv32);
+            float y2 = y * y;
+            float shaped = y + 0.5f * (y - y2 * y) * chr;
+            nx[g] = (int32_t)(shaped * 32767.0f);
+            acc += shaped;
+            uint32_t inc_u = (uint32_t)clamp((int32_t)st[g] + off, 0, DRONE_MAXINC);
+            d->ph[e][g] += (os == 0u) ? (inc_u >> 1) : (inc_u - (inc_u >> 1));
+        }
+        for (g = 0u; g < 4u; g++)
+            d->prev[e][g] = nx[g];
+        sub[os] = fm_tanh_adaa2(acc * 0.25f, &d->adaa_ear[e]);
+    }
+    int32_t x = (int32_t)(dsp_hiir_2x_down(&d->hiir_ear[e], sub[0], sub[1]) * 32767.0f);
+    int32_t hp = x - d->dci[e] + d->dco[e] - (d->dco[e] >> 9);
+    d->dci[e] = x;
+    d->dco[e] = hp;
+    d->low[e] += (int32_t)(((int64_t)(hp - d->low[e]) * g1) >> 15);
+    return soft_knee(d->low[e], 16000);
+#else
     int32_t nx[4], sum = 0, x, hp;
     uint32_t g;
     for (g = 0; g < 4u; g++) {
@@ -286,6 +325,7 @@ AINL int32_t drone_ear(drone_pt_t *d, uint32_t e, const uint32_t *st, int32_t of
     d->dco[e] = hp;
     d->low[e] += (int32_t)(((int64_t)(hp - d->low[e]) * g1) >> 15);
     return soft_knee(d->low[e], 16000);
+#endif
 }
 
 static void drone_cell_render(drone_mem_t *dm, drone_pt_t *d, const int16_t *p, const vmod_t *m,
@@ -334,6 +374,10 @@ static void drone_cell_render(drone_mem_t *dm, drone_pt_t *d, const int16_t *p, 
         int32_t sum_l = 0, sum_r = 0, x, hp, yl, yr;
         uint32_t st[4];
         int ctl_chg = 0;
+#if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
+        float os_l[2] = {0.0f, 0.0f}, os_r[2] = {0.0f, 0.0f};
+        uint32_t os;
+#endif
 
         for (e = 0; e < DR_NC; e++) {
             if (d->ctl[e] != tg[e]) {
@@ -368,6 +412,94 @@ static void drone_cell_render(drone_mem_t *dm, drone_pt_t *d, const int16_t *p, 
             d->dph[g] += (rate * (8u + g)) >> 3;
         }
 
+#if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
+        for (g = 0; g < 4u; g++) {
+            int32_t neighbor = clamp(drone_src(act, g, d->ctl[DR_TOPO]), 0, 32767);
+            int32_t inhib = drone_div2s(mulq15(neighbor, d->ctl[DR_CPL]), 1);
+            d->c_drive[g] = drone_cell_follow(d->c_drive[g], hold_g, 15, 2 + g);
+            int32_t goal = mulq15(drone_div2s(d->c_drive[g], 8), 32767 - inhib) * 256;
+            d->c_amp[g] = drone_follow(d->c_amp[g], goal);
+            d->c_act[g] = drone_cell_follow(d->c_act[g], d->c_amp[g], 13, 2 + g);
+        }
+        for (os = 0u; os < 2u; os++) {
+            float sub_l = 0.0f, sub_r = 0.0f;
+            for (g = 0; g < 4u; g++) {
+                int32_t src = drone_src(d->prev[0], g, d->ctl[DR_TOPO]);
+                int32_t cple = d->ctl[DR_CPL] - mulq15(d->ctl[DR_CPL], mulq15(pmdep, 32767 - ((tri[g] + 32768) >> 1)));
+                int32_t chr = d->ctl[DR_CHR];
+                int32_t hf = drone_hf_damp(st[g]);
+                int32_t sh_g = hf < 32768 ? mulq15(sh, hf) : sh;
+                if (g) {
+                    cple = (cple * d->c_fcpl[g]) >> 15;
+                    if (cple > 32512) cple = 32512;
+                    chr = d->c_chrk[g];
+                }
+                if (hf < 32768) chr = mulq15(chr, hf);
+                int32_t pm = mulq15(src, cple);
+                if (hf < 32768) pm = mulq15(pm, hf);
+                uint32_t ph = d->ph[0][g] + (uint32_t)pm * 32768u;
+                float valf = fm_sin_turns((float)ph * (1.0f / 4294967296.0f));
+                if (sh_g) {
+                    float ph_t = (float)((ph >> 16) + 16384u) * (1.0f / 65536.0f);
+                    float tw = fm_tri_blamp(ph_t - fm_floorf(ph_t), (float)st[g] * (0.5f / 4294967296.0f));
+                    float shf = (float)sh_g * (1.0f / 32768.0f);
+                    float sd_g = shf > 0.5f ? 1.0f + 4.0f * (shf - 0.5f) : 0.0f;
+                    float sc_g = 1.0f - 0.25f * shf;
+                    if (sd_g <= 0.0f) {
+                        valf += (tw - valf) * (2.0f * shf);
+                    } else {
+                        float y = fm_clampf(tw * sd_g, -1.0f, 1.0f);
+                        valf = y + 0.5f * (y - y * y * y);
+                    }
+                    valf *= sc_g;
+                }
+                float chrf = (float)chr * (1.0f / 32768.0f);
+                valf += 0.5f * (valf - valf * valf * valf) * chrf;
+                int32_t val = (int32_t)(fm_clampf(valf, -1.5f, 1.5f) * 32767.0f);
+                int32_t gain = clamp(drone_div2s(d->c_amp[g], 8), 0, 32767);
+                gain -= mulq15(gain, mulq15(swing, (tri[(g + 1u) & 3u] + 32768) >> 1));
+                gain -= mulq15(gain, d->c_bred[g]);
+                float gainf = (float)gain * (1.0f / 32768.0f);
+                sub_l += valf * gainf;
+                pmsrc[g] = mulq15(val, gain > 8191 ? 32767 : gain * 4);
+                d->c_pmlp[g] += (pmsrc[g] - d->c_pmlp[g]) >> 1;
+                pmsrc[g] = d->c_pmlp[g];
+                uint32_t inc_l = st[g] > (bi >> 1) ? st[g] - (bi >> 1) : 0u;
+                if (inc_l > (uint32_t)DRONE_MAXINC) inc_l = (uint32_t)DRONE_MAXINC;
+                d->ph[0][g] += (os == 0u) ? (inc_l >> 1) : (inc_l - (inc_l >> 1));
+                if (bi) {
+                    uint32_t phr = d->ph[1][g] + (uint32_t)pm * 32768u;
+                    float vrf = fm_sin_turns((float)phr * (1.0f / 4294967296.0f));
+                    uint32_t inc_r = st[g] + (bi >> 1);
+                    if (inc_r > (uint32_t)DRONE_MAXINC) inc_r = (uint32_t)DRONE_MAXINC;
+                    sub_r += vrf * gainf;
+                    d->ph[1][g] += (os == 0u) ? (inc_r >> 1) : (inc_r - (inc_r >> 1));
+                }
+            }
+            for (g = 0; g < 4u; g++)
+                d->prev[0][g] = pmsrc[g];
+            os_l[os] = fm_tanh_adaa2(sub_l * 0.25f, &d->adaa_ear[0]);
+            if (bi) os_r[os] = fm_tanh_adaa2(sub_r * 0.25f, &d->adaa_ear[1]);
+        }
+        x = (int32_t)(dsp_hiir_2x_down(&d->hiir_ear[0], os_l[0], os_l[1]) * 32767.0f);
+        hp = x - d->dci[0] + d->dco[0] - drone_div2s(d->dco[0], 9);
+        d->dci[0] = x;
+        d->dco[0] = hp;
+        d->low[0] += (int32_t)(((int64_t)(hp - d->low[0]) * g1) >> 15);
+        yl = soft_knee(d->low[0], 16000);
+        if (bi) {
+            int32_t xr = (int32_t)(dsp_hiir_2x_down(&d->hiir_ear[1], os_r[0], os_r[1]) * 32767.0f);
+            int32_t hpr = xr - d->dci[1] + d->dco[1] - drone_div2s(d->dco[1], 9);
+            d->dci[1] = xr;
+            d->dco[1] = hpr;
+            d->low[1] += (int32_t)(((int64_t)(hpr - d->low[1]) * g1) >> 15);
+            yr = soft_knee(d->low[1], 16000);
+            sd[i] += mulq15(yl - yr, a);
+            out[i] += mulq15(yl + yr, a);
+        } else {
+            out[i] += mulq15(yl * 2, a);
+        }
+#else
         for (g = 0; g < 4u; g++) {
             int32_t neighbor = clamp(drone_src(act, g, d->ctl[DR_TOPO]), 0, 32767);
             int32_t inhib = drone_div2s(mulq15(neighbor, d->ctl[DR_CPL]), 1);
@@ -455,6 +587,7 @@ static void drone_cell_render(drone_mem_t *dm, drone_pt_t *d, const int16_t *p, 
         } else {
             out[i] += mulq15(yl * 2, a);
         }
+#endif
     }
     if (!bi) {
         memcpy(d->ph[1], d->ph[0], sizeof d->ph[0]);

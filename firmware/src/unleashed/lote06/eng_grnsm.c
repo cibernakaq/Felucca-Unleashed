@@ -14,6 +14,7 @@
 #define UNLEASHED_ENG_GRNSM_C
 
 #include "ul_multisample.h"
+#include "../ul_wave3_bridge.h"
 
 enum {
     GRM_SAMPLE = 0, GRM_SCAN, GRM_CLOUD, GRM_HIT,
@@ -111,6 +112,13 @@ static adaa1_q15_t grn_adaa_r[NTRK][NVOICE] __attribute__((section(".pool")));
 static uint32_t    grn_spawn_cd[NTRK][NVOICE] __attribute__((section(".pool")));
 static uint32_t    grn_scan_q12[NTRK][NVOICE] __attribute__((section(".pool")));
 static uint32_t    grn_rng_st = 0x5A3C91D7u;
+#if !defined(__PI32V2__)
+static float       grn_w3_src[NTRK][GRN_PCM_LEN] __attribute__((section(".pool")));
+static const int16_t *grn_w3_ptr[NTRK] __attribute__((section(".pool")));
+static uint32_t    grn_w3_len[NTRK] __attribute__((section(".pool")));
+static double      grn_w3_pos[NTRK][NVOICE] __attribute__((section(".pool")));
+static uint8_t     grn_w3_reset[NTRK][NVOICE] __attribute__((section(".pool")));
+#endif
 
 static inline uint32_t grn_rand(void)
 {
@@ -312,6 +320,10 @@ static void grnsm_note_on(track_t *t, voice_t *v)
     uint32_t span_s = len > off_s ? (len - off_s) : 1u;
     uint32_t start_s = off_s + ((uint32_t)clamp(t->p[P_E2], 0, 127) * (span_s - 1u)) / 127u;
     grn_scan_q12[ti][vi] = start_s << 12;
+#if !defined(__PI32V2__)
+    grn_w3_pos[ti][vi] = (double)start_s;
+    grn_w3_reset[ti][vi] = 1u;
+#endif
     v->ph[0] = start_s << 12;
     v->s[0] = 0;
     v->s[1] = 0;
@@ -457,6 +469,44 @@ static void grnsm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     uint32_t scan_q12 = grn_scan_q12[ti][vi];
     uint32_t adv = (uint32_t)(dens * 64);
     int32_t *vside = (is_stereo || mode != GRM_SAMPLE) ? ul_voice_side_ptr() : 0;
+
+#if !defined(__PI32V2__)
+    if (ul_w3_hooks.stretch_f32 && (mode == GRM_STRETCH || mode == GRM_FREEZE) && n <= CTL) {
+        uint32_t wlen = len > GRN_PCM_LEN ? GRN_PCM_LEN : len;
+        if (use_live || grn_w3_ptr[ti] != pcm || grn_w3_len[ti] != wlen) {
+            for (i = 0u; i < wlen; i++)
+                grn_w3_src[ti][i] = (float)pcm[i] * (1.0f / 32768.0f);
+            grn_w3_ptr[ti] = pcm;
+            grn_w3_len[ti] = wlen;
+        }
+        double base_r = (double)brate / 65536.0;
+        double time_ratio = (mode == GRM_FREEZE) ? 0.0 : ((double)dens * 64.0 / 4096.0) * base_r;
+        float pitch_st = (float)d16 * (1.0f / 16.0f) + 12.0f * fm_log2f((float)(base_r > 0.0625 ? base_r : 0.0625));
+        int formant_keep = (p[P_E3] >= 64) ? 1 : 0;
+        float w3_buf[CTL];
+        uint32_t vid = 16u + ((ti * NVOICE + vi) & 15u);
+        ul_w3_hooks.stretch_f32(vid, grn_w3_src[ti], wlen, grn_w3_reset[ti][vi], &grn_w3_pos[ti][vi],
+                                time_ratio, pitch_st, formant_keep, 1, w3_buf, n);
+        grn_w3_reset[ti][vi] = 0u;
+        for (i = 0u; i < n; i++) {
+            int32_t dry = (int32_t)(w3_buf[i] * 24000.0f);
+            int32_t y_l = grn_post_sample_val(dry, fb_q15, &fc, m, i, &ic1, &ic2, &fbs, &adaa, &pk);
+            out[i] += y_l;
+            if (vside) {
+                int32_t pan_s = ((vi & 1u) ? 1 : -1) * (y_l >> 2);
+                vside[i] = clamp(pan_s, -28000, 28000);
+            }
+        }
+        if (vside)
+            ul_voice_side_commit();
+        grn_ic1[ti][vi] = ic1;
+        grn_ic2[ti][vi] = ic2;
+        grn_fb[ti][vi]  = fbs;
+        grn_adaa[ti][vi] = adaa;
+        if (pk > ul_grn_peak[ti]) ul_grn_peak[ti] = (int16_t)clamp(pk, 0, 32767);
+        return;
+    }
+#endif
 
     if (mode == GRM_SAMPLE) {
         uint32_t pos = v->ph[0];

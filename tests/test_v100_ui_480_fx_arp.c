@@ -727,6 +727,70 @@ static void test_full_lint_sweep(void)
           lint_ink == 0u && lint_oob == 0u && lint_ovl == 0u);
 }
 
+static void test_cmmt_commit_control(void)
+{
+    printf("\n[4] CMMT / COMMIT control & touch/knob bidirectional unlock...\n");
+    reset_ui_480();
+    lint_active = 1;
+    lint_max_w = 480;
+    lint_max_h = 360;
+
+    song.sel = 0u;
+    ts_cfg.trk[0].mode = TS_ENG_EUCLID; /* active LIVE GEN mode that previously locked CMMT at 1b */
+    ts_ui_print_bars = 1u;
+
+    /* 1. Turning clockwise and counter-clockwise must move CMMT bars 1..32 cleanly even with mode!=0 */
+    ts_ui_knob(GR_TS_GEN2, 3u, 1);
+    check("GR_TS_GEN2 CMMT increments from 1b when tc->mode!=0", ts_ui_print_bars == 2u);
+    ts_ui_knob(GR_TS_GEN2, 3u, 1);
+    ts_ui_knob(GR_TS_GEN2, 3u, 1);
+    check("GR_TS_GEN2 CMMT reaches 4b", ts_ui_print_bars == 4u);
+    ts_ui_knob(GR_TS_GEN2, 3u, -1);
+    check("GR_TS_GEN2 CMMT decrements cleanly back to 3b", ts_ui_print_bars == 3u);
+
+    /* 2. Dense touch drag on Row 2 col 3 (GR_TS_GEN2) adjusts ts_ui_print_bars */
+    int gen_pg = find_page_by_graph(GR_TS_GEN);
+    int gen2_pg = find_page_by_graph(GR_TS_GEN2);
+    check("GR_TS_GEN & GR_TS_GEN2 pages exist", gen_pg >= 0 && gen2_pg >= 0);
+    if (gen_pg >= 0 && gen2_pg >= 0) {
+        ui_ul_prefs |= UL_PREF_DETAIL;
+        ui.page = (uint8_t)gen_pg;
+        ui.force = 1;
+        ui_draw();
+        ul_touch_card_turn(1u, 3u, 1);
+        check("Dense Row 2 CMMT card turn increments bars to 4b", ts_ui_print_bars == 4u);
+
+        /* 3. Tapping [COMMIT] and [UNDO] touch pills inside GR_TS_GEN2 works cleanly */
+        ui.page = (uint8_t)gen2_pg;
+        ui.force = 1;
+        draw_columns();
+        draw_graph();
+        int32_t gx0 = (int32_t)ul_lay.graph_x, gy0 = (int32_t)ul_lay.graph_y;
+        int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u);
+        int32_t bt_y = gy0 + gh - 14;
+        ts_ui_touch(GR_TS_GEN2, TS_TOUCH_DOWN, gx0 + 40, bt_y);
+        check("GR_TS_GEN2 [COMMIT] pill sets undo_valid", ts_run[0].undo_valid != 0u);
+        ts_ui_touch(GR_TS_GEN2, TS_TOUCH_DOWN, gx0 + 180, bt_y);
+        check("GR_TS_GEN2 [UNDO] pill clears undo_valid", ts_run[0].undo_valid == 0u);
+    }
+
+    /* 4. GR_TS_MIX touch pills [ADD>SQ] and [UNDO] work cleanly */
+    int mix_pg = find_page_by_graph(GR_TS_MIX);
+    if (mix_pg >= 0) {
+        ui.page = (uint8_t)mix_pg;
+        ui.force = 1;
+        draw_columns();
+        draw_graph();
+        int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u);
+        ul_arp_ui_touch(GR_TS_MIX, 0, 60, gh - 12, 240, gh);
+        check("GR_TS_MIX [ADD>SQ] pill commits cleanly", ts_run[0].undo_valid != 0u);
+        ul_arp_ui_touch(GR_TS_MIX, 0, 180, gh - 12, 240, gh);
+        check("GR_TS_MIX [UNDO] pill undoes cleanly", ts_run[0].undo_valid == 0u);
+    }
+
+    lint_active = 0;
+}
+
 int main(void)
 {
     printf("=== Wave 2A Verification: 480x360 FX + ARP + Lote 3 Touch/Modals ===\n");
@@ -734,6 +798,7 @@ int main(void)
     test_all_6_arp_pages_480();
     test_lote3_pages_touch_modals();
     test_full_lint_sweep();
+    test_cmmt_commit_control();
     printf("\nSUMMARY: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

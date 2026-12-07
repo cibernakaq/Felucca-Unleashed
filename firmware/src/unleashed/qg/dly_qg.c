@@ -12,6 +12,8 @@
 #ifndef UNLEASHED_QG_DLY_H
 #define UNLEASHED_QG_DLY_H
 
+#include "../dsp_float.h"
+
 #define QG_GR_LEN  2048u
 #define QG_DLY_EDGE 256u
 
@@ -25,6 +27,7 @@ static const char *const N_QGDMODE[] = {"STD", "PING", "ANLG", "A+PP"};
 static struct {
     uint32_t gr_ph, gr_sp[2], dw_ph, df_ph, rng;
     int32_t gr_s[2], dc, lp2;
+    float tpt_lp;
     int32_t side[CTL];
     uint8_t has_side;
 } qgd;
@@ -78,16 +81,24 @@ static uint32_t qgd_rand(void)
 static int32_t qgd_rd_lin(uint32_t d_q8)
 {
     uint32_t di = d_q8 >> 8;
-    int32_t f = (int32_t)(d_q8 & 255u);
+    float f = (float)(d_q8 & 255u) * (1.0f / 256.0f);
+    float ym1, y0, y1, y2, fm1, fm2, fp1, c0, c1, c2, c3;
     if (di < 2u)
         di = 2u;
     if (di > DLY_LEN - 4u)
         di = DLY_LEN - 4u;
-    return hermite4_q15(f << 7,
-                        dly_buf[(fx.dly_w - di + 1u) & (DLY_LEN - 1u)],
-                        dly_buf[(fx.dly_w - di) & (DLY_LEN - 1u)],
-                        dly_buf[(fx.dly_w - di - 1u) & (DLY_LEN - 1u)],
-                        dly_buf[(fx.dly_w - di - 2u) & (DLY_LEN - 1u)]);
+    ym1 = (float)dly_buf[(fx.dly_w - di + 1u) & (DLY_LEN - 1u)];
+    y0  = (float)dly_buf[(fx.dly_w - di) & (DLY_LEN - 1u)];
+    y1  = (float)dly_buf[(fx.dly_w - di - 1u) & (DLY_LEN - 1u)];
+    y2  = (float)dly_buf[(fx.dly_w - di - 2u) & (DLY_LEN - 1u)];
+    fm1 = f - 1.0f;
+    fm2 = f - 2.0f;
+    fp1 = f + 1.0f;
+    c0 = -f * fm1 * fm2 * (1.0f / 6.0f);
+    c1 = fp1 * fm1 * fm2 * 0.5f;
+    c2 = -fp1 * f * fm2 * 0.5f;
+    c3 = fp1 * f * fm1 * (1.0f / 6.0f);
+    return (int32_t)(c0 * ym1 + c1 * y0 + c2 * y1 + c3 * y2);
 }
 
 static int32_t qgd_grain_sample(uint32_t dl, int32_t pitch, int32_t spray)
@@ -134,6 +145,10 @@ static __attribute__((noinline)) void qgd_block(const int32_t *dly_in, int32_t *
     uint32_t eff_wide = (oct_ev || rand_ev) && wide < 48 ? 72u : (uint32_t)wide;
     uint32_t dr = dl_p + (eff_wide && !ping ? (div_samples(3) * eff_wide) / 127u : 0u);
     uint32_t i;
+    float fc_tpt = 600.0f * fm_exp2f((float)clamp(song.g[G_DCOLOR], 0, 127) * (4.9f / 127.0f));
+    float g_tan = fm_tanf(FM_PI * fm_clampf(fc_tpt, 200.0f, 18000.0f) * (1.0f / (float)FS));
+    float g_tpt = g_tan / (1.0f + g_tan);
+    (void)col;
 #ifdef UNLEASHED_UL_GURU_B3_EXT_H
     uint32_t re_taps[UL_RE201_NHEADS] = { dl_p, dl_p, dl_p };
     float re_gains[UL_RE201_NHEADS] = { 1.0f, 0.0f, 0.0f };
@@ -186,7 +201,12 @@ static __attribute__((noinline)) void qgd_block(const int32_t *dly_in, int32_t *
             xr = wide ? qgd_rd_lin((uint32_t)((int32_t)(dr << 8) + wow)) : xl;
             fb_tap = xl;
         }
-        fx.dly_lp += mulq15(fb_tap - fx.dly_lp, col);
+        {
+            float v_tpt = ((float)fb_tap - qgd.tpt_lp) * g_tpt;
+            float lp_tpt = v_tpt + qgd.tpt_lp;
+            qgd.tpt_lp = lp_tpt + v_tpt;
+            fx.dly_lp = (int32_t)lp_tpt;
+        }
         u = (dly_in[i] >> 1) + mulq15(fx.dly_lp, ping ? fb2 : fb_eff);
         if (anlg) {
             qgd.dc += ((u << 8) - qgd.dc) >> 10;
@@ -205,6 +225,7 @@ static __attribute__((noinline)) void qgd_block(const int32_t *dly_in, int32_t *
         wet[i] += mid;
         qgd.side[i] = sd;
     }
+    qgd.tpt_lp = fm_flush(qgd.tpt_lp);
 }
 
 #endif /* UNLEASHED_QG_DLY_H */

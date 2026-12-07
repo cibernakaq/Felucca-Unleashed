@@ -58,6 +58,10 @@ static void fm1_audio_init(int32_t *buf, uint32_t words, void (*isr)(void), uint
 static void fm1_audio_stop(void) {}
 void isr_alnk0(void) {}
 #include "../../firmware/src/audio.c"
+#if FELUCCA_UNLEASHED
+#include "../../firmware/src/unleashed/mi/mi_fx.h"
+#include "../../firmware/src/unleashed/mi/mi_synth.h"
+#endif
 
 /* ------------------------------------------------------------ the panel --- */
 #define FM1_NCOL 11u
@@ -311,6 +315,11 @@ static void web_power_on(void)
     master_boot();                        /* main.c (#137): the pot's level from the first block */
     kb_boot_hold = 1;                     /* main.c (#137): the keys silent under the splash */
     audio_init();
+#if FELUCCA_UNLEASHED
+    mi_w3_bind_fx(&ul_w3_hooks);
+    mi_w3_bind_synth(&ul_w3_hooks);
+    ul_lufs_init(&ul_lufs_master, FS);
+#endif
     boot_leds();                          /* main.c: the power-on LED sweep, from the scan's start */
     autosave_boot(boot_clean);            /* main.c: the last session's music (1.2, project.c) */
 #if FELUCCA_UNLEASHED
@@ -356,10 +365,23 @@ static void web_ms_step(int allow_ui_draw)
         const int32_t *o = &abuf[web_half * HALF_WORDS];
         web_samples_due -= 1000u * HALF_FRAMES;
         fm1_alnk0_irq();
-        for (k = 0; k < HALF_FRAMES; k++) {
-            uint32_t i = (ring_w++ % RING) * 2u;
-            ring[i] = (float)o[2u * k] / 8388608.0f;
-            ring[i + 1] = (float)o[2u * k + 1u] / 8388608.0f;
+#if FELUCCA_UNLEASHED
+        if (ul_f32_out_valid && abuf_f32_valid[web_half]) {
+            const float *fl_p = abuf_f32_l[web_half];
+            const float *fr_p = abuf_f32_r[web_half];
+            for (k = 0; k < HALF_FRAMES; k++) {
+                uint32_t i = (ring_w++ % RING) * 2u;
+                ring[i] = fl_p[k] * 0.5f;
+                ring[i + 1u] = fr_p[k] * 0.5f;
+            }
+        } else
+#endif
+        {
+            for (k = 0; k < HALF_FRAMES; k++) {
+                uint32_t i = (ring_w++ % RING) * 2u;
+                ring[i] = (float)o[2u * k] / 8388608.0f;
+                ring[i + 1] = (float)o[2u * k + 1u] / 8388608.0f;
+            }
         }
         web_half ^= 1u;
     }

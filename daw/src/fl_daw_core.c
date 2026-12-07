@@ -152,6 +152,10 @@ static void fm1_audio_init(int32_t *buf, uint32_t words, void (*isr)(void), uint
 static void fm1_audio_stop(void) {}
 void isr_alnk0(void) {}
 #include "audio.c"
+#if FELUCCA_UNLEASHED
+#include "unleashed/mi/mi_fx.h"
+#include "unleashed/mi/mi_synth.h"
+#endif
 
 /* ---- Panel, LEDs, & 480x360 Screen ---- */
 #define FM1_NCOL 11u
@@ -426,18 +430,36 @@ static void daw_step_ms(fl_daw_t *ctx)
         const int32_t *o = &abuf[daw_half * HALF_WORDS];
         ctx->samples_due -= 1000u * HALF_FRAMES;
         fm1_alnk0_irq();
-        for (k = 0; k < HALF_FRAMES; k++) {
-            uint32_t idx = ctx->ring_w++ % DAW_RING_FRAMES;
-            float fl = (float)o[2u * k] / 8388608.0f;
-            float fr = (float)o[2u * k + 1u] / 8388608.0f;
-            if (!isfinite(fl)) fl = 0.0f;
-            if (!isfinite(fr)) fr = 0.0f;
-            if (fl > 0.9999f) fl = 0.9999f;
-            if (fl < -0.9999f) fl = -0.9999f;
-            if (fr > 0.9999f) fr = 0.9999f;
-            if (fr < -0.9999f) fr = -0.9999f;
-            ctx->ring_l[idx] = fl;
-            ctx->ring_r[idx] = fr;
+        if (ul_f32_out_valid && abuf_f32_valid[daw_half]) {
+            const float *fl_p = abuf_f32_l[daw_half];
+            const float *fr_p = abuf_f32_r[daw_half];
+            for (k = 0; k < HALF_FRAMES; k++) {
+                uint32_t idx = ctx->ring_w++ % DAW_RING_FRAMES;
+                float fl = fl_p[k];
+                float fr = fr_p[k];
+                if (!isfinite(fl)) fl = 0.0f;
+                if (!isfinite(fr)) fr = 0.0f;
+                if (fl > 0.9999f) fl = 0.9999f;
+                if (fl < -0.9999f) fl = -0.9999f;
+                if (fr > 0.9999f) fr = 0.9999f;
+                if (fr < -0.9999f) fr = -0.9999f;
+                ctx->ring_l[idx] = fl;
+                ctx->ring_r[idx] = fr;
+            }
+        } else {
+            for (k = 0; k < HALF_FRAMES; k++) {
+                uint32_t idx = ctx->ring_w++ % DAW_RING_FRAMES;
+                float fl = (float)o[2u * k] / 8388608.0f;
+                float fr = (float)o[2u * k + 1u] / 8388608.0f;
+                if (!isfinite(fl)) fl = 0.0f;
+                if (!isfinite(fr)) fr = 0.0f;
+                if (fl > 0.9999f) fl = 0.9999f;
+                if (fl < -0.9999f) fl = -0.9999f;
+                if (fr > 0.9999f) fr = 0.9999f;
+                if (fr < -0.9999f) fr = -0.9999f;
+                ctx->ring_l[idx] = fl;
+                ctx->ring_r[idx] = fr;
+            }
         }
         daw_half ^= 1u;
     }
@@ -502,6 +524,11 @@ static void daw_boot_firmware(fl_daw_t *ctx)
     master_boot();
     kb_boot_hold = 0;
     audio_init();
+#if FELUCCA_UNLEASHED
+    mi_w3_bind_fx(&ul_w3_hooks);
+    mi_w3_bind_synth(&ul_w3_hooks);
+    ul_lufs_init(&ul_lufs_master, FS);
+#endif
     usb.up = 1;
     usb.config = 1;
     ul_lay.host_w = 480u;

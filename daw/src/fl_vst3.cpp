@@ -559,8 +559,8 @@ public:
         if (!info)
             return kInvalidArgument;
         std::memset(info, 0, sizeof(*info));
-        copyAsciiBounded(info->vendor, sizeof(info->vendor), "Hugelton Instruments / Felucca Unleashed");
-        copyAsciiBounded(info->url, sizeof(info->url), "https://github.com/hugelton/felucca-unleashed");
+        copyAsciiBounded(info->vendor, sizeof(info->vendor), "Hugelton Instruments / FrankenLucca Unleashed");
+        copyAsciiBounded(info->url, sizeof(info->url), "https://cibernakaq.github.io/FrankenLucca/");
         copyAsciiBounded(info->email, sizeof(info->email), "dev@hugelton.org");
         info->flags = PFactoryInfo::kUnicode;
         return kResultOk;

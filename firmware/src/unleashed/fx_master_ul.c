@@ -265,6 +265,376 @@ static int ul_master_comp_block(int32_t *l, int32_t *r, uint32_t n)
     return ul_mlim.on;
 }
 
+#if !defined(__PI32V2__)
+#define UL_DBTP_1_LIN   0.891250938f   /* -1.0 dBTP ceiling (10^(-1/20)) */
+#define UL_SAT_KNEE_F32 0.794328235f   /* -2.0 dBFS ADAA2 saturation knee */
+
+static const float UL_MLIM_CEIL_F32[7] = {
+    0.98855309f, /* -0.1 dB */
+    0.96605088f, /* -0.3 dB */
+    0.94406088f, /* -0.5 dB */
+    0.89125094f, /* -1.0 dB */
+    0.79432823f, /* -2.0 dB */
+    0.70794578f, /* -3.0 dB */
+    0.50118723f  /* -6.0 dB */
+};
+
+static const float MC_SLOPE_F32[8] = {
+    1.0f / 3.0f, 0.5f, 2.0f / 3.0f, 0.75f, 5.0f / 6.0f, 7.0f / 8.0f, 0.95f, 1.0f
+};
+static const float MC_ATK_MS[6] = {0.1f, 0.3f, 1.0f, 3.0f, 10.0f, 30.0f};
+static const float MC_REL_MS[6] = {50.0f, 100.0f, 200.0f, 300.0f, 600.0f, 1200.0f};
+
+typedef struct {
+    float gr_db;
+    float slow_db;
+    float g_lin;
+    float gr_pk_db;
+} ul_mc_f32_t;
+
+typedef struct {
+    int32_t  on;
+    float    ceil_lin;
+    float    hold, m2;
+    int32_t  cnt;
+    float    env, sum;
+    uint32_t pos;
+    float    ring[MLIM_N];
+    float    dl[MLIM_N], dr[MLIM_N];
+    ul_tp4x_t tp;
+    float    gr_db;
+} ul_mlim_f32_t;
+
+static ul_mc_f32_t ul_mc_f32 = {0.0f, 0.0f, 1.0f, 0.0f};
+static ul_mlim_f32_t ul_mlim_f32;
+
+static struct {
+    float dc_x[2], dc_y[2];
+    float lc_s[2][2];
+    float sb_lp[4], sb_env, sb_h[2], sb_hl;
+    float saf_env;
+    uint16_t saf_hold;
+    ul_tp4x_t saf_tp;
+    fm_adaa2_t sat[2];
+} ul_mast_f32;
+
+static inline void ul_mlim_reset_f32(ul_mlim_f32_t *m)
+{
+    memset(m, 0, sizeof(*m));
+    m->cnt = (int32_t)MLIM_HOLD;
+}
+
+static inline void ul_mlim_set_f32(ul_mlim_f32_t *m, int32_t ceil)
+{
+    if (ceil > 0 && ceil <= 7) {
+        float c = UL_MLIM_CEIL_F32[ceil - 1];
+        if (c > UL_DBTP_1_LIN)
+            c = UL_DBTP_1_LIN; /* True-Peak ceiling capped at -1.0 dBTP (0.89125f) */
+        if (!m->on || fabsf(m->ceil_lin - c) > 1e-6f) {
+            if (!m->on)
+                ul_mlim_reset_f32(m);
+            m->ceil_lin = c;
+        }
+        m->on = 1;
+    } else {
+        m->on = 0;
+        m->gr_db = 0.0f;
+    }
+}
+
+/* 64-sample lookahead brickwall limiter with 4x polyphase True-Peak detection */
+static inline void ul_mlim_step_f32(ul_mlim_f32_t *m, float *l, float *r)
+{
+    float in_l = *l, in_r = *r;
+    float tpl = ul_tp4x_sample(&m->tp, 0, in_l);
+    float tpr = ul_tp4x_sample(&m->tp, 1, in_r);
+    float al = fm_fabsf(in_l), ar = fm_fabsf(in_r);
+    float tp_pk = al > ar ? al : ar;
+    uint32_t p = m->pos;
+    float need = 0.0f, ol, orr, avg;
+
+    if (tpl > tp_pk) tp_pk = tpl;
+    if (tpr > tp_pk) tp_pk = tpr;
+
+    if (tp_pk <= m->ceil_lin && m->hold <= 0.0f && m->env <= 0.0f && m->sum <= 0.0f) {
+        ol = m->dl[p];
+        orr = m->dr[p];
+        m->dl[p] = in_l;
+        m->dr[p] = in_r;
+        m->pos = (p + 1u) & (MLIM_N - 1u);
+        m->cnt = (int32_t)MLIM_HOLD;
+        m->gr_db = 0.0f;
+        *l = ol;
+        *r = orr;
+        return;
+    }
+
+    if (tp_pk > m->ceil_lin)
+        need = fm_log2f(tp_pk / m->ceil_lin);
+    if (need < 0.0f)
+        need = 0.0f;
+
+    if (need >= m->hold) {
+        m->hold = need;
+        m->cnt = (int32_t)MLIM_HOLD;
+        m->m2 = 0.0f;
+    } else {
+        if (need > m->m2)
+            m->m2 = need;
+        if (--m->cnt <= 0) {
+            m->hold = m->m2;
+            m->cnt = (int32_t)MLIM_HOLD;
+            m->m2 = 0.0f;
+        }
+    }
+
+    if (m->hold >= m->env) {
+        m->env = m->hold;
+    } else {
+        /* ~80 ms release @ 44.1 kHz */
+        m->env -= m->env * (1.0f / 3528.0f) + 1e-7f;
+        if (m->env < m->hold)
+            m->env = m->hold;
+    }
+
+    m->sum += m->env - m->ring[p];
+    if (m->sum < 0.0f)
+        m->sum = 0.0f;
+    m->ring[p] = m->env;
+    avg = m->sum * (1.0f / (float)MLIM_N);
+
+    ol = m->dl[p];
+    orr = m->dr[p];
+    m->dl[p] = in_l;
+    m->dr[p] = in_r;
+    m->pos = (p + 1u) & (MLIM_N - 1u);
+
+    if (avg > 1e-6f) {
+        float g = fm_exp2f(-avg);
+        ol *= g;
+        orr *= g;
+        m->gr_db = 6.02059991f * avg;
+    } else {
+        m->gr_db = 0.0f;
+    }
+    *l = ol;
+    *r = orr;
+}
+
+static __attribute__((noinline)) int ul_master_comp_block_f32(float *l, float *r, uint32_t n)
+{
+    int32_t mode = clamp(song.g[G_DRLVL], 0, 5);
+    float thr_db, slope, k_atk, k_rel, gain_db;
+    int comp_on, auto_rel;
+    uint32_t i, j;
+
+    if (!mode) {
+        ul_mlim_f32.on = 0;
+        ul_mlim_f32.gr_db = 0.0f;
+        ul_mc_f32.gr_db = ul_mc_f32.slow_db = ul_mc_f32.gr_pk_db = 0.0f;
+        ul_mc_f32.g_lin = 1.0f;
+        return 0;
+    }
+
+    ul_mlim_set_f32(&ul_mlim_f32, UL_MCOMP_PRESET[mode][5]);
+    thr_db = (float)UL_MCOMP_PRESET[mode][0];
+    comp_on = (UL_MCOMP_PRESET[mode][0] < 0);
+    slope = MC_SLOPE_F32[UL_MCOMP_PRESET[mode][1] & 7];
+    {
+        float dt_sub = (float)MC_SUB / (float)FS;
+        float tau_a = MC_ATK_MS[clamp(UL_MCOMP_PRESET[mode][2], 0, 5)] * 0.001f;
+        int32_t ridx = UL_MCOMP_PRESET[mode][3];
+        k_atk = 1.0f - fm_expf(-dt_sub / tau_a);
+        auto_rel = (ridx >= 6);
+        if (auto_rel) {
+            k_rel = 1.0f - fm_expf(-dt_sub / 0.060f);
+        } else {
+            float tau_r = MC_REL_MS[clamp(ridx, 0, 5)] * 0.001f;
+            k_rel = 1.0f - fm_expf(-dt_sub / tau_r);
+        }
+    }
+    gain_db = (float)UL_MCOMP_PRESET[mode][4];
+
+    if (comp_on || gain_db != 0.0f) {
+        float gr = ul_mc_f32.gr_db;
+        float slow = ul_mc_f32.slow_db;
+        float g0 = ul_mc_f32.g_lin;
+        float pk = 0.0f;
+        const float k_slow_atk = 1.0f - fm_expf(-((float)MC_SUB / (float)FS) / 0.240f);
+        const float k_slow_rel = 1.0f - fm_expf(-((float)MC_SUB / (float)FS) / 1.200f);
+
+        for (i = 0u; i < n; i += MC_SUB) {
+            uint32_t end = (i + MC_SUB <= n) ? (i + MC_SUB) : n;
+            float a = 0.0f, want = 0.0f, o, g1, dg;
+            for (j = i; j < end; j++) {
+                float al = fm_fabsf(l[j]), ar = fm_fabsf(r[j]);
+                float x = al > ar ? al : ar;
+                if (x > a) a = x;
+            }
+            if (comp_on && a > 1e-6f) {
+                float lvl_db = 6.02059991f * fm_log2f(a);
+                float d = lvl_db - thr_db;
+                if (d > -3.0f && d < 3.0f) {
+                    float u = d + 3.0f;
+                    want = (u * u * slope) * (1.0f / 12.0f);
+                } else if (d >= 3.0f) {
+                    want = d * slope;
+                }
+            }
+            if (want > gr)
+                gr += (want - gr) * k_atk;
+            else
+                gr += (want - gr) * k_rel;
+            o = gr;
+            if (auto_rel) {
+                if (gr > slow)
+                    slow += (gr - slow) * k_slow_atk;
+                else
+                    slow += (gr - slow) * k_slow_rel;
+                if (slow > o) o = slow;
+            } else {
+                slow = 0.0f;
+            }
+            if (o > pk) pk = o;
+            g1 = fm_db2lin(gain_db - o);
+            dg = (g1 - g0) / (float)(end - i);
+            if (g0 != 1.0f || g1 != 1.0f) {
+                for (j = i; j < end; j++) {
+                    float g = (j + 1u == end) ? g1 : (g0 + dg * (float)(j - i + 1u));
+                    l[j] *= g;
+                    r[j] *= g;
+                }
+            }
+            g0 = g1;
+        }
+        ul_mc_f32.gr_db = fm_flush(gr);
+        ul_mc_f32.slow_db = fm_flush(slow);
+        ul_mc_f32.g_lin = g0;
+        ul_mc_f32.gr_pk_db = pk;
+    }
+    return ul_mlim_f32.on;
+}
+
+/* C1-continuous ADAA2 soft-saturation knee from -2.0 dBFS (0.794328f) to -1.0 dBTP (0.89125f):
+ * 100% transparent linear below -2.0 dBFS, strictly bounded < 0.89125f above. */
+static inline float ul_soft_sat_f32(float x, fm_adaa2_t *st)
+{
+    const float k = UL_SAT_KNEE_F32;
+    const float h = UL_DBTP_1_LIN - UL_SAT_KNEE_F32;
+    float x_lin = fm_clampf(x, -k, k);
+    float x_over = x - x_lin;
+    float y = x_lin + h * fm_tanh_adaa2(x_over / h, st);
+    return fm_clampf(y, -UL_DBTP_1_LIN, UL_DBTP_1_LIN);
+}
+
+static inline float ul_spk_bass_f32(float m)
+{
+    const float k_lp = 692.0f / 32768.0f;
+    float a, t, u;
+    ul_mast_f32.sb_lp[0] += (m - ul_mast_f32.sb_lp[0]) * k_lp;
+    ul_mast_f32.sb_lp[1] += (ul_mast_f32.sb_lp[0] - ul_mast_f32.sb_lp[1]) * k_lp;
+    ul_mast_f32.sb_lp[2] += (ul_mast_f32.sb_lp[1] - ul_mast_f32.sb_lp[2]) * k_lp;
+    ul_mast_f32.sb_lp[3] += (ul_mast_f32.sb_lp[2] - ul_mast_f32.sb_lp[3]) * k_lp;
+    a = fm_fabsf(ul_mast_f32.sb_lp[3]);
+    if (a > ul_mast_f32.sb_env)
+        ul_mast_f32.sb_env += (a - ul_mast_f32.sb_env) * 0.25f;
+    else if (ul_mast_f32.sb_env > 0.0f)
+        ul_mast_f32.sb_env = fm_flush(ul_mast_f32.sb_env * (1.0f - 1.0f / 2048.0f));
+    t = fm_clampf(ul_mast_f32.sb_lp[3] * 8.0f, -ul_mast_f32.sb_env, ul_mast_f32.sb_env);
+    ul_mast_f32.sb_h[0] += (t - ul_mast_f32.sb_h[0]) * (1.0f / 32.0f);
+    u = t - ul_mast_f32.sb_h[0];
+    ul_mast_f32.sb_h[1] += (u - ul_mast_f32.sb_h[1]) * (1.0f / 32.0f);
+    u -= ul_mast_f32.sb_h[1];
+    ul_mast_f32.sb_hl += (u - ul_mast_f32.sb_hl) * (1.0f / 8.0f);
+    return ul_mast_f32.sb_hl * 1.5f;
+}
+
+static __attribute__((noinline)) void ul_master_out_f32(float *l, float *r, uint32_t n, int lim_on)
+{
+    uint32_t i;
+    float gr_pk = lim_on ? ul_mc_f32.gr_pk_db : 0.0f;
+    float saf_gr_pk = 0.0f;
+    int had_signal = 0;
+
+    if (lim_env == LIM_T && dc_l == 0 && dc_r == 0 && dce_l == 0 && dce_r == 0) {
+        memset(&ul_mast_f32, 0, sizeof ul_mast_f32);
+        ul_mast_f32.saf_env = UL_DBTP_1_LIN;
+        if (!lim_on)
+            ul_mlim_reset_f32(&ul_mlim_f32);
+    }
+    if (ul_mast_f32.saf_env < UL_DBTP_1_LIN)
+        ul_mast_f32.saf_env = UL_DBTP_1_LIN;
+
+    for (i = 0u; i < n; i++) {
+        float xl = l[i], xr = r[i];
+        float yl, yr;
+        if (!isfinite(xl)) xl = 0.0f;
+        if (!isfinite(xr)) xr = 0.0f;
+        if (xl != 0.0f || xr != 0.0f)
+            had_signal = 1;
+
+        /* ~2 Hz float32 DC blocker */
+        yl = xl - ul_mast_f32.dc_x[0] + 0.999715f * ul_mast_f32.dc_y[0];
+        ul_mast_f32.dc_x[0] = xl;
+        ul_mast_f32.dc_y[0] = fm_flush(yl);
+        yr = xr - ul_mast_f32.dc_x[1] + 0.999715f * ul_mast_f32.dc_y[1];
+        ul_mast_f32.dc_x[1] = xr;
+        ul_mast_f32.dc_y[1] = fm_flush(yr);
+
+        if (fx_lowcut) {
+            float k = (fx_lowcut == 2u) ? (1.0f / 32.0f) : (1.0f / 64.0f);
+            float b = (fx_lowcut == 2u) ? ul_spk_bass_f32(0.5f * (yl + yr)) : 0.0f;
+            ul_mast_f32.lc_s[0][0] += (yl - ul_mast_f32.lc_s[0][0]) * k;
+            yl -= ul_mast_f32.lc_s[0][0];
+            ul_mast_f32.lc_s[0][1] += (yl - ul_mast_f32.lc_s[0][1]) * k;
+            yl = (yl - ul_mast_f32.lc_s[0][1]) + b;
+
+            ul_mast_f32.lc_s[1][0] += (yr - ul_mast_f32.lc_s[1][0]) * k;
+            yr -= ul_mast_f32.lc_s[1][0];
+            ul_mast_f32.lc_s[1][1] += (yr - ul_mast_f32.lc_s[1][1]) * k;
+            yr = (yr - ul_mast_f32.lc_s[1][1]) + b;
+        }
+
+        if (lim_on) {
+            ul_mlim_step_f32(&ul_mlim_f32, &yl, &yr);
+            if (ul_mlim_f32.gr_db > saf_gr_pk)
+                saf_gr_pk = ul_mlim_f32.gr_db;
+        } else {
+            /* Zero-latency 4x polyphase True-Peak safety peak-hold limiter (-1.0 dBTP = 0.89125f) */
+            float tpl = ul_tp4x_sample(&ul_mast_f32.saf_tp, 0, yl);
+            float tpr = ul_tp4x_sample(&ul_mast_f32.saf_tp, 1, yr);
+            float a = fm_fabsf(yl) > fm_fabsf(yr) ? fm_fabsf(yl) : fm_fabsf(yr);
+            if (tpl > a) a = tpl;
+            if (tpr > a) a = tpr;
+            if (a > ul_mast_f32.saf_env) {
+                ul_mast_f32.saf_env = a;
+                ul_mast_f32.saf_hold = UL_LIM_HOLD;
+            } else if (ul_mast_f32.saf_hold) {
+                ul_mast_f32.saf_hold--;
+            } else if (ul_mast_f32.saf_env > UL_DBTP_1_LIN) {
+                ul_mast_f32.saf_env -= (ul_mast_f32.saf_env - UL_DBTP_1_LIN) * (1.0f / 4096.0f);
+                if (ul_mast_f32.saf_env < UL_DBTP_1_LIN)
+                    ul_mast_f32.saf_env = UL_DBTP_1_LIN;
+            }
+            if (ul_mast_f32.saf_env > UL_DBTP_1_LIN) {
+                float g = UL_DBTP_1_LIN / ul_mast_f32.saf_env;
+                float g_db = -6.02059991f * fm_log2f(g);
+                yl *= g;
+                yr *= g;
+                if (g_db > saf_gr_pk)
+                    saf_gr_pk = g_db;
+            }
+        }
+
+        l[i] = ul_soft_sat_f32(yl, &ul_mast_f32.sat[0]);
+        r[i] = ul_soft_sat_f32(yr, &ul_mast_f32.sat[1]);
+    }
+    if (had_signal)
+        dce_l = 1;
+    ul_lufs_master.gr_db = gr_pk + saf_gr_pk;
+}
+#endif
+
 /* Kick-triggered / MIDI Note / beat-PUMP tempo-synced sidechain ducking (G_DRREV: 0..127) */
 static uint8_t ul_duck_trig;
 static uint32_t ul_duck_pump_acc;

@@ -80,6 +80,9 @@ static void duell_bbd_block(const int32_t *cho_in, int32_t *wet, uint32_t n,
 /* -------------------------------------------------------- REVERB LOW CUT --- */
 static struct {
     int32_t lp_m, lp_s;
+#if !defined(__PI32V2__)
+    float svf_m, svf_s;
+#endif
 } duell_rlc;
 
 static void duell_rev_locut_apply(int32_t *wet_m, int32_t *wet_s, const int32_t *pre_m, uint32_t n)
@@ -108,6 +111,39 @@ static void duell_rev_locut_apply(int32_t *wet_m, int32_t *wet_s, const int32_t 
     duell_rlc.lp_m = lpm;
     duell_rlc.lp_s = lps;
 }
+
+#if !defined(__PI32V2__)
+/* Float32 TPT 1-pole SVF high-pass on shared reverb return (~30 Hz .. ~750 Hz) */
+static void duell_rev_locut_apply_f32(float *rm, float *rs, uint32_t n)
+{
+    int32_t lc = clamp(ul_ext.rev_locut, 0, 127);
+    float fc, g, k, sm = duell_rlc.svf_m, ss = duell_rlc.svf_s;
+    uint32_t i;
+    if (!lc) {
+        duell_rlc.svf_m = duell_rlc.svf_s = 0.0f;
+        return;
+    }
+    fc = 30.0f + (float)(lc * lc) * (720.0f / (127.0f * 127.0f));
+    g = fm_tanf(FM_PI * fc / (float)FS);
+    k = g / (1.0f + g);
+    for (i = 0u; i < n; i++) {
+        float xm = rm[i];
+        float vm = (xm - sm) * k;
+        float lpm = vm + sm;
+        sm = lpm + vm;
+        rm[i] = xm - lpm;
+        if (rs) {
+            float xs = rs[i];
+            float vs = (xs - ss) * k;
+            float lps = vs + ss;
+            ss = lps + vs;
+            rs[i] = xs - lps;
+        }
+    }
+    duell_rlc.svf_m = fm_flush(sm);
+    duell_rlc.svf_s = fm_flush(ss);
+}
+#endif
 
 /* -------------------------------------------------------- ANALOG WARMTH --- */
 static struct {
@@ -153,6 +189,63 @@ static void duell_warm_stage(int32_t *l, int32_t *r, uint32_t n)
     }
 }
 
+#if !defined(__PI32V2__)
+static struct {
+    float a;
+    float lp[2], top[2], dx[2], dy[2];
+    float ax1[2], aF1[2];
+} duell_aw_f32;
+
+/* Float32 Analog Warmth: TPT ~96 Hz low shelf lift, asymmetric ADAA1 tanh color, HF rolloff, DC blocker */
+static void duell_warm_stage_f32(float *l, float *r, uint32_t n)
+{
+    float tgt = (float)clamp(ul_ext.warm_amt, 0, 100) * 0.01f;
+    float da = fm_clampf(tgt - duell_aw_f32.a, -0.0025f, 0.0025f);
+    float a, g, ginv, bias, sh, k_top, mix_k, k_lo;
+    uint32_t ch, i;
+    duell_aw_f32.a += da;
+    a = duell_aw_f32.a;
+    if (a <= 1e-5f) {
+        memset(&duell_aw_f32, 0, sizeof duell_aw_f32);
+        return;
+    }
+    k_lo = 0.01368f; /* ~96 Hz @ 44.1 kHz */
+    g = 1.0f + a * 1.40f;
+    ginv = 1.0f / g;
+    bias = a * 0.24f;
+    sh = a * 0.52f;
+    k_top = 1.0f - a * 0.24f;
+    mix_k = a >= 0.10f ? 1.0f : a * 10.0f;
+    for (ch = 0u; ch < 2u; ch++) {
+        float *b = ch ? r : l;
+        float lp = duell_aw_f32.lp[ch];
+        float top = duell_aw_f32.top[ch];
+        float dx = duell_aw_f32.dx[ch];
+        float dy = duell_aw_f32.dy[ch];
+        float x1 = duell_aw_f32.ax1[ch];
+        float F1 = duell_aw_f32.aF1[ch];
+        for (i = 0u; i < n; i++) {
+            float x = b[i];
+            float u, y;
+            lp += (x - lp) * k_lo;
+            u = fm_clampf(x + lp * sh, -6.0f, 6.0f);
+            y = fm_asym_tanh_adaa1(u * g, bias, &x1, &F1) * ginv;
+            top += (y - top) * k_top;
+            y = top - dx + dy * (1.0f - 1.0f / 1024.0f);
+            dx = top;
+            dy = y;
+            b[i] = (mix_k >= 1.0f) ? y : (x + (y - x) * mix_k);
+        }
+        duell_aw_f32.lp[ch] = fm_flush(lp);
+        duell_aw_f32.top[ch] = fm_flush(top);
+        duell_aw_f32.dx[ch] = fm_flush(dx);
+        duell_aw_f32.dy[ch] = fm_flush(dy);
+        duell_aw_f32.ax1[ch] = x1;
+        duell_aw_f32.aF1[ch] = F1;
+    }
+}
+#endif
+
 /* ----------------------------------------------------------- BASS MONO --- */
 static int32_t duell_bm_lp;
 
@@ -176,6 +269,104 @@ static void duell_bass_mono(int32_t *l, int32_t *r, uint32_t n)
     }
     duell_bm_lp = lp;
 }
+
+#if !defined(__PI32V2__)
+typedef struct {
+    float z1, z2;
+} duell_bq_st_t;
+
+typedef struct {
+    float b0, b1, b2, a1, a2;
+} duell_bq_coef_t;
+
+static struct {
+    uint8_t inited;
+    float att;
+    duell_bq_coef_t lp, hp;
+    /* Cascaded 2x Butterworth biquads (LR4, 24 dB/oct @ 120 Hz) for M and S */
+    duell_bq_st_t m_lp[2], m_hp[2];
+    duell_bq_st_t s_lp[2], s_hp[2];
+} duell_bm_f32;
+
+static inline float duell_bq_step(const duell_bq_coef_t *c, duell_bq_st_t *st, float x)
+{
+    float y = c->b0 * x + st->z1;
+    st->z1 = c->b1 * x - c->a1 * y + st->z2;
+    st->z2 = c->b2 * x - c->a2 * y;
+    return y;
+}
+
+static void duell_bm_lr4_init(void)
+{
+    const double fc = 120.0;
+    const double fs = (double)FS;
+    const double w0 = 2.0 * 3.14159265358979323846 * fc / fs;
+    const double cw = cos(w0);
+    const double sw = sin(w0);
+    const double alpha = sw * 0.70710678118654752440; /* Butterworth Q = 1 / sqrt(2) */
+    const double a0 = 1.0 + alpha;
+    duell_bm_f32.lp.b0 = (float)(((1.0 - cw) * 0.5) / a0);
+    duell_bm_f32.lp.b1 = (float)((1.0 - cw) / a0);
+    duell_bm_f32.lp.b2 = duell_bm_f32.lp.b0;
+    duell_bm_f32.lp.a1 = (float)((-2.0 * cw) / a0);
+    duell_bm_f32.lp.a2 = (float)((1.0 - alpha) / a0);
+
+    duell_bm_f32.hp.b0 = (float)(((1.0 + cw) * 0.5) / a0);
+    duell_bm_f32.hp.b1 = (float)(-(1.0 + cw) / a0);
+    duell_bm_f32.hp.b2 = duell_bm_f32.hp.b0;
+    duell_bm_f32.hp.a1 = duell_bm_f32.lp.a1;
+    duell_bm_f32.hp.a2 = duell_bm_f32.lp.a2;
+    duell_bm_f32.inited = 1u;
+}
+
+/* Complementary 4th-order Linkwitz-Riley (LR4, 24 dB/oct @ 120 Hz) M/S bass mono:
+ * splits both Mid and Side through matched LR4 LP4 + HP4 pairs so M_lo + M_hi has
+ * flat 0 dB magnitude and exact allpass phase alignment with S_hi. */
+static void duell_bass_mono_f32(float *l, float *r, uint32_t n)
+{
+    int32_t amt = clamp(ul_ext.bass_mono, 0, 100);
+    float tgt = (float)amt * 0.01f;
+    uint32_t i;
+    if (!amt && duell_bm_f32.att <= 1e-5f) {
+        memset(duell_bm_f32.m_lp, 0, sizeof duell_bm_f32.m_lp);
+        memset(duell_bm_f32.m_hp, 0, sizeof duell_bm_f32.m_hp);
+        memset(duell_bm_f32.s_lp, 0, sizeof duell_bm_f32.s_lp);
+        memset(duell_bm_f32.s_hp, 0, sizeof duell_bm_f32.s_hp);
+        duell_bm_f32.att = 0.0f;
+        return;
+    }
+    if (!duell_bm_f32.inited)
+        duell_bm_lr4_init();
+    for (i = 0u; i < n; i++) {
+        float m = 0.5f * (l[i] + r[i]);
+        float s = 0.5f * (l[i] - r[i]);
+        float m_lo, m_hi, s_lo, s_hi, m_out, s_out;
+        duell_bm_f32.att += fm_clampf(tgt - duell_bm_f32.att, -0.002f, 0.002f);
+        m_lo = duell_bq_step(&duell_bm_f32.lp, &duell_bm_f32.m_lp[1],
+                             duell_bq_step(&duell_bm_f32.lp, &duell_bm_f32.m_lp[0], m));
+        m_hi = duell_bq_step(&duell_bm_f32.hp, &duell_bm_f32.m_hp[1],
+                             duell_bq_step(&duell_bm_f32.hp, &duell_bm_f32.m_hp[0], m));
+        s_lo = duell_bq_step(&duell_bm_f32.lp, &duell_bm_f32.s_lp[1],
+                             duell_bq_step(&duell_bm_f32.lp, &duell_bm_f32.s_lp[0], s));
+        s_hi = duell_bq_step(&duell_bm_f32.hp, &duell_bm_f32.s_hp[1],
+                             duell_bq_step(&duell_bm_f32.hp, &duell_bm_f32.s_hp[0], s));
+        m_out = m_lo + m_hi;
+        s_out = (1.0f - duell_bm_f32.att) * s_lo + s_hi;
+        l[i] = m_out + s_out;
+        r[i] = m_out - s_out;
+    }
+    for (i = 0u; i < 2u; i++) {
+        duell_bm_f32.m_lp[i].z1 = fm_flush(duell_bm_f32.m_lp[i].z1);
+        duell_bm_f32.m_lp[i].z2 = fm_flush(duell_bm_f32.m_lp[i].z2);
+        duell_bm_f32.m_hp[i].z1 = fm_flush(duell_bm_f32.m_hp[i].z1);
+        duell_bm_f32.m_hp[i].z2 = fm_flush(duell_bm_f32.m_hp[i].z2);
+        duell_bm_f32.s_lp[i].z1 = fm_flush(duell_bm_f32.s_lp[i].z1);
+        duell_bm_f32.s_lp[i].z2 = fm_flush(duell_bm_f32.s_lp[i].z2);
+        duell_bm_f32.s_hp[i].z1 = fm_flush(duell_bm_f32.s_hp[i].z1);
+        duell_bm_f32.s_hp[i].z2 = fm_flush(duell_bm_f32.s_hp[i].z2);
+    }
+}
+#endif
 
 /* ----------------------------------------------------- STOP ALL FX FLUSH --- */
 static struct {

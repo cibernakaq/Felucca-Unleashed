@@ -770,12 +770,18 @@ static void ul_lote08_ui_graph(uint32_t g, uint32_t c)
             cv_rrect(bx, 44, 18, 10, 2, on ? T_ACCENT : T_DIM, T_SURF);
         }
 
-        /* Row 3 (bot): Tessera Layer / Commit status bar */
-        cv_text(8, h - 18, &AF_S, tc->mode ? "GEN" : "OFF", tc->mode ? T_THEME : T_DIM);
-        cv_frame(36, h - 20, 190, 12, T_DIM);
-        if (tc->mode || tc->lyr_mode != TS_LYR_OVR) {
-            int32_t fw = tr->gate_on ? 186 : 48;
-            cv_rrect(38, h - 18, fw, 8, 2, T_THEME, T_SURF);
+        /* Row 3 (bot): Tessera Layer / Commit action pills */
+        {
+            int32_t lw = ul_view_wide() ? 228 : 186;
+            int32_t bw = (lw - 42) / 2;
+            cv_text(8, h - 18, &AF_S, tc->mode ? "GEN" : "OFF", tc->mode ? T_THEME : T_DIM);
+            cv_rrect(36, h - 22, bw, 18, 4, tc->mode ? T_ACCENT : T_SURF, T_BG);
+            cv_frame(36, h - 22, bw, 18, tc->mode ? T_ACCENT : T_DIM);
+            cv_text_on(42, h - 17, &AF_S, "ADD>SQ", tc->mode ? T_BG : T_TEXT, tc->mode ? T_ACCENT : T_SURF);
+            cv_rrect(42 + bw, h - 22, bw, 18, 4, tr->undo_valid ? T_THEME : T_SURF, T_BG);
+            cv_frame(42 + bw, h - 22, bw, 18, tr->undo_valid ? T_THEME : T_DIM);
+            cv_text_on(48 + bw, h - 17, &AF_S, tr->undo_valid ? "UNDO CMMT" : "UNDO (--)",
+                       tr->undo_valid ? T_BG : T_MID, tr->undo_valid ? T_THEME : T_SURF);
         }
     }
     (void)c;
@@ -812,9 +818,31 @@ static int ul_arp_ui_touch(uint32_t g, int32_t kind, int32_t gx, int32_t gy, int
 {
     uint32_t ti = song.sel % NTRK;
     ul_arp_rt_t *rt = &ul_arp_rt[ti];
-    if (g != GR_ARP_PRO && g != GR_ARP_TAP) return 0;
+    if (g != GR_ARP_PRO && g != GR_ARP_TAP && g != GR_TS_MIX) return 0;
     if (kind != 0 /* UL_TOUCH_DOWN */) return 1;
     (void)gw;
+    if (g == GR_TS_MIX) {
+        const ts_trk_cfg_t *tc = &ts_cfg.trk[ti];
+        int32_t lw = ul_view_wide() ? 228 : 186;
+        int32_t bw = (lw - 42) / 2;
+        if (gy >= gh - 26 && gy <= gh) {
+            if (gx >= 36 && gx < 36 + bw) {
+                uint32_t w = ts_commit_to_steps(ti, 1u, tc->prt_mode);
+                char b[16];
+                fmt_int(b, (int32_t)w);
+                str_cpy(b + str_len(b), " ADDED", 7);
+                ui_say("SEQ MIX: ", b);
+                ui.force = 1;
+                return 1;
+            }
+            if (gx >= 42 + bw && gx <= 44 + lw && ts_undo_commit(ti)) {
+                ui_say("SEQ MIX: ", "UNDONE");
+                ui.force = 1;
+                return 1;
+            }
+        }
+        return 0;
+    }
     if (g == GR_ARP_PRO) {
         if (gx >= 6 && gx <= 54 && gy >= 0 && gy <= 22) {
             rt->arp_sub_pg ^= 1u;

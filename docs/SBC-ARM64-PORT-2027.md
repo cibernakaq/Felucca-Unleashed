@@ -8,7 +8,7 @@
 
 The **FrankenLucca Unleashed** native core (`fm1core` ABI 6) already separates DSP/UI execution from platform audio, display, and filesystem I/O:
 
-| Layer | Android (`RemoteFM1Android`) | Linux ARM64 SBC (Raspberry Pi 5 / RK3588) |
+| Layer | Android (`FrankenLucca-Studio`) | Linux ARM64 SBC (Raspberry Pi 5 / RK3588) |
 | --- | --- | --- |
 | **Multi-Core Pool** | `fl_mc_posix` (`pthread` + `FUTEX_WAIT_PRIVATE` + `sysfs cpuinfo_max_freq` Big/Prime pinning) | Same `fl_mc_posix` (`pthread` + `futex` + `sched_setaffinity`; e.g. Pi 5: 3 workers + 1 coordinator = 4× Cortex-A76) |
 | **Thermal / Perf Hints** | Optional `APerformanceHintSession` (`ADPF` via `libandroid.so`) | Clean no-op (`fl_mc_adpf_active() == 0`; Linux `cpufreq` `performance`/`schedutil` governor) |

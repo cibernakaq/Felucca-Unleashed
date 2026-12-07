@@ -250,7 +250,9 @@ static uint32_t ts_ui_sig(uint32_t g)
             h ^= ((uint32_t)r->an_status << 8) ^ r->an_step ^ r->an_n;
         return h;
     case GR_TS_GEN2:
-        return h ^ ((uint32_t)c->lyr_mode << 8) ^ c->seq_dir ^ c->grd_y ^ r->step_cnt;
+        return h ^ ((uint32_t)c->lyr_mode << 8) ^ c->seq_dir ^ c->grd_y ^ r->step_cnt ^
+               ((uint32_t)ts_ui_print_bars << 16) ^ ((uint32_t)r->last_commit << 21) ^
+               ((uint32_t)r->undo_valid << 29);
     case GR_TS_SEVO:
         return h ^ ((uint32_t)r->step_idx << 8) ^ ts_acc_cur[ti][r->step_idx % NSTEP] ^ c->se_amount ^ c->ev_amount;
     case GR_TS_FORM:
@@ -395,7 +397,7 @@ static int ts_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const 
             *ratio = (int32_t)tc->lyr_mode * 1000 / (TS_LYR_N - 1u);
             return tc->lyr_mode != 0u;
         }
-        *lb = "COMMIT";
+        *lb = "CMMT";
         fmt_int(val, ts_ui_print_bars);
         *unit = "b";
         *ratio = (int32_t)ts_ui_print_bars * 1000 / 32;
@@ -896,8 +898,7 @@ static void ts_ui_knob(uint32_t g, uint32_t c, int32_t s)
         } else if (c == 2u) {
             tc->lyr_mode = (uint8_t)((tc->lyr_mode + TS_LYR_N + step) % TS_LYR_N);
         } else {
-            if (s > 0 && tc->mode) ts_print_to_steps(ti, ts_ui_print_bars);
-            else ts_ui_print_bars = (uint8_t)clamp((int32_t)ts_ui_print_bars + step, 1, 32);
+            ts_ui_print_bars = (uint8_t)clamp((int32_t)ts_ui_print_bars + step, 1, 32);
         }
         break;
 
@@ -1455,31 +1456,61 @@ static void ts_draw_cords(int32_t gw, int32_t gh, uint32_t ti)
     int32_t mid = top + sc_h / 2;
     uint32_t ci = ts_ui_cord_sel % TS_CORD_LIVE;
     const ts_cord_t *cd = &ts_cfg.cords[ci];
-    char lbl[24];
-    int32_t x, sc_w = gw - 16;
+    char lbl[32], amt_b[12];
+    int32_t x, sc_w = gw - 16, info_h = (sc_h >= 120) ? 26 : 0;
+    int32_t scope_y = top + info_h, scope_h = sc_h - info_h;
+    int32_t scope_mid = scope_y + scope_h / 2;
+    (void)ti;
 
-    cv_rrect(8, top, sc_w, sc_h, 3, T_SURF, T_BG);
-    cv_line(8, mid, 8 + sc_w, mid, T_RAISE);
+    if (info_h) {
+        int32_t q15 = ts_rt.cord_out[ci];
+        int32_t px = 160 + (q15 * 52) / 32767;
+        int32_t lx = px < 160 ? px : 160, lw = px < 160 ? (160 - px) : (px - 160);
+        if (lw < 2) lw = 2;
+        cv_rrect(8, top, sc_w, 22, 3, T_SURF, T_BG);
+        str_cpy(lbl, "M", sizeof lbl);
+        fmt_int(lbl + 1, (int32_t)ci + 1);
+        str_cpy(lbl + str_len(lbl), " ", sizeof lbl - str_len(lbl));
+        str_cpy(lbl + str_len(lbl), TS_SRC_NAMES[cd->src % TS_CS_N], 7);
+        str_cpy(lbl + str_len(lbl), "->", sizeof lbl - str_len(lbl));
+        ts_dst_label(cd->dst, lbl + str_len(lbl));
+        cv_text_fit(12, top + 5, &AF_S, lbl, cd->on ? T_TEXT : T_DIM, T_SURF, 94);
+        cv_rrect(108, top + 6, 104, 10, 2, T_BG, T_SURF);
+        cv_rect(160, top + 7, 1, 8, T_RAISE);
+        cv_rrect(lx, top + 8, lw, 6, 1, cd->on ? (q15 < 0 ? T_ACCENT : T_THEME) : T_DIM, T_BG);
+        fmt_int(amt_b, cd->amt);
+        str_cpy(amt_b + str_len(amt_b), "%", sizeof amt_b - str_len(amt_b));
+        cv_text_r(gw - 12, top + 5, &AF_S, amt_b, cd->on ? T_ACCENT : T_DIM, T_SURF);
+    }
+
+    cv_rrect(8, scope_y, sc_w, scope_h, 3, T_SURF, T_BG);
+    cv_line(8, scope_mid, 8 + sc_w, scope_mid, T_RAISE);
     for (x = 1; x < 112; x++) {
         uint32_t i0 = (ts_rt.sc_w + (uint32_t)x - 1u) % 112u;
         uint32_t i1 = (ts_rt.sc_w + (uint32_t)x) % 112u;
         int32_t sx0 = 8 + ((x - 1) * sc_w) / 111, sx1 = 8 + (x * sc_w) / 111;
-        int32_t sy0 = mid - ((int32_t)ts_rt.sc_src[i0] * (sc_h / 2 - 4)) / 127;
-        int32_t sy1 = mid - ((int32_t)ts_rt.sc_src[i1] * (sc_h / 2 - 4)) / 127;
-        int32_t dy0 = mid - ((int32_t)ts_rt.sc_dst[i0] * (sc_h / 2 - 4)) / 127;
-        int32_t dy1 = mid - ((int32_t)ts_rt.sc_dst[i1] * (sc_h / 2 - 4)) / 127;
+        int32_t sy0 = scope_mid - ((int32_t)ts_rt.sc_src[i0] * (scope_h / 2 - 4)) / 127;
+        int32_t sy1 = scope_mid - ((int32_t)ts_rt.sc_src[i1] * (scope_h / 2 - 4)) / 127;
+        int32_t dy0 = scope_mid - ((int32_t)ts_rt.sc_dst[i0] * (scope_h / 2 - 4)) / 127;
+        int32_t dy1 = scope_mid - ((int32_t)ts_rt.sc_dst[i1] * (scope_h / 2 - 4)) / 127;
         cv_line(sx0, sy0, sx1, sy1, T_DIM);
         cv_line_t(sx0, dy0, sx1, dy1, cd->on ? T_THEME : T_MID, 2);
     }
-    str_cpy(lbl, TS_SRC_NAMES[cd->src % TS_CS_N], 7);
-    str_cpy(lbl + str_len(lbl), "->", 3);
-    ts_dst_label(cd->dst, lbl + str_len(lbl));
-    cv_text_on(12, top + 3, &AF_S, lbl, cd->on ? T_TEXT : T_DIM, T_SURF);
+    if (!info_h) {
+        str_cpy(lbl, TS_SRC_NAMES[cd->src % TS_CS_N], 7);
+        str_cpy(lbl + str_len(lbl), "->", 3);
+        ts_dst_label(cd->dst, lbl + str_len(lbl));
+        cv_text_on(12, scope_y + 3, &AF_S, lbl, cd->on ? T_TEXT : T_DIM, T_SURF);
+    } else {
+        static const char *const KN[TS_CK_N] = {"BIPOLAR", "UNIPOLAR", "GATE", "HOLD"};
+        cv_text_on(12, scope_y + 4, &AF_S, "OUT TRACE", T_MID, T_SURF);
+        cv_text_r(gw - 12, scope_y + 4, &AF_S, KN[cd->kind % TS_CK_N], T_THEME, T_SURF);
+    }
+    (void)mid;
 
-    /* Bottom 16-cord patch route selector strip */
+    /* Bottom 16-cord patch route selector strip (matches ts_ui_touch hit coordinates) */
     int32_t py = top + sc_h + 4, pw = sc_w / 16;
     uint32_t i;
-    (void)ti;
     for (i = 0u; i < 16u; i++) {
         int sel = (i == ci);
         int on = (ts_cfg.cords[i].on && ts_cfg.cords[i].src && ts_cfg.cords[i].dst);
@@ -1541,7 +1572,7 @@ static void ts_draw_matrix(int32_t gw, int32_t gh)
     for (k = 0u; k < NTRK; k++) {
         char n[3] = {'T', (char)('1' + k), 0};
         cv_text_in(ml + (int32_t)k * cw, top, cw, &AF_S, n, T_TRK(k), T_BG);
-        cv_text_on(6, top + 16 + (int32_t)k * ch + ch / 2 - 4, &AF_S, n, T_TRK(k), T_BG);
+        cv_text_on(6, top + 16 + (int32_t)k * ch + ch / 2 - 6, &AF_S, n, T_TRK(k), T_BG);
     }
     for (r = 0u; r < NTRK; r++) {
         for (k = 0u; k < NTRK; k++) {
@@ -1555,7 +1586,11 @@ static void ts_draw_matrix(int32_t gw, int32_t gh)
                 char m[6];
                 if (n > 1u) { fmt_int(m, (int32_t)n); uint32_t sl = str_len(m); m[sl] = '*'; m[sl + 1u] = 0; }
                 else        { m[0] = 'M'; fmt_int(m + 1, (int32_t)midx + 1); }
-                cv_text_in(x + 2, y + ch / 2 - 4, cw - 4, &AF_S, m, T_TEXT, fill);
+                cv_text_in(x + 2, y + ch / 2 - 7, cw - 4, &AF_S, m, T_TEXT, fill);
+                if (ch >= 28) {
+                    int32_t bw = clamp((int32_t)lv * (cw - 12) / 7, 2, cw - 12);
+                    cv_rect(x + 6, y + ch - 8, bw, 2, T_ACCENT);
+                }
             }
         }
     }
@@ -1563,38 +1598,91 @@ static void ts_draw_matrix(int32_t gw, int32_t gh)
     uint32_t midx = TS_CORD_LIVE;
     uint32_t cnt = ts_mx_cell(ts_ui_mx_from, ts_ui_mx_to, ts_ui_mx_k, &midx);
     if (cnt && midx < TS_CORD_LIVE) {
-        char buf[32]; str_cpy(buf, TS_SRC_NAMES[ts_cfg.cords[midx].src % TS_CS_N], 8);
+        char buf[36]; str_cpy(buf, TS_SRC_NAMES[ts_cfg.cords[midx].src % TS_CS_N], 8);
         str_cpy(buf + str_len(buf), " -> ", 5);
         ts_dst_label(ts_cfg.cords[midx].dst, buf + str_len(buf));
-        cv_text_in(8, gh - 16, gw - 16, &AF_S, buf, T_THEME, T_BG);
+        str_cpy(buf + str_len(buf), " (", 3);
+        fmt_int(buf + str_len(buf), ts_cfg.cords[midx].amt);
+        str_cpy(buf + str_len(buf), "%)", 3);
+        cv_text_in(8, gh - 17, gw - 16, &AF_S, buf, T_THEME, T_BG);
     } else {
-        cv_text_in(8, gh - 16, gw - 16, &AF_S, "NO CORD IN CELL (TURN KNOB 4 TO ADD)", T_DIM, T_BG);
+        cv_text_in(8, gh - 17, gw - 16, &AF_S, "EMPTY CELL (K4 TO WIRE)", T_DIM, T_BG);
     }
 }
 
 static void ts_draw_land(int32_t gw, int32_t gh, uint32_t ti)
 {
     int32_t top = 21, bot = gh - 6;
-    int32_t cx = gw / 2, cy = (top + bot) / 2;
-    uint32_t i;
-    cv_rrect(6, top, gw - 12, bot - top, 5, T_SURF, T_BG);
-    /* Moon & horizon */
-    ts_cv_disc(gw - 32, top + 18, 9, T_TEXT, T_SURF);
-    ts_cv_disc(gw - 29, top + 16, 8, T_SURF, T_SURF);
-    cv_line(10, cy + 4, gw - 10, cy + 4, T_RAISE);
+    int32_t map_y = top + 20, map_h = (gh >= 190) ? (bot - map_y - 38) : (bot - map_y - 4);
+    int32_t horiz_y = map_y + map_h / 2;
+    uint32_t i, ring_cnt = 0u, tr_cnt[NTRK] = {0};
+    int32_t prev_x = -1, prev_y = -1;
+    char b[32];
 
-    /* Ripples in water */
-    uint32_t phase = ts_rt.lf_blk;
-    for (i = 0u; i < 6u; i++) {
-        uint32_t idx = (ts_rt.land_w + 15u - i) & 15u;
-        uint8_t tr = ts_rt.land_t[idx] % NTRK;
-        int32_t rad = 10 + (int32_t)(((phase + i * 7u) % 32u) * (uint32_t)(gw / 70));
-        uint16_t col = ux_mix(T_SURF, T_TRK(tr), 100 - (int32_t)(i * 15u));
-        ts_cv_ring(cx + (int32_t)(i * 19u % 60u) - 30, cy + 12, rad, col);
+    cv_rrect(6, top, gw - 12, bot - top, 5, T_SURF, T_BG);
+    /* Top landscape telemetry strip */
+    {
+        int32_t en_pct = clamp(((int32_t)ts_rt.energy_q15 + 32768) * 100 / 65535, 0, 100);
+        str_cpy(b, "ENRG:", sizeof b);
+        fmt_int(b + 5, en_pct);
+        str_cpy(b + str_len(b), "%  BLK:", sizeof b - str_len(b));
+        fmt_int(b + str_len(b), (int32_t)(ts_rt.lf_blk & 9999u));
+        cv_text_on(12, top + 4, &AF_S, b, T_MID, T_SURF);
+        if (ts_run[ti].last_note) {
+            note_name(b, ts_run[ti].last_note);
+            cv_text_r(gw - 12, top + 4, &AF_S, b, T_TRK(ti), T_SURF);
+        } else {
+            cv_text_r(gw - 12, top + 4, &AF_S, "LIVE", T_THEME, T_SURF);
+        }
     }
-    if (ts_run[ti].last_note) {
-        char nb[12]; str_cpy(nb, "NOTE ", 6); fmt_int(nb + 5, ts_run[ti].last_note);
-        cv_text_on(12, bot - 16, &AF_S, nb, T_TRK(ti), T_SURF);
+
+    /* Functional pitch-vs-time attractor topology box */
+    cv_rrect(10, map_y, gw - 20, map_h, 4, T_BG, T_SURF);
+    cv_line(14, horiz_y, gw - 14, horiz_y, T_RAISE);
+    for (i = 0u; i < 16u; i++) {
+        uint32_t idx = (ts_rt.land_w + i) & 15u;
+        uint8_t n = ts_rt.land_n[idx];
+        uint8_t tr = ts_rt.land_t[idx] % NTRK;
+        uint8_t vel = ts_rt.land_v[idx];
+        if (!n) continue;
+        ring_cnt++;
+        tr_cnt[tr]++;
+        int32_t px = 18 + (int32_t)i * (gw - 36) / 15;
+        int32_t py = map_y + map_h - 8 - clamp(((int32_t)n - 24) * (map_h - 16) / 72, 0, map_h - 16);
+        int32_t rad = 2 + (int32_t)vel * 4 / 127;
+        uint16_t col = T_TRK(tr);
+        if (prev_x >= 0)
+            cv_line(prev_x, prev_y, px, py, ux_mix(T_BG, col, 60));
+        ts_cv_ring(px, py, rad + 2, ux_mix(T_BG, col, 45));
+        ts_cv_disc(px, py, rad, col, T_BG);
+        prev_x = px; prev_y = py;
+    }
+    if (!ring_cnt) {
+        /* Fallback: plot active track generator states across 4 harmonic lanes */
+        for (i = 0u; i < NTRK; i++) {
+            uint8_t ln = ts_run[i].last_note ? ts_run[i].last_note : (uint8_t)(48u + i * 7u);
+            int32_t px = 36 + (int32_t)i * (gw - 72) / 3;
+            int32_t py = map_y + map_h - 10 - clamp(((int32_t)ln - 24) * (map_h - 20) / 72, 0, map_h - 20);
+            uint16_t col = ts_cfg.trk[i].mode ? T_TRK(i) : T_DIM;
+            ts_cv_ring(px, py, 9, ux_mix(T_BG, col, 50));
+            ts_cv_disc(px, py, 4, col, T_BG);
+        }
+    }
+
+    /* Bottom 4-track density & fade bars */
+    if (gh >= 190) {
+        int32_t by = bot - 34, bw = (gw - 28) / 4;
+        for (i = 0u; i < NTRK; i++) {
+            int32_t bx = 10 + (int32_t)i * (bw + 3);
+            int32_t fw = clamp((bw - 8) * (int32_t)clamp(ts_rt.ent_fade_q12[i], 0, 4096) / 4096, 2, bw - 8);
+            uint16_t bg = (i == ti) ? T_RAISE : T_BG;
+            cv_rrect(bx, by, bw, 28, 3, bg, T_SURF);
+            b[0] = 'T'; b[1] = (char)('1' + i); b[2] = ':';
+            fmt_int(b + 3, (int32_t)tr_cnt[i]);
+            cv_text_in(bx, by + 3, bw, &AF_S, b, T_TRK(i), bg);
+            cv_rrect(bx + 4, by + 19, bw - 8, 5, 1, T_SURF, bg);
+            cv_rrect(bx + 4, by + 19, fw, 5, 1, ts_rt.ent_mute[i] ? T_DIM : T_TRK(i), T_SURF);
+        }
     }
 }
 
@@ -1603,11 +1691,10 @@ static void ts_ui_graph(uint32_t g, uint32_t c)
     uint32_t ti = song.sel % NTRK, i;
     uint16_t tc = T_TRK(ti);
     int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
-    int32_t gh = (int32_t)(cv_h ? cv_h : graph_h());
+    int32_t gh = (int32_t)graph_h();
     int32_t top = 21, bot = gh - 6, mid = (top + bot) / 2;
     const ts_trk_cfg_t *cfg = &ts_cfg.trk[ti];
     const ts_trk_run_t *run = &ts_run[ti];
-    cv_oy = 0;
 
     static const char *const HDR_NM[20] = {
         "LIVE GEN", "GEN MOD", "EVOLVE", "TWEAK", "LOGIC", "CORDS", "TIDE SWM",
@@ -1625,16 +1712,53 @@ static void ts_ui_graph(uint32_t g, uint32_t c)
 
     case GR_TS_GEN2: {
         static const char *const LN[4] = {"OVR", "FILL", "HARM", "ACCMP"};
-        cv_rrect(8, top + 2, gw - 16, 28, 3, T_SURF, T_BG);
-        cv_text_on(14, top + 10, &AF_S, "HYBRID LAYER:", T_MID, T_SURF);
-        cv_text_r(gw - 16, top + 10, &AF_S, LN[cfg->lyr_mode % 4u], tc, T_SURF);
-        int32_t cw = (gw - 24) / 16, yM = top + 38;
+        char b[28];
+        cv_rrect(8, top + 2, gw - 16, 26, 3, T_SURF, T_BG);
+        cv_text_on(14, top + 9, &AF_S, "HYBRID LAYER:", T_MID, T_SURF);
+        cv_text_r(gw - 16, top + 9, &AF_S, LN[cfg->lyr_mode % 4u], tc, T_SURF);
+        int32_t cw = (gw - 24) / 16, yM = top + 34, bt_y = bot - 22;
         cv_text_on(10, yM, &AF_S, "STEP PRESERVE / COMMIT", T_MID, T_BG);
-        for (i = 0u; i < 16u; i++) {
-            int cur = ((run->step_idx & 15u) == i);
-            int filled = trk[ti].step[i].time == ST_NOTE;
-            cv_rrect(12 + (int32_t)i * cw, yM + 14, cw - 2, bot - yM - 22, 2,
-                     cur ? T_TEXT : filled ? T_ACCENT : T_SURF, T_BG);
+        if (gh >= 190) {
+            str_cpy(b, "DIR:", sizeof b);
+            str_cpy(b + 4, TS_DIR_NAMES[cfg->seq_dir % TS_DIR_N], sizeof b - 4);
+            cv_text_r(gw - 10, yM, &AF_S, b, T_THEME, T_BG);
+        }
+        {
+            int32_t grid_h = bt_y - yM - 17;
+            int32_t row_h = (gh >= 190 && grid_h >= 40) ? (grid_h - 18) / 2 : grid_h;
+            for (i = 0u; i < 16u; i++) {
+                int cur = ((run->step_idx & 15u) == i);
+                int filled = trk[ti].step[i].time == ST_NOTE;
+                cv_rrect(12 + (int32_t)i * cw, yM + 13, cw - 2, row_h, 2,
+                         cur ? T_TEXT : filled ? T_ACCENT : T_SURF, T_BG);
+                if (gh >= 190 && grid_h >= 40) {
+                    int filled2 = trk[ti].step[16u + i].time == ST_NOTE;
+                    int cur2 = ((run->step_idx & 31u) == (16u + i));
+                    cv_rrect(12 + (int32_t)i * cw, yM + 16 + row_h, cw - 2, row_h, 2,
+                             cur2 ? T_TEXT : filled2 ? tc : T_SURF, T_BG);
+                }
+            }
+            if (gh >= 190 && grid_h >= 40) {
+                str_cpy(b, "LAST CMMT:", sizeof b);
+                fmt_int(b + 10, (int32_t)run->last_commit);
+                str_cpy(b + str_len(b), " STP", sizeof b - str_len(b));
+                cv_text_on(12, bt_y - 16, &AF_S, b, run->last_commit ? T_TEXT : T_DIM, T_BG);
+            }
+        }
+        {
+            /* Preserve Lote 0 [COMMIT Nb] & [UNDO CMMT] touch pill coordinates */
+            int32_t bw = (gw - 28) / 2;
+            char cbuf[16];
+            str_cpy(cbuf, "COMMIT ", 8);
+            fmt_int(cbuf + 7, ts_ui_print_bars);
+            str_cpy(cbuf + str_len(cbuf), "b", 2);
+            cv_rrect(10, bt_y, bw, 18, 4, cfg->mode ? T_ACCENT : T_SURF, T_BG);
+            cv_frame(10, bt_y, bw, 18, cfg->mode ? T_ACCENT : T_DIM);
+            cv_text_on(16, bt_y + 5, &AF_S, cbuf, cfg->mode ? T_BG : T_TEXT, cfg->mode ? T_ACCENT : T_SURF);
+            cv_rrect(18 + bw, bt_y, bw, 18, 4, run->undo_valid ? T_THEME : T_SURF, T_BG);
+            cv_frame(18 + bw, bt_y, bw, 18, run->undo_valid ? T_THEME : T_DIM);
+            cv_text_on(24 + bw, bt_y + 5, &AF_S, run->undo_valid ? "UNDO CMMT" : "UNDO (--)",
+                       run->undo_valid ? T_BG : T_MID, run->undo_valid ? T_THEME : T_SURF);
         }
         break;
     }
@@ -1743,6 +1867,16 @@ static void ts_ui_graph(uint32_t g, uint32_t c)
     case GR_TS_ENERGY: {
         int32_t px = 10, pw = gw - 20, py = top + 16, ph = (bot - py) * 3 / 5;
         int32_t mid_e = py + ph / 2;
+        char b[24];
+        str_cpy(b, "TIDE ARC:", sizeof b);
+        fmt_int(b + 9, ts_cfg.lf.en_arc);
+        str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
+        cv_text_on(10, top + 1, &AF_S, b, T_MID, T_BG);
+        str_cpy(b, "RST:", sizeof b);
+        fmt_int(b + 4, ts_cfg.lf.en_rests);
+        str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
+        cv_text_r(gw - 10, top + 1, &AF_S, b, ts_rt.energy_rest ? T_ACCENT : T_MID, T_BG);
+
         cv_rrect(px, py, pw, ph, 4, T_SURF, T_BG);
         cv_line(px + 2, mid_e, px + pw - 3, mid_e, T_RAISE);
         /* Target curve & live cursor */
@@ -1757,13 +1891,24 @@ static void ts_ui_graph(uint32_t g, uint32_t c)
             if (i > 0u) cv_line_t(px + 4 + (int32_t)(i - 1u) * (pw - 8) / 23, prev_y, x, yy, T_THEME, 2);
             prev_y = yy;
         }
-        /* Track sensitivity depth bars */
+        {
+            int32_t ey = clamp(py + ph / 2 - ((int32_t)ts_rt.energy_q15 * (ph / 2 - 6)) / 32767, py + 4, py + ph - 4);
+            ts_cv_disc(px + pw - 10, ey, 3, T_ACCENT, T_SURF);
+        }
+        /* Track sensitivity depth bars (touchable in ts_ui_touch) */
         int32_t by = py + ph + 8, bh = bot - by - 4, bw = pw / 4;
         for (i = 0u; i < NTRK; i++) {
             uint8_t dep = (ts_cfg.en_depth_set & (1u << i)) ? ts_cfg.lf.en_depth[i] : 100u;
             int32_t x = px + (int32_t)i * bw;
             cv_rrect(x + 2, by, bw - 4, bh, 2, T_SURF, T_BG);
-            cv_rrect(x + 4, by + 2, (bw - 8) * (int32_t)dep / 100, bh - 4, 1, T_TRK(i), T_SURF);
+            if (bh >= 22) {
+                b[0] = 'T'; b[1] = (char)('1' + i); b[2] = 0;
+                cv_text_in(x + 2, by + 2, bw - 4, &AF_S, b, T_TRK(i), T_SURF);
+                cv_rrect(x + 5, by + bh - 9, bw - 10, 6, 1, T_BG, T_SURF);
+                cv_rrect(x + 5, by + bh - 9, clamp((bw - 10) * (int32_t)dep / 100, 2, bw - 10), 6, 1, T_TRK(i), T_BG);
+            } else {
+                cv_rrect(x + 4, by + 2, clamp((bw - 8) * (int32_t)dep / 100, 2, bw - 8), bh - 4, 1, T_TRK(i), T_SURF);
+            }
         }
         break;
     }
@@ -1773,14 +1918,85 @@ static void ts_ui_graph(uint32_t g, uint32_t c)
     case GR_TS_ORG: ts_draw_org(gw, gh, ti); break;
 
     case GR_TS_SCL: {
-        int32_t cw = (gw - 24) / 12, base_y = mid + 10;
-        cv_line(8, base_y, gw - 8, base_y, T_RAISE);
-        for (i = 0u; i < 12u; i++) {
-            int sel = (cfg->micro_scl == TS_MICRO_COUNT + 1u && i == ts_ui_usr_deg);
-            int32_t d = cfg->micro_scl == TS_MICRO_COUNT + 1u ? ts_cfg.user_scale_c10[i] / 10 : ((int32_t)i * 7 % 25 - 12);
-            int32_t bh = clamp(d * ((bot - top) / 3) / 100, -36, 36);
-            int32_t x = 12 + (int32_t)i * cw;
-            cv_rrect(x, bh >= 0 ? base_y - bh : base_y, cw - 2, bh ? (bh > 0 ? bh : -bh) : 4, 2, sel ? T_TEXT : tc, T_BG);
+        uint32_t ms = cfg->micro_scl;
+        uint32_t cnt = 12u, off_start = 0u, n_bars;
+        int32_t period_c100 = 120000;
+        const int32_t *ptbl = 0;
+        const char *scl_nm = "12-TET";
+        char b[28];
+
+        if (ms >= 1u && ms <= TS_MICRO_COUNT) {
+            const ts_micro_scale_t *s = &TS_MICRO_SCALE[ms - 1u];
+            cnt = s->count ? s->count : 12u;
+            ptbl = s->pitch;
+            period_c100 = s->pitch[cnt];
+            scl_nm = TS_MICRO_NAMES[ms - 1u];
+        } else if (ms == TS_MICRO_COUNT + 1u) {
+            cnt = 12u;
+            scl_nm = "USER 12T";
+        } else if (ms >= TS_MICRO_COUNT + 2u) {
+            uint32_t sslot = ms - (TS_MICRO_COUNT + 2u);
+            if (sslot < ul_scala_count() && ul_scala_bank[sslot].valid && ul_scala_bank[sslot].count) {
+                cnt = ul_scala_bank[sslot].count;
+                ptbl = ul_scala_bank[sslot].pitch;
+                period_c100 = ul_scala_bank[sslot].pitch[cnt];
+                scl_nm = ul_scala_bank[sslot].name;
+            }
+        }
+        n_bars = cnt > 12u ? 12u : cnt;
+        if (cnt > 12u && ms == TS_MICRO_COUNT + 1u) off_start = 0u;
+        else if (cnt > 12u) off_start = (ts_ui_usr_deg % cnt);
+
+        /* Top Scale Banner */
+        cv_rrect(8, top, gw - 16, 16, 3, T_SURF, T_BG);
+        cv_text_fit(12, top + 2, &AF_S, scl_nm, tc, T_SURF, 118);
+        fmt_int(b, (int32_t)cnt);
+        str_cpy(b + str_len(b), "D ", 3);
+        fmt_int(b + str_len(b), period_c100 / 100);
+        str_cpy(b + str_len(b), "c", 2);
+        cv_text_r(gw - 12, top + 2, &AF_S, b, T_MID, T_SURF);
+
+        /* Real Cents Deviation Bars (-50c..+50c from 12-TET) */
+        int32_t bar_y = top + 20, bar_h = (gh >= 190) ? 74 : (bot - bar_y - 4);
+        int32_t base_y = bar_y + bar_h / 2;
+        int32_t cw = (gw - 24) / (int32_t)n_bars;
+        cv_rrect(8, bar_y, gw - 16, bar_h, 3, T_SURF, T_BG);
+        cv_line(12, base_y, gw - 12, base_y, T_RAISE);
+        for (i = 0u; i < n_bars; i++) {
+            uint32_t deg = (off_start + i) % cnt;
+            int32_t c100 = ptbl ? ptbl[deg] : ((int32_t)deg * 10000 + (ms == TS_MICRO_COUNT + 1u ? (int32_t)ts_cfg.user_scale_c10[deg] * 10 : 0));
+            int32_t nearest12 = ((c100 + 5000) / 10000) * 10000;
+            int32_t dev_c = (ms == TS_MICRO_COUNT + 1u) ? (ts_cfg.user_scale_c10[deg] / 10) : ((c100 - nearest12) / 100);
+            int32_t bh = clamp(dev_c * (bar_h / 2 - 6) / 50, -(bar_h / 2 - 6), bar_h / 2 - 6);
+            int sel = (ms == TS_MICRO_COUNT + 1u && deg == (ts_ui_usr_deg % 12u));
+            int hit = (run->last_note && (((uint32_t)run->last_note % cnt) == deg));
+            int32_t bx = 12 + (int32_t)i * cw;
+            uint16_t col = sel ? T_TEXT : hit ? T_ACCENT : tc;
+            cv_rrect(bx + 1, bh >= 0 ? base_y - bh : base_y, cw - 3, bh ? (bh > 0 ? bh : -bh) : 3, 1, col, T_SURF);
+        }
+
+        /* Degree Cents Table (2 columns x 4 rows when full height) */
+        if (gh >= 190) {
+            int32_t ty0 = bar_y + bar_h + 6;
+            uint32_t show_n = cnt < 8u ? cnt : 8u;
+            for (i = 0u; i < show_n; i++) {
+                uint32_t deg = (off_start + i) % cnt;
+                int32_t col_i = (int32_t)(i >> 2), row_i = (int32_t)(i & 3u);
+                int32_t rx = 8 + col_i * ((gw - 12) / 2);
+                int32_t ry = ty0 + row_i * 22;
+                int32_t rw = (gw - 20) / 2;
+                int32_t c100 = ptbl ? ptbl[deg] : ((int32_t)deg * 10000 + (ms == TS_MICRO_COUNT + 1u ? (int32_t)ts_cfg.user_scale_c10[deg] * 10 : 0));
+                int sel = (ms == TS_MICRO_COUNT + 1u && deg == (ts_ui_usr_deg % 12u));
+                uint16_t rbg = sel ? T_RAISE : T_SURF;
+                if (ry + 18 > bot) break;
+                cv_rrect(rx, ry, rw, 18, 2, rbg, T_BG);
+                b[0] = 'D';
+                fmt_int(b + 1, (int32_t)deg + 1);
+                cv_text_on(rx + 4, ry + 3, &AF_S, b, sel ? T_ACCENT : T_MID, rbg);
+                fmt_int(b, c100 / 100);
+                str_cpy(b + str_len(b), "c", 2);
+                cv_text_r(rx + rw - 4, ry + 3, &AF_S, b, sel ? T_TEXT : tc, rbg);
+            }
         }
         break;
     }
@@ -1953,6 +2169,22 @@ static int ts_ui_key_any(uint32_t g, uint32_t btn)
             return 1;
         }
     }
+    if (g == GR_TS_GEN2) {
+        if (btn == B_OCTUP) {
+            uint32_t w = ts_print_to_steps(ti, ts_ui_print_bars);
+            char msg[16];
+            fmt_int(msg, (int32_t)w);
+            str_cpy(msg + str_len(msg), " STEPS", 7);
+            ui_say("COMMIT: ", msg);
+            ui.force = 1;
+            return 1;
+        }
+        if (btn == B_OCTDN && ts_undo_commit(ti)) {
+            ui_say("COMMIT: ", "UNDONE");
+            ui.force = 1;
+            return 1;
+        }
+    }
     if (g == GR_TS_MAKE) {
         if (btn == B_OCTUP) { ts_generate_piece(); ui_message("GENERATED PIECE"); ui.force = 1; return 1; }
         if (btn == B_OCTDN && ts_gen_bak.valid) { ts_generate_swap(); ui_message("SWAPPED PIECE"); ui.force = 1; return 1; }
@@ -2074,6 +2306,26 @@ static int ts_ui_touch(uint32_t g, uint32_t kind, int32_t x, int32_t y)
             ts_cfg.lf.pl_user[ts_ui_piece_pt & 7u] = (uint8_t)clamp((py + ph - ry) * 100 / (ph > 1 ? ph : 1), 0, 100);
             ui.force = 1;
             return 1;
+        }
+    }
+
+    if (g == GR_TS_GEN2 && kind == TS_TOUCH_DOWN) {
+        int32_t bt_y = bot - 22, bw = (gw - 28) / 2;
+        if (ry >= bt_y - 2 && ry <= bot) {
+            if (rx >= 10 && rx < 10 + bw) {
+                uint32_t w = ts_print_to_steps(ti, ts_ui_print_bars);
+                char msg[16];
+                fmt_int(msg, (int32_t)w);
+                str_cpy(msg + str_len(msg), " STEPS", 7);
+                ui_say("COMMIT: ", msg);
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= 18 + bw && rx <= gw - 10 && ts_undo_commit(ti)) {
+                ui_say("COMMIT: ", "UNDONE");
+                ui.force = 1;
+                return 1;
+            }
         }
     }
 

@@ -147,7 +147,7 @@ def check_felucca(felucca_root: Path, lock: dict, allow_floor: bool) -> list[str
     if not allow_floor:
         _require_ge("README.md lead version", lead_ver, cur_ver, "current")
 
-    m_target = re.search(r"\[!\[Target:\s*Remote FM-1\s+(v?\d+\.\d+\.\d+)\+?", head_lines)
+    m_target = re.search(r"\[!\[Target:\s*(?:Remote FM-1|FrankenLucca Studio)\s+(v?\d+\.\d+\.\d+)\+?", head_lines)
     if not m_target:
         raise VersionCheckError(f"{readme}: top Target Remote FM-1 badge not found")
     target_ver = parse_version(m_target.group(1), expected_parts=3)

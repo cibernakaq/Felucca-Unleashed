@@ -40,8 +40,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 GITHUB_ABOUT_MAX_LEN = 350
-DEFAULT_FIRMWARE_REPO = "cibernakaq/Felucca-Unleashed"
-DEFAULT_HOST_REPO = "cibernakaq/RemoteFM1Android"
+DEFAULT_FIRMWARE_REPO = "cibernakaq/FrankenLucca"
+DEFAULT_HOST_REPO = "cibernakaq/FrankenLucca-Studio"
 
 
 class CapabilityParseError(RuntimeError):
@@ -446,8 +446,8 @@ def generate_about_meta_h(
         '#define FL_ABOUT_UPSTREAM          "Upstream: Felucca 1.8.4"',
         '#define FL_ABOUT_COPYRIGHT         "(C) 2026 Leo Kuroshita"',
         '#define FL_ABOUT_VENDOR_UI         "H\\xFCgelton Instruments"',
-        '#define FL_ABOUT_REPO_LINE1        "cibernakaq/Felucca"',
-        '#define FL_ABOUT_REPO_LINE2        "  -Unleashed Native"',
+        '#define FL_ABOUT_REPO_LINE1        "cibernakaq/"',
+        '#define FL_ABOUT_REPO_LINE2        "  FrankenLucca"',
         f'#define FL_ABOUT_REPO_URL          "https://github.com/{DEFAULT_FIRMWARE_REPO}"',
         f'#define FL_ABOUT_HOST_REPO_URL     "https://github.com/{DEFAULT_HOST_REPO}"',
         "",
@@ -536,13 +536,16 @@ def update_github_about(
     owner_repo: str,
     description: str,
     *,
+    homepage: str | None = None,
     gh_host: str | None = None,
     dry_run: bool = False,
 ) -> None:
     cmd = ["gh", "repo", "edit", owner_repo, "-d", description]
+    if homepage:
+        cmd.extend(["--homepage", homepage])
     if dry_run:
         prefix = f"GH_HOST={gh_host} " if gh_host else ""
-        print(f"[dry-run] {prefix}{' '.join(cmd[:-1])} {description!r}")
+        print(f"[dry-run] {prefix}{' '.join(cmd)}")
         return
 
     if shutil.which("gh") is None:
@@ -673,7 +676,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[{label}] Skipped gh repo edit (--local-only).")
             continue
         try:
-            update_github_about(owner_repo, desc, gh_host=gh_host, dry_run=args.dry_run)
+            hp = "https://cibernakaq.github.io/FrankenLucca/" if label == "firmware" else None
+            update_github_about(owner_repo, desc, homepage=hp, gh_host=gh_host, dry_run=args.dry_run)
         except CapabilityParseError as exc:
             sys.stderr.write(f"ERROR: {exc}\n")
             return 1

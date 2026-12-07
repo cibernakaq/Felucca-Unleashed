@@ -60,7 +60,11 @@
  * the random numbers are xorshift instead of rand(). phys_ref.cpp (host tests) compares the models with
  * the float originals (mode frequencies, decays, levels). */
 
+#if !defined(__PI32V2__)
+#define PX_NMODE 24              /* full DaisySP 24 modes on Unleashed FPU hosts */
+#else
 #define PX_NMODE 12              /* modes of the resonator (DaisySP: 24; the cost is per mode) */
+#endif
 #define PX_LINE 512              /* string delay line, samples (DaisySP: 1024); below its lowest */
 #define PX_LMASK (PX_LINE - 1)   /* pitch (88 Hz) the string runs resampled */
 #define PX_SLINE 128             /* dispersion all-pass line (a quarter, as DaisySP) */
@@ -513,6 +517,10 @@ typedef struct {
     int32_t out0, out1;                                  /* the last two outputs */
     int32_t ap3_x[3], ap3_y[3];                          /* 3-stage cascaded 1st-order string dispersion allpasses */
     adaa1_q15_t adaa;                                    /* 1st-order ADAA softclipper in waveguide loop */
+#if !defined(__PI32V2__)
+    float th_s1, th_s2;                                  /* 2nd-order Thiran allpass fractional delay state */
+    float body_lp;                                       /* frequency-dependent acoustic body damping state */
+#endif
     px_csvf_st_t ex;                                     /* exciter Svf */
     px_csvf_t exc;
     uint32_t bk, bn, bd;                                 /* burst: sample, length (a period), comb delay */
@@ -730,7 +738,25 @@ static void px_string_run(const px_string_blk_t *B, px_string_t *S, const int32_
                         swp = (swp - 1u) & PX_SMASK;
                         s = rd - px_m(w, B->ap_gain, 30);
                     } else {
+#if !defined(__PI32V2__)
+                        uint32_t m_int = (dl >> 16);
+                        if (m_int >= 24u && m_int + 2u < PX_LINE) {
+                            float df = 2.0f + (float)(dl & 0xFFFFu) * (1.0f / 65536.0f);
+                            float a1 = -2.0f * (df - 2.0f) / (df + 1.0f);
+                            float a2 = (df - 1.0f) * (df - 2.0f) / ((df + 1.0f) * (df + 2.0f));
+                            float x_f = (float)S->line[(wp + (m_int - 2u)) & PX_LMASK];
+                            float y_f = a2 * x_f + S->th_s1;
+                            S->th_s1 = a1 * x_f - a1 * y_f + S->th_s2;
+                            S->th_s2 = x_f - a2 * y_f;
+                            if (!(S->th_s1 >= -1e9f && S->th_s1 <= 1e9f))
+                                S->th_s1 = S->th_s2 = 0.0f;
+                            s = (int32_t)y_f;
+                        } else {
+                            s = px_hermite(S->line, wp, dl);
+                        }
+#else
                         s = px_hermite(S->line, wp, dl);
+#endif
                     }
                 }
                 if (do_ap3) {
@@ -767,7 +793,7 @@ static void px_string_run(const px_string_blk_t *B, px_string_t *S, const int32_
                 dcy = y;
                 s = y;
             }
-            {   /* OnePole low-pass */
+            {   /* OnePole low-pass damping */
                 int32_t v = px_m(B->G, s - lp, 30);
                 s = lp + v;
                 lp = s + v;

@@ -113,6 +113,81 @@ static int32_t lfo_perlin_wave(uint32_t ti, uint32_t ph)
 #include "unleashed/lote17/ul_modpro.c"
 #endif
 
+#if !defined(__PI32V2__)
+#include "unleashed/ul_vapro_wdf.h"
+
+static float   ul_v_env_f[NTRK][NVOICE];
+static int32_t ul_v_env_q24_snap[NTRK][NVOICE];
+static float   ul_bend_q8_f[NTRK];
+
+typedef struct {
+    ul_tpt_smooth_t cut;
+    ul_tpt_smooth_t res;
+    ul_tpt_smooth_t lvl;
+    uint8_t inited;
+    uint8_t eng_snap;
+} ul_trk_slew_t;
+
+typedef struct {
+    ul_tpt_smooth_t cut;
+    ul_tpt_smooth_t pit;
+    uint8_t inited;
+} ul_voice_slew_t;
+
+static ul_trk_slew_t   ul_trk_slew[NTRK];
+static ul_voice_slew_t ul_voice_slew[NTRK][NVOICE];
+
+/* Engine filter cutoff/resonance slot encoding matching MIDI_CC_ENG (0 = none, else slot + 1) */
+static const uint8_t UL_FLT_SLOT_ENC[NENGINES] = {
+    0x56, 0x00, 0x30, 0x80, 0x50, 0x07, 0x67, 0x00,
+    0x80, 0x30, 0x30, 0x34, 0x30,
+#if FELUCCA_SLICE
+    0x80,
+#endif
+#if FELUCCA_ADPCM
+    0x00,
+#endif
+#if FELUCCA_UNLEASHED
+    0x56, 0x58, 0x78, 0x67, 0x60, 0x67, 0x78, 0x80,
+    0x67, 0x56, 0x60, 0x56, 0x20, 0x12, 0x56, 0x50,
+    0x57, 0x12, 0x56, 0x31,
+    0x34, 0x34, 0x34, 0x23, 0x73, 0x45,
+    0x56, 0x56, 0x32,
+    0x67, 0x56, 0x34, 0x12,
+    0x56, 0x78, 0x67, 0x56, 0x52,
+    0x56, 0x52, 0x23, 0x56,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x45,
+#endif
+};
+
+static inline uint32_t ul_cut_slot_of(uint32_t eng)
+{
+    uint32_t e = (eng < NENGINES) ? ((uint32_t)UL_FLT_SLOT_ENC[eng] >> 4) : 0u;
+    return e ? (e - 1u) : 0xFFu;
+}
+
+static inline uint32_t ul_res_slot_of(uint32_t eng)
+{
+    uint32_t e = (eng < NENGINES) ? ((uint32_t)UL_FLT_SLOT_ENC[eng] & 15u) : 0u;
+    return e ? (e - 1u) : 0xFFu;
+}
+
+static inline float ul_level_q12_f(float v)
+{
+    float vc = ul_vp_clampf(v, 0.0f, 127.0f);
+    uint32_t i = (uint32_t)vc;
+    float f = vc - (float)i;
+#if FELUCCA_UNLEASHED
+    const uint16_t *tab = ul_curve_pro ? LEVEL_Q12_PRO : LEVEL_Q12;
+#else
+    const uint16_t *tab = LEVEL_Q12;
+#endif
+    if (i >= 127u)
+        return (float)tab[127];
+    return (float)tab[i] + f * ((float)tab[i + 1u] - (float)tab[i]);
+}
+#endif
+
 static int32_t lfo_wave(track_t *t, uint32_t ph)
 {
     switch (t->p[P_LWAVE]) {
@@ -602,9 +677,27 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
         v->env = 0;
         v->env_out = 0;
 #endif
+#if !defined(__PI32V2__)
+        {
+            uint32_t ti_f = (uint32_t)(t - trk), vi_f = (uint32_t)(v - t->v);
+            if (ti_f < NTRK && vi_f < NVOICE) {
+                ul_v_env_f[ti_f][vi_f] = (float)v->env * (1.0f / 16777216.0f);
+                ul_v_env_q24_snap[ti_f][vi_f] = v->env;
+                ul_voice_slew[ti_f][vi_f].inited = 0u;
+            }
+        }
+#endif
         v->side = t->sp_alt;                            /* SPREAD: left, right, left .. (UNISON: mono_play); a */
         t->sp_alt ^= 1u;                                /* sounding voice keeps its side (no jump) */
-    }                                                   /* sounding: the attack starts from the current level */
+    } else {                                            /* sounding: clickless retrigger from current RC level */
+#if !defined(__PI32V2__)
+        uint32_t ti_f = (uint32_t)(t - trk), vi_f = (uint32_t)(v - t->v);
+        if (ti_f < NTRK && vi_f < NVOICE && v->env != ul_v_env_q24_snap[ti_f][vi_f]) {
+            ul_v_env_f[ti_f][vi_f] = (float)v->env * (1.0f / 16777216.0f);
+            ul_v_env_q24_snap[ti_f][vi_f] = v->env;
+        }
+#endif
+    }
     e->note_on(t, v);
 #if FELUCCA_UNLEASHED
     {
@@ -1051,6 +1144,94 @@ static int32_t env2_tick(uint32_t ti, uint32_t vi, const ul_skiff_trk_t *sk)
 static int32_t env_tick(track_t *t, voice_t *v, int32_t ef)
 {
     const int16_t *p = t->p;
+#if !defined(__PI32V2__)
+    uint32_t ti_f = (uint32_t)(t - trk), vi_f = (uint32_t)(v - t->v);
+    if (ti_f < NTRK && vi_f < NVOICE) {
+        float e_f = (v->env == ul_v_env_q24_snap[ti_f][vi_f])
+                  ? ul_v_env_f[ti_f][vi_f]
+                  : ((float)v->env * (1.0f / 16777216.0f));
+        float sus_f = ul_vp_clampf(ul_pf_get(t, P_SUS) * (1.0f / 128.0f), 0.0f, 1.0f);
+        switch (v->stage) {
+        case 1: {
+            /* Authentic Analog RC charge curve targeting 1.25 asymptote (reaches 1.0 in exact attack time) */
+            uint32_t atk_step = (ef == 4096) ? T_ESYNC(t)[0] : drift_scale_step(T_ESYNC(t)[0], (uint32_t)(8192 - ef));
+            float step_f = (float)atk_step * (1.0f / 16777216.0f);
+            if (step_f >= 0.999f) {
+                e_f = 1.0f;
+                v->stage = 2;
+            } else {
+                float alpha = 1.0f - fm_expf(-1.6094379f * step_f); /* ln(1.25 / 0.25) = ln(5) */
+                if (alpha < 1e-6f) alpha = 1e-6f;
+                if (alpha > 0.85f) alpha = 0.85f;
+                e_f += alpha * (1.25f - e_f);
+                if (e_f >= 1.0f) {
+                    e_f = 1.0f;
+                    v->stage = 2;
+                }
+            }
+            break;
+        }
+        case 2: {
+            /* Classic RC exponential decay toward sustain (or 0 when env_loop is active) */
+            uint32_t dec_k = (ef == 4096) ? T_ESYNC(t)[1] : drift_scale_step(T_ESYNC(t)[1], (uint32_t)(8192 - ef));
+            float k_f = ul_vp_clampf((float)dec_k * (1.0f / 65536.0f), 0.0f, 1.0f);
+#if FELUCCA_UNLEASHED
+            float tgt_f = ul_lv_cfg[ti_f].env_loop ? 0.0f : sus_f;
+            e_f += k_f * (tgt_f - e_f);
+            if (ul_lv_cfg[ti_f].env_loop && v->gate && e_f <= (1.0f / 256.0f)) {
+                v->stage = 1;
+                e_f = 0.0f;
+            }
+#else
+            e_f += k_f * (sus_f - e_f);
+#endif
+            break;
+        }
+        case 3: {
+            /* Classic RC exponential release */
+            uint32_t rel_k = (ef == 4096) ? T_ESYNC(t)[2] : drift_scale_step(T_ESYNC(t)[2], (uint32_t)(8192 - ef));
+            float k_f = ul_vp_clampf((float)rel_k * (1.0f / 65536.0f), 0.0f, 1.0f);
+            e_f -= k_f * e_f;
+            if (e_f < (1.0f / 4096.0f)) {
+                e_f = 0.0f;
+                v->stage = 0;
+                v->active = 0;
+            }
+            break;
+        }
+        case 4:
+            e_f = e_f * 0.875f - (1.0f / 512.0f);
+            if (e_f <= 0.0f) {
+                e_f = 0.0f;
+                v->stage = 0;
+                v->active = 0;
+            }
+            break;
+        default:
+            e_f = 0.0f;
+            break;
+        }
+        e_f = ul_vp_clampf(e_f, 0.0f, 1.0f);
+        ul_v_env_f[ti_f][vi_f] = e_f;
+        v->env = clamp((int32_t)(e_f * 16777216.0f + 0.5f), 0, 1 << 24);
+        ul_v_env_q24_snap[ti_f][vi_f] = v->env;
+#if FELUCCA_UNLEASHED
+        {
+            int32_t q = v->env >> 9;
+            uint8_t eq = ul_lv_cfg[ti_f].env_quant;
+            if (eq > 0u) {
+                int32_t levels = 66 - clamp((int32_t)eq, 1, 64);
+                int32_t step = 32767 / (levels > 0 ? levels : 1);
+                if (step < 1) step = 1;
+                q = (q / step) * step;
+            }
+            return q;
+        }
+#else
+        return v->env >> 9;
+#endif
+    }
+#endif
     int32_t sus = (int32_t)p[P_SUS] << 17;              /* Q24 */
     (void)ef;
     switch (v->stage) {
@@ -1456,6 +1637,53 @@ static inline uint32_t track_render_voice(track_t *t, const engine_t *e, uint32_
     if (MOD(t).on)                                  /* the modulation matrix (mod.c) */
 #endif
         mod_voice(t, v, &m, m.fine);
+#if !defined(__PI32V2__)
+    if (ti < NTRK && i < NVOICE) {
+        uint32_t cslot = ul_cut_slot_of(t->engine);
+        float cut_frac_q8 = (cslot < 8u) ? ((ul_pf_get(t, P_E0 + cslot) - (float)p[P_E0 + cslot]) * 256.0f) : 0.0f;
+        float cut_tgt_q8 = (float)m.cutoff + cut_frac_q8;
+        float pit_tgt_16 = (float)m.pitch16 + (float)m.fine * (1.0f / 14.79375f);
+        ul_voice_slew_t *vs = &ul_voice_slew[ti][i];
+        if (!vs->inited) {
+            ul_tpt_smooth_snap(&vs->cut, cut_tgt_q8);
+            ul_tpt_smooth_snap(&vs->pit, pit_tgt_16);
+            vs->inited = 1u;
+            if (fm_fabsf(cut_frac_q8) > 0.5f)
+                m.cutoff = clamp((int32_t)(cut_tgt_q8 + (cut_tgt_q8 >= 0.0f ? 0.5f : -0.5f)), -150 * 256, 150 * 256);
+        } else {
+            float g_slew = ul_tpt_smooth_G(180.0f, (float)FS);
+            uint32_t sk;
+            int slew_cut = fm_fabsf(vs->cut.y - cut_tgt_q8) > 0.5f;
+            int slew_pit = fm_fabsf(vs->pit.y - pit_tgt_16) > 0.01f;
+            if (slew_cut) {
+                float cy = vs->cut.y;
+                for (sk = 0u; sk < n; sk++)
+                    cy = ul_tpt_smooth_step(&vs->cut, cut_tgt_q8, g_slew);
+                m.cutoff = clamp((int32_t)(cy + (cy >= 0.0f ? 0.5f : -0.5f)), -150 * 256, 150 * 256);
+            } else {
+                ul_tpt_smooth_snap(&vs->cut, cut_tgt_q8);
+                if (fm_fabsf(cut_frac_q8) > 0.5f)
+                    m.cutoff = clamp((int32_t)(cut_tgt_q8 + (cut_tgt_q8 >= 0.0f ? 0.5f : -0.5f)), -150 * 256, 150 * 256);
+            }
+            if (slew_pit) {
+                float py = vs->pit.y;
+                int32_t p16;
+                float rem16;
+                for (sk = 0u; sk < n; sk++)
+                    py = ul_tpt_smooth_step(&vs->pit, pit_tgt_16, g_slew);
+                p16 = clamp((int32_t)fm_floorf(py), 0, 2047);
+                rem16 = py - (float)p16;
+                m.pitch16 = p16;
+                m.inc = pitch_inc((uint32_t)p16);
+                m.fine = (int32_t)(rem16 * 14.79375f + (rem16 >= 0.0f ? 0.5f : -0.5f));
+                if (m.fine)
+                    m.inc += (uint32_t)((int32_t)(m.inc >> 12) * m.fine);
+            } else {
+                ul_tpt_smooth_snap(&vs->pit, pit_tgt_16);
+            }
+        }
+    }
+#endif
 #if FELUCCA_UNLEASHED
     {
         const ul_duell_trk_t *d = &ul_ext.duell[ti % NTRK];
@@ -1574,6 +1802,64 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
     int32_t tune_fine = (song.g[G_TUNE] * 16 - tune * 100) * 2367 / 16000;   /* rest, in 1/4096 (1 ct = 2.367) */
     int32_t bend, bend16, bend_fine;
     uint32_t ti = (uint32_t)(t - trk);
+#if !defined(__PI32V2__)
+    uint32_t any_act = 0u, res_slot = ul_res_slot_of(t->engine), res_slew_on = 0u;
+    int16_t res_keep = 0;
+    ul_pf_sync_track(t);
+    for (i = 0u; i < NVOICE; i++)
+        any_act |= t->v[i].active;
+    {
+        uint32_t cslot = ul_cut_slot_of(t->engine);
+        float c_val = (cslot < 8u) ? ul_pf_get(t, P_E0 + cslot) : 0.0f;
+        float r_val = (res_slot < 8u) ? ul_pf_get(t, P_E0 + res_slot) : 0.0f;
+        float l_val = ul_pf_get(t, P_LEVEL);
+        if (ti < NTRK && (!ul_trk_slew[ti].inited || ul_trk_slew[ti].eng_snap != t->engine || (!any_act && !t->tail))) {
+            ul_tpt_smooth_snap(&ul_trk_slew[ti].cut, c_val);
+            ul_tpt_smooth_snap(&ul_trk_slew[ti].res, r_val);
+            ul_tpt_smooth_snap(&ul_trk_slew[ti].lvl, l_val);
+            ul_trk_slew[ti].inited = 1u;
+            ul_trk_slew[ti].eng_snap = t->engine;
+        }
+        if (ti < NTRK && res_slot < 8u && any_act) {
+            float g_slew = ul_tpt_smooth_G(180.0f, (float)FS);
+            if (fm_fabsf(ul_trk_slew[ti].res.y - r_val) > 0.2f) {
+                float ry = ul_trk_slew[ti].res.y;
+                for (i = 0u; i < n; i++)
+                    ry = ul_tpt_smooth_step(&ul_trk_slew[ti].res, r_val, g_slew);
+                res_keep = t->p[P_E0 + res_slot];
+                t->p[P_E0 + res_slot] = (int16_t)clamp((int32_t)(ry + 0.5f), 0, 127);
+                res_slew_on = 1u;
+            } else {
+                ul_tpt_smooth_snap(&ul_trk_slew[ti].res, r_val);
+            }
+        }
+    }
+    if (ENGINES[eng_idx(t->eng_req)]->oneshot) {
+        midi_bend_q8[ti] = midi_bend_target[ti] = 0;
+        if (ti < NTRK) ul_bend_q8_f[ti] = 0.0f;
+    } else if (ti < NTRK) {
+        float bt = (float)midi_bend_target[ti];
+        if (!any_act && !t->tail) {
+            ul_bend_q8_f[ti] = bt;
+        } else {
+            float c_bend = 1.0f - fm_expf(-2.0f * UL_VAPRO_PI * 180.0f * (float)n / (float)FS);
+            ul_bend_q8_f[ti] += c_bend * (bt - ul_bend_q8_f[ti]);
+            if (fm_fabsf(bt - ul_bend_q8_f[ti]) < 0.25f)
+                ul_bend_q8_f[ti] = bt;
+        }
+        midi_bend_q8[ti] = (int32_t)(ul_bend_q8_f[ti] + (ul_bend_q8_f[ti] >= 0.0f ? 0.5f : -0.5f));
+    }
+    if (ti < NTRK && !ENGINES[eng_idx(t->eng_req)]->oneshot) {
+        float bq = ul_bend_q8_f[ti];
+        bend = (int32_t)bq;
+        bend16 = (int32_t)fm_floorf(bq * (1.0f / 16.0f));
+        bend_fine = (int32_t)((bq - (float)bend16 * 16.0f) * (2367.0f / 2560.0f) + 0.5f);
+    } else {
+        bend = midi_bend_q8[ti];
+        bend16 = bend >= 0 ? bend / 16 : -((-bend + 15) / 16);
+        bend_fine = (bend - bend16 * 16) * 2367 / 2560;
+    }
+#else
     if (ENGINES[eng_idx(t->eng_req)]->oneshot) {
         midi_bend_q8[ti] = midi_bend_target[ti] = 0;
     } else {
@@ -1584,6 +1870,7 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
     bend = midi_bend_q8[ti];
     bend16 = bend >= 0 ? bend / 16 : -((-bend + 15) / 16);
     bend_fine = (bend - bend16 * 16) * 2367 / 2560;
+#endif
     uint32_t nr = 0, fade = t->xf_on && t->xf;
     int16_t pe_new[8];
     for (i = 0; i < n; i++)
@@ -1733,6 +2020,30 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
 #if FELUCCA_UNLEASHED
     if (nr && ul_draw_flt[ti % NTRK].on)
         ul_draw_flt_process(ti % NTRK, out, T_SPREAD(t) ? SPREAD_BUF(t) : 0, n);
+#endif
+#if !defined(__PI32V2__)
+    if (res_slew_on && res_slot < 8u)
+        t->p[P_E0 + res_slot] = res_keep;
+    if (ti < NTRK) {
+        float target_lvl = ul_pf_get(t, P_LEVEL);
+        float block_q12 = ul_level_q12_f((float)t->p[P_LEVEL]);
+        if (nr > 0u && block_q12 > 0.0f &&
+            (fm_fabsf(ul_trk_slew[ti].lvl.y - target_lvl) > 1e-4f ||
+             fm_fabsf(target_lvl - (float)t->p[P_LEVEL]) > 1e-4f)) {
+            float inv_blk = 1.0f / block_q12;
+            float g_slew = ul_tpt_smooth_G(180.0f, (float)FS);
+            int32_t *spb = T_SPREAD(t) ? SPREAD_BUF(t) : 0;
+            for (i = 0u; i < n; i++) {
+                float lv = ul_tpt_smooth_step(&ul_trk_slew[ti].lvl, target_lvl, g_slew);
+                float sc = ul_vp_clampf(ul_level_q12_f(lv) * inv_blk, 0.0f, 64.0f);
+                out[i] = (int32_t)((float)out[i] * sc);
+                if (spb)
+                    spb[i] = (int32_t)((float)spb[i] * sc);
+            }
+        } else {
+            ul_tpt_smooth_snap(&ul_trk_slew[ti].lvl, target_lvl);
+        }
+    }
 #endif
     if (fade) {
         for (i = 0; i < 8u; i++)

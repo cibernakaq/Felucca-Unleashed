@@ -42,6 +42,11 @@ typedef struct {
     float    agc_tgt;
 #if !defined(__PI32V2__)
     dsp_hiir_2x_t hiir;
+    dsp_hiir_2x_t hiir_side;
+    fm_adaa2_t    adaa2_pre;
+    fm_adaa2_t    adaa2_out;
+    fm_adaa2_t    adaa2_side;
+    fm_adaa2_t    adaa2_fm_fb;
 #endif
 } sg_vstate_t;
 
@@ -132,6 +137,11 @@ static void sg_note_on(track_t *t, voice_t *v)
     vs->sub_ph = v->ph[0] >> 1;
 #if !defined(__PI32V2__)
     dsp_hiir_2x_init(&vs->hiir);
+    dsp_hiir_2x_init(&vs->hiir_side);
+    fm_adaa2_init(&vs->adaa2_pre);
+    fm_adaa2_init(&vs->adaa2_out);
+    fm_adaa2_init(&vs->adaa2_side);
+    fm_adaa2_init(&vs->adaa2_fm_fb);
 #endif
     vs->rms_sq = 0.015f;
     vs->agc_g  = 3.20f;
@@ -269,6 +279,48 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                 if (stereo_un) side_acc = (side_acc * inv_un) >> 15;
             }
         } else if (mode == SG_MODRN) {
+#if !defined(__PI32V2__)
+            float os_m[2] = {0.0f, 0.0f}, os_s[2] = {0.0f, 0.0f};
+            uint32_t os;
+            uint32_t sync_inc_h = sync_inc >> 1, sync_d15_h = sync_inc_h >> 15;
+            for (os = 0u; os < 2u; os++) {
+                int32_t sub_acc = 0, sub_side = 0;
+                int32_t sync_tail = vs->sync_blep;
+                vs->sync_blep = 0;
+                for (k = 0; k < n_un; k++) {
+                    uint32_t uinc_h = uinc[k] >> 1, ud15_h = uinc_h >> 15;
+                    uint32_t prev = vs->ph[k];
+                    vs->ph[k] += uinc_h;
+                    if (k == 0u && vs->ph[0] < prev) {
+                        uint32_t ud0 = ud15_h ? ud15_h : 1u;
+                        int32_t frac_q15 = clamp((int32_t)(vs->ph[0] / ud0), 0, 32767);
+                        int32_t rem_q15 = 32768 - frac_q15;
+                        uint32_t ph_sub = (uint32_t)(((uint64_t)vs->ph[0] * sync_inc_h) / (uinc_h ? uinc_h : 1u));
+                        uint32_t old_at_reset = vs->sync_ph + sync_inc_h - ph_sub;
+                        int32_t step = -32768 - ((int32_t)(old_at_reset >> 16) - 32768);
+                        sync_tail += (((step >> 1) * ((frac_q15 * frac_q15) >> 15)) >> 15) * 3 >> 2;
+                        vs->sync_blep = -((((step >> 1) * ((rem_q15 * rem_q15) >> 15)) >> 15) * 3 >> 2);
+                        vs->sync_ph = ph_sub;
+                    }
+                    int32_t s = sg_saw(vs->sync_ph + k * 0x20000000u, sync_inc_h, sync_d15_h);
+                    int32_t base_s = sg_saw(vs->ph[k], uinc_h, ud15_h);
+                    int32_t sk = (s * 3 + base_s) >> 2;
+                    sub_acc += sk;
+                    if (stereo_un) sub_side += (sk * UNI_PAN_Q15[k]) >> 15;
+                    vs->sync_ph += sync_inc_h;
+                }
+                sub_acc += sync_tail;
+                if (n_un > 1u) {
+                    sub_acc = (sub_acc * inv_un) >> 15;
+                    if (stereo_un) sub_side = (sub_side * inv_un) >> 15;
+                }
+                os_m[os] = (float)sub_acc;
+                os_s[os] = (float)sub_side;
+            }
+            osc_acc = (int32_t)dsp_hiir_2x_down(&vs->hiir, os_m[0], os_m[1]);
+            if (stereo_un)
+                side_acc = (int32_t)dsp_hiir_2x_down(&vs->hiir_side, os_s[0], os_s[1]);
+#else
             int32_t sync_tail = vs->sync_blep;
             vs->sync_blep = 0;
             for (k = 0; k < n_un; k++) {
@@ -296,7 +348,40 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                 osc_acc = (osc_acc * inv_un) >> 15;
                 if (stereo_un) side_acc = (side_acc * inv_un) >> 15;
             }
+#endif
         } else if (mode == SG_WINDW) {
+#if !defined(__PI32V2__)
+            float os_m[2] = {0.0f, 0.0f}, os_s[2] = {0.0f, 0.0f};
+            uint32_t os;
+            uint32_t form_inc_h = form_inc >> 1;
+            for (os = 0u; os < 2u; os++) {
+                float sub_acc = 0.0f, sub_side = 0.0f;
+                for (k = 0; k < n_un; k++) {
+                    uint32_t uinc_h = uinc[k] >> 1;
+                    uint32_t prev = vs->ph[k];
+                    vs->ph[k] += uinc_h;
+                    if (vs->ph[k] < prev) {
+                        vs->win_ph[k] = (uint32_t)(((uint64_t)vs->ph[k] * form_inc_h) / (uinc_h ? uinc_h : 1u));
+                    }
+                    float win = 0.5f * (1.0f - fm_sin_turns((float)((vs->ph[k] + 0x40000000u)) * (1.0f / 4294967296.0f)));
+                    float car = fm_sin_turns((float)(vs->win_ph[k] + k * 0x18000000u) * (1.0f / 4294967296.0f));
+                    float sk = car * win * 65535.0f;
+                    sub_acc += sk;
+                    if (stereo_un) sub_side += sk * ((float)UNI_PAN_Q15[k] * (1.0f / 32768.0f));
+                    vs->win_ph[k] += form_inc_h;
+                }
+                if (n_un > 1u) {
+                    float inv_unf = (float)inv_un * (1.0f / 32768.0f);
+                    sub_acc *= inv_unf;
+                    if (stereo_un) sub_side *= inv_unf;
+                }
+                os_m[os] = sub_acc;
+                os_s[os] = sub_side;
+            }
+            osc_acc = (int32_t)dsp_hiir_2x_down(&vs->hiir, os_m[0], os_m[1]);
+            if (stereo_un)
+                side_acc = (int32_t)dsp_hiir_2x_down(&vs->hiir_side, os_s[0], os_s[1]);
+#else
             for (k = 0; k < n_un; k++) {
                 uint32_t prev = vs->ph[k];
                 int32_t wtail = vs->win_blep[k];
@@ -326,6 +411,7 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                 osc_acc = (osc_acc * inv_un) >> 15;
                 if (stereo_un) side_acc = (side_acc * inv_un) >> 15;
             }
+#endif
         } else if (mode == SG_ALIAS) {
             for (k = 0; k < n_un; k++) {
                 uint32_t qph = (vs->ph[k] >> alias_sh) << alias_sh;
@@ -343,19 +429,23 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         } else if (mode == SG_FM3) {
 #if !defined(__PI32V2__)
             uint32_t inc_h = inc >> 1, m1_inc_h = m1_inc >> 1, m2_inc_h = m2_inc >> 1;
-            int32_t s_os[2];
+            float s_os[2];
             uint32_t os;
+            const float inv_32 = 1.0f / 4294967296.0f;
             for (os = 0u; os < 2u; os++) {
-                int32_t m1 = sine_i(vs->sync_ph + (uint32_t)(vs->fb * fb_amt));
-                int32_t m2 = sine_i(vs->mod2_ph);
-                int32_t pm = (m1 + (m2 >> 1)) * fm_idx;
+                float fb_lim = fm_tanh_adaa2((float)vs->fb * (1.0f / 32768.0f), &vs->adaa2_fm_fb);
+                int32_t fb_q = (int32_t)(fb_lim * 32768.0f);
+                float m1f = fm_sin_turns((float)(vs->sync_ph + (uint32_t)(fb_q * fb_amt)) * inv_32);
+                float m2f = fm_sin_turns((float)vs->mod2_ph * inv_32);
+                int32_t m1 = (int32_t)(m1f * 32767.0f);
+                int32_t pm = (int32_t)((m1f + 0.5f * m2f) * 32767.0f * (float)fm_idx);
                 vs->fb = (vs->fb + m1) >> 1;
-                s_os[os] = sine_i(vs->ph[0] + (uint32_t)pm);
+                s_os[os] = fm_sin_turns((float)(vs->ph[0] + (uint32_t)pm) * inv_32) * 32767.0f;
                 vs->ph[0] += inc_h;
                 vs->sync_ph += m1_inc_h;
                 vs->mod2_ph += m2_inc_h;
             }
-            osc_acc = (int32_t)dsp_hiir_2x_down(&vs->hiir, (float)s_os[0], (float)s_os[1]);
+            osc_acc = (int32_t)dsp_hiir_2x_down(&vs->hiir, s_os[0], s_os[1]);
 #else
             int32_t m1 = sine_i(vs->sync_ph + (uint32_t)(vs->fb * fb_amt));
             int32_t m2 = sine_i(vs->mod2_ph);
@@ -401,8 +491,13 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         }
 
         float xf = (float)osc_acc * drv_scl;
-        if (drv_i > 0)
+        if (drv_i > 0) {
+#if !defined(__PI32V2__)
+            xf = fm_tanh_adaa2(xf, &vs->adaa2_pre);
+#else
             xf = fm_tanh_adaa1(xf, &vs->adaa_pre_x1, &vs->adaa_pre_F1);
+#endif
+        }
         float v3 = xf - s2;
         float v1 = a1 * s1 + a2 * v3;
         float v2 = s2 + a2 * s1 + a3 * v3;
@@ -414,7 +509,11 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         float hp = xf - k_svf * v1 - v2;
         float fout = (w_lp * lp + w_bp * bp + w_hp * hp + (it1 == 38u ? 0.85f * lp : 0.0f)) * bp_comp;
         blk_sq += fout * fout;
+#if !defined(__PI32V2__)
+        float y_lim = fm_tanh_adaa2(fout * agc * pre_comp, &vs->adaa2_out);
+#else
         float y_lim = fm_tanh_adaa1(fout * agc * pre_comp, &vs->adaa_out_x1, &vs->adaa_out_F1);
+#endif
         int32_t samp = (int32_t)(y_lim * post_scl);
         if (samp > 65200) samp = 65200;
         else if (samp < -65200) samp = -65200;
@@ -433,7 +532,11 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
             float slp = use_res_v2 ? sv2 : ss3;
             float shp = xs - k_svf * sv1 - sv2;
             float sfout = (w_lp * slp + w_bp * sv1 + w_hp * shp + (it1 == 38u ? 0.85f * slp : 0.0f)) * bp_comp;
+#if !defined(__PI32V2__)
+            float ys = fm_tanh_adaa2(sfout * agc * pre_comp, &vs->adaa2_side);
+#else
             float ys = fm_tanhf(sfout * agc * pre_comp);
+#endif
             int32_t ssamp = (int32_t)(ys * post_scl);
             if (ssamp > 65200) ssamp = 65200;
             else if (ssamp < -65200) ssamp = -65200;

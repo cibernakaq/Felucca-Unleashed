@@ -4,15 +4,15 @@
 #ifndef UNLEASHED_SKIFF_THEME_WIDGETS_C
 #define UNLEASHED_SKIFF_THEME_WIDGETS_C
 
-#define CR_GOLD  RGB(255, 214, 96)
-#define CR_FLAME RGB(255, 238, 150)
-#define CR_EMBER RGB(232, 96, 36)
-#define CR_BLOOD RGB(196, 40, 32)
+#define CR_GOLD  T_THEME
+#define CR_FLAME T_ACCENT
+#define CR_EMBER ux_mix(T_REC, T_THEME, 45)
+#define CR_BLOOD ux_mix(T_SURF, T_REC, 78)
 
-#define NE_VIOLET RGB(170, 40, 200)
-#define NE_YELLOW RGB(255, 222, 90)
-#define NE_ORANGE RGB(255, 128, 56)
-#define NE_RED    RGB(255, 40, 80)
+#define NE_VIOLET ux_mix(T_THEME, T_ACCENT, 42)
+#define NE_YELLOW (ux.neon ? T_TRK(2) : ux_mix(T_THEME, T_TEXT, 45))
+#define NE_ORANGE (ux.neon ? T_TRK(3) : ux_mix(T_REC, T_THEME, 45))
+#define NE_RED    T_REC
 
 static uint16_t ne_ramp(const uint16_t *st, uint32_t n, int32_t t)
 {

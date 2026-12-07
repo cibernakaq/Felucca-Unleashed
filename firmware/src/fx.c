@@ -2,6 +2,12 @@
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
 /* Effects: per-track DIST and INSERT (1.5), then sends into three
  * shared buses (chorus, tempo delay, reverb). Mono buses, stereo dry mix. */
+#if FELUCCA_UNLEASHED
+#include "unleashed/ul_wave3_bridge.h"
+#if !defined(__PI32V2__)
+#include "unleashed/ul_ebur128.h"
+#endif
+#endif
 #define DLY_LEN 65536u           /* 1.49 s: 1/4 fits from 41 BPM, 1/4D from 61, 1/2 from 81 */
 #define CHO_LEN 2048u
 static int16_t dly_buf[DLY_LEN] __attribute__((section(".pool")));
@@ -636,6 +642,79 @@ static int32_t part_buf[CTL];                            /* a part's block (mix_
 #define SM1_b part_buf
 #endif
 
+#if FELUCCA_UNLEASHED && !defined(__PI32V2__)
+static float ul_bus_frac_l[CTL], ul_bus_frac_r[CTL];
+static uint8_t ul_bus_f32_active;
+
+static int ul_fx_run_hook_rev(int32_t rt, const int32_t *rev_in, float *rm_f, float *rs_f, uint32_t n)
+{
+    float in_f[CTL];
+    uint32_t i;
+    if (n > CTL)
+        n = CTL;
+    if ((rt == 2 || rt == 3 || rt == 4) && ul_w3_hooks.fdn_rev_f32) {
+        float sz01 = (float)clamp(song.g[G_RSIZE], 0, 127) * (1.0f / 127.0f);
+        float dp01 = (float)clamp(song.g[G_RDAMP], 0, 127) * (1.0f / 127.0f);
+        for (i = 0u; i < n; i++) {
+            in_f[i] = (float)rev_in[i] * (1.0f / 32768.0f);
+            rm_f[i] = 0.0f;
+            rs_f[i] = 0.0f;
+        }
+        ul_w3_hooks.fdn_rev_f32((uint32_t)rt, in_f, rm_f, rs_f, n, sz01, dp01, 0.5f, sz01, 0.0f);
+        return 1;
+    }
+    if (rt >= 9 && rt <= 12 && ul_w3_hooks.cld_f32) {
+        int32_t mode = rt - 9;
+        float fsz = (float)clamp(song.g[G_RSIZE], 0, 127) * (1.0f / 127.0f);
+        float fdp = (float)clamp(song.g[G_RDAMP], 0, 127) * (1.0f / 127.0f);
+        float fpos, fdens, fpitch, pos, size, texture, fb, rv;
+        mifx_ensure_defaults();
+        fpos = (float)mifx.pos * (1.0f / 127.0f);
+        fdens = (float)mifx.dens * (1.0f / 127.0f);
+        fpitch = (float)mifx.pitch;
+        pos = (mode == 1) ? (0.16f + fpos * 0.70f) : (mode == 2) ? (0.20f + fpos * 0.75f) : fpos;
+        size = 0.18f + fsz * 0.78f;
+        texture = (mode == 1 || mode == 2) ? (0.50f - fdp * 0.36f) : (0.15f + (1.0f - fdp) * 0.80f);
+        fb = (mode == 1 || mode == 2) ? (0.48f + fsz * 0.36f) : (0.16f + fsz * 0.56f);
+        rv = 0.24f + fsz * 0.62f;
+        for (i = 0u; i < n; i++) {
+            in_f[i] = (float)rev_in[i] * (1.0f / 32768.0f);
+            rm_f[i] = 0.0f;
+            rs_f[i] = 0.0f;
+        }
+        ul_w3_hooks.cld_f32(mode, in_f, rm_f, rs_f, n, pos, size, fpitch, fdens, texture, fb, rv, (int32_t)mifx.freeze);
+        return 1;
+    }
+    if (rt >= 13 && rt <= 16 && ul_w3_hooks.bds_f32) {
+        int32_t media = rt - 13;
+        int32_t sz = clamp(song.g[G_RSIZE], 0, 127);
+        float fsz = (float)sz * (1.0f / 127.0f);
+        float fdp = (float)clamp(song.g[G_RDAMP], 0, 127) * (1.0f / 127.0f);
+        float fpos, fpitch, tpos, bdens, size, shape, fb, rv, spread;
+        mifx_ensure_defaults();
+        fpos = (float)mifx.pos * (1.0f / 127.0f);
+        fpitch = (float)mifx.pitch;
+        tpos = fpos * fpos;
+        bdens = (mifx.dens < 64u)
+                    ? (0.36f - ((float)mifx.dens / 63.0f) * 0.32f)
+                    : (0.66f + ((float)(mifx.dens - 64u) / 63.0f) * 0.32f);
+        size = (sz >= 127) ? 1.0f : (0.18f + fsz * 0.72f);
+        shape = 0.20f + (1.0f - fdp) * 0.65f;
+        fb = 0.18f + fsz * 0.56f;
+        rv = 0.24f + fsz * 0.65f;
+        spread = 0.30f + (1.0f - fdp) * 0.50f;
+        for (i = 0u; i < n; i++) {
+            in_f[i] = (float)rev_in[i] * (1.0f / 32768.0f);
+            rm_f[i] = 0.0f;
+            rs_f[i] = 0.0f;
+        }
+        ul_w3_hooks.bds_f32(media, in_f, rm_f, rs_f, n, tpos, size, shape, fpitch, bdens, fb, rv, spread, (int32_t)mifx.freeze);
+        return 1;
+    }
+    return 0;
+}
+#endif
+
 /* the model changed (to rt): the old one's block fades out (HALL's stereo difference with it), its buffers are
  * cleared, the new one starts from silence */
 static __attribute__((noinline)) void rev_switch(const int32_t *rev_in, int32_t *wet, uint32_t n, int32_t rt)
@@ -645,22 +724,40 @@ static __attribute__((noinline)) void rev_switch(const int32_t *rev_in, int32_t 
     for (i = 0; i < n; i++)
         t[i] = 0;
 #if FELUCCA_UNLEASHED
-    if (fx.rtype >= 3u) {
+    {
 #if !defined(__PI32V2__)
-        if (fx.rtype == 3u || fx.rtype == 4u)
-            rv_alt_run_44k(fx.rtype, rev_in, t, rev_side, n);
+        float rm_f[CTL], rs_f[CTL];
+        if (ul_fx_run_hook_rev(fx.rtype, rev_in, rm_f, rs_f, n)) {
+            for (i = 0; i < n; i++) {
+                t[i] = (int32_t)lrintf(rm_f[i] * 32768.0f);
+                rev_side[i] = (int32_t)lrintf(rs_f[i] * 32768.0f);
+            }
+            hl.side = 1;
+        } else
+#endif
+        if (fx.rtype >= 3u) {
+#if !defined(__PI32V2__)
+            if (fx.rtype == 3u || fx.rtype == 4u)
+                rv_alt_run_44k(fx.rtype, rev_in, t, rev_side, n);
+            else
+#endif
+                rev_ul_run(fx.rtype, rev_in, t, rev_side, n);
+            hl.side = 1;
+        } else if (fx.rtype == 2u)
+            rev_hall(rev_in, t, n);
+        else if (fx.rtype)
+            rev_spring(rev_in, t, n);
         else
-#endif
-            rev_ul_run(fx.rtype, rev_in, t, rev_side, n);
-        hl.side = 1;
-    } else
-#endif
+            rev_room(rev_in, t, n);
+    }
+#else
     if (fx.rtype == 2u)
         rev_hall(rev_in, t, n);
     else if (fx.rtype)
         rev_spring(rev_in, t, n);
     else
         rev_room(rev_in, t, n);
+#endif
     for (i = 0; i < n; i++, g -= d) {
         wet[i] += mulq16(t[i], (uint32_t)g);
         rev_side[i] = mulq16(rev_side[i], (uint32_t)g);   /* (HALL only: hl.side set) */
@@ -826,26 +923,68 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
         for (i = 0; i < n; i++)
             afb_pre[i] = wet[i];
     }
+#if !defined(__PI32V2__)
+    ul_bus_f32_active = 0u;
+    for (i = 0; i < n; i++) {
+        ul_bus_frac_l[i] = 0.0f;
+        ul_bus_frac_r[i] = 0.0f;
+    }
+#endif
 #endif
     if (rt != fx.rtype)
         rev_switch(rev_in, wet, n, rt);
 #if FELUCCA_UNLEASHED
-    else if (rt >= 3) {
 #if !defined(__PI32V2__)
-        if (rt == 3 || rt == 4)
-            rv_alt_run_44k(rt, rev_in, wet, rev_side, n);
+    else {
+        float rm_f[CTL], rs_f[CTL];
+        if (ul_fx_run_hook_rev(rt, rev_in, rm_f, rs_f, n)) {
+            hl.side = 1;
+            if (ul_ext.rev_locut)
+                duell_rev_locut_apply_f32(rm_f, rs_f, n);
+            else
+                duell_rlc.svf_m = duell_rlc.svf_s = 0.0f;
+            for (i = 0; i < n; i++) {
+                int32_t rm_q = (int32_t)lrintf(rm_f[i] * 32768.0f);
+                int32_t rs_q = (int32_t)lrintf(rs_f[i] * 32768.0f);
+                wet[i] += rm_q;
+                rev_side[i] = rs_q;
+                ul_bus_frac_l[i] = (rm_f[i] + rs_f[i]) - (float)(rm_q + rs_q) * (1.0f / 32768.0f);
+                ul_bus_frac_r[i] = (rm_f[i] - rs_f[i]) - (float)(rm_q - rs_q) * (1.0f / 32768.0f);
+            }
+            ul_bus_f32_active = 1u;
+        } else if (rt >= 3) {
+            if (rt == 3 || rt == 4)
+                rv_alt_run_44k(rt, rev_in, wet, rev_side, n);
+            else
+                rev_ul_run(rt, rev_in, wet, rev_side, n);
+            hl.side = 1;
+        } else if (rt == 2)
+            rev_hall(rev_in, wet, n);
+        else if (rt)
+            rev_spring(rev_in, wet, n);
         else
-#endif
-            rev_ul_run(rt, rev_in, wet, rev_side, n);
+            rev_room(rev_in, wet, n);
+    }
+#else
+    else if (rt >= 3) {
+        rev_ul_run(rt, rev_in, wet, rev_side, n);
         hl.side = 1;
     }
-#endif
     else if (rt == 2)
         rev_hall(rev_in, wet, n);
     else if (rt)
         rev_spring(rev_in, wet, n);
     else
         rev_room(rev_in, wet, n);
+#endif
+#else
+    else if (rt == 2)
+        rev_hall(rev_in, wet, n);
+    else if (rt)
+        rev_spring(rev_in, wet, n);
+    else
+        rev_room(rev_in, wet, n);
+#endif
 #if FELUCCA_UNLEASHED
     if ((afb_cfg.on && afb_cfg.amt) || afb.active || afb.clearing) {
         uint8_t had_side = hl.side;
@@ -856,11 +995,30 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
         }
         afb_process(wet, rev_side, afb_pre, n, had_side);
     }
+#if !defined(__PI32V2__)
+    if (!ul_bus_f32_active) {
+        if (ul_ext.rev_locut)
+            duell_rev_locut_apply(wet, hl.side ? rev_side : 0, pre_rev, n);
+        else
+            duell_rlc.lp_m = duell_rlc.lp_s = 0;
+    }
+    if (duell_fl.st || fx_flush_req) {
+        duell_fx_flush_apply(wet, hl.side ? rev_side : 0, duell_bbd.has_side ? duell_bbd.side : 0, n);
+        if (ul_bus_f32_active) {
+            float fg = (float)duell_fl.g * (1.0f / 32768.0f);
+            for (i = 0; i < n; i++) {
+                ul_bus_frac_l[i] *= fg;
+                ul_bus_frac_r[i] *= fg;
+            }
+        }
+    }
+#else
     if (ul_ext.rev_locut)
         duell_rev_locut_apply(wet, hl.side ? rev_side : 0, pre_rev, n);
     else
         duell_rlc.lp_m = duell_rlc.lp_s = 0;
     duell_fx_flush_apply(wet, hl.side ? rev_side : 0, duell_bbd.has_side ? duell_bbd.side : 0, n);
+#endif
 #endif
 }
 
@@ -1711,12 +1869,36 @@ static __attribute__((noinline)) void perf_master(int32_t *out, uint32_t n)
         mix_r[i] = (((mix_r[i] + wet[i]) >> 2) * mg) >> 10;
     }
     perf_block(mix_l, mix_r, n);
+#if FELUCCA_UNLEASHED && !defined(__PI32V2__)
+    {
+        float fl[CTL], fr[CTL];
+        float mg_f = (float)mg * (1.0f / 4096.0f);
+        for (i = 0; i < n; i++) {
+            fl[i] = (float)mix_l[i] * (1.0f / 32768.0f) + (ul_bus_f32_active ? ul_bus_frac_l[i] * mg_f : 0.0f);
+            fr[i] = (float)mix_r[i] * (1.0f / 32768.0f) + (ul_bus_f32_active ? ul_bus_frac_r[i] * mg_f : 0.0f);
+        }
+        ul_master_out_f32(fl, fr, n, 0);
+        for (i = 0; i < n && i < UL_W3_MAX_BLK; i++) {
+            ul_f32_out_l[i] = fl[i];
+            ul_f32_out_r[i] = fr[i];
+        }
+        ul_f32_out_valid = 1u;
+        ul_lufs_process_stereo_f32(&ul_lufs_master, ul_f32_out_l, ul_f32_out_r, n);
+        for (i = 0; i < n; i++) {
+            int32_t ql = (int32_t)lrintf(fl[i] * 32767.0f);
+            int32_t qr = (int32_t)lrintf(fr[i] * 32767.0f);
+            out[2u * i] = clamp(ql, -32767, 32767);
+            out[2u * i + 1u] = clamp(qr, -32767, 32767);
+        }
+    }
+#else
     for (i = 0; i < n; i++) {
         int32_t l = mix_l[i], r = mix_r[i];
         master_out(&l, &r);
         out[2u * i] = l;
         out[2u * i + 1u] = r;
     }
+#endif
 }
 
 /* ---- the second core (bsp/chip/fm1_cpu1.h; after Jangada's, github.com/zednaked/jangada, GPL-3.0) renders some of
@@ -1935,6 +2117,48 @@ static void mix_block(int32_t *out, uint32_t n)
         perf_master(out, n);
         return;
     }
+#if FELUCCA_UNLEASHED && !defined(__PI32V2__)
+    {
+        float fl[CTL], fr[CTL];
+        float mg_f = (float)mg * (1.0f / 4096.0f);
+        int lim_on = 0;
+        for (i = 0; i < n; i++) {
+            float l0 = (float)(mix_l[i] + wet[i]) * (1.0f / 32768.0f) + (ul_bus_f32_active ? ul_bus_frac_l[i] : 0.0f);
+            float r0 = (float)(mix_r[i] + wet[i]) * (1.0f / 32768.0f) + (ul_bus_f32_active ? ul_bus_frac_r[i] : 0.0f);
+            fl[i] = l0 * mg_f;
+            fr[i] = r0 * mg_f;
+        }
+        duell_bass_mono_f32(fl, fr, n);
+        duell_warm_stage_f32(fl, fr, n);
+        if (song.g[G_DRLVL] > 0) {
+            lim_on = ul_master_comp_block_f32(fl, fr, n);
+        } else {
+            ul_mlim_f32.on = 0;
+            ul_mlim_f32.gr_db = 0.0f;
+            ul_mc_f32.gr_db = ul_mc_f32.slow_db = ul_mc_f32.gr_pk_db = 0.0f;
+            ul_mc_f32.g_lin = 1.0f;
+        }
+        ul_master_out_f32(fl, fr, n, lim_on);
+        for (i = 0; i < n && i < UL_W3_MAX_BLK; i++) {
+            ul_f32_out_l[i] = fl[i];
+            ul_f32_out_r[i] = fr[i];
+        }
+        ul_f32_out_valid = 1u;
+        ul_lufs_process_stereo_f32(&ul_lufs_master, ul_f32_out_l, ul_f32_out_r, n);
+        for (i = 0; i < n; i++) {
+            int32_t ql = (int32_t)lrintf(fl[i] * 32767.0f);
+            int32_t qr = (int32_t)lrintf(fr[i] * 32767.0f);
+            ql = clamp(ql, -32767, 32767);
+            qr = clamp(qr, -32767, 32767);
+            out[2u * i] = ql;
+            out[2u * i + 1u] = qr;
+            mix_l[i] = ql;
+            mix_r[i] = qr;
+        }
+        ul_fft_push_stereo(mix_l, mix_r, n);
+        return;
+    }
+#endif
 #if FELUCCA_UNLEASHED
     if (song.g[G_DRLVL] > 0) {
         int lim_on;

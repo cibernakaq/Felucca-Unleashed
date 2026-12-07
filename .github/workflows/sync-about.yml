@@ -28,18 +28,18 @@ jobs:
           python tools/sync_github_about.py --target all --sync-in-app --local-only
           git diff --exit-code firmware/src/generated/about_meta.h
 
-      - name: Sync Felucca-Unleashed About description
+      - name: Sync FrankenLucca About description
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python tools/sync_github_about.py --target firmware --repo "${{ github.repository }}"
 
-      - name: Sync RemoteFM1Android About description (if cross-repo token is configured)
+      - name: Sync FrankenLucca-Studio About description (if cross-repo token is configured)
         env:
           GH_TOKEN: ${{ secrets.REMOTE_FM1_ABOUT_TOKEN }}
         run: |
           if [ -n "$GH_TOKEN" ]; then
-            python tools/sync_github_about.py --target host --host-repo cibernakaq/RemoteFM1Android
+            python tools/sync_github_about.py --target host --host-repo cibernakaq/FrankenLucca-Studio
           else
-            echo "Skipping RemoteFM1Android About sync (REMOTE_FM1_ABOUT_TOKEN not configured)."
-            python tools/sync_github_about.py --target host --host-repo cibernakaq/RemoteFM1Android --dry-run
+            echo "Skipping FrankenLucca-Studio About sync (REMOTE_FM1_ABOUT_TOKEN not configured)."
+            python tools/sync_github_about.py --target host --host-repo cibernakaq/FrankenLucca-Studio --dry-run
           fi

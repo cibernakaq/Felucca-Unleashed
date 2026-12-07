@@ -11,6 +11,14 @@
 #define OUT_SHIFT 7               /* Q15 -> 24-bit, -6 dBFS ceiling (M0f ran clean at -18 dBFS) */
 
 static int32_t abuf[2u * HALF_WORDS] __attribute__((aligned(4)));
+#if !defined(__PI32V2__)
+static float abuf_f32_l[2u][HALF_FRAMES];
+static float abuf_f32_r[2u][HALF_FRAMES];
+static uint8_t abuf_f32_valid[2u];
+static float audio_blk_f32_l[CTL];
+static float audio_blk_f32_r[CTL];
+static uint8_t audio_blk_f32_valid;
+#endif
 
 /* diagnostics, kept across resets and UBOOT entry: read with `fm1t memr` */
 #define DBG_MAGIC 0x44424731u                       /* "DBG1" */
@@ -41,6 +49,10 @@ static __attribute__((noinline)) void uac_tap_q15(int32_t *out, uint32_t n)
 static void audio_block(int32_t *out, uint32_t n)       /* mix (fx.c), then Q15 -> 24 bit */
 {
     uint32_t i;
+#if !defined(__PI32V2__)
+    int32_t pre_clk[2u * CTL];
+    audio_blk_f32_valid = 0u;
+#endif
 #if FELUCCA_UNLEASHED
     ul_blk_id++;
 #endif
@@ -51,17 +63,67 @@ static void audio_block(int32_t *out, uint32_t n)       /* mix (fx.c), then Q15 
 #endif
     if (fx_usb_fixed)                                   /* USB LEVEL FIXED: USB took the full level, the DAC */
         usb_fixed_dac(out, n);                          /* (speaker, headphones) gets MASTER's (fx.c) */
+#if !defined(__PI32V2__) && FELUCCA_UNLEASHED
+    if (ul_f32_out_valid && n <= CTL) {
+        float dac_sc = fx_usb_fixed ? ((float)song.master_q12 * (1.0f / 4096.0f)) : 1.0f;
+        for (i = 0u; i < n; i++) {
+            audio_blk_f32_l[i] = ul_f32_out_l[i] * dac_sc;
+            audio_blk_f32_r[i] = ul_f32_out_r[i] * dac_sc;
+            pre_clk[2u * i] = out[2u * i];
+            pre_clk[2u * i + 1u] = out[2u * i + 1u];
+        }
+        audio_blk_f32_valid = 1u;
+    }
+#endif
     if (!scope_mix)                                     /* the HOME scope (SCOPE OUT): the music, before the click */
         for (i = 1; i < n; i += 2u) {                   /* (MIX: fx.c mix_block took it) */
             scope_buf_r[scope_w & (SCOPE_N - 1u)] = (int16_t)out[2u * i + 1u];
             scope_buf[scope_w++ & (SCOPE_N - 1u)] = (int16_t)out[2u * i];
         }
     click_render(out, n);                               /* the metronome (click.c): the DAC only, not USB */
+#if !defined(__PI32V2__) && FELUCCA_UNLEASHED
+    if (audio_blk_f32_valid) {
+        for (i = 0u; i < n; i++) {
+            if (out[2u * i] != pre_clk[2u * i])
+                audio_blk_f32_l[i] += (float)(out[2u * i] - pre_clk[2u * i]) * (1.0f / 32768.0f);
+            if (out[2u * i + 1u] != pre_clk[2u * i + 1u])
+                audio_blk_f32_r[i] += (float)(out[2u * i + 1u] - pre_clk[2u * i + 1u]) * (1.0f / 32768.0f);
+        }
+    }
+#endif
     for (i = 0; i < n; i++) {
         out[2u * i] *= 1 << OUT_SHIFT;
         out[2u * i + 1u] *= 1 << OUT_SHIFT;
     }
 }
+
+#if !defined(__PI32V2__)
+static void audio_block_f32(float *out_l, float *out_r, uint32_t n)
+{
+    int32_t tmp[2u * CTL];
+    uint32_t off = 0u;
+    while (off < n) {
+        uint32_t chunk = n - off;
+        uint32_t i;
+        if (chunk > CTL)
+            chunk = CTL;
+        audio_block(tmp, chunk);
+        if (audio_blk_f32_valid) {
+            for (i = 0u; i < chunk; i++) {
+                out_l[off + i] = audio_blk_f32_l[i];
+                out_r[off + i] = audio_blk_f32_r[i];
+            }
+        } else {
+            const float inv = 1.0f / (32768.0f * (float)(1u << OUT_SHIFT));
+            for (i = 0u; i < chunk; i++) {
+                out_l[off + i] = (float)tmp[2u * i] * inv;
+                out_r[off + i] = (float)tmp[2u * i + 1u] * inv;
+            }
+        }
+        off += chunk;
+    }
+}
+#endif
 
 /* Overload: two halves in a row above 85 % (the render plus TIMER5 nested in it), fade one voice over the
  * next block, and one more each half while it lasts. Keep each part's
@@ -138,6 +200,18 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (bsp/chip/fm1_is
             kb_out_tick = t0 + (HALF_FRAMES + b) * DAC_TICKS;   /* when this block plays (seq.c kb_lat) */
 #endif
             audio_block(o + 2u * b, CTL);
+#if !defined(__PI32V2__)
+            if (audio_blk_f32_valid) {
+                uint32_t k;
+                for (k = 0u; k < CTL; k++) {
+                    abuf_f32_l[half][b + k] = audio_blk_f32_l[k];
+                    abuf_f32_r[half][b + k] = audio_blk_f32_r[k];
+                }
+                abuf_f32_valid[half] = 1u;
+            } else {
+                abuf_f32_valid[half] = 0u;
+            }
+#endif
         }
         fm1_audio_ack_half();
         audio_halves++;
@@ -166,5 +240,13 @@ static void audio_init(void)                   /* codec and ALNK0 bring-up (fm1_
     uint32_t i;
     for (i = 0; i < 2u * HALF_WORDS; i++)
         abuf[i] = 0;
+#if !defined(__PI32V2__)
+    for (i = 0; i < HALF_FRAMES; i++) {
+        abuf_f32_l[0][i] = abuf_f32_l[1][i] = 0.0f;
+        abuf_f32_r[0][i] = abuf_f32_r[1][i] = 0.0f;
+    }
+    abuf_f32_valid[0] = abuf_f32_valid[1] = 0u;
+    audio_blk_f32_valid = 0u;
+#endif
     fm1_audio_init(abuf, HALF_WORDS, isr_alnk0, 3);
 }

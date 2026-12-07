@@ -296,6 +296,10 @@ int main(void)
     uint32_t hot_pk_eng = 0u;
     double grand_rms_sum = 0.0;
 
+    mi_w3_bind_fx(&ul_w3_hooks);
+    mi_w3_bind_synth(&ul_w3_hooks);
+    ul_lufs_init(&ul_lufs_master, FS);
+
     printf("=== All-64-Engine RMS Loudness Audit (NENG_SHOWN=%u, FS=%u, P_LEVEL=104) ===\n",
            (unsigned)NENG_SHOWN, (unsigned)FS);
     printf("%-3s %-10s %4s %8s %8s %8s %8s %5s %5s  %s\n",

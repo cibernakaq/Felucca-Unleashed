@@ -26,7 +26,11 @@
 #endif
 
 #define FRODHES_POLY  16u
+#if !defined(__PI32V2__)
+#define FRODHES_MODES 10u
+#else
 #define FRODHES_MODES 4u
+#endif
 
 enum {
     FRD_MDL_MK1 = 0,
@@ -53,6 +57,33 @@ typedef struct {
 } frodhes_spec_t;
 
 static const frodhes_spec_t FRODHES_SPEC[FRD_MDL_N] = {
+#if !defined(__PI32V2__)
+    /* 0: MK1 TINE — warm Rhodes fork/tonebar + 10 Euler-Bernoulli cantilever partials */
+    { { 1.000f, 2.001f, 3.005f, 4.012f, 6.267f, 7.015f, 11.18f, 15.62f, 17.55f, 22.80f },
+      { 0.86f,  0.34f,  0.14f,  0.10f,  0.18f,  0.32f,  0.20f,  0.10f,  0.08f,  0.05f  },
+      { 1.00f,  0.42f,  0.22f,  0.14f,  0.085f, 0.065f, 0.028f, 0.016f, 0.011f, 0.007f },
+      0.30f, 0.16f, 0.34f, 0.66f, 0.90f },
+    /* 1: DYNO — Dyno-My-Piano bright scooped bell & crystal overtones */
+    { { 1.000f, 2.002f, 3.010f, 4.085f, 6.280f, 8.320f, 10.65f, 13.85f, 17.58f, 21.90f },
+      { 0.76f,  0.40f,  0.16f,  0.44f,  0.20f,  0.34f,  0.18f,  0.12f,  0.09f,  0.06f  },
+      { 1.00f,  0.56f,  0.26f,  0.130f, 0.078f, 0.052f, 0.030f, 0.018f, 0.012f, 0.008f },
+      0.24f, 0.22f, 0.32f, 0.68f, 0.88f },
+    /* 2: WURLI REED — 200A struck steel reed + barky electrostatic pickup */
+    { { 1.000f, 2.004f, 2.985f, 4.420f, 5.840f, 7.620f, 9.150f, 12.40f, 16.25f, 20.50f },
+      { 0.88f,  0.18f,  0.44f,  0.16f,  0.30f,  0.14f,  0.18f,  0.10f,  0.07f,  0.04f  },
+      { 0.86f,  0.48f,  0.36f,  0.14f,  0.075f, 0.042f, 0.026f, 0.015f, 0.010f, 0.006f },
+      0.42f, 0.24f, 0.78f, 0.22f, 0.90f },
+    /* 3: VIBES — arch-tuned aluminum bar (1:4:10) + mallet impact */
+    { { 1.000f, 2.000f, 3.998f, 6.240f, 8.930f, 9.960f, 12.15f, 14.80f, 18.20f, 21.40f },
+      { 0.92f,  0.10f,  0.34f,  0.22f,  0.12f,  0.16f,  0.09f,  0.07f,  0.05f,  0.03f  },
+      { 1.25f,  0.45f,  0.30f,  0.028f, 0.020f, 0.045f, 0.014f, 0.010f, 0.007f, 0.005f },
+      0.06f, 0.12f, 0.76f, 0.24f, 0.92f },
+    /* 4: MARIMBA — rosewood bar + woody mallet strike + fast resonance */
+    { { 1.000f, 2.758f, 3.988f, 5.420f, 7.120f, 9.450f, 11.80f, 14.20f, 17.50f, 20.80f },
+      { 0.96f,  0.26f,  0.32f,  0.20f,  0.12f,  0.09f,  0.06f,  0.05f,  0.03f,  0.02f  },
+      { 0.42f,  0.020f, 0.090f, 0.012f, 0.009f, 0.007f, 0.005f, 0.004f, 0.003f, 0.003f },
+      0.08f, 0.26f, 0.68f, 0.32f, 1.02f },
+#else
     /* 0: MK1 TINE — warm Rhodes fork/tonebar + bell tine transient */
     { { 1.000f, 2.001f, 7.015f, 11.18f }, { 0.86f, 0.34f, 0.42f, 0.24f }, { 1.00f, 0.42f, 0.065f, 0.028f }, 0.30f, 0.16f, 0.34f, 0.66f, 0.92f },
     /* 1: DYNO — Dyno-My-Piano bright scooped bell & crystal overtones */
@@ -63,6 +94,7 @@ static const frodhes_spec_t FRODHES_SPEC[FRD_MDL_N] = {
     { { 1.000f, 3.998f, 9.960f,  6.24f }, { 0.92f, 0.34f, 0.18f, 0.24f }, { 1.25f, 0.30f, 0.045f, 0.012f }, 0.06f, 0.12f, 0.76f, 0.24f, 0.94f },
     /* 4: MARIMBA — rosewood bar + woody mallet strike + fast resonance */
     { { 1.000f, 3.988f, 2.758f,  5.42f }, { 0.96f, 0.32f, 0.28f, 0.22f }, { 0.42f, 0.09f, 0.018f, 0.008f }, 0.08f, 0.26f, 0.68f, 0.32f, 1.05f },
+#endif
 };
 
 typedef struct {
@@ -83,6 +115,8 @@ typedef struct {
     float    sum_prev;
 #if !defined(__PI32V2__)
     dsp_hiir_2x_t hiir;
+    fm_adaa2_t adaa2_pk;
+    fm_adaa2_t adaa2_out;
 #endif
     uint32_t rng;
     uint8_t  model;
@@ -197,6 +231,8 @@ static void frodhes_note_on(track_t *t, voice_t *v)
         vs->inited = 1u;
 #if !defined(__PI32V2__)
         dsp_hiir_2x_init(&vs->hiir);
+        fm_adaa2_init(&vs->adaa2_pk);
+        fm_adaa2_init(&vs->adaa2_out);
 #endif
     } else {
         for (k = 0; k < FRODHES_MODES; k++) {
@@ -322,8 +358,8 @@ static void frodhes_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         vs->sum_prev = sum;
         float asym0 = sum_mid + asym_bias * (sum_mid * sum_mid);
         float asym1 = sum     + asym_bias * (sum     * sum);
-        float p0 = fm_tanh_adaa1(asym0 * pickup_drv, &vs->adaa_pk_x1, &vs->adaa_pk_F1) * drv_comp;
-        float p1 = fm_tanh_adaa1(asym1 * pickup_drv, &vs->adaa_pk_x1, &vs->adaa_pk_F1) * drv_comp;
+        float p0 = fm_tanh_adaa2(asym0 * pickup_drv, &vs->adaa2_pk) * drv_comp;
+        float p1 = fm_tanh_adaa2(asym1 * pickup_drv, &vs->adaa2_pk) * drv_comp;
         float picked = dsp_hiir_2x_down(&vs->hiir, p0, p1);
 #else
         float asym_sig = sum + asym_bias * (sum * sum);
@@ -342,7 +378,11 @@ static void frodhes_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         float dc = filtered - dc_x + 0.9965f * dc_y;
         dc_x = filtered;
         dc_y = dc;
+#if !defined(__PI32V2__)
+        float y = fm_tanh_adaa2(dc * sp->out_gain, &vs->adaa2_out);
+#else
         float y = fm_tanh_adaa1(dc * sp->out_gain, &vs->adaa_out_x1, &vs->adaa_out_F1);
+#endif
         int32_t samp = (int32_t)(y * 32100.0f);
         out[i] += voice_amp(samp, m, i);
     }

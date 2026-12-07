@@ -12,6 +12,9 @@
 #define UNLEASHED_UL_V100_SERUM2_C
 
 #include "ul_v100_serum2.h"
+#if !defined(__PI32V2__)
+#include "../ul_vapro_wdf.h"
+#endif
 
 /* -------------------------------------------------------------------------
  * 1. LFO Chaos (Lorenz / Rossler) & PATH 2D
@@ -237,6 +240,46 @@ static const float UL_DRAW_FLT_HZ[UL_DRAW_FLT_BANDS] = {
     1650.0f, 2550.0f, 4000.0f, 6200.0f, 9200.0f, 12500.0f, 15500.0f, 18500.0f
 };
 
+#if !defined(__PI32V2__)
+static ul_vicanek_bq_t ul_df_cur_bq[NTRK][UL_DRAW_FLT_BANDS];
+static ul_vicanek_bq_t ul_df_cur_bq_sd[NTRK][UL_DRAW_FLT_BANDS];
+
+static void ul_draw_flt_update_band(ul_draw_flt_t *df, uint32_t b)
+{
+    float g_l, g_m, g_r, eff_p50, q_l, q_m, q_r, eff_q, db, Q;
+    ul_vicanek_bq_t bq;
+    if (b >= UL_DRAW_FLT_BANDS)
+        return;
+    df->dirty_mask &= (uint16_t)~(1u << b);
+
+    g_m = (float)df->gain_p50[b];
+    g_l = (b > 0u) ? (float)df->gain_p50[b - 1u] : g_m;
+    g_r = (b + 1u < UL_DRAW_FLT_BANDS) ? (float)df->gain_p50[b + 1u] : g_m;
+    eff_p50 = 0.15f * g_l + 0.70f * g_m + 0.15f * g_r;
+
+    db = (eff_p50 - 50.0f) * 0.36f; /* -18..+18 dB */
+    if (fm_fabsf(db) < 0.04f) {
+        df->active_mask &= (uint16_t)~(1u << b);
+        df->b0[b] = 1.0f; df->b1[b] = 0.0f; df->b2[b] = 0.0f;
+        df->a1[b] = 0.0f; df->a2[b] = 0.0f;
+        return;
+    }
+
+    q_m = (float)df->q[b];
+    q_l = (b > 0u) ? (float)df->q[b - 1u] : q_m;
+    q_r = (b + 1u < UL_DRAW_FLT_BANDS) ? (float)df->q[b + 1u] : q_m;
+    eff_q = 0.15f * q_l + 0.70f * q_m + 0.15f * q_r;
+    Q = 0.65f + (eff_q * 0.01f) * 5.35f;
+
+    df->active_mask |= (uint16_t)(1u << b);
+    ul_vicanek_peaking(&bq, UL_DRAW_FLT_HZ[b], (float)FS, db, Q);
+    df->b0[b] = bq.b0;
+    df->b1[b] = bq.b1;
+    df->b2[b] = bq.b2;
+    df->a1[b] = bq.a1;
+    df->a2[b] = bq.a2;
+}
+#else
 static void ul_draw_flt_update_band(ul_draw_flt_t *df, uint32_t b)
 {
     float db, A, w0, sn, cs, alpha, b0, b1, b2, a0, a1, a2, inv_a0, Q;
@@ -272,6 +315,7 @@ static void ul_draw_flt_update_band(ul_draw_flt_t *df, uint32_t b)
     df->a1[b] = a1 * inv_a0;
     df->a2[b] = a2 * inv_a0;
 }
+#endif
 
 static void ul_draw_flt_ensure(uint32_t ti)
 {
@@ -289,6 +333,14 @@ static void ul_draw_flt_ensure(uint32_t ti)
         df->b0[b] = 1.0f;
         df->b1[b] = df->b2[b] = df->a1[b] = df->a2[b] = 0.0f;
         df->z1[b] = df->z2[b] = df->z1_sd[b] = df->z2_sd[b] = 0.0f;
+#if !defined(__PI32V2__)
+        ul_df_cur_bq[ti % NTRK][b].b0 = 1.0f;
+        ul_df_cur_bq[ti % NTRK][b].b1 = 0.0f;
+        ul_df_cur_bq[ti % NTRK][b].b2 = 0.0f;
+        ul_df_cur_bq[ti % NTRK][b].a1 = 0.0f;
+        ul_df_cur_bq[ti % NTRK][b].a2 = 0.0f;
+        ul_df_cur_bq_sd[ti % NTRK][b] = ul_df_cur_bq[ti % NTRK][b];
+#endif
     }
 }
 
@@ -300,9 +352,72 @@ static void ul_draw_flt_set_band(uint32_t ti, uint32_t band, uint8_t gain_p50, u
         return;
     df->gain_p50[band] = gain_p50 > 100u ? 100u : gain_p50;
     df->q[band] = q > 100u ? 100u : q;
+#if !defined(__PI32V2__)
+    if (band > 0u)
+        ul_draw_flt_update_band(df, band - 1u);
     ul_draw_flt_update_band(df, band);
+    if (band + 1u < UL_DRAW_FLT_BANDS)
+        ul_draw_flt_update_band(df, band + 1u);
+#else
+    ul_draw_flt_update_band(df, band);
+#endif
 }
 
+#if !defined(__PI32V2__)
+static void ul_draw_flt_run_buf(ul_draw_flt_t *df, ul_vicanek_bq_t *cur_arr,
+                                float *z1_arr, float *z2_arr, int32_t *buf, uint32_t n)
+{
+    uint32_t i, b;
+    uint16_t mask = df->active_mask;
+    float c_slew = 1.0f - fm_expf(-2.0f * UL_VAPRO_PI * 240.0f / (float)FS);
+    for (b = 0u; b < UL_DRAW_FLT_BANDS; b++) {
+        int active = (mask >> b) & 1;
+        float tb0 = active ? df->b0[b] : 1.0f;
+        float tb1 = active ? df->b1[b] : 0.0f;
+        float tb2 = active ? df->b2[b] : 0.0f;
+        float ta1 = active ? df->a1[b] : 0.0f;
+        float ta2 = active ? df->a2[b] : 0.0f;
+        ul_vicanek_bq_t *cb = &cur_arr[b];
+        float b0 = cb->b0, b1 = cb->b1, b2 = cb->b2, a1 = cb->a1, a2 = cb->a2;
+        int need_ramp = (fm_fabsf(b0 - tb0) > 1e-5f || fm_fabsf(b1 - tb1) > 1e-5f ||
+                         fm_fabsf(b2 - tb2) > 1e-5f || fm_fabsf(a1 - ta1) > 1e-5f ||
+                         fm_fabsf(a2 - ta2) > 1e-5f);
+        if (!active && !need_ramp) {
+            z1_arr[b] = 0.0f;
+            z2_arr[b] = 0.0f;
+            continue;
+        }
+        {
+            float z1 = z1_arr[b], z2 = z2_arr[b];
+            for (i = 0u; i < n; i++) {
+                float x = (float)buf[i] * (1.0f / 32768.0f);
+                float y;
+                if (need_ramp) {
+                    b0 += c_slew * (tb0 - b0);
+                    b1 += c_slew * (tb1 - b1);
+                    b2 += c_slew * (tb2 - b2);
+                    a1 += c_slew * (ta1 - a1);
+                    a2 += c_slew * (ta2 - a2);
+                }
+                y = b0 * x + z1;
+                z1 = b1 * x - a1 * y + z2;
+                z2 = b2 * x - a2 * y;
+                y = fm_clampf(y, -8.0f, 8.0f);
+                buf[i] = clamp((int32_t)(y * 32768.0f), -262144, 262144);
+            }
+            z1_arr[b] = fm_flush(z1);
+            z2_arr[b] = fm_flush(z2);
+            if (need_ramp) {
+                cb->b0 = b0; cb->b1 = b1; cb->b2 = b2;
+                cb->a1 = a1; cb->a2 = a2;
+            } else {
+                cb->b0 = tb0; cb->b1 = tb1; cb->b2 = tb2;
+                cb->a1 = ta1; cb->a2 = ta2;
+            }
+        }
+    }
+}
+#else
 static void ul_draw_flt_run_buf(ul_draw_flt_t *df, float *z1_arr, float *z2_arr, int32_t *buf, uint32_t n)
 {
     uint32_t i, b;
@@ -325,25 +440,41 @@ static void ul_draw_flt_run_buf(ul_draw_flt_t *df, float *z1_arr, float *z2_arr,
         z2_arr[b] = fm_flush(z2);
     }
 }
+#endif
 
 static void ul_draw_flt_process(uint32_t ti, int32_t *buf, int32_t *sd, uint32_t n)
 {
-    ul_draw_flt_t *df = &ul_draw_flt[ti % NTRK];
-    ul_draw_flt_ensure(ti);
+    uint32_t tr = ti % NTRK;
+    ul_draw_flt_t *df = &ul_draw_flt[tr];
+    ul_draw_flt_ensure(tr);
     if (!df->on)
         return;
     if (df->dirty_mask) {
         uint32_t b;
+#if !defined(__PI32V2__)
+        uint16_t dm = (uint16_t)(df->dirty_mask | ((df->dirty_mask << 1) & 0xFFFFu) | (df->dirty_mask >> 1));
+        for (b = 0u; b < UL_DRAW_FLT_BANDS; b++)
+            if ((dm >> b) & 1u)
+                ul_draw_flt_update_band(df, b);
+#else
         for (b = 0u; b < UL_DRAW_FLT_BANDS; b++)
             if ((df->dirty_mask >> b) & 1u)
                 ul_draw_flt_update_band(df, b);
+#endif
     }
+#if !defined(__PI32V2__)
+    if (buf)
+        ul_draw_flt_run_buf(df, ul_df_cur_bq[tr], df->z1, df->z2, buf, n);
+    if (sd)
+        ul_draw_flt_run_buf(df, ul_df_cur_bq_sd[tr], df->z1_sd, df->z2_sd, sd, n);
+#else
     if (!df->active_mask)
         return;
     if (buf)
         ul_draw_flt_run_buf(df, df->z1, df->z2, buf, n);
     if (sd)
         ul_draw_flt_run_buf(df, df->z1_sd, df->z2_sd, sd, n);
+#endif
 }
 
 /* -------------------------------------------------------------------------

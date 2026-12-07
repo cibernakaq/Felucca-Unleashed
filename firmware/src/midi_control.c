@@ -414,7 +414,24 @@ static void midi_cc_set(track_t *t, uint32_t id, uint32_t value)
     if (d->max <= d->min)
         return;
 #if FELUCCA_UNLEASHED
-    v = param_takeover_abs(t, id, v);
+    {
+        int32_t v_raw = v;
+        v = param_takeover_abs(t, id, v);
+#if !defined(__PI32V2__)
+        if (v == v_raw) {
+            float vf = (float)d->min + ((float)(value & 127u) * (1.0f / 127.0f)) * (float)(d->max - d->min);
+            int16_t prev_p = t->p[id];
+            ul_pf_set(t, id, vf, d->min, d->max);
+            if (prev_p == t->p[id])
+                return;
+            (void)motion_capture(t, id, t->p[id]);
+            cc_hit_set(t, id);
+            return;
+        }
+#else
+        (void)v_raw;
+#endif
+    }
 #endif
     if (t->p[id] == v)
         return;
@@ -618,7 +635,24 @@ static void midi_nrpn_apply(uint32_t ch, uint32_t nrpn_id, uint32_t val14)
         if (d->max <= d->min)
             continue;
         v = d->min + ((int32_t)(val14 & 0x3FFFu) * (d->max - d->min) + 8191) / 16383;
-        v = param_takeover_abs(t, id, v);
+        {
+            int32_t v_raw = v;
+            v = param_takeover_abs(t, id, v);
+#if !defined(__PI32V2__)
+            if (v == v_raw) {
+                float vf = (float)d->min + ((float)(val14 & 0x3FFFu) * (1.0f / 16383.0f)) * (float)(d->max - d->min);
+                int16_t prev_p = t->p[id];
+                ul_pf_set(t, id, vf, d->min, d->max);
+                if (prev_p == t->p[id])
+                    continue;
+                (void)motion_capture(t, id, t->p[id]);
+                cc_hit_set(t, id);
+                continue;
+            }
+#else
+            (void)v_raw;
+#endif
+        }
         if (t->p[id] == v)
             continue;
         t->p[id] = (int16_t)v;

@@ -202,16 +202,16 @@ static void parts_fmt_mask(uint32_t mask, char *b)
     }
 }
 
-/* Lote UI-3: 4-Track bottom mini-mixer telemetry inside 480x272 right pane (graph_h >= 150) */
+/* Lote UI-3: 4-Track bottom mini-mixer telemetry inside 480x360 pane (graph_h >= 150) */
 static void graph_parts_wide_mixer(uint16_t c)
 {
     uint32_t i;
     int32_t gh = (int32_t)graph_h();
     if (gh < 150) return;
     cv_line(8, 120, 232, 120, T_RAISE);
-    cv_text(8, 123, &AF_S, "4-TRACK LIVE MIX", c);
+    cv_text_on(8, 123, &AF_S, "4-TRACK LIVE MIX", c, T_SURF);
     for (i = 0; i < NTRK; i++) {
-        int32_t x = 8 + (int32_t)i * 57, y = 136, bh_max = gh - y - 14;
+        int32_t x = 8 + (int32_t)i * 57, y = 138, bh_max = gh - y - 18;
         const track_t *tr = &trk[i];
         int off = part_off(i);
         uint32_t vcnt = 0, vi;
@@ -222,11 +222,11 @@ static void graph_parts_wide_mixer(uint16_t c)
         cv_frame(x, y, 53, bh_max + 2, (i == (song.sel % NTRK)) ? T_ACCENT : T_DIM);
         cv_rrect(x + 8, y + 1 + bh_max - lv, 14, lv, 1, off ? T_DIM : T_RAISE, T_SURF);
         cv_rrect(x + 28, y + 1 + bh_max - pk, 14, pk, 1, off ? T_DIM : T_TRK(i), T_SURF);
-        cv_text_in(x, gh - 12, 53, &AF_S, tg, off ? T_DIM : T_TEXT, T_SURF);
+        cv_text_in(x, gh - 16, 53, &AF_S, tg, off ? T_DIM : T_TEXT, T_SURF);
     }
 }
 
-/* Draw HOME > PARTS panel (240x122): top track pills + contextual MONO / LAYER / SPLIT diagram. */
+/* Draw HOME > PARTS panel: top track pills + contextual MONO / LAYER / SPLIT diagram. */
 static void graph_parts(uint16_t c)
 {
     uint32_t i, on_mask, lyr, slo, shi, active_m = 0;
@@ -274,9 +274,9 @@ static void graph_parts(uint16_t c)
         int sel_off = part_off(sel);
         char b[24];
         cv_rrect(8, 34, 224, 78, 5, T_BG, T_SURF);
-        cv_text_in(8, 44, 224, &AF_M, sel_off ? "TRACK DISABLED" : "MONOTIMBRAL", sel_off ? T_ACCENT : c, T_BG);
+        cv_text_in(8, 42, 224, &AF_M, sel_off ? "TRACK DISABLED" : "MONOTIMBRAL", sel_off ? T_ACCENT : c, T_BG);
         if (sel_off) {
-            cv_text_in(8, 66, 224, &AF_S, "ENABLE IN PARTS 2", T_DIM, T_BG);
+            cv_text_in(8, 65, 224, &AF_S, "ENABLE IN PARTS 2", T_DIM, T_BG);
         } else {
             char sn[14];
             trk_short_name(sel, sn);
@@ -284,20 +284,19 @@ static void graph_parts(uint16_t c)
             b[1] = (char)('1' + sel);
             b[2] = ' ';
             str_cpy(b + 3, ENGINES[trk[sel].eng_req % NENGINES]->name, 10);
-            cv_text_in(8, 65, 224, &AF_S, b, T_TEXT, T_BG);
-            cv_text_in(8, 80, 224, &AF_S, sn, T_MID, T_BG);
+            cv_text_in(8, 63, 224, &AF_S, b, T_TEXT, T_BG);
+            cv_text_in(8, 79, 224, &AF_S, sn, T_MID, T_BG);
         }
         str_cpy(b, "32v POOL   ", sizeof b);
         b[11] = (char)('0' + parts_pop4(on_mask));
         str_cpy(b + 12, "/4 PARTS ON", 12);
-        cv_text_in(8, 96, 224, &AF_S, b, T_DIM, T_BG);
+        cv_text_in(8, 95, 224, &AF_S, b, T_DIM, T_BG);
         return;
     }
 
     if (mode == PT_LAYER || mode == PT_RR || mode == PT_RND) {
         const char *in_box = mode == PT_RR ? "RR" : mode == PT_RND ? "RND" : "KBD";
         const char *tag_on = mode == PT_RR ? "RR" : mode == PT_RND ? "RND" : "LAYER";
-        /* Stacked / cycling layers diagram: KBD/RR/RND box on left feeding parallel track lanes */
         cv_rrect(8, 34, 34, 78, 4, (mode != PT_LAYER) ? T_THEME : T_RAISE, T_SURF);
         cv_text_in(8, 66, 34, &AF_S, in_box, (mode != PT_LAYER) ? T_INK : T_TEXT, (mode != PT_LAYER) ? T_THEME : T_RAISE);
         for (i = 0; i < NTRK; i++) {
@@ -338,67 +337,136 @@ static void graph_parts(uint16_t c)
         int32_t widx = (sp_rel / 12) * 7 + W_OFF[sp_rel % 12];
         char snote[8], zlo[14], zhi[14];
         const char *u;
+        uint16_t lo_bg = slo ? T_BG : T_SURF;
+        uint16_t hi_bg = shi ? T_BG : T_SURF;
         sx = kx0 + clamp(widx, 0, nw) * kw;
         if (sp_rel % 12 == 1 || sp_rel % 12 == 3 || sp_rel % 12 == 6 || sp_rel % 12 == 8 || sp_rel % 12 == 10)
             sx += kw / 2;
 
-        /* White keys (29 keys = 4 octaves + top C6) */
         for (i = 0; i < (uint32_t)nw; i++) {
             int32_t x = kx0 + (int32_t)i * kw;
             int is_lo = (x + kw / 2) < sx;
             uint16_t kf = is_lo ? (slo ? T_MID : T_RAISE) : (shi ? T_TEXT : T_RAISE);
             cv_rect(x, 36, kw - 1, 34, kf);
         }
-        /* Black keys */
         for (i = 0; i < (uint32_t)(nw - 1); i++) {
             if (!HAS_BLK[i % 7u])
                 continue;
             cv_rect(kx0 + (int32_t)i * kw + kw - 2, 36, 4, 20, T_BG);
         }
-        /* Split vertical line + note tag */
         cv_rect(sx - 1, 32, 2, 42, T_ACCENT);
         param_format(&GP[G_INFO], clamp(song.g[G_INFO], -36, 36), snote, &u);
         cv_rrect(clamp(sx - 14, 8, 204), 73, 28, 12, 2, T_ACCENT, T_SURF);
         cv_text_in(clamp(sx - 14, 8, 204), 74, 28, &AF_S, snote, T_INK, T_ACCENT);
 
-        /* LOW and HI zone summary boxes */
         parts_fmt_mask(slo, zlo);
         parts_fmt_mask(shi, zhi);
-        cv_rrect(8, 88, 108, 26, 4, slo ? T_BG : T_SURF, T_SURF);
-        cv_text(14, 90, &AF_S, "LOW", slo ? c : T_DIM);
-        cv_text_r(110, 90, &AF_S, zlo, slo ? T_TEXT : T_DIM, slo ? T_BG : T_SURF);
-        cv_text(14, 102, &AF_S, "<", T_DIM);
-        cv_text(22, 102, &AF_S, snote, T_DIM);
+        cv_rrect(8, 88, 108, 28, 4, lo_bg, T_SURF);
+        cv_text_on(14, 90, &AF_S, "LOW", slo ? c : T_DIM, lo_bg);
+        cv_text_r(110, 90, &AF_S, zlo, slo ? T_TEXT : T_DIM, lo_bg);
+        cv_text_on(14, 103, &AF_S, "<", T_DIM, lo_bg);
+        cv_text_on(22, 103, &AF_S, snote, T_DIM, lo_bg);
 
-        cv_rrect(124, 88, 108, 26, 4, shi ? T_BG : T_SURF, T_SURF);
-        cv_text(130, 90, &AF_S, "HI", shi ? c : T_DIM);
-        cv_text_r(226, 90, &AF_S, zhi, shi ? T_TEXT : T_DIM, shi ? T_BG : T_SURF);
-        cv_text(130, 102, &AF_S, ">=", T_DIM);
-        cv_text(146, 102, &AF_S, snote, T_DIM);
+        cv_rrect(124, 88, 108, 28, 4, hi_bg, T_SURF);
+        cv_text_on(130, 90, &AF_S, "HI", shi ? c : T_DIM, hi_bg);
+        cv_text_r(226, 90, &AF_S, zhi, shi ? T_TEXT : T_DIM, hi_bg);
+        cv_text_on(130, 103, &AF_S, ">=", T_DIM, hi_bg);
+        cv_text_on(146, 103, &AF_S, snote, T_DIM, hi_bg);
     }
 }
 
-/* Draw HOME > PARTS 2 panel (240x122): 4 track power cards (T1..T4 ON / OFF). */
+/* Draw HOME > PARTS 2 panel: 4 track power, level, pan, voice-reserve & CPU cards (scales to full 240px height). */
 static void graph_parts2(uint16_t c)
 {
     uint32_t i;
+    int32_t h = (int32_t)graph_h();
+    int32_t tall = (h >= 150);
     parts_normalize();
-    for (i = 0; i < NTRK; i++) {
+
+    if (tall) {
+        uint32_t on_cnt = parts_pop4(parts_on_mask());
+        uint32_t tot_v = 0u, vi;
+        char hdr[20];
+        for (i = 0u; i < NTRK; i++)
+            for (vi = 0u; vi < NVOICE; vi++)
+                if (trk[i].v[vi].active) tot_v++;
+        cv_text_on(8, 3, &AF_S, "PARTS 2: POWER & CPU", c, T_SURF);
+        fmt_int(hdr, (int32_t)on_cnt);
+        str_cpy(hdr + str_len(hdr), "/4  V:", sizeof hdr - str_len(hdr));
+        fmt_int(hdr + str_len(hdr), (int32_t)tot_v);
+        cv_text_r(232, 3, &AF_S, hdr, tot_v ? T_ACCENT : T_MID, T_SURF);
+    }
+
+    for (i = 0u; i < NTRK; i++) {
         int32_t x = 6 + (int32_t)i * 58;
+        int32_t y0 = tall ? 22 : 6;
+        int32_t ch = tall ? (h - 28) : 108;
         int off = part_off(i);
         int sel = (i == (song.sel % NTRK));
+        const track_t *tr = &trk[i];
+        uint16_t tc = T_TRK(i);
         uint16_t bg = off ? T_BG : T_RAISE;
-        uint16_t pill = off ? T_SURF : c;
+        uint16_t pill = off ? T_SURF : tc;
         char ttag[4] = {'T', (char)('1' + i), 0, 0};
-        char sn[14];
+        char sn[14], buf[12];
         trk_short_name(i, sn);
-        cv_rrect(x, 6, 54, 108, 5, bg, T_SURF);
-        cv_text_in(x, 12, 54, &AF_M, ttag, off ? T_DIM : sel ? T_ACCENT : T_TEXT, bg);
-        cv_text_in(x, 30, 54, &AF_S, eng_abbr(ENGINES[trk[i].eng_req % NENGINES]->name), off ? T_DIM : T_MID, bg);
-        cv_free_text(x + 4, 44, &AF_S, sn, off ? T_DIM : T_TEXT, bg, 46);
-        cv_rrect(x + 7, 62, 40, 24, 4, pill, bg);
-        cv_text_in(x + 7, 67, 40, &AF_M, off ? "OFF" : "ON", off ? T_DIM : T_INK, pill);
-        cv_text_in(x, 96, 54, &AF_S, off ? "0% CPU" : "ACTIVE", off ? T_DIM : T_MID, bg);
+
+        cv_rrect(x, y0, 54, ch, 5, bg, T_SURF);
+        if (sel) cv_frame(x, y0, 54, ch, T_ACCENT);
+
+        if (!tall) {
+            cv_text_in(x, 12, 54, &AF_M, ttag, off ? T_DIM : sel ? T_ACCENT : T_TEXT, bg);
+            cv_text_in(x, 30, 54, &AF_S, eng_abbr(ENGINES[tr->eng_req % NENGINES]->name), off ? T_DIM : T_MID, bg);
+            cv_free_text(x + 4, 44, &AF_S, sn, off ? T_DIM : T_TEXT, bg, 46);
+            cv_rrect(x + 7, 62, 40, 24, 4, pill, bg);
+            cv_text_in(x + 7, 67, 40, &AF_M, off ? "OFF" : "ON", off ? T_DIM : T_INK, pill);
+            cv_text_in(x, 96, 54, &AF_S, off ? "0% CPU" : "ACTIVE", off ? T_DIM : T_MID, bg);
+            continue;
+        }
+
+        /* Tall 240px rich per-track card */
+        cv_text_in(x, y0 + 5, 54, &AF_M, ttag, off ? T_MID : (sel ? T_ACCENT : T_TEXT), bg);
+        cv_rect(x + 6, y0 + 25, 42, 2, off ? T_LINE : tc);
+        cv_text_in(x, y0 + 30, 54, &AF_S, eng_abbr(ENGINES[tr->eng_req % NENGINES]->name),
+                   off ? T_MID : tc, bg);
+        cv_free_text(x + 4, y0 + 46, &AF_S, sn, off ? T_MID : T_TEXT, bg, 46);
+
+        /* Level + Pan telemetry */
+        {
+            int32_t lv_w = clamp((int32_t)tr->p[P_LEVEL] * 42 / 127, 2, 42);
+            int32_t pan = tr->p[P_PAN];
+            cv_rrect(x + 6, y0 + 66, 42, 6, 2, T_BG, bg);
+            if (!off) cv_rrect(x + 6, y0 + 66, lv_w, 6, 2, tc, T_BG);
+            if (!pan) str_cpy(buf, "PAN:C", sizeof buf);
+            else { buf[0] = pan < 0 ? 'L' : 'R'; fmt_int(buf + 1, pan < 0 ? -pan : pan); }
+            cv_text_in(x, y0 + 75, 54, &AF_S, buf, T_MID, bg);
+        }
+
+        /* Active Voices / Voice Reserve */
+        {
+            uint32_t vc = 0u, vi;
+            for (vi = 0u; vi < NVOICE; vi++)
+                if (tr->v[vi].active) vc++;
+            str_cpy(buf, "V:", sizeof buf);
+            fmt_int(buf + 2, (int32_t)vc);
+            str_cpy(buf + str_len(buf), "/8", sizeof buf - str_len(buf));
+            cv_text_in(x, y0 + 93, 54, &AF_S, buf, vc ? T_ACCENT : T_MID, bg);
+        }
+
+        /* Power ON/OFF Pill */
+        cv_rrect(x + 6, y0 + 114, 42, 28, 4, pill, bg);
+        cv_text_in(x + 6, y0 + 114 + CAP_IN(M, 28), 42, &AF_M, off ? "OFF" : "ON",
+                   off ? T_MID : T_INK, pill);
+
+        /* Live Output / CPU Activity Bar */
+        {
+            int32_t pk = off ? 0 : clamp((int32_t)ul_envfol_q15[i] * 42 / 32768, 2, 42);
+            cv_rrect(x + 6, y0 + ch - 36, 42, 6, 2, T_BG, bg);
+            if (pk > 0) cv_rrect(x + 6, y0 + ch - 36, pk, 6, 2, T_ACCENT, T_BG);
+        }
+        cv_text_in(x, y0 + ch - 22, 54, &AF_S,
+                   off ? "0% CPU" : (tr->p[P_MUTE] ? "MUTE" : "ACTIVE"),
+                   off ? T_MID : (tr->p[P_MUTE] ? T_ACCENT : T_TEXT), bg);
     }
 }
 

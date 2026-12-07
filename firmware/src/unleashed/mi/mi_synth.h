@@ -9,6 +9,7 @@
 #define UNLEASHED_MI_SYNTH_H
 
 #include <stdint.h>
+#include "../ul_wave3_bridge.h"
 
 #ifdef __cplusplus
 extern "C" {

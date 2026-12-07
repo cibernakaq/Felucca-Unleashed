@@ -379,11 +379,11 @@ static const clap_plugin_descriptor_t g_clap_desc = {
     CLAP_VERSION_INIT,
     FL_CLAP_ID,
     "FrankenLucca Unleashed",
-    "Hugelton Instruments / Felucca Unleashed",
-    "https://github.com/hugelton/felucca-unleashed",
+    "Hugelton Instruments / FrankenLucca Unleashed",
+    "https://cibernakaq.github.io/FrankenLucca/",
+    "https://github.com/cibernakaq/FrankenLucca",
     "",
-    "",
-    "1.0.0",
+    "2.1.0",
     "Multi-engine 4-part FM/VA/Physical/Wavetable workstation synthesizer",
     g_clap_features
 };

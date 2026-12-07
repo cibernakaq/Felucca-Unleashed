@@ -35,17 +35,25 @@ static void trk_short_name(uint32_t c, char *b);
 static void graph_adsr(const track_t *t, uint16_t c)
 {
     const page_t *pg = cur_page();
+    int32_t wide = (graph_ht > 150);
     int32_t a = 4 + t->p[pg->id[0]] * 50 / 127, d = 6 + t->p[pg->id[1]] * 50 / 127, r = 6 + t->p[pg->id[3]] * 60 / 127;
-    int32_t top = 6 * graph_ht / 100, bot = 88 * graph_ht / 100, sus = t->p[pg->id[2]] * 1000 / 127;   /* 0..1000 */
-    int32_t x0 = 12, x1 = x0 + a, x3 = 226 - r, i, px, py;
+    int32_t top = wide ? 26 : (6 * graph_ht / 100), bot = wide ? (graph_ht - 24) : (88 * graph_ht / 100);
+    int32_t sus = t->p[pg->id[2]] * 1000 / 127;   /* 0..1000 */
+    int32_t x0 = 14, x1 = x0 + a, x3 = 224 - r, i, px, py;
     int32_t e = 32768;                                                  /* exp(-4.6 u), Q15 */
-    uint16_t fill = ux_mix(T_SURF, c, 24);
+    uint16_t fill = ux_mix(wide ? T_BG : T_SURF, c, 24);
+    const voice_t *av = 0;
+    uint32_t vi;
 #define EGY(lvl) (bot - (lvl) * (bot - top) / 1000)
+    if (wide) {
+        cv_text_on(10, 4, &AF_S, "ADSR ENVELOPE", T_THEME, T_SURF);
+        cv_rrect(10, 22, 220, graph_ht - 46, 4, T_BG, T_SURF);
+    }
     for (i = 1; i <= a; i++) {
         int32_t ay = bot - (bot - top) * i / a;
         if (ay < bot) cv_rect(x0 + i, ay, 1, bot - ay, fill);
     }
-    cv_rect(PANEL_X0, bot + 2, PANEL_W, 1, T_RAISE);
+    cv_rect(PANEL_X0 + 4, bot + 2, PANEL_W - 8, 1, T_RAISE);
     cv_line_t(x0, bot, x1, top, c, 2);                                  /* attack: linear */
     px = x1;
     py = top;
@@ -62,7 +70,7 @@ static void graph_adsr(const track_t *t, uint16_t c)
     if (x3 > px && EGY(sus) < bot)
         cv_rect(px, EGY(sus), x3 - px, bot - EGY(sus), fill);
     cv_line_t(px, py, x3, EGY(sus), c, 2);                               /* sustain */
-    cv_rect(x3, top, 1, bot - top, ux_mix(T_SURF, T_DIM, 45));          /* gate-off guide */
+    cv_rect(x3, top, 1, bot - top, ux_mix(wide ? T_BG : T_SURF, T_DIM, 45)); /* gate-off guide */
     px = x3;
     py = EGY(sus);
     e = 32768;
@@ -74,6 +82,41 @@ static void graph_adsr(const track_t *t, uint16_t c)
         cv_line_t(px, py, x3 + i, ry, c, 2);
         px = x3 + i;
         py = ry;
+    }
+    if (t->v[t->m_vi % NVOICE].active && t->v[t->m_vi % NVOICE].stage >= 1u && t->v[t->m_vi % NVOICE].stage <= 3u)
+        av = &t->v[t->m_vi % NVOICE];
+    else {
+        for (vi = 0u; vi < NVOICE; vi++) {
+            if (t->v[vi].active && t->v[vi].stage >= 1u && t->v[vi].stage <= 3u) { av = &t->v[vi]; break; }
+        }
+    }
+    if (av) {
+        int32_t lvl1000 = clamp((int32_t)(((int64_t)av->env * 1000) >> 24), 0, 1000);
+        int32_t dy = clamp(EGY(lvl1000), top, bot);
+        int32_t dx = x0;
+        if (av->stage == 1u) {
+            dx = x0 + (a * lvl1000) / 1000;
+        } else if (av->stage == 2u) {
+            dx = (lvl1000 > sus + 12 && (1000 - sus) > 0)
+               ? (x1 + ((1000 - lvl1000) * d) / (1000 - sus))
+               : ((x1 + d + x3) / 2);
+        } else {
+            int32_t rf = sus > 0 ? clamp(1000 - (lvl1000 * 1000) / sus, 0, 1000) : 1000;
+            dx = x3 + (r * rf) / 1000;
+        }
+        cv_rect(clamp(dx, x0, 224), top, 1, bot - top, T_ACCENT);
+        cv_rrect(clamp(dx, x0, 224) - 3, dy - 3, 7, 7, 3, T_ACCENT, wide ? T_BG : T_SURF);
+    }
+    if (wide) {
+        char b[28];
+        const char *st_s = !av ? "IDLE" : av->stage == 1u ? "ATK" : av->stage == 2u ? "DEC/S" : "REL";
+        cv_text_r(230, 4, &AF_S, st_s, av ? T_ACCENT : T_DIM, T_SURF);
+        str_cpy(b, "A:", sizeof b); fmt_int(b + 2, t->p[pg->id[0]]);
+        str_cpy(b + str_len(b), " D:", sizeof b - str_len(b)); fmt_int(b + str_len(b), t->p[pg->id[1]]);
+        cv_text_on(10, graph_ht - 18, &AF_S, b, T_MID, T_SURF);
+        str_cpy(b, "S:", sizeof b); fmt_int(b + 2, t->p[pg->id[2]]);
+        str_cpy(b + str_len(b), " R:", sizeof b - str_len(b)); fmt_int(b + str_len(b), t->p[pg->id[3]]);
+        cv_text_r(230, graph_ht - 18, &AF_S, b, T_TEXT, T_SURF);
     }
 #undef EGY
 }
@@ -177,10 +220,19 @@ static void graph_filt(const track_t *t, uint16_t c)
 
 static void graph_lfo(const track_t *t, uint16_t c)
 {
-    int32_t x, cy = graph_ht / 2, a = 38 * graph_ht / 100, py = cy, uni = t->p[P_LPOL] != 0;
+    int32_t wide = (graph_ht > 150);
+    int32_t top = wide ? 24 : 4, bot = wide ? (graph_ht - 24) : (graph_ht - 4);
+    int32_t x, cy = (top + bot) / 2, a = wide ? ((bot - top) * 42 / 100) : (38 * graph_ht / 100);
+    int32_t py = cy, uni = t->p[P_LPOL] != 0;
     uint32_t ph = (uint32_t)t->p[P_LPHASE] << 25;
     int32_t z = uni ? cy + a : cy;                   /* the zero line: POL UNI (LFO 2) draws 0..+1 over it */
-    cv_rect(PANEL_X0, z, PANEL_W, 1, T_RAISE);
+    int32_t x0 = wide ? 14 : PANEL_X0, pw = wide ? 212 : PANEL_W;
+    if (wide) {
+        cv_text_on(10, 4, &AF_S, "LFO 1 WAVE", T_THEME, T_SURF);
+        cv_text_r(230, 4, &AF_S, N_LWAVE[t->p[P_LWAVE] % NELEM(N_LWAVE)], T_ACCENT, T_SURF);
+        cv_rrect(10, 22, 220, graph_ht - 46, 4, T_BG, T_SURF);
+    }
+    cv_rect(x0, z, pw, 1, T_RAISE);
 #if FELUCCA_UNLEASHED && defined(UNLEASHED_UL_V100_SERUM2_H)
     if (t->p[P_LWAVE] == 8 || t->p[P_LWAVE] == 9) {
         uint32_t ti = trk_index(t) % NTRK;
@@ -188,7 +240,7 @@ static void graph_lfo(const track_t *t, uint16_t c)
         float lx = ul_lfo_v100[ti][0].lx, ly = ul_lfo_v100[ti][0].ly, lz = ul_lfo_v100[ti][0].lz;
         float rx = ul_lfo_v100[ti][0].rx, ry = ul_lfo_v100[ti][0].ry, rz = ul_lfo_v100[ti][0].rz;
         float dt_l = 0.014f, dt_r = 0.045f;
-        for (x = 0; x < PANEL_W; x++) {
+        for (x = 0; x < pw; x++) {
             int32_t w, y;
             if (t->p[P_LWAVE] == 8) {
                 float k1x = 10.0f * (ly - lx), k1y = lx * (28.0f - lz) - ly, k1z = lx * ly - 2.6666667f * lz;
@@ -208,28 +260,50 @@ static void graph_lfo(const track_t *t, uint16_t c)
                 w = clamp((int32_t)(fm_clampf(rx * (1.0f / 11.5f), -1.0f, 1.0f) * 32767.0f), -32767, 32767);
             }
             y = uni ? z - (w + 32768) * a / 32768 : cy - w * a / 32768;
+            y = clamp(y, top + 2, bot - 2);
             if (x)
-                cv_line_t(PANEL_X0 + x - 1, py, PANEL_X0 + x, y, c, 2);
+                cv_line_t(x0 + x - 1, py, x0 + x, y, c, 2);
             py = y;
+        }
+        if (wide) {
+            char b[24];
+            str_cpy(b, "RATE ", sizeof b); fmt_int(b + 5, t->p[P_LRATE]);
+            cv_text_on(10, graph_ht - 18, &AF_S, b, T_MID, T_SURF);
+            cv_text_r(230, graph_ht - 18, &AF_S, uni ? "UNI" : "BIP", T_TEXT, T_SURF);
         }
         return;
     }
 #endif
-    for (x = 0; x < PANEL_W; x++) {                  /* two cycles (lfo_wave only reads the track) */
-        int32_t w = lfo_wave((track_t *)t, ph + (uint32_t)x * (0xFFFFFFFFu / (PANEL_W / 2u))), y;
+    for (x = 0; x < pw; x++) {                  /* two cycles (lfo_wave only reads the track) */
+        int32_t w = lfo_wave((track_t *)t, ph + (uint32_t)x * (0xFFFFFFFFu / (uint32_t)(pw / 2))), y;
         if (t->p[P_LWAVE] == 4)
             w = (int32_t)((x / 20 * 2654435761u) >> 16) - 32768;
 #if FELUCCA_UNLEASHED
         else if (t->p[P_LWAVE] == 5)
-            w = st_chao_wave(ph + (uint32_t)x * (0xFFFFFFFFu / (PANEL_W / 2u)),
+            w = st_chao_wave(ph + (uint32_t)x * (0xFFFFFFFFu / (uint32_t)(pw / 2)),
                              (int16_t)(((x / 24) * 19433) - 10000), (uint16_t)(x * 97 + 13));
         else if (t->p[P_LWAVE] == 6)
-            w = ul_shaper_eval(song.sel % NTRK, 0u, ph + (uint32_t)x * (0xFFFFFFFFu / (PANEL_W / 2u)));
+            w = ul_shaper_eval(song.sel % NTRK, 0u, ph + (uint32_t)x * (0xFFFFFFFFu / (uint32_t)(pw / 2)));
 #endif
         y = uni ? z - (w + 32768) * a / 32768 : cy - w * a / 32768;
+        y = clamp(y, top + 2, bot - 2);
         if (x)
-            cv_line_t(PANEL_X0 + x - 1, py, PANEL_X0 + x, y, c, 2);
+            cv_line_t(x0 + x - 1, py, x0 + x, y, c, 2);
         py = y;
+    }
+    {
+        uint32_t rel_ph = t->lfo_ph - ph;
+        int32_t cx = clamp(x0 + (int32_t)(((uint64_t)rel_ph * (uint64_t)(pw / 2)) >> 32), x0, x0 + pw - 1);
+        int32_t ly = uni ? z - (t->lfo_val + 32768) * a / 32768 : cy - t->lfo_val * a / 32768;
+        ly = clamp(ly, top + 2, bot - 2);
+        cv_rect(cx, top + 2, 1, bot - top - 4, T_ACCENT);
+        cv_rrect(cx - 3, ly - 3, 7, 7, 3, T_ACCENT, wide ? T_BG : T_SURF);
+    }
+    if (wide) {
+        char b[24];
+        str_cpy(b, "RATE ", sizeof b); fmt_int(b + 5, t->p[P_LRATE]);
+        cv_text_on(10, graph_ht - 18, &AF_S, b, T_MID, T_SURF);
+        cv_text_r(230, graph_ht - 18, &AF_S, uni ? "UNI" : "BIP", T_TEXT, T_SURF);
     }
 }
 #if FELUCCA_UNLEASHED
@@ -237,16 +311,24 @@ static void graph_lfo2(uint16_t c)
 {
     uint32_t ti = song.sel % NTRK;
     const lfo2_cfg_t *cfg;
-    int32_t x, cy = graph_ht / 2, a = 38 * graph_ht / 100, py = cy, uni, z;
+    int32_t wide = (graph_ht > 150);
+    int32_t top = wide ? 24 : 4, bot = wide ? (graph_ht - 24) : (graph_ht - 4);
+    int32_t x, cy = (top + bot) / 2, a = wide ? ((bot - top) * 42 / 100) : (38 * graph_ht / 100);
+    int32_t py = cy, uni, z, x0 = wide ? 14 : PANEL_X0, pw = wide ? 212 : PANEL_W;
     uint32_t ph;
     lfo2_ensure_defaults();
     cfg = &lfo2_cfg[ti];
     uni = cfg->p[L2_POL] != 0u;
     ph = (uint32_t)cfg->p[L2_PHASE] << 25;
     z = uni ? cy + a : cy;
-    cv_rect(PANEL_X0, z, PANEL_W, 1, T_RAISE);
-    for (x = 0; x < PANEL_W; x++) {
-        uint32_t p = ph + (uint32_t)x * (0xFFFFFFFFu / (PANEL_W / 2u));
+    if (wide) {
+        cv_text_on(10, 4, &AF_S, "LFO 2 WAVE", T_THEME, T_SURF);
+        cv_text_r(230, 4, &AF_S, N_LWAVE[cfg->p[L2_WAVE] % NELEM(N_LWAVE)], T_ACCENT, T_SURF);
+        cv_rrect(10, 22, 220, graph_ht - 46, 4, T_BG, T_SURF);
+    }
+    cv_rect(x0, z, pw, 1, T_RAISE);
+    for (x = 0; x < pw; x++) {
+        uint32_t p = ph + (uint32_t)x * (0xFFFFFFFFu / (uint32_t)(pw / 2));
         int32_t w, y;
         switch (cfg->p[L2_WAVE]) {
         case 1u: w = ul_osc_tri_blamp(p, 0u); break;
@@ -258,9 +340,24 @@ static void graph_lfo2(uint16_t c)
         default: w = osc_sine(p); break;
         }
         y = uni ? z - (w + 32768) * a / 32768 : cy - w * a / 32768;
+        y = clamp(y, top + 2, bot - 2);
         if (x)
-            cv_line_t(PANEL_X0 + x - 1, py, PANEL_X0 + x, y, c, 2);
+            cv_line_t(x0 + x - 1, py, x0 + x, y, c, 2);
         py = y;
+    }
+    {
+        uint32_t rel_ph = lfo2_st[ti].ph - ph;
+        int32_t cx = clamp(x0 + (int32_t)(((uint64_t)rel_ph * (uint64_t)(pw / 2)) >> 32), x0, x0 + pw - 1);
+        int32_t ly = uni ? z - (lfo2_st[ti].val + 32768) * a / 32768 : cy - lfo2_st[ti].val * a / 32768;
+        ly = clamp(ly, top + 2, bot - 2);
+        cv_rect(cx, top + 2, 1, bot - top - 4, T_ACCENT);
+        cv_rrect(cx - 3, ly - 3, 7, 7, 3, T_ACCENT, wide ? T_BG : T_SURF);
+    }
+    if (wide) {
+        char b[24];
+        str_cpy(b, "RATE ", sizeof b); fmt_int(b + 5, cfg->p[L2_RATE]);
+        cv_text_on(10, graph_ht - 18, &AF_S, b, T_MID, T_SURF);
+        cv_text_r(230, graph_ht - 18, &AF_S, uni ? "UNI" : "BIP", T_TEXT, T_SURF);
     }
 }
 #endif
@@ -640,6 +737,31 @@ static void graph_scale(const track_t *t, uint16_t c)
 {
     static const uint8_t BLACK[12] = {0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0};
     uint32_t i, mask = scale_mask(t);
+    int32_t wide = (graph_ht > 120);
+    if (wide) {
+        int32_t top_y = 22, box_h = graph_ht - 46;
+        int32_t kh = clamp(box_h * 58 / 100, 48, 112);
+        int32_t ky_b = top_y + 10, ky_w = top_y + box_h - kh - 10;
+        char b[28];
+        str_cpy(b, "SCALE: ", sizeof b);
+        str_cpy(b + 7, N_NOTE[(uint32_t)t->p[P_ROOT] % 12u], sizeof b - 7);
+        str_cpy(b + str_len(b), " ", sizeof b - str_len(b));
+        str_cpy(b + str_len(b), N_SCALE[clamp(t->p[P_SCALE], 0, (int32_t)NELEM(N_SCALE) - 1)], sizeof b - str_len(b));
+        cv_text_on(10, 4, &AF_S, b, T_THEME, T_SURF);
+        cv_text_r(230, 4, &AF_S, N_QUANT[t->p[P_QUANT] % NELEM(N_QUANT)], T_ACCENT, T_SURF);
+        cv_rrect(10, top_y, 220, box_h, 4, T_BG, T_SURF);
+        for (i = 0; i < 12u; i++) {
+            uint32_t deg = (i + 12u - (uint32_t)t->p[P_ROOT]) % 12u;
+            int32_t x = 13 + (int32_t)i * 18;
+            uint16_t col = (mask >> deg) & 1u ? (deg == 0u ? T_ACCENT : c) : T_RAISE;
+            cv_rrect(x + 3, BLACK[i] ? ky_b : ky_w, 12, kh, 3, col, T_BG);
+        }
+        str_cpy(b, "CHRD: ", sizeof b);
+        str_cpy(b + 6, N_CHRD[t->p[P_CHRD] % NELEM(N_CHRD)], sizeof b - 6);
+        cv_text_on(10, graph_ht - 18, &AF_S, b, T_MID, T_SURF);
+        cv_text_r(230, graph_ht - 18, &AF_S, "ROOT:ACCENT", T_TEXT, T_SURF);
+        return;
+    }
     for (i = 0; i < 12u; i++) {
         uint32_t deg = (i + 12u - (uint32_t)t->p[P_ROOT]) % 12u;
         int32_t x = 13 + (int32_t)i * 18;
@@ -712,14 +834,33 @@ draw:
     lo = nn[0] - nn[0] % 12u;
     cnt = nn[n - 1u] - lo < 24u ? 24u : 36u;
     w = 216u / cnt;
-    GFX_HOOK_ALIGN(0, 0, 240, 0, AL_H | AL_CELLS | AL_N(cnt), "chord keys centred");
-    for (i = 0; i < cnt; i++) {
-        uint32_t note = lo + i, on = 0;
-        int32_t x = 13 + (int32_t)(i * w);              /* (216 px of keys and their gaps: x 13 .. 227) */
-        for (j = 0; j < n; j++)
-            on |= nn[j] == note;
-        cv_rrect(x, BLACK[note % 12u] ? 36 : 62, (int32_t)w - 2, 48, w > 6u ? 3 : 2,
-                 !on ? T_RAISE : note % 12u == (uint32_t)r % 12u ? T_ACCENT : c, T_SURF);
+    {
+        int32_t gh = (int32_t)graph_h(), wide = (gh > 150);
+        int32_t kh = wide ? clamp((gh - 82) * 58 / 100, 48, 102) : 48;
+        int32_t ky_b = wide ? 34 : 36;
+        int32_t ky_w = wide ? (gh - 34 - kh) : 62;
+        if (wide)
+            cv_rrect(10, 30, 220, gh - 56, 4, T_BG, T_SURF);
+        GFX_HOOK_ALIGN(0, 0, 240, 0, AL_H | AL_CELLS | AL_N(cnt), "chord keys centred");
+        for (i = 0; i < cnt; i++) {
+            uint32_t note = lo + i, on = 0;
+            int32_t x = 13 + (int32_t)(i * w);              /* (216 px of keys and their gaps: x 13 .. 227) */
+            for (j = 0; j < n; j++)
+                on |= nn[j] == note;
+            cv_rrect(x, BLACK[note % 12u] ? ky_b : ky_w, (int32_t)w - 2, kh, w > 6u ? 3 : 2,
+                     !on ? T_RAISE : note % 12u == (uint32_t)r % 12u ? T_ACCENT : c, wide ? T_BG : T_SURF);
+        }
+        if (wide) {
+            char nb[32];
+            uint32_t pos = 0u;
+            nb[0] = 0;
+            for (i = 0; i < n && pos + 5u < sizeof nb; i++) {
+                if (i) nb[pos++] = ' ';
+                note_name(nb + pos, nn[i]);
+                pos = (uint32_t)str_len(nb);
+            }
+            cv_text_on(12, gh - 20, &AF_S, nb, T_TEXT, T_SURF);
+        }
     }
 }
 /* the four sends as faders under their cards: a RAISE slot, the THEME fill from the bottom, a cap.
@@ -886,7 +1027,7 @@ static void graph_insert_vals(int32_t ty, int32_t pa, int32_t pb, int32_t pc, in
         if (!is_shp) {                               /* sweep / response curve */
             uint32_t ph = (uint32_t)x * (0xFFFFFFFFu / (PANEL_W / 2u))
 #if FELUCCA_UNLEASHED
-                        + ((ui.frame / 2u) << 25)
+                        + ((mix > 0 && song.playing) ? ((ui.frame / 2u) << 25) : 0u)
 #endif
                 ;
             uint32_t tr = pf_tri(ph);
@@ -945,7 +1086,7 @@ static void graph_insert_wide_slot(int slot_idx, int32_t ty, int32_t pa, int32_t
         for (x = 0; x < 212; x++) {
             int32_t y, w;
             if (!is_shp) {
-                uint32_t ph = (uint32_t)x * (0xFFFFFFFFu / 106u) + ((ui.frame / 2u) << 25);
+                uint32_t ph = (uint32_t)x * (0xFFFFFFFFu / 106u) + ((on && song.playing) ? ((ui.frame / 2u) << 25) : 0u);
                 uint32_t tr = pf_tri(ph);
                 w = ty == IT_CHORUS ? osc_sine(ph) * 2
                   : ty == IT_FLANGER ? (int32_t)((tr * tr) >> 16) * 2 - 65536
@@ -1004,22 +1145,23 @@ static void graph_insert(const track_t *t, uint16_t c)
 static void graph_slicer(const track_t *t, uint16_t c)
 {
     uint32_t i, pat = sl_pattern(t), mode = (uint32_t)t->p[P_SLCR], cur = sl[t - trk].idx;
-    int32_t open = 70 - t->p[P_SLDEPTH] * 70 / 127;      /* px a closed GATE step keeps */
+    int32_t top = 8 * graph_ht / 100, bot = 80 * graph_ht / 100, bh = bot - top;
+    int32_t open = (bh - 2) - t->p[P_SLDEPTH] * (bh - 2) / 127;
     uint16_t col = mode == SL_OFF ? T_DIM : c;
     for (i = 0; i < 16u; i++) {
         int32_t x = bar_x(i), y;
         if ((pat >> i) & 1u) {
-            cv_rrect(x, 8, 9, 72, 2, mode == SL_OFF ? T_RAISE : col, T_SURF);
+            cv_rrect(x, top, 9, bh, 2, mode == SL_OFF ? T_RAISE : col, T_SURF);
         } else if (mode == SL_STUT) {
-            for (y = 8; y < 80; y += 4)
+            for (y = top; y < bot; y += 4)
                 cv_rect(x, y, 9, 1, col);
         } else {
-            cv_rrect(x, 77, 9, 3, 1, T_RAISE, T_SURF);
+            cv_rrect(x, bot - 3, 9, 3, 1, T_RAISE, T_SURF);
             if (open > 3)
-                cv_rrect(x, 80 - open, 9, open, 2, T_RAISE, T_SURF);
+                cv_rrect(x, bot - open, 9, open, 2, T_RAISE, T_SURF);
         }
         if (mode != SL_OFF && i == cur)
-            cv_rect(x, 84, 9, 2, T_ACCENT);
+            cv_rect(x, bot + 4, 9, 2, T_ACCENT);
     }
 }
 /* MOD page: the four slots as rows "1 LFO > CUT +50%" (M, a list's rows: the source to x 78, the arrow 84..98, the
@@ -1138,15 +1280,33 @@ static void graph_sample(uint16_t c)
 {
     uint32_t i;
     const smp_zone_t *z = sample_wave.zone;
-    cv_rect(PANEL_X0, 48, PANEL_W, 1, T_RAISE);
+    int32_t wide = (graph_ht > 120);
+    int32_t top = wide ? 24 : 4, bot = wide ? (graph_ht - 24) : 90;
+    int32_t cy = (top + bot) / 2, amp = (bot - top) / 2 - 2;
+    if (wide) {
+        cv_text_on(10, 4, &AF_S, "SAMPLE WAVEFORM", T_THEME, T_SURF);
+        cv_text_r(230, 4, &AF_S, (z->looped && TSEL->p[P_E3]) ? "LOOP ON" : "1-SHOT",
+                  (z->looped && TSEL->p[P_E3]) ? T_ACCENT : T_DIM, T_SURF);
+        cv_rrect(10, 22, 220, graph_ht - 46, 4, T_BG, T_SURF);
+    }
+    cv_rect(PANEL_X0 + 4, cy, PANEL_W - 8, 1, T_RAISE);
     for (i = 0; i < SAMPLE_WAVE_COLS; i++) {
-        int32_t x = 12 + (int32_t)i * 216 / (SAMPLE_WAVE_COLS - 1u);
-        cv_line(x, 48 - sample_wave.hi[i] * 38 / sample_wave.peak,
-                x, 48 - sample_wave.lo[i] * 38 / sample_wave.peak, c);
+        int32_t x = 14 + (int32_t)i * 212 / (SAMPLE_WAVE_COLS - 1u);
+        cv_line(x, cy - sample_wave.hi[i] * amp / sample_wave.peak,
+                x, cy - sample_wave.lo[i] * amp / sample_wave.peak, c);
     }
     if (z->looped && TSEL->p[P_E3]) {
-        int32_t left = 12 + (int32_t)(z->ls * 216u / z->n), right = 12 + (int32_t)(z->le * 216u / z->n);
-        cv_line(left, 4, left, 90, T_MID); cv_line(right, 4, right, 90, T_MID);
+        int32_t left = 14 + (int32_t)(z->ls * 212u / z->n), right = 14 + (int32_t)(z->le * 212u / z->n);
+        cv_line(left, top + 2, left, bot - 2, T_ACCENT);
+        cv_line(right, top + 2, right, bot - 2, T_ACCENT);
+    }
+    if (wide) {
+        char b[24];
+        str_cpy(b, "SET ", sizeof b); fmt_int(b + 4, TSEL->p[P_E0] + 1);
+        cv_text_on(10, graph_ht - 18, &AF_S, b, T_MID, T_SURF);
+        str_cpy(b, "LEN ", sizeof b); fmt_int(b + 4, (int32_t)(z->n / 1000u));
+        str_cpy(b + str_len(b), "k", sizeof b - str_len(b));
+        cv_text_r(230, graph_ht - 18, &AF_S, b, T_TEXT, T_SURF);
     }
 }
 
@@ -1157,6 +1317,10 @@ static void graph_sample(uint16_t c)
 static void graph_slices(void)
 {
     uint32_t a, b, len, n = slice_count(), j = slice_sel(), i, src, div, ma, mb;
+    int32_t gh = (int32_t)graph_h(), wide = (gh > 140);
+    int32_t top = wide ? 8 : 6, bot = wide ? (gh - 48) : 86;
+    int32_t cy = (top + bot) / 2, amp = (bot - top) / 2 - 4;
+    int32_t ov_y = wide ? (gh - 36) : 96, vw_y = wide ? (gh - 29) : 103, ft_y = wide ? (gh - 20) : 104;
     char t[20], u[12];
     if (!slice_src(&src, &div) || !n) {             /* (it plays a sine: eng_slice.c) */
         panel_alert(ICON_X_NOFILE, "SAMPLE NOT FOUND");
@@ -1171,37 +1335,37 @@ static void graph_slices(void)
         uint32_t s0 = slice_mark(j), s1 = slice_mark(j + 1u);
         int32_t x0 = SPX(s0 > a ? s0 : a), x1 = SPX(s1 < b ? s1 : b);
         if (x1 > x0)
-            cv_rect(x0, 6, x1 - x0, 80, T_TINT);
+            cv_rect(x0, top, x1 - x0, bot - top, T_TINT);
     }
     for (i = 0; i < SP_COLS; i++) {
         uint32_t p = a + (uint32_t)((uint32_t)i * (b - a) / SP_COLS);
-        cv_line(12 + (int32_t)i, 46 - sp.hi[i] * 38 / 64, 12 + (int32_t)i, 46 - sp.lo[i] * 38 / 64,
+        cv_line(12 + (int32_t)i, cy - sp.hi[i] * amp / 64, 12 + (int32_t)i, cy - sp.lo[i] * amp / 64,
                 p >= ma && p < mb ? T_THEME : T_DIM);
     }
     for (i = 0; i <= n; i++) {                       /* the markers in the view (the selected one last: on top) */
         uint32_t p = slice_mark(i);
         if (i != j && p >= a && p <= b)
-            cv_rect(SPX(p), 4, 1, 84, T_MID);
+            cv_rect(SPX(p), top - 2, 1, (bot - top) + 4, T_MID);
     }
     {
         uint32_t p = slice_mark(j);
         if (p >= a && p <= b)
-            cv_rect(SPX(p) > 226 ? 226 : SPX(p), 2, 2, 88, T_ACCENT);
+            cv_rect(SPX(p) > 226 ? 226 : SPX(p), top - 4, 2, (bot - top) + 8, T_ACCENT);
     }
 #undef SPX
-    cv_rrect(12, 96, (int32_t)SP_COLS, 3, 1, T_RAISE, T_SURF);   /* the whole: every marker, the view */
+    cv_rrect(12, ov_y, (int32_t)SP_COLS, 3, 1, T_RAISE, T_SURF);   /* the whole: every marker, the view */
     for (i = 0; i <= n; i++)
-        cv_rect(12 + (int32_t)((uint32_t)slice_mark(i) * (SP_COLS - 1u) / len), 94, 1, 7, i == j ? T_ACCENT : T_MID);
+        cv_rect(12 + (int32_t)((uint32_t)slice_mark(i) * (SP_COLS - 1u) / len), ov_y - 2, 1, 7, i == j ? T_ACCENT : T_MID);
     {
         int32_t x0 = 12 + (int32_t)((uint32_t)a * SP_COLS / len), x1 = 12 + (int32_t)((uint32_t)b * SP_COLS / len);
-        cv_rect(x0, 103, x1 - x0 < 2 ? 2 : x1 - x0, 2, T_THEME);
+        cv_rect(x0, vw_y, x1 - x0 < 2 ? 2 : x1 - x0, 2, T_THEME);
     }
     str_cpy(t, "LEN ", sizeof t);
     slice_time(u, j < n ? slice_mark(j + 1u) - slice_mark(j) : len - mb);
     str_cpy(t + 4, u, sizeof t - 4);
     str_cpy(t + str_len(t), " S", sizeof t - str_len(t));
-    cv_text(12, 104, &AF_M, t, T_MID);                  /* the slice's detail (M): its capitals rows 108 .. 118 */
-    cv_text_r(228, 104, &AF_M, N_SLC_SRC[src], src && src != SLC_SRC_PIANO ? T_THEME : T_DIM, T_SURF);
+    cv_text(12, ft_y, &AF_M, t, T_MID);
+    cv_text_r(228, ft_y, &AF_M, N_SLC_SRC[src], src && src != SLC_SRC_PIANO ? T_THEME : T_DIM, T_SURF);
 }
 #endif
 
@@ -1211,6 +1375,14 @@ static void graph_wheel(const track_t *t, uint16_t c)
 {
     uint32_t k;
     static const char *const names[9] = {"16", "5.3", "8", "4", "2.7", "2", "1.6", "1.3", "1"};
+    int32_t wide = (graph_ht > 120);
+    int32_t top = wide ? 24 : 2, bot = wide ? (graph_ht - 24) : 75, slot_h = bot - top;
+    int32_t lbl_y = wide ? (graph_ht - 16) : 82;
+    if (wide) {
+        cv_text_on(10, 4, &AF_S, "TONEWHEEL DRAWBARS", T_THEME, T_SURF);
+        cv_text_r(230, 4, &AF_S, t->p[P_E4] ? "PERC ON" : "FULL 9", t->p[P_E4] ? T_ACCENT : T_MID, T_SURF);
+        cv_rect(10, 19, 220, 1, T_RAISE);
+    }
     for (k = 0; k < 9u; k++) {
 #if FELUCCA_UNLEASHED
         int32_t x = 11 + (int32_t)k * 25, level = wheel_ul_level(t->p, k);
@@ -1220,11 +1392,12 @@ static void graph_wheel(const track_t *t, uint16_t c)
         if (t->p[P_E4] && k == 8u) level = 0; /* DSP's percussion cancels the 1-foot bar. */
         int hot = ui.hot_t && cur_page()->id[0] == P_E0 &&
                   (ui.hot_col == 0u || ui.hot_col == (k < 2u ? 1u : k < 4u ? 2u : 3u));
-        cv_rrect(x + 7, 2, 4, 73, 2, T_RAISE, T_SURF);
-        if (level) cv_rrect(x + 3, 75 - level * 8, 12, level * 8, 3, hot ? T_ACCENT : c, T_SURF);
-        else cv_rrect(x + 3, 73, 12, 2, 1, hot ? T_ACCENT : T_DIM, T_SURF);
+        int32_t bar_h = level * (slot_h - 4) / 8;
+        cv_rrect(x + 7, top, 4, slot_h, 2, T_RAISE, T_SURF);
+        if (level) cv_rrect(x + 3, bot - bar_h, 12, bar_h, 3, hot ? T_ACCENT : c, T_SURF);
+        else cv_rrect(x + 3, bot - 2, 12, 2, 1, hot ? T_ACCENT : T_DIM, T_SURF);
         GFX_HOOK_ALIGN(x + 7, 0, x + 11, 0, AL_H, "wheel footage under its drawbar");
-        cv_text_in(x + 3, 82, 12, &AF_S, names[k], T_MID, T_SURF);   /* under the bar, by its ink */
+        cv_text_in(x + 3, lbl_y, 12, &AF_S, names[k], T_MID, T_SURF);   /* under the bar, by its ink */
     }
 }
 /* The FM charts' parts: an operator box 21 x 17 (rows 23 px apart, columns 24), junction dots, Manhattan routes */
@@ -1337,7 +1510,10 @@ static void graph_fm6(const track_t *t, uint16_t c, uint32_t sel)
         for (j = 0; j < 6u; j++)
             fan[j] += (uint8_t)(m[k] >> j & 1u);
     }
-    bus = 50 + (27 + 23 * (int32_t)top) / 2;         /* the chart centred on the 100 px scale */
+    {
+        int32_t cy = (graph_ht > 120) ? ((graph_ht - 16) / 2 + 6) : 50;
+        bus = cy + (27 + 23 * (int32_t)top) / 2;
+    }
     for (k = 0; k < 6u; k++) {
         x[k] = 120 + (int32_t)(FM6_CELL[alg][k] & 7u) * 24 - (int32_t)hi * 12;
         y[k] = bus - 6 - FM_BH - 23 * (int32_t)(FM6_CELL[alg][k] >> 4);
@@ -1369,10 +1545,10 @@ static void graph_fm6(const track_t *t, uint16_t c, uint32_t sel)
             uint16_t ramp[12];
             uint16_t st5[5];
             uint32_t nst = 2u, mod_b = 0u, jj;
-            if (ux.crypt) { st5[0] = T_DIM; st5[1] = CR_BLOOD; st5[2] = CR_EMBER; st5[3] = CR_GOLD; st5[4] = CR_FLAME; nst = 5u; }
-            else if (ux.neon) { st5[0] = T_ACCENT; st5[1] = NE_VIOLET; st5[2] = T_THEME; st5[3] = NE_ORANGE; st5[4] = NE_YELLOW; nst = 5u; }
+            if (ux.crypt) { st5[0] = T_DIM; st5[1] = ux_mix(T_SURF, T_REC, 65); st5[2] = T_REC; st5[3] = ux_mix(T_REC, T_ACCENT, 55); st5[4] = T_ACCENT; nst = 5u; }
+            else if (ux.neon) { st5[0] = T_ACCENT; st5[1] = ux_mix(T_ACCENT, T_THEME, 50); st5[2] = T_THEME; st5[3] = ux_mix(T_THEME, T_REC, 50); st5[4] = ux_mix(T_ACCENT, T_TEXT, 40); nst = 5u; }
             else if (ux.quark) { st5[0] = ux_mix(T_SURF, T_THEME, 40); st5[1] = T_THEME; st5[2] = T_TEXT; st5[3] = T_ACCENT; nst = 4u; }
-            else { st5[0] = ux_mix(T_SURF, RGB(40, 92, 232), 80); st5[1] = T_REC; }
+            else { st5[0] = ux_mix(T_SURF, T_THEME, 80); st5[1] = T_ACCENT; st5[2] = T_REC; nst = 3u; }
             for (jj = 0; jj < 12u; jj++) ramp[jj] = ne_ramp(st5, nst, (int32_t)jj * 1000 / 11);
             for (jj = 0; jj < 6u; jj++)
                 if (m[k] >> jj & 1u) {
@@ -1393,18 +1569,30 @@ static void graph_fm6(const track_t *t, uint16_t c, uint32_t sel)
         cv_text_in(x[k] - 10, y[k] + CAP_IN(S, FM_BH), 21, &AF_S, n, fill_c || k == sel ? T_INK : on ? f : T_DIM, fill);
     }
     FM6_CHART_HOOK(FMH_LABEL, 0, 0);
-    cv_text(10, 4 - GOY, &AF_S, b, hot == P_E0 || hot == P_E7 ? T_ACCENT : T_MID);
-    if (sel < 6u) {                                  /* the operator picked: "OP3 x1.50" */
-        char fq[16] = {'O', 'P', (char)('1' + sel), ' ', 0};
-        fop_freq(pt + (5u - sel) * FP_OP, fq + 4);
-        cv_text_r(228, 4 - GOY, &AF_S, fq, T_TEXT, T_SURF);
-    } else if (fm6_bank_slot(fm6_slot[(t - trk) % NTRK]) >= 0) {   /* SLOT B1..B32: the bank voice's name */
-        char nm[11];
-        for (k = 0; k < 10u; k++)
-            nm[k] = (char)pt[FP_NAME + k];
-        for (nm[10] = 0; k && nm[k - 1] == ' '; k--)
-            nm[k - 1] = 0;
-        cv_text_r(228, 4 - GOY, &AF_S, nm, T_TEXT, T_SURF);
+    {
+        int32_t hdr_y = (graph_ht > 120) ? 4 : (4 - GOY);
+        cv_text(10, hdr_y, &AF_S, b, hot == P_E0 || hot == P_E7 ? T_ACCENT : T_MID);
+        if (sel < 6u) {                                  /* the operator picked: "OP3 x1.50" */
+            char fq[16] = {'O', 'P', (char)('1' + sel), ' ', 0};
+            fop_freq(pt + (5u - sel) * FP_OP, fq + 4);
+            cv_text_r(228, hdr_y, &AF_S, fq, T_TEXT, T_SURF);
+        } else if (fm6_bank_slot(fm6_slot[(t - trk) % NTRK]) >= 0) {   /* SLOT B1..B32: the bank voice's name */
+            char nm[11];
+            for (k = 0; k < 10u; k++)
+                nm[k] = (char)pt[FP_NAME + k];
+            for (nm[10] = 0; k && nm[k - 1] == ' '; k--)
+                nm[k - 1] = 0;
+            cv_text_r(228, hdr_y, &AF_S, nm, T_TEXT, T_SURF);
+        }
+        if (graph_ht > 150) {
+            for (k = 0; k < 6u; k++) {
+                int32_t bx = 14 + (int32_t)k * 36;
+                uint32_t ol = pt[(5u - k) * FP_OP + FP_OL];
+                int32_t bw = (int32_t)(ol * 28u / 99u);
+                cv_rect(bx, graph_ht - 16, 28, 5, T_RAISE);
+                if (bw > 0) cv_rect(bx, graph_ht - 16, bw, 5, (car >> k & 1u) ? T_ACCENT : c);
+            }
+        }
     }
     FM6_CHART_HOOK(FMH_END, alg, 0);
 }
@@ -1417,22 +1605,26 @@ static void graph_fm6env(const track_t *t, uint16_t c)
 {
     static const char *const STG[4] = {"ATK", "DEC", "SUS", "REL"};
     const uint8_t *op = fop_bytes((uint32_t)(t - trk));
-    int32_t top = 24, bot = 88, x[6], y[6], k;
+    int32_t wide = (graph_ht > 120);
+    int32_t hdr_y = wide ? 4 : (4 - GOY);
+    int32_t top = wide ? 26 : 24, bot = wide ? (graph_ht - 24) : 88, x[6], y[6], k;
     uint32_t sg = fop_stg & 3u;
     char b[24] = {'O', 'P', (char)('1' + fop_op % 6u), 0};
 #define FEGY(l) (bot - (int32_t)(l) * (bot - top) / 99)
 #define FEGW(r) (4 + (99 - (int32_t)(r)) * (99 - (int32_t)(r)) * 44 / 9801)
-    x[0] = 12;
+    if (wide)
+        cv_rrect(10, 22, 220, graph_ht - 46, 4, T_BG, T_SURF);
+    x[0] = 14;
     y[0] = FEGY(op[FP_L1 + 3]);
     for (k = 0; k < 3; k++) {
         x[k + 1] = x[k] + FEGW(op[FP_R1 + k]);
         y[k + 1] = FEGY(op[FP_L1 + k]);
     }
-    x[5] = 228;
+    x[5] = 224;
     x[4] = x[5] - FEGW(op[FP_R1 + 3]);
     y[4] = y[3];
     y[5] = y[0];
-    cv_rect(PANEL_X0, bot + 2, PANEL_W, 1, T_RAISE);
+    cv_rect(PANEL_X0 + 4, bot + 2, PANEL_W - 8, 1, T_RAISE);
     cv_rect(x[4], top, 1, bot - top + 1, T_RAISE);   /* the key let go */
     for (k = 0; k < 5; k++)                          /* (3: the hold, no stage of its own) */
         cv_line_t(x[k], y[k], x[k + 1], y[k + 1], k != 3 && (uint32_t)(k < 3 ? k : 3) == sg ? T_ACCENT : c, 2);
@@ -1440,13 +1632,16 @@ static void graph_fm6env(const track_t *t, uint16_t c)
     fm_dot(x[k], y[k], T_ACCENT);
 #undef FEGY
 #undef FEGW
-    cv_text(10, 4 - GOY, &AF_S, b, T_MID);
+    cv_text(10, hdr_y, &AF_S, b, wide ? T_THEME : T_MID);
     str_cpy(b, STG[sg], sizeof b);
     str_cpy(b + str_len(b), "  R ", 5);
     fmt_int(b + str_len(b), op[FP_R1 + sg]);
     str_cpy(b + str_len(b), "  L ", 5);
     fmt_int(b + str_len(b), op[FP_L1 + sg]);
-    cv_text_r(228, 4 - GOY, &AF_S, b, T_TEXT, T_SURF);
+    cv_text_r(228, hdr_y, &AF_S, b, T_TEXT, T_SURF);
+    if (wide) {
+        cv_text_on(10, graph_ht - 18, &AF_S, "FM6 OP RATE/LEVEL", T_MID, T_SURF);
+    }
 }
 
 #if FELUCCA_FM4
@@ -1474,7 +1669,10 @@ static void graph_fm(const track_t *t, uint16_t c)
         int32_t col = FM_CELL[alg][k] & 7, row = FM_CELL[alg][k] >> 4;
         lo = col < lo ? col : lo; hi = col > hi ? col : hi; top = row > top ? row : top;
     }
-    bus = 50 + (27 + 23 * top) / 2;                  /* the chart centred on the 100 px scale */
+    {
+        int32_t cy = (graph_ht > 120) ? ((graph_ht - 16) / 2 + 4) : 50;
+        bus = cy + (27 + 23 * top) / 2;
+    }
     for (k = 0; k < 4u; k++) {
         x[k] = 120 + (FM_CELL[alg][k] & 7) * 24 - (lo + hi) * 12;
         y[k] = bus - 6 - FM_BH - 23 * (FM_CELL[alg][k] >> 4);
@@ -1754,8 +1952,22 @@ static uint32_t graph_signature(void)
     if (pg->graph == GR_NONE || pg->graph == GR_ARP || pg->graph == GR_ARP2 || pg->graph == GR_ARP_TAP || pg->graph == GR_MORPH) h ^= ui.frame / 2u;
 #if FELUCCA_UNLEASHED
     if (pg->fam == FAM_FX || pg->fam == FAM_ARP || pg->graph == GR_CEXT ||
-        pg->graph == GR_LFO || pg->graph == GR_LFO2A || pg->graph == GR_LFO2B)
+        pg->graph == GR_LFO || pg->graph == GR_LFO2A || pg->graph == GR_LFO2B ||
+        pg->graph == GR_SHAPER || pg->graph == GR_ADSR || pg->graph == GR_SK_ENV2 ||
+        pg->graph == GR_CYC1 || pg->graph == GR_CYC2 || pg->graph == GR_TIDES ||
+        pg->graph == GR_MSEG || pg->graph == GR_LFO_STEP)
         h ^= (ui.frame / 2u) * 2654435761u;
+    {
+        uint32_t ti = song.sel % NTRK;
+        if (pg->graph == GR_ADSR)
+            h ^= (uint32_t)t->m_env ^ ((uint32_t)t->v[t->m_vi % NVOICE].stage << 16);
+        else if (pg->graph == GR_SK_ENV2)
+            h ^= (uint32_t)sk_m_env2[ti];
+        else if (pg->graph == GR_MSEG)
+            h ^= (uint32_t)ul_mseg_rt[ti][t->m_vi % NVOICE].val_q15 ^ ((uint32_t)ul_mseg_rt[ti][t->m_vi % NVOICE].seg << 16);
+        else if (pg->graph == GR_LFO_STEP)
+            h ^= (uint32_t)ul_lv_rt[ti].step_pos ^ ((uint32_t)ul_lv_rt[ti].step_q15 << 8);
+    }
     if (pg->graph == GR_CLOCK) h ^= ui.frame;
     if (pg->graph == GR_XYZ || pg->graph == GR_XYZ_MAP) {
         const ul_xyz_trk_t *xc = &ul_xyz_cfg[song.sel % NTRK];
@@ -2502,16 +2714,30 @@ static void graph_voxsing(const track_t *t, uint16_t col)
         cv_free_text(8, 36, &AF_S, ln2, T_MID, T_SURF, 224);
     }
 
-    uint32_t show = cnt > 12u ? 12u : cnt, start = act >= 12u ? act - 11u : 0u, i;
-    int32_t y_bar = gh - 28;
-    for (i = 0; i < show; i++) {
-        uint32_t idx = start + i;
-        int32_t x = 8 + (int32_t)i * 19;
-        int cur = (idx == act);
-        cv_rrect(x, y_bar, 17, 14, 2, cur ? T_ACCENT : T_RAISE, T_SURF);
-        cv_free_text(x + 2, y_bar + 2, &AF_S, cfg->units[idx].lbl, cur ? T_INK : T_TEXT, cur ? T_ACCENT : T_RAISE, 14);
+    if (gh > 140) {
+        uint32_t i, show = cnt > 32u ? 32u : cnt;
+        int32_t gy = 54, gbh = gh - 74;
+        cv_rrect(8, gy, 224, gbh, 4, T_BG, T_SURF);
+        for (i = 0u; i < show; i++) {
+            int32_t col_i = (int32_t)(i & 7u), row_i = (int32_t)(i >> 3);
+            int32_t x = 14 + col_i * 27, y = gy + 8 + row_i * 26;
+            int cur = (i == act);
+            if (y + 20 > gy + gbh) break;
+            cv_rrect(x, y, 24, 20, 2, cur ? T_ACCENT : T_RAISE, T_BG);
+            cv_free_text(x + 2, y + 5, &AF_S, cfg->units[i].lbl, cur ? T_INK : T_TEXT, cur ? T_ACCENT : T_RAISE, 20);
+        }
+    } else {
+        uint32_t show = cnt > 12u ? 12u : cnt, start = act >= 12u ? act - 11u : 0u, i;
+        int32_t y_bar = gh - 28;
+        for (i = 0; i < show; i++) {
+            uint32_t idx = start + i;
+            int32_t x = 8 + (int32_t)i * 19;
+            int cur = (idx == act);
+            cv_rrect(x, y_bar, 17, 14, 2, cur ? T_ACCENT : T_RAISE, T_SURF);
+            cv_free_text(x + 2, y_bar + 2, &AF_S, cfg->units[idx].lbl, cur ? T_INK : T_TEXT, cur ? T_ACCENT : T_RAISE, 14);
+        }
     }
-    cv_text(8, gh - 12, &AF_S, "FILES>TXT: EDIT / LOAD .TXT", T_DIM);
+    cv_text(8, gh - 14, &AF_S, "FILES>TXT: EDIT / LOAD .TXT", T_DIM);
 }
 static void graph_hyper8(const track_t *t, uint16_t col)
 {
@@ -3934,6 +4160,11 @@ static void draw_graph_fx_chain_480(const track_t *t, uint16_t c, int32_t h)
     }
 
     /* Serpentine connector: INS3 -> SL/VC */
+    if (!part_off(ti) && act_stages > 0u && song.playing) {
+        uint32_t ph = (ui.frame / 2u) % 3u;
+        int32_t px = 59 + (int32_t)ph * 57;
+        cv_rect(px, 45, 4, 4, T_ACCENT);
+    }
     cv_rect(205, 70, 2, 6, ins3_on ? T_THEME : T_DIM);
     cv_rect(34, 75, 173, 1, (ins1_on || ins2_on || ins3_on) ? T_THEME : T_DIM);
     cv_rect(34, 76, 2, 6, slvc_on ? T_THEME : T_MID);
@@ -4052,9 +4283,10 @@ static void graph_fx_chorus_480(uint16_t c)
     cv_rect(14, cy, 212, 1, T_RAISE);
     if (amp < 8) amp = 8;
     {
-        int32_t cur_a = (amp * (18 + depth * 82 / 127)) / 100;
+        int32_t cur_a = depth ? (amp * (10 + depth * 90 / 127)) / 100 : 0;
+        uint32_t anim = (depth > 0 && rate > 0 && song.playing) ? (fr * spd * 9u) : 0u;
         for (x = 0; x < 212; x += 2) {
-            uint32_t ph = ((uint32_t)x * 24u + fr * spd * 9u) << 22;
+            uint32_t ph = ((uint32_t)x * 24u + anim) << 22;
             int32_t yl = clamp(cy - (sine_i(ph) * cur_a) / 32768, plot_y + 4, plot_y + plot_h - 4);
             int32_t yr = clamp(cy - (sine_i(ph + 0x40000000u) * cur_a) / 32768, plot_y + 4, plot_y + plot_h - 4);
             if (x > 0) {
@@ -4154,8 +4386,8 @@ static void graph_fx_dly_480(uint16_t c)
     cv_rect(14, bot, 212, 1, T_RAISE);
     {
         int32_t max_h = plot_h - 24;
-        int32_t amp = (max_h * (20 + mix * 80 / 127)) / 100;
-        uint32_t active_tap = (fr / 3u) % 8u;
+        int32_t amp = mix ? (max_h * (20 + mix * 80 / 127)) / 100 : 4;
+        uint32_t active_tap = (mix > 0 && song.playing) ? ((fr / 3u) % 8u) : 99u;
         for (i = 0; i < 8; i++) {
             int32_t tx = 20 + i * 25;
             int32_t th = amp;
@@ -4164,7 +4396,7 @@ static void graph_fx_dly_480(uint16_t c)
                 th = (th * (15 + fb * 78 / 120)) / 100;
             th = clamp(th, 4, max_h);
             {
-                uint16_t bar_c = ((uint32_t)i == active_tap) ? T_ACCENT : (i & 1) ? c : T_THEME;
+                uint16_t bar_c = ((uint32_t)i == active_tap) ? T_ACCENT : (mix == 0) ? T_DIM : (i & 1) ? c : T_THEME;
                 cv_rrect(tx, bot - th, 14, th, 2, bar_c, T_BG);
             }
         }
@@ -4267,14 +4499,14 @@ static void graph_fx_reverb_480(uint16_t c)
     {
         int32_t max_h = plot_h - 22;
         int32_t decay_w = 50 + (rsize * 155) / 127;
+        int32_t scan_i = (rsize > 0 && song.playing) ? (int32_t)((fr / 2u) % 16u) : -1;
         for (i = 0; i < 16; i++) {
             int32_t bx = 18 + i * 13;
             int32_t dist = bx - 18;
             int32_t env = dist < decay_w ? ((decay_w - dist) * max_h) / decay_w : 2;
             int32_t hf_cut = (i * rdamp) / 24;
-            int32_t sh = clamp(((sine_i((fr * 5u + (uint32_t)i * 29u) << 24) + 32768) >> 13) - 4, -4, 4);
-            int32_t bh = clamp(env - hf_cut + sh, 4, max_h);
-            uint16_t col = (rtype >= 6u && (i & 3) == 2) ? T_ACCENT : (i < 5) ? T_THEME : c;
+            int32_t bh = clamp(env - hf_cut, 4, max_h);
+            uint16_t col = (i == scan_i) ? T_ACCENT : (rtype >= 6u && (i & 3) == 2) ? T_ACCENT : (i < 5) ? T_THEME : c;
             cv_rrect(bx, bot - bh, 9, bh, 2, col, T_BG);
         }
     }
@@ -4314,15 +4546,17 @@ static void graph_fx_after_480(uint16_t c)
     cv_rect(14, cy, 212, 1, T_RAISE);
     {
         int32_t max_amp = (plot_h - 18) / 2;
-        int32_t amp = on ? clamp((max_amp * (25 + amt * 75 / 127)) / 100, 6, max_amp) : 6;
+        int active = on && (amt > 0);
+        int32_t amp = active ? clamp((max_amp * (25 + amt * 75 / 127)) / 100, 6, max_amp) : 0;
+        uint32_t ph_off = (active && song.playing) ? (fr * 6u) : 0u;
         for (i = 0; i <= 32; i++) {
             int32_t xx = 16 + (i * 208) / 32;
-            int32_t env = (amp * (65 - i * (120 - tm) / 80)) / 65;
-            int32_t wv = (sine_i(((uint32_t)i * 22u + fr * 6u) << 24) * env) / 32768;
+            int32_t env = amp ? (amp * (65 - i * (120 - tm) / 80)) / 65 : 0;
+            int32_t wv = env ? ((sine_i(((uint32_t)i * 22u + ph_off) << 24) * env) / 32768) : 0;
             int32_t yy = clamp(cy - wv, plot_y + 6, plot_y + plot_h - 6);
             if (i > 0)
-                cv_line_t(px, py, xx, yy, on ? c : T_MID, 2);
-            if ((i & 3) == 1 && on) {
+                cv_line_t(px, py, xx, yy, active ? c : T_DIM, 2);
+            if ((i & 3) == 1 && active) {
                 int32_t sy = clamp(cy + (wv / 2) - damp / 10, plot_y + 8, plot_y + plot_h - 8);
                 cv_rrect(xx - 2, sy - 2, 4, 4, 1, T_ACCENT, T_BG);
             }
@@ -4479,19 +4713,21 @@ static void draw_graph_vocod_right_480(const track_t *t, uint16_t c, int32_t h)
     {
         int32_t pk = clamp((int32_t)ul_voc_telem[ti], 0, 32767);
         int32_t f_shift = ((int32_t)vc->formant * 4) / 25;
+        int32_t f_ctr = clamp(10 + f_shift, 0, 19);
         int active = (vc->src != VOC_OFF);
+        int32_t scan_b = (active && pk > 0 && song.playing) ? (int32_t)(fr % 20u) : -1;
         for (i = 0; i < 20; i++) {
             int32_t bx = 15 + i * 10;
-            int32_t wave = (sine_i((fr * 7u + (uint32_t)i * 31u) << 24) + 32768) >> 10;
-            int32_t base_e = active ? (pk > 1000 ? (pk * 48 / 32767) : 22) : 4;
-            int32_t mod_l = active ? clamp(base_e + ((wave * (32 + (int32_t)vc->mix / 2)) >> 6), 4, 120) : 4;
-            int32_t ci = clamp(i - f_shift, 0, 19);
-            int32_t c_wave = (sine_i((fr * 5u + (uint32_t)ci * 23u) << 24) + 32768) >> 10;
-            int32_t car_l = active ? clamp((mod_l * (55 + (int32_t)vc->release / 3) / 100) + (c_wave >> 2), 4, 120) : 4;
+            int32_t ad = (i > f_ctr) ? (i - f_ctr) : (f_ctr - i);
+            int32_t bell = clamp(120 - ad * 8, 20, 120);
+            int32_t fft_b = (int32_t)ul_fft.bar[clamp(i, 0, (int32_t)UL_FFT_BARS - 1)];
+            int32_t base_e = (active && pk > 0) ? clamp((pk * 80 / 32767) + (fft_b / 3), 12, 114) : 4;
+            int32_t mod_l = active ? clamp((base_e * bell) / 120 + (int32_t)vc->mix / 6, 4, 120) : 4;
+            int32_t car_l = active ? clamp((mod_l * (55 + (int32_t)vc->release / 3)) / 100, 4, 120) : 4;
             int32_t mh = clamp(mod_l * (plot_h - 14) / 127, 2, plot_h - 14);
             int32_t ch = clamp(car_l * (plot_h - 14) / 127, 2, plot_h - 14);
-            cv_rect(bx, bot - mh, 4, mh, T_ACCENT);
-            cv_rect(bx + 4, bot - ch, 4, ch, c);
+            cv_rect(bx, bot - mh, 4, mh, (i == scan_b) ? T_TEXT : T_ACCENT);
+            cv_rect(bx + 4, bot - ch, 4, ch, (i == scan_b) ? T_ACCENT : c);
         }
     }
 
@@ -4526,10 +4762,11 @@ static void draw_graph_chorus_right_480(uint16_t c, int32_t h)
     cv_rect(14, cy, 212, 1, T_RAISE);
     cv_rect(cx, 32, 1, box_h - 8, T_RAISE);
     {
-        int32_t scale_r = clamp((rad * (25 + depth * 75 / 127)) / 100, 8, rad);
+        int32_t scale_r = depth ? clamp((rad * (25 + depth * 75 / 127)) / 100, 8, rad) : 4;
+        uint32_t anim = (depth > 0 && rate > 0 && song.playing) ? (fr * (1u + (uint32_t)rate / 16u) * 0x04000000u) : 0u;
         int32_t px = cx + scale_r, py = cy;
         for (i = 1u; i <= 24u; i++) {
-            uint32_t th = i * (0xFFFFFFFFu / 24u) + fr * (1u + (uint32_t)rate / 16u) * 0x04000000u;
+            uint32_t th = i * (0xFFFFFFFFu / 24u) + anim;
             int32_t nx = cx + ((sine_i(th + 0x40000000u) * scale_r) >> 15);
             int32_t ny = cy + ((sine_i(th + ((uint32_t)depth << 22)) * scale_r) >> 15);
             cv_line_t(px, py, nx, ny, (i & 1u) ? c : T_ACCENT, 2);
@@ -4670,6 +4907,8 @@ static void draw_graph_qgdly_right_480(uint16_t c, int32_t h)
 static void draw_graph_dly3_right_480(uint16_t c, int32_t h)
 {
     static const char *const HL[3] = {"HD1 1.00", "HD2 1.94", "HD3 2.91"};
+    int32_t mix = clamp(song.g[G_DMIX], 0, 127);
+    int32_t fb = clamp(song.g[G_DFDBK], 0, 120);
 #ifdef UNLEASHED_UL_GURU_B3_EXT_H
     uint32_t rm = ul_ext.duell_rsv[0] % (UL_RE201_NMODES + 1u);
     uint8_t mask = rm ? UL_RE201_MODE_MASK[rm - 1u] : 0u;
@@ -4679,17 +4918,17 @@ static void draw_graph_dly3_right_480(uint16_t c, int32_t h)
     uint8_t mask = 0u;
     const char *mn = "OFF";
 #endif
-    uint32_t fr = ui.frame / 2u;
+    int active = (rm != 0u && mix > 0);
     int32_t i, sat_h = h - 122, px = 16, py = 104 + sat_h / 2;
 
     cv_text_on(10, 6, &AF_S, "TAPE HEADS & HYSTERESIS", T_THEME, T_SURF);
-    cv_text_r(228, 6, &AF_S, mn, rm ? T_ACCENT : T_DIM, T_SURF);
+    cv_text_r(228, 6, &AF_S, active ? mn : "BYPASS", active ? T_ACCENT : T_DIM, T_SURF);
     cv_rect(10, 21, 220, 1, T_RAISE);
 
     for (i = 0; i < 3; i++) {
         int32_t ry = 28 + i * 24;
-        int on = ((mask >> i) & 1u) != 0u;
-        int32_t amp = on ? (76 + ((sine_i((fr * 6u + (uint32_t)i * 40u) << 24) * 28) >> 15)) : 12;
+        int on = active && (((mask >> i) & 1u) != 0u);
+        int32_t amp = on ? clamp((mix * (120 - i * 24)) / 127 + (fb / 6), 16, 130) : 8;
         cv_rrect(10, ry, 220, 20, 3, T_BG, T_SURF);
         cv_text_on(16, ry + 3, &AF_S, HL[i], on ? T_TEXT : T_DIM, T_BG);
         cv_rect(88, ry + 7, 130, 6, T_RAISE);
@@ -4749,9 +4988,69 @@ static void draw_graph_reverb_right_480(uint16_t c, int32_t h)
     cv_text_r(224, h - 32, &AF_S, b, T_ACCENT, T_BG);
 }
 
+static void ul_fmt_db10(char *dst, int32_t db10, int32_t floor10)
+{
+    if (db10 <= floor10) {
+        str_cpy(dst, "--", 4);
+        return;
+    }
+    int32_t neg = db10 < 0;
+    int32_t a = neg ? -db10 : db10;
+    uint32_t p = 0u;
+    if (neg) dst[p++] = '-';
+    fmt_int(dst + p, a / 10);
+    p = (uint32_t)str_len(dst);
+    dst[p++] = '.';
+    dst[p++] = (char)('0' + (a % 10));
+    dst[p] = 0;
+}
+
+static void ul_draw_lufs_card_480(int32_t x, int32_t y, int32_t w, int32_t ch, uint16_t c)
+{
+    char bm[10], bs[10], bi[10], btp[10], bgr[10], row1[32], row2[32];
+    int32_t m10 = -700, s10 = -700, i10 = -700, tp10 = -1200, gr10 = 0;
+#ifdef UNLEASHED_UL_EBUR128_H
+    if (ul_lufs_master.sample_rate) {
+        m10  = (int32_t)(ul_lufs_master.momentary_lufs * 10.0f);
+        s10  = (int32_t)(ul_lufs_master.short_term_lufs * 10.0f);
+        i10  = (int32_t)(ul_lufs_master.integrated_lufs * 10.0f);
+        tp10 = (int32_t)(ul_lufs_master.true_peak_db * 10.0f);
+        gr10 = (int32_t)(ul_lufs_master.gr_db * 10.0f);
+    }
+#endif
+    ul_fmt_db10(bm, m10, -695);
+    ul_fmt_db10(bs, s10, -695);
+    ul_fmt_db10(bi, i10, -695);
+    ul_fmt_db10(btp, tp10, -1195);
+    ul_fmt_db10(bgr, gr10, 0);
+
+    cv_rrect(x, y, w, ch, 3, T_BG, T_SURF);
+    str_cpy(row1, "M:", sizeof row1); str_cpy(row1 + str_len(row1), bm, sizeof row1 - str_len(row1));
+    str_cpy(row1 + str_len(row1), " S:", sizeof row1 - str_len(row1)); str_cpy(row1 + str_len(row1), bs, sizeof row1 - str_len(row1));
+    str_cpy(row1 + str_len(row1), " I:", sizeof row1 - str_len(row1)); str_cpy(row1 + str_len(row1), bi, sizeof row1 - str_len(row1));
+    cv_text_on(x + 6, y + 4, &AF_S, row1, T_TEXT, T_BG);
+
+    str_cpy(row2, "TP:", sizeof row2); str_cpy(row2 + str_len(row2), btp, sizeof row2 - str_len(row2));
+    str_cpy(row2 + str_len(row2), " GR:", sizeof row2 - str_len(row2)); str_cpy(row2 + str_len(row2), bgr, sizeof row2 - str_len(row2));
+    cv_text_r(x + w - 6, y + 4, &AF_S, row2, (tp10 > -10 || gr10 > 5) ? T_ACCENT : T_MID, T_BG);
+
+    if (ch >= 34) {
+        int32_t bw_l = (w - 20) / 2;
+        int32_t m_fill = clamp((m10 + 600) * bw_l / 600, 0, bw_l);
+        int32_t gr_fill = clamp(gr10 * bw_l / 180, 0, bw_l);
+        cv_text_on(x + 6, y + 18, &AF_S, "LUFS", T_DIM, T_BG);
+        cv_rect(x + 36, y + 21, bw_l - 28, 5, T_RAISE);
+        if (m_fill > 0) cv_rect(x + 36, y + 21, clamp(m_fill, 2, bw_l - 28), 5, c);
+        cv_text_on(x + 14 + bw_l, y + 18, &AF_S, "GR", T_DIM, T_BG);
+        cv_rect(x + 32 + bw_l, y + 21, bw_l - 24, 5, T_RAISE);
+        if (gr_fill > 0) cv_rect(x + 32 + bw_l, y + 21, clamp(gr_fill, 2, bw_l - 24), 5, T_ACCENT);
+    }
+}
+
 static void draw_graph_after_right_480(uint16_t c, int32_t h)
 {
-    int32_t on, tm, amt, damp, i, box_h = h - 76, bot = 28 + box_h - 8;
+    int32_t on, tm, amt, damp, i, box_h = h - 116, bot = 28 + box_h - 8;
+    int32_t scan_i;
     uint32_t fr = ui.frame / 2u;
     char b[24];
 
@@ -4760,19 +5059,21 @@ static void draw_graph_after_right_480(uint16_t c, int32_t h)
     tm = clamp((int32_t)afb_cfg.time, 10, 60);
     amt = clamp((int32_t)afb_cfg.amt, 0, 127);
     damp = clamp((int32_t)afb_cfg.damp, 0, 127);
+    scan_i = (on && amt > 0 && song.playing) ? (int32_t)(fr % 12u) : -1;
 
-    cv_text_on(10, 6, &AF_S, "FDN TANK DECAY PROFILE", T_THEME, T_SURF);
+    cv_text_on(10, 6, &AF_S, "FDN TANK & LUFS", T_THEME, T_SURF);
     cv_text_r(228, 6, &AF_S, on ? "SHIMMER ON" : "BYPASS", on ? T_ACCENT : T_DIM, T_SURF);
     cv_rect(10, 21, 220, 1, T_RAISE);
 
     cv_rrect(10, 28, 220, box_h, 4, T_BG, T_SURF);
     for (i = 0; i < 12; i++) {
         int32_t bx = 18 + i * 17;
-        int32_t bh = ((box_h - 26) * (64 - i * (65 - tm) / 14)) / 64;
-        int32_t sh = on ? ((sine_i((fr * 4u + (uint32_t)i * 21u) << 24) * 5) >> 15) : 0;
-        bh = clamp(bh - (i * damp / 36) + sh, 4, box_h - 22);
-        cv_rrect(bx, bot - bh, 12, bh, 2, (i & 3) == 3 && on ? T_ACCENT : on ? c : T_RAISE, T_BG);
+        int32_t bh = ((box_h - 22) * (64 - i * (65 - tm) / 14)) / 64;
+        bh = clamp(bh - (i * damp / 36), 4, box_h - 18);
+        cv_rrect(bx, bot - bh, 12, bh, 2, (i == scan_i || ((i & 3) == 3 && on)) ? T_ACCENT : on ? c : T_RAISE, T_BG);
     }
+
+    ul_draw_lufs_card_480(10, h - 80, 220, 34, c);
 
     cv_rrect(10, h - 40, 220, 32, 3, T_BG, T_SURF);
     str_cpy(b, "TIME ", sizeof b);
@@ -4791,16 +5092,16 @@ static void draw_graph_master_right_480(const track_t *t, uint16_t c, int32_t h)
     int32_t warm = clamp((int32_t)ul_ext.warm_amt, 0, 127);
     int32_t bmono = clamp((int32_t)ul_ext.bass_mono, 0, 127);
     int32_t duck = clamp(song.g[G_DRREV], 0, 127);
-    int32_t curve_h = h - 108, cx = 120, cy = 28 + curve_h / 2;
+    int32_t curve_h = h - 140, cx = 120, cy = 28 + curve_h / 2;
     int32_t i, px = 18, py = cy;
     char b[28];
     (void)t;
 
-    cv_text_on(10, 6, &AF_S, "WARM / BMONO / LIMITER", T_THEME, T_SURF);
+    cv_text_on(10, 6, &AF_S, "WARM / LUFS / LIMITER", T_THEME, T_SURF);
     cv_text_r(228, 6, &AF_S, N_MCOMP[comp_mode], comp_mode ? T_ACCENT : T_DIM, T_SURF);
     cv_rect(10, 21, 220, 1, T_RAISE);
 
-    if (curve_h >= 44) {
+    if (curve_h >= 40) {
         int32_t amp = (curve_h - 18) / 2;
         cv_rrect(10, 28, 220, curve_h, 4, T_BG, T_SURF);
         cv_rect(16, cy, 208, 1, T_RAISE);
@@ -4819,27 +5120,29 @@ static void draw_graph_master_right_480(const track_t *t, uint16_t c, int32_t h)
         }
     }
 
-    cv_rrect(10, h - 72, 220, 64, 3, T_BG, T_SURF);
+    ul_draw_lufs_card_480(10, h - 106, 220, 34, c);
+
+    cv_rrect(10, h - 66, 220, 58, 3, T_BG, T_SURF);
     str_cpy(b, "BMONO ", sizeof b);
     fmt_int(b + 6, bmono ? (bmono * 220 / 127 + 40) : 0);
     str_cpy(b + str_len(b), "Hz", sizeof b - str_len(b));
-    cv_text_on(16, h - 66, &AF_S, b, bmono ? T_TEXT : T_DIM, T_BG);
-    cv_text_r(224, h - 66, &AF_S, ul_mlim.on ? "LIM ON" : "LIM OFF", ul_mlim.on ? T_ACCENT : T_DIM, T_BG);
+    cv_text_on(16, h - 60, &AF_S, b, bmono ? T_TEXT : T_DIM, T_BG);
+    cv_text_r(224, h - 60, &AF_S, ul_mlim.on ? "LIM ON" : "LIM OFF", ul_mlim.on ? T_ACCENT : T_DIM, T_BG);
 
     /* Phase correlation bar (-1 .. +1) */
-    cv_rect(16, h - 46, 208, 7, T_RAISE);
+    cv_rect(16, h - 42, 208, 6, T_RAISE);
     {
         int32_t corr_x = 120 + (bmono ? 48 : 80);
-        cv_rect(120, h - 46, clamp(corr_x - 120, 4, 100), 7, c);
+        cv_rect(120, h - 42, clamp(corr_x - 120, 4, 100), 6, c);
     }
 
     str_cpy(b, "COMP:", sizeof b);
     str_cpy(b + 5, N_MCOMP[comp_mode], sizeof b - 5);
-    cv_text_on(16, h - 28, &AF_S, b, T_MID, T_BG);
+    cv_text_on(16, h - 26, &AF_S, b, T_MID, T_BG);
     str_cpy(b, "DUCK ", sizeof b);
     fmt_int(b + 5, (duck * 100 + 63) / 127);
     str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
-    cv_text_r(224, h - 28, &AF_S, b, duck ? T_ACCENT : T_DIM, T_BG);
+    cv_text_r(224, h - 26, &AF_S, b, duck ? T_ACCENT : T_DIM, T_BG);
 }
 
 static void draw_graph_arp_right_480(const page_t *pg, const track_t *t, uint16_t c, int32_t h)
@@ -4859,7 +5162,9 @@ static void draw_graph_arp_right_480(const page_t *pg, const track_t *t, uint16_
         for (i = 0u; i < 8u; i++) {
             uint8_t hn = ar->hist_note[(ar->hist_w + 16u - 1u - i) & 15u];
             int32_t oct_r = clamp(t->p[P_AOCT], 1, 4);
-            int32_t nh = hn ? ((int32_t)(hn % 36u) * (box_h - 24)) / 36 : (int32_t)((i * 7u + fr) % (uint32_t)(box_h - 32));
+            int arp_run = (song.playing || t->nheld > 0u || t->arp_note > 0u);
+            int32_t nh = hn ? ((int32_t)(hn % 36u) * (box_h - 24)) / 36
+                            : (int32_t)((i * 7u + (arp_run ? fr : 0u)) % (uint32_t)(box_h - 32));
             int32_t bx = 18 + (int32_t)i * 25;
             int32_t bw = clamp(t->p[P_AGATE] * 20 / 127, 4, 20);
             int32_t by = clamp(bot - 10 - nh, 34, bot - 8);
@@ -4883,8 +5188,10 @@ static void draw_graph_arp_right_480(const page_t *pg, const track_t *t, uint16_
             int32_t gx = 16 + (int32_t)(i & 3u) * 52;
             int32_t gy = 36 + (int32_t)(i >> 2) * ((box_h - 14) / 4);
             int32_t prob = clamp(t->p[P_APROB], 0, 100);
-            int hit = ((i * 37u + fr / 2u) % 100u) < (uint32_t)prob;
-            uint16_t bg = (i == (fr % 16u)) ? T_ACCENT : hit ? c : T_RAISE;
+            int arp_run = (song.playing || t->nheld > 0u || t->arp_note > 0u);
+            uint32_t step_p = arp_run ? fr : 0u;
+            int hit = ((i * 37u + step_p / 2u) % 100u) < (uint32_t)prob;
+            uint16_t bg = (arp_run && i == (step_p % 16u)) ? T_ACCENT : hit ? c : T_RAISE;
             cv_rrect(gx, gy, 44, clamp((box_h - 22) / 4, 12, 24), 2, bg, T_BG);
         }
         cv_rrect(10, h - 40, 220, 32, 3, T_BG, T_SURF);
@@ -4900,7 +5207,7 @@ static void draw_graph_arp_right_480(const page_t *pg, const track_t *t, uint16_
         int32_t jit = clamp(fumi_jitter_pct(f), 0, 100);
         int32_t gap = clamp(fumi_pair_gap(f), 30, 50);
         int32_t box_h = h - 76, bot = 28 + box_h - 8;
-        uint32_t cur_st = (ui.frame / 4u) % 8u;
+        uint32_t cur_st = (song.playing || t->nheld > 0u || t->arp_note > 0u) ? ((ui.frame / 4u) % 8u) : 0u;
         cv_text_on(10, 6, &AF_S, "KA-TA & OROSHI PROFILE", T_THEME, T_SURF);
         cv_text_r(228, 6, &AF_S, f->oro_len ? "OROSHI" : "KA-TA", f->oro_len ? T_ACCENT : T_MID, T_SURF);
         cv_rect(10, 21, 220, 1, T_RAISE);
@@ -4928,7 +5235,8 @@ static void draw_graph_arp_right_480(const page_t *pg, const track_t *t, uint16_
             int32_t px = cx + ((sine_i(th + 0x40000000u) * rad) >> 15);
             int32_t py = cy + ((sine_i(th) * rad) >> 15);
             int hit = ul_arp_euclid_hit(i, k_pul, 16u);
-            uint16_t nc = (i == (fr % 16u)) ? T_ACCENT : hit ? c : T_RAISE;
+            int arp_run = (song.playing || t->nheld > 0u || t->arp_note > 0u);
+            uint16_t nc = (arp_run && i == ((t->arp_idx + fr) % 16u)) ? T_ACCENT : hit ? c : T_RAISE;
             cv_rrect(px - 4, py - 4, 8, 8, 3, nc, T_BG);
         }
         for (i = 0u; i < 8u; i++) {
@@ -4949,7 +5257,8 @@ static void draw_graph_arp_right_480(const page_t *pg, const track_t *t, uint16_
         for (i = 0u; i < plen; i++) {
             int32_t bx = 18 + (int32_t)i * (204 / (int32_t)plen);
             int32_t ny = 42 + (int32_t)(((i * 5u + (uint32_t)ac->entropy) & 7u) * ((uint32_t)(box_h - 32) / 8u));
-            int cur = (i == ((uint32_t)ar->seq_step % plen)) || (i == (fr % plen));
+            int arp_run = (song.playing || t->nheld > 0u || t->arp_note > 0u);
+            int cur = (i == ((uint32_t)ar->seq_step % plen)) || (arp_run && i == (fr % plen));
             cv_rrect(bx, clamp(ny, 36, 28 + box_h - 14), 9, 8, 2, cur ? T_ACCENT : c, T_BG);
         }
         cv_rrect(10, h - 40, 220, 32, 3, T_BG, T_SURF);
@@ -4959,7 +5268,7 @@ static void draw_graph_arp_right_480(const page_t *pg, const track_t *t, uint16_
     } else {
         /* GR_ARP_TAP */
         int32_t box_h = h - 76, piv_x = 120, piv_y = 40;
-        uint32_t ph = fr * 0x0A000000u;
+        uint32_t ph = (song.playing || ar->tap_cnt > 0u) ? (fr * 0x0A000000u) : 0u;
         int32_t bob_x = piv_x + ((sine_i(ph) * 64) >> 15);
         int32_t bob_y = piv_y + clamp(box_h - 34, 24, 96);
         cv_text_on(10, 6, &AF_S, "TAP PENDULUM & DRIFT", T_THEME, T_SURF);
@@ -5026,7 +5335,7 @@ static void draw_graph_clock_right_480(uint16_t c, int32_t h)
 
     for (i = 0u; i < 6u; i++) {
         int32_t ry = 28 + (int32_t)i * ((h - 70) / 6);
-        int pulse = (((fr * (1u << (i > 3u ? 3u : i))) >> 2) & 1u) != 0u;
+        int pulse = song.playing && ((((fr * (1u << (i > 3u ? 3u : i))) >> 2) & 1u) != 0u);
         cv_rrect(10, ry, 220, clamp((h - 82) / 6, 16, 24), 3, T_BG, T_SURF);
         cv_text_on(16, ry + 3, &AF_S, DIVS[i], T_TEXT, T_BG);
         cv_rect(76, ry + 6, 128, 6, T_RAISE);
@@ -5186,14 +5495,20 @@ static void draw_graph_lfo_right_480(const page_t *pg, const track_t *t, uint16_
     {
         uint32_t r1 = 1u + (uint32_t)t->p[P_LRATE] / 24u;
         uint32_t r2 = 1u + (uint32_t)lfo2_cfg[ti].p[L2_RATE] / 24u;
+        uint32_t ph_live = t->lfo_ph ? t->lfo_ph : (song.playing ? (fr * 0x05000000u) : 0u);
         for (i = 0u; i <= 32u; i++) {
-            uint32_t ph1 = i * r1 * 0x08000000u + fr * 0x05000000u;
-            uint32_t ph2 = i * r2 * 0x08000000u + ((uint32_t)lfo2_cfg[ti].p[L2_PHASE] << 25);
+            uint32_t ph1 = i * r1 * 0x08000000u + ph_live;
+            uint32_t ph2 = i * r2 * 0x08000000u + ((uint32_t)lfo2_cfg[ti].p[L2_PHASE] << 25) + lfo2_st[ti].ph;
             int32_t nx = cx + ((sine_i(ph1) * rad) >> 15);
             int32_t ny = cy + ((sine_i(ph2) * rad) >> 15);
             if (i > 0u) cv_line_t(px, py, nx, ny, (i & 1u) ? c : T_ACCENT, 2);
             px = nx;
             py = ny;
+        }
+        {
+            int32_t lx = clamp(cx + ((t->lfo_val * rad) >> 15), 14, 226);
+            int32_t ly = clamp(cy + ((lfo2_st[ti].val * rad) >> 15), 32, 28 + box_h - 4);
+            cv_rrect(lx - 3, ly - 3, 7, 7, 3, T_ACCENT, T_BG);
         }
     }
 
@@ -5359,45 +5674,12 @@ static void draw_graph_scene_mat_right_480(const page_t *pg, const track_t *t, u
 }
 #endif
 
+static void draw_graph_edit_right_480(const page_t *pg, const track_t *t, uint32_t ti, int32_t h);
+#include "unleashed/ul_ui_w3_480.h"
+
 static void draw_graph_edit_right_480(const page_t *pg, const track_t *t, uint32_t ti, int32_t h)
 {
-    const engine_t *e = ENGINES[t->eng_req % NENGINES];
-    char pn[20], b[40];
-    uint32_t i, vc = 0u;
-    for (i = 0u; i < NVOICE; i++)
-        if (t->v[i].active) vc++;
-    sound_name(t, pn);
-    cv_text_on(12, 6, &AF_S, pg->title, T_THEME, T_SURF);
-    cv_text_r(226, 6, &AF_S, e->name, T_ACCENT, T_SURF);
-    cv_rect(12, 21, 216, 1, T_RAISE);
-    cv_rrect(12, 26, 216, 36, 4, T_BG, T_SURF);
-    cv_free_text(18, 29, &AF_S, pn[0] ? pn : "INIT SOUND", T_TEXT, T_BG, 204);
-    str_cpy(b, "T", sizeof b); b[1] = (char)('1' + ti); b[2] = ' '; b[3] = 0;
-    str_cpy(b + 3, TSEL->p[P_VOICE] ? "MONO" : "POLY", sizeof b - 3);
-    cv_text_on(18, 45, &AF_S, b, T_MID, T_BG);
-    str_cpy(b, "V:", sizeof b);
-    fmt_int(b + 2, (int32_t)vc);
-    str_cpy(b + str_len(b), "/8", sizeof b - str_len(b));
-    cv_text_r(222, 45, &AF_S, b, vc ? T_ACCENT : T_DIM, T_BG);
-    for (i = 0u; i < 8u; i++) {
-        uint32_t pid = P_E0 + i;
-        const param_desc_t *d = track_desc(t, pid);
-        char val[12];
-        const char *u = "";
-        int32_t col_i = (int32_t)(i & 1u), row_i = (int32_t)(i >> 1);
-        int32_t bx = 10 + col_i * 112, by = 68 + row_i * 27;
-        if (by + 23 > h - 22) continue;
-        if (d && d->label && d->label[0] && d->label[0] != '-') {
-            param_format(d, t->p[pid], val, &u);
-            cv_rrect(bx, by, 108, 22, 3, T_BG, T_SURF);
-            cv_free_text(bx + 5, by + 4, &AF_S, d->label, T_MID, T_BG, 46);
-            cv_text_r(bx + 103, by + 4, &AF_S, val, T_TEXT, T_BG);
-        } else {
-            cv_rrect(bx, by, 108, 22, 3, T_BG, T_SURF);
-            cv_text_on(bx + 5, by + 4, &AF_S, "--", T_DIM, T_BG);
-        }
-    }
-    cv_text_on(12, h - 18, &AF_S, "[GLO+EDIT] ENGINE HELP", T_DIM, T_SURF);
+    ul_w3_draw_edit_right_480(pg, t, ti, T_TRK(ti), h);
 }
 
 static void draw_graph_right_480(const page_t *pg, const track_t *t, uint16_t c)
@@ -5428,8 +5710,8 @@ static void draw_graph_right_480(const page_t *pg, const track_t *t, uint16_t c)
 
     if (pg->fam == FAM_SEQ) {
         int is_ts = ul_seq_is_tessera(pg->graph);
-        cv_rrect(10, 6, 128, 15, 3, is_ts ? T_THEME : T_ACCENT, T_SURF);
-        cv_text_in(10, 8, 128, &AF_S, is_ts ? "TESSERA GENERATIVE" : "STEP SEQUENCER", T_INK, is_ts ? T_THEME : T_ACCENT);
+        cv_rrect(10, 6, 98, 15, 3, is_ts ? T_THEME : T_ACCENT, T_SURF);
+        cv_text_in(10, 8, 98, &AF_S, is_ts ? "TESSERA" : "STEP SEQ", T_INK, is_ts ? T_THEME : T_ACCENT);
         cv_text_r(228, 8, &AF_S, pg->title, T_MID, T_SURF);
         cv_rect(10, 24, 220, 1, T_RAISE);
     }
@@ -5621,27 +5903,6 @@ static void draw_graph_right_480(const page_t *pg, const track_t *t, uint16_t c)
         cv_text_on(12, 198, &AF_S, "[EDIT] DELETE ROW   [OCT+] ADD/TOGGLE", T_DIM, T_SURF);
         break;
     }
-    case GR_MLANES:
-    case GR_SPICE: {
-        uint32_t ln_sel = ul_ui_ml_lane[ti] % UL_MLANES, ln;
-        cv_text_on(12, 32, &AF_S, pg->graph == GR_SPICE ? "32-STEP SPICE & LANES" : "ALL 4 MOD LANES OVERVIEW", T_TEXT, T_SURF);
-        for (ln = 0; ln < UL_MLANES; ln++) {
-            int32_t y0 = 52 + (int32_t)ln * 40, mid_y = y0 + 16;
-            uint16_t lc = (ln == ln_sel) ? T_ACCENT : tc;
-            cv_rrect(12, y0, 216, 34, 3, T_BG, T_SURF);
-            cv_line(14, mid_y, 224, mid_y, T_RAISE);
-            str_cpy(b, "L", sizeof b); b[1] = (char)('1' + ln); b[2] = 0;
-            cv_text_on(16, y0 + 2, &AF_S, b, lc, T_BG);
-            for (i = 0; i < 16u; i++) {
-                int32_t v = ul_mlane_val[ti][ln][i];
-                int32_t bh = clamp((v < 0 ? -v : v) * 14 / 100, 1, 14);
-                int32_t py = v >= 0 ? mid_y - bh : mid_y;
-                cv_rect(36 + (int32_t)i * 12, py, 8, bh, lc);
-            }
-        }
-        cv_text_on(12, h - 20, &AF_S, ul_spice_cfg[ti].locked ? "SPICE LOCKED" : "SPICE LIVE", ul_spice_cfg[ti].locked ? T_ACCENT : T_MID, T_SURF);
-        break;
-    }
     case GR_PATS:
     case GR_SONG:
 #ifdef UNLEASHED_UL_V100_SERUM2_H
@@ -5678,30 +5939,11 @@ static void draw_graph_right_480(const page_t *pg, const track_t *t, uint16_t c)
     case GR_GEN:
     case GR_GEN2:
     case GR_CAP:
-    case GR_OPQ: {
-        const ts_trk_cfg_t *tc_p = &ts_cfg.trk[ti];
-        const ts_trk_run_t *tr_p = &ts_run[ti];
-        cv_text_on(12, 32, &AF_S, "4-TRACK GENERATIVE STATUS", T_TEXT, T_SURF);
-        for (i = 0; i < NTRK; i++) {
-            int32_t ry = 50 + (int32_t)i * 26;
-            const ts_trk_cfg_t *ck = &ts_cfg.trk[i];
-            cv_rrect(12, ry, 216, 22, 3, (i == ti) ? T_RAISE : T_BG, T_SURF);
-            str_cpy(b, "T", sizeof b); b[1] = (char)('1' + i); b[2] = ' '; b[3] = 0;
-            str_cpy(b + 3, TS_ENG_NAMES[ck->mode % TS_ENG_COUNT], sizeof b - 3);
-            cv_text_on(18, ry + 5, &AF_S, b, ck->mode ? T_TRK(i) : T_DIM, (i == ti) ? T_RAISE : T_BG);
-            str_cpy(b, ck->mode ? "ON" : "OFF", sizeof b);
-            cv_text_r(220, ry + 5, &AF_S, b, ck->mode ? T_ACCENT : T_DIM, (i == ti) ? T_RAISE : T_BG);
-        }
-        cv_text_on(12, 160, &AF_S, "LIVE STREAM OUTPUT (16 ST)", T_DIM, T_SURF);
-        for (i = 0; i < 16u; i++) {
-            uint32_t hval = (tc_p->seed + i * 29u + tr_p->reg) & 31u;
-            int32_t bh = tc_p->mode ? (int32_t)(hval + 6u) : 4;
-            cv_rrect(14 + (int32_t)i * 13, 214 - bh, 9, bh, 1,
-                     (i == (tr_p->step_idx & 15u)) ? T_ACCENT : (tc_p->mode ? tc : T_DIM), T_SURF);
-        }
-        cv_text_on(12, h - 18, &AF_S, tr_p->live_seq ? "LIVE STREAM ACTIVE" : "FREEZE / PRINT READY", T_MID, T_SURF);
+    case GR_OPQ:
+    case GR_SPICE:
+    case GR_MLANES:
+        ul_w3_draw_tessera_right_480(pg->graph, ti, tc, h);
         break;
-    }
     case GR_MOD: {
         int32_t l1 = (t->lfo_val + 32768) * 180 / 65536;
         int32_t l2 = (lfo2_st[ti].val + 32768) * 180 / 65536;
@@ -5839,6 +6081,12 @@ static void draw_graph_right_480(const page_t *pg, const track_t *t, uint16_t c)
         }
         break;
     }
+    case GR_P5OSC:
+    case GR_P5FLT:
+    case GR_P5ENV:
+    case GR_P5MOD:
+        p5u_graph_right(pg->graph, c);
+        break;
     default:
         draw_graph_edit_right_480(pg, t, ti, h);
         break;
@@ -5895,6 +6143,10 @@ static int ul_graph_left_sliceable(const page_t *pg)
     case GR_PARTS2:
     case GR_FILES:
     case GR_SLICES:
+    case GR_P5OSC:
+    case GR_P5FLT:
+    case GR_P5ENV:
+    case GR_P5MOD:
         return 0;
     default:
         return 1;
@@ -5983,7 +6235,15 @@ static void draw_graph(void)
             return;
         }
         if (pg->graph == GR_FFT_SPEC) {
+            uint32_t gh_fft = graph_h();
             ul_fft_draw_page_480(c);
+            if (gh_fft >= 150u) {
+                cv_begin(480u, 32u, T_BG);
+                cv_rrect(3, -((int32_t)gh_fft - 32), 474, (int32_t)gh_fft, 5, T_SURF, T_BG);
+                cv_bg = T_SURF;
+                ul_draw_lufs_card_480(10, 0, 460, 28, c);
+                cv_blit(0u, graph_y() + gh_fft - 32u);
+            }
             return;
         }
         if (pg->graph == GR_SLCR) {
@@ -6012,6 +6272,8 @@ static void draw_graph(void)
         graph_ht = 100;
         cv_oy = 0;
         cv_blit(UIG_GX, graph_y());
+        if (ul_view_full_panel_graph() && strip_kind() == SK_NONE)
+            draw_graph_right_480(pg, t, c);
         return;
     }
 #endif
@@ -6048,6 +6310,8 @@ static void draw_graph(void)
                 graph_ht = 100;
             } else if (ui.home) {
                 graph_scope(c);
+            } else if (gh > 140u && ul_w3_draw_seq_left_480(pg->graph, t, c, (int32_t)gh)) {
+                /* 480x360 bespoke left panel drawn via ul_ui_w3_480.h */
             } else {
                 switch (pg->graph) {
         case GR_ADSR:
@@ -6284,6 +6548,12 @@ static void draw_graph(void)
         case GR_FMENV:
             if (fop_ok()) graph_fm6env(t, c);
             break;
+        case GR_P5OSC:
+        case GR_P5FLT:
+        case GR_P5ENV:
+        case GR_P5MOD:
+            p5u_graph(pg->graph, c);
+            break;
         default:
             if (pg->graph == GR_NONE && pg->fam == FAM_FX) {
                 if (pg->id[0] == G_CRATE) graph_fx_chorus_480(c);
@@ -6312,7 +6582,7 @@ static void draw_graph(void)
         }
     }
 #if FELUCCA_UNLEASHED
-    if (ul_view_full_panel_graph() && strip_kind() == SK_NONE && !g3_kind())
+    if (ul_view_full_panel_graph() && strip_kind() == SK_NONE)
         draw_graph_right_480(pg, t, c);
 #endif
 }

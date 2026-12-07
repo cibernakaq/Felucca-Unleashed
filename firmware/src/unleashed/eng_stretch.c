@@ -12,6 +12,7 @@
 #define ST_IN_SH 8
 #define ST_OUT_SH 8
 _Static_assert(ST_HOP % CTL == 0 && ST_BLK > 8u, "a frame is whole blocks");
+#include "ul_wave3_bridge.h"
 
 enum { SP_IDLE, SP_DEC, SP_BREV_A, SP_FFT_A, SP_SPLIT, SP_MAP, SP_ISPLIT, SP_ISPLIT_S, SP_BREV_B, SP_BREV_BS, SP_FFT_B, SP_FFT_BS, SP_OLA, SP_OLA_S, SP_DONE };
 typedef struct {
@@ -49,6 +50,20 @@ static int32_t pst_b_side[2u * ST_M + 2u] __attribute__((section(".pool")));
 static int16_t pst_buf[3][ST_HOP] __attribute__((section(".pool")));
 static int16_t pst_buf_side[3][ST_HOP] __attribute__((section(".pool")));
 static pst_state_t pstx;
+#if !defined(__PI32V2__)
+#define PST_W3_MAX_SRC 131072u
+static float    pst_w3_src[PST_W3_MAX_SRC] __attribute__((section(".pool")));
+static uint32_t pst_w3_len __attribute__((section(".pool")));
+static double   pst_w3_pos[ST_POLY] __attribute__((section(".pool")));
+static double   pst_w3_sub_pos[ST_POLY] __attribute__((section(".pool")));
+static double   pst_w3_shm_pos[ST_POLY] __attribute__((section(".pool")));
+static float    pst_w3_pitch_st[ST_POLY] __attribute__((section(".pool")));
+static uint8_t  pst_w3_reset[ST_POLY] __attribute__((section(".pool")));
+static uint8_t  pst_w3_ready __attribute__((section(".pool")));
+static float    pst_w3_lp_l __attribute__((section(".pool")));
+static float    pst_w3_lp_r __attribute__((section(".pool")));
+static fm_adaa2_t pst_w3_adaa __attribute__((section(".pool")));
+#endif
 
 AINL int32_t pst_ima_nibble(uint32_t code, int32_t step, int32_t *pred, int32_t *idx)
 {
@@ -546,14 +561,49 @@ static void pst_start(const track_t *t, uint32_t src, uint32_t zl)
     pstx.play = pst_buf[0], pstx.next = pst_buf[1], pstx.tail = pst_buf[2];
     pstx.play_side = pst_buf_side[0], pstx.next_side = pst_buf_side[1], pstx.tail_side = pst_buf_side[2];
     pstx.ready = 0, pstx.pp = 0;
+#if !defined(__PI32V2__)
+    if (ul_w3_hooks.stretch_f32 && z && z->n) {
+        uint32_t wlen = z->n > PST_W3_MAX_SRC ? PST_W3_MAX_SRC : z->n;
+        uint32_t dpos = 0u;
+        int32_t dpred = 0, didx = 0;
+        for (i = 0; i < wlen; i++) {
+            int32_t s = pst_dec(z, dpos++, &dpred, &didx);
+            pst_w3_src[i] = (float)s * (1.0f / 32768.0f);
+        }
+        pst_w3_len = wlen;
+        double init_pos = (wlen > ST_N) ? (double)(wlen - ST_N) * ((double)clamp(t->p[P_E1], 0, 127) / 128.0) : 0.0;
+        for (i = 0; i < ST_POLY; i++) {
+            pst_w3_pos[i] = init_pos;
+            pst_w3_sub_pos[i] = init_pos;
+            pst_w3_shm_pos[i] = init_pos;
+            pst_w3_reset[i] = 1u;
+        }
+        pst_w3_lp_l = 0.0f;
+        pst_w3_lp_r = 0.0f;
+        fm_adaa2_init(&pst_w3_adaa);
+        pst_w3_ready = 1u;
+    } else {
+        pst_w3_ready = 0u;
+    }
+#endif
     pst_frame(t);
 }
 
 static void stretch_note_on(track_t *t, voice_t *v)
 {
     uint32_t src = (uint32_t)t->p[P_E0] % SMP_NALL, part = pst_part(t);
+    uint32_t vi = (uint32_t)(v - t->v);
     int32_t zl = pst_find(src, v->note);
     v->s[0] = zl;
+#if !defined(__PI32V2__)
+    if (vi < ST_POLY) {
+        double init_pos = (pst_w3_len > ST_N) ? (double)(pst_w3_len - ST_N) * ((double)clamp(t->p[P_E1], 0, 127) / 128.0) : 0.0;
+        pst_w3_pos[vi] = init_pos;
+        pst_w3_sub_pos[vi] = init_pos;
+        pst_w3_shm_pos[vi] = init_pos;
+        pst_w3_reset[vi] = 1u;
+    }
+#endif
     if (zl < 0 || pstx.owner != part + 1u)
         return;
     if (pstx.phase == SP_IDLE || pstx.src != src || pstx.zl != (uint32_t)zl || !pstx.z)
@@ -612,6 +662,12 @@ static void stretch_block(track_t *t)
         }
         pstx.pp = 0;
     }
+#if !defined(__PI32V2__)
+    if (ul_w3_hooks.stretch_f32 && pst_w3_ready) {
+        pstx.blk++;
+        return;
+    }
+#endif
     pst_work(t);
     pstx.blk++;
 }
@@ -625,6 +681,13 @@ static void stretch_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         return;
     pstx.sv[vi].ratio = (uint32_t)(((uint64_t)pow2_q16(clamp(m->pitch16 - z->root16, -2304, 1152)) * z->rate) >> 16);
     pstx.sv[vi].amp = m->amp1;
+#if !defined(__PI32V2__)
+    {
+        float zrate_f = (float)(z->rate ? z->rate : 65536u) * (1.0f / 65536.0f);
+        pst_w3_pitch_st[vi] = (float)clamp(m->pitch16 - z->root16, -2304, 1152) * (1.0f / 16.0f)
+                            + 12.0f * fm_log2f(zrate_f > 0.0625f ? zrate_f : 0.0625f);
+    }
+#endif
     if (v->age >= pstx.age)
         pstx.age = v->age, pstx.cut = m->cutoff;
 }
@@ -635,7 +698,72 @@ static uint32_t stretch_post(track_t *t, int32_t *out, uint32_t n)
     for (vi = 0; vi < ST_POLY; vi++)
         if (!t->v[vi].active)
             pstx.sv[vi].ratio = 0;
-    if (pstx.owner != pi + 1u || pstx.phase == SP_IDLE || !pstx.ready)
+    if (pstx.owner != pi + 1u || pstx.phase == SP_IDLE)
+        return 0u;
+#if !defined(__PI32V2__)
+    if (ul_w3_hooks.stretch_f32 && pst_w3_ready && pst_w3_len > 0u && n <= CTL) {
+        const int16_t *p = t->p;
+        const smp_zone_t *z = pstx.z;
+        double base_r = z && z->rate ? ((double)z->rate / 65536.0) : 1.0;
+        double time_ratio = (p[P_E2] >= 127) ? 0.0 : (base_r * 65536.0 / (double)pow2_q16(clamp(p[P_E2], 0, 126) * 13 * 192 / 126));
+        float sub_g = (float)clamp(p[P_E5], 0, 127) * (0.55f / 127.0f);
+        float shm_g = (float)clamp(p[P_E6], 0, 127) * (0.45f / 127.0f);
+        int formant_keep = (p[P_E3] < 64) ? 1 : 0;
+        float mix_l[CTL], mix_r[CTL];
+        float tone01 = (float)clamp((p[P_E4] << 8) + pstx.cut, 0, 127 << 8) * (1.0f / (float)(127 << 8));
+        float lp_g = fm_clampf(0.04f + 0.94f * tone01 * tone01, 0.02f, 0.98f);
+        int any_v = 0;
+        memset(mix_l, 0, n * sizeof(float));
+        memset(mix_r, 0, n * sizeof(float));
+        for (vi = 0; vi < ST_POLY; vi++) {
+            float tmp[CTL], sub_b[CTL], shm_b[CTL];
+            float amp_f;
+            if (!pstx.sv[vi].ratio || pstx.sv[vi].amp <= 0)
+                continue;
+            any_v = 1;
+            amp_f = (float)pstx.sv[vi].amp * (1.0f / 32768.0f);
+            ul_w3_hooks.stretch_f32(vi, pst_w3_src, pst_w3_len, pst_w3_reset[vi], &pst_w3_pos[vi],
+                                    time_ratio, pst_w3_pitch_st[vi], formant_keep, 0, tmp, n);
+            if (sub_g > 0.02f) {
+                ul_w3_hooks.stretch_f32(8u + (vi & 3u), pst_w3_src, pst_w3_len, pst_w3_reset[vi], &pst_w3_sub_pos[vi],
+                                        time_ratio, pst_w3_pitch_st[vi] - 12.0f, 0, 0, sub_b, n);
+                for (i = 0; i < n; i++) tmp[i] += sub_b[i] * sub_g;
+            }
+            if (shm_g > 0.02f) {
+                ul_w3_hooks.stretch_f32(12u + (vi & 3u), pst_w3_src, pst_w3_len, pst_w3_reset[vi], &pst_w3_shm_pos[vi],
+                                        time_ratio, pst_w3_pitch_st[vi] + 12.0f, 0, 0, shm_b, n);
+                for (i = 0; i < n; i++) tmp[i] += shm_b[i] * shm_g;
+            }
+            pst_w3_reset[vi] = 0u;
+            float pan = (vi & 1u) ? 0.25f : -0.25f;
+            for (i = 0; i < n; i++) {
+                float s = tmp[i] * amp_f;
+                mix_l[i] += s * (1.0f - pan);
+                mix_r[i] += s * (1.0f + pan);
+            }
+        }
+        if (!any_v)
+            return 0u;
+        for (i = 0; i < n; i++) {
+            float m_f = 0.5f * (mix_l[i] + mix_r[i]);
+            float s_f = 0.5f * (mix_l[i] - mix_r[i]);
+            pst_w3_lp_l += lp_g * (m_f - pst_w3_lp_l);
+            pst_w3_lp_r += lp_g * (s_f - pst_w3_lp_r);
+            float y_m = fm_tanh_adaa2(pst_w3_lp_l * 3.4f, &pst_w3_adaa);
+            int32_t m_s = (int32_t)(y_m * (float)VOICE_FS);
+            int32_t s_s = clamp((int32_t)(pst_w3_lp_r * 3.4f * (float)VOICE_FS), -24000, 24000);
+            out[i] += m_s;
+            if (sk_dpan_on[pi])
+                sk_dpan_side[pi][i] += s_s;
+            else
+                sk_dpan_side[pi][i] = s_s;
+        }
+        if (!sk_dpan_on[pi])
+            sk_dpan_on[pi] = 1u;
+        return 0u;
+    }
+#endif
+    if (!pstx.ready)
         return 0u;
     for (i = 0; i < n && pstx.pp + i < ST_HOP; i++) {
         int32_t m_s = mulq15(pstx.play[pstx.pp + i], VOICE_FS) << 3;

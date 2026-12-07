@@ -35,6 +35,9 @@
 #define LX_FS 44100.0f                   /* REAL_FS */
 #endif
 #define LX_BLOCK 64u                     /* OUTPUT_DMA_SIZE */
+#if !defined(__PI32V2__) && !defined(FELUCCA_FASTMATH_H)
+#include "../dsp_float.h"
+#endif
 
 enum { LW_SINE, LW_TRI, LW_SAW, LW_REC, LW_NOISE, LW_PWM, LW_COUNT };                       /* OscWaveforms */
 enum { LF_LP = 1, LF_HP, LF_BP, LF_UBP, LF_NOTCH, LF_PEAK, LF_LP2, LF_OFF };                 /* filterTypeEnum */
@@ -80,6 +83,10 @@ typedef struct {
     uint32_t tph;                        /* TransientGenerator */
     int16_t dheld;
     uint8_t astate, arep, kind, pos;     /* SlopeEg2 state, repeatCnt; the voice; the sample in the block of 64 */
+#if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
+    fm_adaa2_t dist_adaa;
+    float tr_hp_x1, tr_hp_y1;
+#endif
 } lx_voice_t;
 
 /* ------------------------------------------------------------------------------------------ helpers --- */
@@ -161,6 +168,9 @@ static inline int32_t lx_table4(uint32_t wave, uint32_t ph)   /* calcWavetableOs
 }
 static inline int32_t lx_sine(uint32_t ph)
 {
+#if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
+    return lx_sat16((int32_t)(fm_sin_turns((float)(ph - 0x40000000u) * (1.0f / 4294967296.0f)) * 32767.0f));
+#else
     uint32_t p = ph - 0x40000000u, i = p >> 22;
     float mu = (float)((p >> 7) & 0x7FFFu) * (1.0f / 32768.0f);
     float y0 = (float)SINE[(i - 1u) & 1023u];
@@ -172,6 +182,7 @@ static inline int32_t lx_sine(uint32_t ph)
     float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
     float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
     return lx_sat16((int32_t)(((c3 * mu + c2) * mu + c1) * mu + c0));
+#endif
 }
 static inline float lx_blamp(float d, float idt, float dt)
 {
@@ -396,7 +407,11 @@ static inline float lx_rcp(float y)
 #define LX_FAST_ON LX_FAST
 #define LX_SKIP_ON 1
 #endif
+#if !defined(__PI32V2__)
+#define LX_DIV(a, b) ((a) / (b))
+#else
 #define LX_DIV(a, b) (LX_FAST_ON ? (a) * lx_rcp(b) : (a) / (b))
+#endif
 static inline float lx_tanh_xdx(float x)
 {
     const float a = x * x;
@@ -475,6 +490,10 @@ static inline int16_t lx_transient(lx_voice_t *v, uint32_t wave, float vol, floa
         float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
         float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
         float interp = ((c3 * mu + c2) * mu + c1) * mu + c0;
+#if !defined(__PI32V2__)
+        if (i < 4u)
+            interp *= (float)(v->tph + 1u) * (1.0f / (float)(4u << 20));
+#endif
         s = lx_i16(vol * interp * 256.0f);
     }
     v->tph = lx_u32(v->tph + (pitch * (1 << 20)));
@@ -536,6 +555,10 @@ static void lx_trigger(lx_voice_t *v, const lx_par_t *p, uint32_t note, uint32_t
     v->tph = 0;                                       /* transient_trigger */
     v->snap = 1;                                      /* SnapEg_trigger */
     v->pos = 0;
+#if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
+    fm_adaa2_init(&v->dist_adaa);
+    v->tr_hp_x1 = v->tr_hp_y1 = 0.0f;
+#endif
 }
 /* the start of a block of 64: calcDrumVoiceAsync, Snare_calcAsync, Cymbal_calcAsync, HiHat_calcAsync */
 static void lx_async(lx_voice_t *v, const lx_par_t *p, uint32_t note)
@@ -646,12 +669,28 @@ static int lx_render(lx_voice_t *v, const lx_par_t *p, int16_t *out, uint32_t n,
                 } else {                              /* the mod osc modulating the main one */
                     b = lx_osc(&v->osc, 1.0f, mb, v->fmMod, dt0, idt0, pwm);
                 }
-                b = lx_sat16(b + lx_transient(v, tw, tvol, tpitch));
+                int16_t tr_s = lx_transient(v, tw, tvol, tpitch);
+#if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
+                float tr_f = (float)tr_s * (1.0f / 32768.0f);
+                float tr_hp = tr_f - v->tr_hp_x1 + 0.84f * v->tr_hp_y1;
+                v->tr_hp_x1 = tr_f;
+                v->tr_hp_y1 = tr_hp;
+                b = lx_sat16(b + (int32_t)(tr_s * 0.88f));
+                b = lx_svf(v, &c, b);
+                if (c.type == LF_LP || c.type == LF_LP2)
+                    b = lx_sat16(b + (int32_t)(tr_hp * 7200.0f));
+                b = lx_i16(b * (v->lastGain + (float)(v->pos + k) * dg));
+                b = lx_i16(b * v->velo);
+                x = b * (1.0f / 32767.f);
+                x = fm_tanh_adaa2(LX_DIV((1 + shape) * x, 1 + shape * lx_fabsf(x)), &v->dist_adaa);
+#else
+                b = lx_sat16(b + tr_s);
                 b = lx_svf(v, &c, b);
                 b = lx_i16(b * (v->lastGain + (float)(v->pos + k) * dg));        /* bufferTool_addGainInterpolated */
                 b = lx_i16(b * v->velo);
                 x = b * (1.0f / 32767.f);             /* calcDistBlockFiltered */
                 x = LX_DIV((1 + shape) * x, 1 + shape * lx_fabsf(x));
+#endif
                 b = lx_i16(x * 32767);
                 out[i + k] = lx_i16(b * vol);
             }
@@ -674,7 +713,11 @@ static int lx_render(lx_voice_t *v, const lx_par_t *p, int16_t *out, uint32_t n,
                 tmp += lx_transient(v, tw, tvol, tpitch);
                 b = lx_i16(cv0 * g * tmp);
                 x = b * (1.0f / 32767.f);             /* calcDistBlock */
+#if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
+                x = fm_tanh_adaa2(LX_DIV((1 + shape) * x, 1 + shape * lx_fabsf(x)), &v->dist_adaa);
+#else
                 x = LX_DIV((1 + shape) * x, 1 + shape * lx_fabsf(x));
+#endif
                 out[i + k] = lx_i16(x * 32767);
             }
             break;
@@ -711,7 +754,11 @@ static int lx_render(lx_voice_t *v, const lx_par_t *p, int16_t *out, uint32_t n,
                 b = lx_sat16(b + lx_transient(v, tw, tvol, tpitch));
                 b = lx_i16(b * (cv0 * g));
                 x = b * (1.0f / 32767.f);
+#if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
+                x = fm_tanh_adaa2(LX_DIV((1 + shape) * x, 1 + shape * lx_fabsf(x)), &v->dist_adaa);
+#else
                 x = LX_DIV((1 + shape) * x, 1 + shape * lx_fabsf(x));
+#endif
                 out[i + k] = lx_i16(x * 32767);
             }
             break;

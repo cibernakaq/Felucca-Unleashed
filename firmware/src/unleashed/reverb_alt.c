@@ -32,6 +32,8 @@
  * with no input reaches exactly 0, and the bus' idle skip (fx.c) works as for the ROOM. */
 #if !defined(__PI32V2__)
 #define RV_FULL_44K 1
+#include "ul_wave3_bridge.h"
+#include "dsp_float.h"
 #else
 #define RV_FULL_44K 0
 #endif
@@ -562,39 +564,140 @@ AINL int32_t rv_vn_diffuse(int32_t x)
     return (int32_t)(((int64_t)(x + sum) * 23170) >> 15);
 }
 
+/* Pure-C99 Float32 8x8 Hadamard FDN + Crystal Allpass Diffusion fallback @ 44.1 kHz */
+#define RV_F32_LINE_CAP 8192u
+#define RV_F32_AP_CAP   512u
+static struct {
+    float line[8][RV_F32_LINE_CAP];
+    float ap[4][RV_F32_AP_CAP];
+    float lp[8];
+    float hp_x, hp_y;
+    uint32_t w[8], ap_w[4], ph[8];
+} rv_f32;
+
+static void rv_f32_clear(void)
+{
+    uint32_t k;
+    memset(&rv_f32, 0, sizeof rv_f32);
+    for (k = 0u; k < 8u; k++)
+        rv_f32.ph[k] = k * 0x20000000u;
+}
+
+static inline float rv_f32_lagrange4(const float *buf, uint32_t cap, uint32_t w, float d)
+{
+    int32_t di = (int32_t)d;
+    float f = d - (float)di;
+    uint32_t mask = cap - 1u;
+    uint32_t p1 = (w - (uint32_t)di) & mask;
+    float y0 = buf[(p1 + 1u) & mask];
+    float y1 = buf[p1];
+    float y2 = buf[(p1 - 1u) & mask];
+    float y3 = buf[(p1 - 2u) & mask];
+    float fm1 = f - 1.0f, fm2 = f - 2.0f, fp1 = f + 1.0f;
+    float c0 = -f * fm1 * fm2 * (1.0f / 6.0f);
+    float c1 = fp1 * fm1 * fm2 * 0.5f;
+    float c2 = -fp1 * f * fm2 * 0.5f;
+    float c3 = fp1 * f * fm1 * (1.0f / 6.0f);
+    return c0 * y0 + c1 * y1 + c2 * y2 + c3 * y3;
+}
+
+static void rv_alt_c99_fdn8_f32(int32_t rt, const float *in_f, float *wm, float *ws, uint32_t n,
+                                int32_t sz, int32_t dp)
+{
+    static const float BASE_L[8] = {1361.0f, 1571.0f, 1811.0f, 2089.0f, 2399.0f, 2749.0f, 3137.0f, 3583.0f};
+    static const uint32_t AP_L[4] = {113u, 167u, 241u, 337u};
+    static const uint32_t LFO_R[8] = {50u, 58u, 46u, 55u, 60u, 49u, 52u, 47u};
+    float sz01 = (float)clamp(sz, 0, 127) * (1.0f / 127.0f);
+    float dp01 = (float)clamp(dp, 0, 127) * (1.0f / 127.0f);
+    float rt60 = sz >= 127 ? 38.0f : (0.45f * fm_exp2f(sz01 * 5.0f));
+    float size_sc = (rt == 3 ? 0.62f : 0.58f) + 0.68f * sz01;
+    float ap_k = rt == 3 ? 0.70f : 0.65f;
+    float mod_d = rt == 3 ? 5.0f : (5.0f + 7.0f * sz01);
+    float d_base = 0.08f + dp01 * 0.72f;
+    float gain[8], dk[8], dlen[8];
+    uint32_t i, k;
+    for (k = 0u; k < 8u; k++) {
+        dlen[k] = fm_clampf(BASE_L[k] * size_sc, 64.0f, (float)(RV_F32_LINE_CAP - 32u));
+        gain[k] = fm_clampf(fm_exp2f((-9.965784f * dlen[k]) / (44100.0f * rt60)), 0.1f, 0.996f);
+        dk[k] = fm_clampf(1.0f - fm_powf(1.0f - d_base, dlen[k] * (1.0f / 2200.0f)), 0.03f, 0.92f);
+        rv_f32.ph[k] += LFO_INC[LFO_R[k]];
+    }
+    for (i = 0u; i < n; i++) {
+        float x = in_f[i];
+        float hp = x - rv_f32.hp_x + 0.986f * rv_f32.hp_y;
+        float xd, y[8], h[8], ol, or_;
+        rv_f32.hp_x = x;
+        rv_f32.hp_y = hp;
+        xd = hp;
+        for (k = 0u; k < 4u; k++) {
+            uint32_t aw = rv_f32.ap_w[k];
+            float bo = rv_f32.ap[k][(aw - AP_L[k]) & (RV_F32_AP_CAP - 1u)];
+            float v = xd + ap_k * bo;
+            rv_f32.ap[k][aw & (RV_F32_AP_CAP - 1u)] = fm_clampf(v, -4.0f, 4.0f);
+            rv_f32.ap_w[k] = (aw + 1u) & (RV_F32_AP_CAP - 1u);
+            xd = bo - ap_k * v;
+        }
+        for (k = 0u; k < 8u; k++) {
+            float lfo = (float)osc_sine(rv_f32.ph[k]) * (1.0f / 32768.0f);
+            float tap = dlen[k] + mod_d * (0.5f + 0.5f * lfo);
+            float raw = rv_f32_lagrange4(rv_f32.line[k], RV_F32_LINE_CAP, rv_f32.w[k], tap);
+            rv_f32.lp[k] += dk[k] * (raw - rv_f32.lp[k]);
+            y[k] = rv_f32.lp[k] * gain[k];
+        }
+        ol = (y[0] - y[2] + y[4] - y[6]) * 0.34f;
+        or_ = (y[1] - y[3] + y[5] - y[7]) * 0.34f;
+        /* Orthogonal 8x8 Hadamard butterfly (scaled by 1/sqrt(8) = 0.35355339f) */
+        for (k = 0u; k < 4u; k++) {
+            float a = y[2u * k], b = y[2u * k + 1u];
+            h[2u * k] = a + b;
+            h[2u * k + 1u] = a - b;
+        }
+        for (k = 0u; k < 2u; k++) {
+            uint32_t b = 4u * k;
+            float a0 = h[b], a1 = h[b + 1u], b0 = h[b + 2u], b1 = h[b + 3u];
+            y[b] = a0 + b0; y[b + 1u] = a1 + b1; y[b + 2u] = a0 - b0; y[b + 3u] = a1 - b1;
+        }
+        for (k = 0u; k < 4u; k++) {
+            float a = y[k], b = y[k + 4u];
+            h[k] = (a + b) * 0.35355339f;
+            h[k + 4u] = (a - b) * 0.35355339f;
+        }
+        for (k = 0u; k < 8u; k++) {
+            float inj = ((k & 1u) ? -xd : xd) * (k >= 4u ? -0.35f : 0.35f);
+            uint32_t lw = rv_f32.w[k];
+            rv_f32.line[k][lw & (RV_F32_LINE_CAP - 1u)] = fm_clampf(h[k] + inj, -4.0f, 4.0f);
+            rv_f32.w[k] = (lw + 1u) & (RV_F32_LINE_CAP - 1u);
+        }
+        wm[i] = 0.5f * (ol + or_);
+        ws[i] = 0.5f * (ol - or_);
+    }
+    for (k = 0u; k < 8u; k++)
+        rv_f32.lp[k] = fm_flush(rv_f32.lp[k]);
+    rv_f32.hp_y = fm_flush(rv_f32.hp_y);
+}
+
 static __attribute__((noinline)) void rv_alt_run_44k(int32_t rt, const int32_t *rev_in, int32_t *wet, int32_t *side, uint32_t n)
 {
     uint32_t i;
-    int32_t wr = 0, hp = rv_lc_hp, he = rv_lc_he;
     int32_t sz = song.g[G_RSIZE], dp = song.g[G_RDAMP];
-    if (rv.size != sz || rv.damp != dp) {
-        if (rt == 3)
-            rvp_params();
-        else
-            rvf_params();
+    float in_f[CTL], wm[CTL], ws[CTL];
+    float sz01 = (float)clamp(sz, 0, 127) * (1.0f / 127.0f);
+    float dp01 = (float)clamp(dp, 0, 127) * (1.0f / 127.0f);
+    uint32_t blk = n > CTL ? CTL : n;
+    for (i = 0u; i < blk; i++)
+        in_f[i] = (float)rev_in[i] * (1.0f / 32768.0f);
+    if (ul_w3_hooks.fdn_rev_f32) {
+        float mod = (rt == 3) ? 0.35f : (0.35f + (sz > 90 ? (float)(sz - 90) * (0.45f / 37.0f) : 0.0f));
+        float pre_ms = (rt == 4 && sz > 90) ? ((float)(sz - 90) * (10.0f / 37.0f)) : 0.0f;
+        ul_w3_hooks.fdn_rev_f32(rt == 3 ? 1u : 0u, in_f, wm, ws, blk, sz01, dp01, mod, 0.35f + 0.65f * sz01, pre_ms);
+    } else {
+        rv_alt_c99_fdn8_f32(rt, in_f, wm, ws, blk, sz, dp);
     }
-    if (rt == 3)
-        rvp_lfo();
-    else
-        rvf_lfo();
-    for (i = 0u; i < n; i++) {
-        int32_t x = rev_in[i];
-        int32_t e = x - hp + he;
-        int32_t d = e >> 6;
-        int32_t l, r = 0;
-        he = e - (d << 6);
-        hp += d;
-        x = rv_vn_diffuse(x - hp);
-        if (rt == 3)
-            l = rvp_step(x, &r, &wr);
-        else
-            l = rvf_step(x, &r, &wr);
-        wet[i] += (l + r) >> 1;
-        side[i] = (l - r) >> 1;
+    for (i = 0u; i < blk; i++) {
+        wet[i] += clamp((int32_t)(wm[i] * 32768.0f), -262144, 262144);
+        side[i] = clamp((int32_t)(ws[i] * 32768.0f), -262144, 262144);
     }
-    rv_lc_hp = hp;
-    rv_lc_he = he;
-    (void)wr;
+    (void)rv_vn_diffuse;
 }
 #endif
 
@@ -606,5 +709,8 @@ static void rv_cells_clear(void)                         /* the filters to 0, no
 #if FELUCCA_REV_FDN8
     for (i = 0; i < 8u; i++)
         rv.ap[i] = 0;
+#endif
+#if RV_FULL_44K
+    rv_f32_clear();
 #endif
 }

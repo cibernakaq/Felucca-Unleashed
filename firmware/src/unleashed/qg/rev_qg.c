@@ -8,6 +8,8 @@
 #define QG_SH_LEN  2048u
 #define QG_RS_LEN  1024u
 #if !defined(__PI32V2__)
+#include "../ul_wave3_bridge.h"
+#include "../dsp_float.h"
 #define QG_CL_LEN  32768u
 #define QG_CL_BACK (QG_CL_LEN - 12000u - 2048u)
 #else
@@ -27,6 +29,14 @@ static int16_t qg_rm_ap[556 + 441];
 #if !defined(__PI32V2__)
 static int16_t qgr_vn_buf[1024];
 static uint16_t qgr_vn_w;
+static struct {
+    float line[4][4096];
+    float shim[4096];
+    float lp[4];
+    float hp_x, hp_y, sh_hp_x, sh_hp_y;
+    uint32_t w[4], sh_w;
+    float sh_ph;
+} qgr_f32;
 #endif
 
 typedef struct {
@@ -88,6 +98,7 @@ static void rev_qg_clear(void)
 #if !defined(__PI32V2__)
     memset(qgr_vn_buf, 0, sizeof qgr_vn_buf);
     qgr_vn_w = 0u;
+    memset(&qgr_f32, 0, sizeof qgr_f32);
 #endif
     memset(&qgr, 0, sizeof qgr);
     qgr.rs_note = keep_note;
@@ -136,9 +147,105 @@ static void qgr_room_stereo(const int32_t *in, int32_t *mid_out, int32_t *side_o
     }
 }
 
+#if !defined(__PI32V2__)
+static inline float qgr_f32_herm4(const float *buf, uint32_t mask, uint32_t base, float f)
+{
+    float xm1 = buf[(base - 1u) & mask];
+    float x0 = buf[base & mask];
+    float x1 = buf[(base + 1u) & mask];
+    float x2 = buf[(base + 2u) & mask];
+    float c = (x1 - xm1) * 0.5f;
+    float v = x0 - x1;
+    float w = c + v;
+    float a = w + v + (x2 - x0) * 0.5f;
+    float b = w + a;
+    return (((a * f) - b) * f + c) * f + x0;
+}
+
+static void qgr_c99_fdn4_shim(const float *in_f, float *wm, float *ws, uint32_t n,
+                              int32_t sz, int32_t dp, int is_cloud)
+{
+    static const uint32_t L[4] = {1487u, 1873u, 2347u, 2897u};
+    float sz01 = (float)clamp(sz, 0, 127) * (1.0f / 127.0f);
+    float dp01 = (float)clamp(dp, 0, 127) * (1.0f / 127.0f);
+    float rt60 = sz >= 127 ? 32.0f : (0.55f * fm_exp2f(sz01 * 4.5f));
+    float dk = 0.08f + dp01 * 0.65f;
+    float shim_mix = is_cloud ? (0.24f + 0.34f * sz01) : (0.30f + 0.42f * sz01);
+    float g[4];
+    uint32_t i, k;
+    for (k = 0u; k < 4u; k++)
+        g[k] = fm_clampf(fm_exp2f((-9.965784f * (float)L[k]) / (44100.0f * rt60)), 0.15f, 0.994f);
+    for (i = 0u; i < n; i++) {
+        float x = in_f[i];
+        float hp = x - qgr_f32.hp_x + 0.985f * qgr_f32.hp_y;
+        float y[4], h[4], ol, or_, mono, sh_sum = 0.0f, sh_hp;
+        qgr_f32.hp_x = x;
+        qgr_f32.hp_y = hp;
+        for (k = 0u; k < 4u; k++) {
+            float raw = qgr_f32.line[k][(qgr_f32.w[k] - L[k]) & 4095u];
+            qgr_f32.lp[k] += dk * (raw - qgr_f32.lp[k]);
+            y[k] = qgr_f32.lp[k] * g[k];
+        }
+        ol = (y[0] - y[2]) * 0.55f;
+        or_ = (y[1] - y[3]) * 0.55f;
+        mono = 0.5f * (ol + or_);
+        qgr_f32.shim[qgr_f32.sh_w & 4095u] = mono;
+        for (k = 0u; k < 2u; k++) {
+            float ph = qgr_f32.sh_ph + (float)k * 0.5f;
+            float win, d_rd;
+            int32_t di;
+            if (ph >= 1.0f) ph -= 1.0f;
+            win = 0.5f * (1.0f - fm_cosf(FM_TWO_PI * ph));
+            d_rd = 32.0f + (1.0f - ph) * 2048.0f;
+            di = (int32_t)d_rd;
+            sh_sum += qgr_f32_herm4(qgr_f32.shim, 4095u, qgr_f32.sh_w - (uint32_t)di, d_rd - (float)di) * win;
+        }
+        qgr_f32.sh_ph += (1.0f / 2048.0f);
+        if (qgr_f32.sh_ph >= 1.0f) qgr_f32.sh_ph -= 1.0f;
+        qgr_f32.sh_w++;
+        sh_hp = sh_sum - qgr_f32.sh_hp_x + 0.980f * qgr_f32.sh_hp_y;
+        qgr_f32.sh_hp_x = sh_sum;
+        qgr_f32.sh_hp_y = sh_hp;
+        /* Orthogonal 4x4 Hadamard mixing */
+        h[0] = (y[0] + y[1] + y[2] + y[3]) * 0.5f;
+        h[1] = (y[0] - y[1] + y[2] - y[3]) * 0.5f;
+        h[2] = (y[0] + y[1] - y[2] - y[3]) * 0.5f;
+        h[3] = (y[0] - y[1] - y[2] + y[3]) * 0.5f;
+        for (k = 0u; k < 4u; k++) {
+            float inj = ((k & 1u) ? -hp : hp) * 0.38f + sh_hp * shim_mix * 0.32f;
+            qgr_f32.line[k][qgr_f32.w[k] & 4095u] = fm_clampf(h[k] + inj, -4.0f, 4.0f);
+            qgr_f32.w[k] = (qgr_f32.w[k] + 1u) & 4095u;
+        }
+        wm[i] = mono;
+        ws[i] = 0.5f * (ol - or_);
+    }
+    for (k = 0u; k < 4u; k++)
+        qgr_f32.lp[k] = fm_flush(qgr_f32.lp[k]);
+    qgr_f32.hp_y = fm_flush(qgr_f32.hp_y);
+    qgr_f32.sh_hp_y = fm_flush(qgr_f32.sh_hp_y);
+}
+#endif
+
 /* 6 SHIMR: ROOM + 2048-sample dual-grain octave-up shimmer feedback loop */
 static void rev_qg_shimmer(const int32_t *rev_in, int32_t *wet, int32_t *side, uint32_t n)
 {
+#if !defined(__PI32V2__)
+    uint32_t i, blk = n > CTL ? CTL : n;
+    int32_t sz = clamp(song.g[G_RSIZE], 0, 127), dp = clamp(song.g[G_RDAMP], 0, 127);
+    float in_f[CTL], wm[CTL], ws[CTL];
+    float sz01 = (float)sz * (1.0f / 127.0f), dp01 = (float)dp * (1.0f / 127.0f);
+    for (i = 0u; i < blk; i++)
+        in_f[i] = (float)rev_in[i] * (1.0f / 32768.0f);
+    if (ul_w3_hooks.fdn_rev_f32) {
+        ul_w3_hooks.fdn_rev_f32(2u, in_f, wm, ws, blk, sz01, dp01, 0.45f, 0.45f + 0.55f * sz01, 0.0f);
+    } else {
+        qgr_c99_fdn4_shim(in_f, wm, ws, blk, sz, dp, 0);
+    }
+    for (i = 0u; i < blk; i++) {
+        wet[i] += clamp((int32_t)(wm[i] * 32768.0f), -262144, 262144);
+        side[i] = clamp((int32_t)(ws[i] * 32768.0f), -262144, 262144);
+    }
+#else
     int32_t in[CTL], t[CTL], sd[CTL];
     int32_t sz = clamp(song.g[G_RSIZE], 0, 127), dp = clamp(song.g[G_RDAMP], 0, 127);
     int32_t amt = 10000 + sz * 110;                     /* Q15 shimmer loop gain: ~0.31 .. 0.73 */
@@ -175,6 +282,7 @@ static void rev_qg_shimmer(const int32_t *rev_in, int32_t *wet, int32_t *side, u
         qgr.sh_w++;
         qgr.sh_fb[i] = x;
     }
+#endif
 }
 
 /* 7 RESO: 4 tuned comb resonators tracking active scale & latest played note (I-III-V-VII chord) */
@@ -258,6 +366,19 @@ static void rev_qg_cloud(const int32_t *rev_in, int32_t *wet, int32_t *side, uin
     int32_t fg = sz * 108;                              /* grain feedback into line (~0.42 max) */
     int32_t g[CTL], t[CTL], sd[CTL];
     uint32_t i, k;
+    if (ul_w3_hooks.fdn_rev_f32) {
+        uint32_t blk = n > CTL ? CTL : n;
+        float in_f[CTL], wm[CTL], ws[CTL];
+        float sz01 = (float)sz * (1.0f / 127.0f), dp01 = (float)dp * (1.0f / 127.0f);
+        for (i = 0u; i < blk; i++)
+            in_f[i] = (float)rev_in[i] * (1.0f / 32768.0f);
+        ul_w3_hooks.fdn_rev_f32(3u, in_f, wm, ws, blk, sz01, dp01, 0.65f, 0.55f + 0.45f * sz01, 0.0f);
+        for (i = 0u; i < blk; i++) {
+            wet[i] += clamp((int32_t)(wm[i] * 32768.0f), -262144, 262144);
+            side[i] = clamp((int32_t)(ws[i] * 32768.0f), -262144, 262144);
+        }
+        return;
+    }
     for (i = 0; i < n; i++) {
         int32_t gl = 0, gr = 0, ws = 0, m;
         if (!freeze) {

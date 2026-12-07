@@ -538,7 +538,7 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                 ul_touch_st.zone = TOUCH_Z_TAPE;
                 return 1;
             }
-            if (!ui.home && (g == GR_ARP_PRO || g == GR_ARP_TAP) &&
+            if (!ui.home && (g == GR_ARP_PRO || g == GR_ARP_TAP || g == GR_TS_MIX) &&
                 ul_arp_ui_touch(g, UL_TOUCH_DOWN, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
                                 (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h)) {
                 ul_touch_st.zone = TOUCH_Z_ARP;
@@ -996,6 +996,30 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                 }
             }
             return 1;
+        }
+        if (zone == TOUCH_Z_CARD && !dragged && !ui.home) {
+            uint32_t eff_g = (ul_touch_st.row == 1u && ul_view_dense_active() && ul_lay.comp_page < NPAGES)
+                             ? PAGES[ul_lay.comp_page].graph : g;
+            if (eff_g == GR_TS_GEN2 && ul_touch_st.col == 3u) {
+                uint32_t ti = song.sel % NTRK;
+                uint32_t w = ts_print_to_steps(ti, ts_ui_print_bars);
+                char msg[16];
+                fmt_int(msg, (int32_t)w);
+                str_cpy(msg + str_len(msg), " STEPS", 7);
+                ui_say("COMMIT: ", msg);
+                ui.force = 1;
+                return 1;
+            }
+            if (eff_g == GR_TS_MIX && ul_touch_st.col == 3u) {
+                uint32_t ti = song.sel % NTRK;
+                uint32_t w = ts_commit_to_steps(ti, 1u, ts_cfg.trk[ti].prt_mode);
+                char b[16];
+                fmt_int(b, (int32_t)w);
+                str_cpy(b + str_len(b), " ADDED", 7);
+                ui_say("SEQ MIX: ", b);
+                ui.force = 1;
+                return 1;
+            }
         }
         if (zone == TOUCH_Z_CARD && !dragged && !ui.home && ul_touch_st.row == 0u) {
             if (g == GR_MORPH && ul_touch_st.col == 0u) {

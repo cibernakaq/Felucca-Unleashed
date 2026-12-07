@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish paired GitHub Releases for Felucca-Unleashed (firmware) and RemoteFM1Android (host).
+"""Publish paired GitHub Releases for FrankenLucca (native bundle) and FrankenLucca-Studio (Android host).
 
 Generates release checksums (`build/SHA256SUMS.txt` and `FrankenLuccaStudio-<ver>.apk.sha256`),
 verifies version locks and clean git working trees, syncs GitHub About metadata, creates and pushes
@@ -21,8 +21,8 @@ import subprocess
 import sys
 
 
-FIRMWARE_REPO = "cibernakaq/Felucca-Unleashed"
-HOST_REPO = "cibernakaq/RemoteFM1Android"
+FIRMWARE_REPO = "cibernakaq/FrankenLucca"
+HOST_REPO = "cibernakaq/FrankenLucca-Studio"
 
 
 def sha256_file(path: pathlib.Path) -> str:

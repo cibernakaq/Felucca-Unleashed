@@ -1365,6 +1365,7 @@ static int layer_fx_touch(uint32_t kind, int32_t x, int32_t y)
 }
 
 #if FELUCCA_UNLEASHED
+static int layer_hold_edit_touch(uint32_t kind, int32_t x, int32_t y);
 static int layer_glo_touch(uint32_t kind, int32_t x, int32_t y);
 static int layer_scl_touch(uint32_t kind, int32_t x, int32_t y);
 static int layer_seq_touch(uint32_t kind, int32_t x, int32_t y);
@@ -1375,6 +1376,8 @@ static int layer_touch(uint32_t kind, int32_t x, int32_t y)
     if (ui.layer == LAYER_FX)
         return layer_fx_touch(kind, x, y);
 #if FELUCCA_UNLEASHED
+    if (ui.layer == LAYER_EDIT)
+        return layer_hold_edit_touch(kind, x, y);
     if (ui.layer == LAYER_GLO)
         return layer_glo_touch(kind, x, y);
     if (ui.layer == LAYER_SCL)
@@ -1641,6 +1644,151 @@ static void layer_rec(void)
 static int layer_wide_in(int32_t rx, int32_t ry, int32_t x, int32_t y, int32_t w, int32_t h)
 {
     return rx >= x && rx < x + w && ry >= y && ry < y + h;
+}
+
+static int layer_hold_edit_touch(uint32_t kind, int32_t x, int32_t y)
+{
+    static int8_t edit_touch_eqa = -1;
+    int32_t sw = (int32_t)(ul_lay.scr_w ? ul_lay.scr_w : UI_W);
+    int32_t gy = (int32_t)(ul_lay.graph_y ? ul_lay.graph_y : Y_GRAPH);
+    int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : H_GRAPH);
+    int32_t rx = x - (int32_t)ul_lay.graph_x, ry = y - gy;
+    uint32_t i, na = eqa_count(TSEL);
+
+    if (kind == 2u || kind == 3u) {
+        if (edit_touch_eqa >= 0) {
+            const eqa_t *a = eqa_of(TSEL, (uint32_t)edit_touch_eqa);
+            if (a && a->kind == LK_HOLD)
+                a->act(TSEL, a->arg, 0);
+            edit_touch_eqa = -1;
+            ui.force = 1;
+            return 1;
+        }
+        return 0;
+    }
+    if (kind != 0u)
+        return edit_touch_eqa >= 0 ? 1 : 0;
+    if (rx < 0 || rx >= sw || ry < 0 || ry >= gh)
+        return 0;
+
+    if (sw >= 480) {
+        uint32_t f = ul_edit_fam_idx(), fs = ul_edit_fam_start(f), fc = ul_edit_fam_count(f);
+        int32_t y_eq = 192;
+        for (i = 0; i < UL_EFAM_N; i++) {
+            int32_t tx = 8 + (int32_t)i * 78;
+            if (layer_wide_in(rx, ry, tx, 6, 74, 20)) {
+                ui.edit_fam = (uint8_t)i;
+                ui_say("FAM ", UL_ENG_FAM[i].short_name);
+                ui.force = 1;
+                return 1;
+            }
+        }
+        for (i = 0; i < fc && (fs + i) < NENG_SHOWN; i++) {
+            int32_t col = (int32_t)(i % 4u), row = (int32_t)(i / 4u);
+            int32_t cx = 8 + col * 117, cy = 30 + row * 33;
+            if (layer_wide_in(rx, ry, cx, cy, 113, 29)) {
+                edit_load(eng_vis(fs + i), 0);
+                ui.force = 1;
+                return 1;
+            }
+        }
+        if (layer_wide_in(rx, ry, 8, 165, 113, 22)) {
+            if (chain_busy())
+                ui_message("STOP TO EDIT");
+            else
+                confirm_open(CF_INIT_SOUND, song.sel);
+            ui.force = 1;
+            return 1;
+        }
+        if (layer_wide_in(rx, ry, 125, 165, 113, 22)) {
+            if (chain_busy())
+                ui_message("STOP TO EDIT");
+            else
+                confirm_open(CF_CLEAN_SOUND, song.sel);
+            ui.force = 1;
+            return 1;
+        }
+        if (layer_wide_in(rx, ry, 242, 165, 230, 22)) {
+            ui.edit_fam = (uint8_t)((ui.edit_fam + 1u) % UL_EFAM_N);
+            ui_say("FAM ", UL_ENG_FAM[ui.edit_fam].short_name);
+            ui.force = 1;
+            return 1;
+        }
+        if (na) {
+            uint32_t w = (464u - 4u * (na - 1u)) / na;
+            for (i = 0; i < na; i++) {
+                int32_t ax = 8 + (int32_t)((w + 4u) * i);
+                if (layer_wide_in(rx, ry, ax, y_eq, (int32_t)w, 26)) {
+                    const eqa_t *a = eqa_of(TSEL, i);
+                    if (a) {
+                        if (a->kind == LK_HOLD)
+                            edit_touch_eqa = (int8_t)i;
+                        a->act(TSEL, a->arg, 1);
+                        ui.force = 1;
+                    }
+                    return 1;
+                }
+            }
+        } else {
+            if (layer_wide_in(rx, ry, 436, y_eq, 36, 28)) {
+                preset_mark(!preset_favorite());
+                ui.force = 1;
+                return 1;
+            }
+            if (layer_wide_in(rx, ry, 8, y_eq, 428, 28)) {
+                edit_load(NENGINES, rx < 222 ? -1 : 1);
+                ui.force = 1;
+                return 1;
+            }
+        }
+        return 1;
+    }
+
+    {
+        uint32_t n = NENG_SHOWN < LY_INIT ? NENG_SHOWN : LY_INIT, cells = n + 2u;
+        uint32_t h = cells > 12u ? 20u : 28u;
+        for (i = 0; i < cells; i++) {
+            int32_t cx = LC_X(i % 4u), cy = 4 + (int32_t)(h + 4u) * (int32_t)(i / 4u);
+            if (layer_wide_in(rx, ry, cx, cy, LC_W, (int32_t)h)) {
+                if (i < n)
+                    edit_load(eng_vis(i), 0);
+                else if (chain_busy())
+                    ui_message("STOP TO EDIT");
+                else
+                    confirm_open(i == n ? CF_INIT_SOUND : CF_CLEAN_SOUND, song.sel);
+                ui.force = 1;
+                return 1;
+            }
+        }
+        if (na) {
+            uint32_t w = (228u - 4u * (na - 1u)) / na;
+            for (i = 0; i < na; i++) {
+                int32_t ax = 6 + (int32_t)((w + 4u) * i);
+                if (layer_wide_in(rx, ry, ax, 100, (int32_t)w, 18)) {
+                    const eqa_t *a = eqa_of(TSEL, i);
+                    if (a) {
+                        if (a->kind == LK_HOLD)
+                            edit_touch_eqa = (int8_t)i;
+                        a->act(TSEL, a->arg, 1);
+                        ui.force = 1;
+                    }
+                    return 1;
+                }
+            }
+        } else {
+            if (layer_wide_in(rx, ry, 210, 104, 24, 16)) {
+                preset_mark(!preset_favorite());
+                ui.force = 1;
+                return 1;
+            }
+            if (layer_wide_in(rx, ry, 6, 104, 204, 16)) {
+                edit_load(NENGINES, rx < 108 ? -1 : 1);
+                ui.force = 1;
+                return 1;
+            }
+        }
+    }
+    return 1;
 }
 
 /* GLO: Left = Global quick toggles (BPM, SYNC, METRONOME, COUNT-IN, TONE) + HW keys;

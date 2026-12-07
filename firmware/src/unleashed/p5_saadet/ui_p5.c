@@ -206,3 +206,430 @@ static int p5u_card(uint32_t slot, const char **label, char *val, const char **u
         return v > 0 || f->kind == P5K_UCNT;
     }
 }
+
+/* --------------------- Bespoke Prophet Signal-Flow & Live Telemetry ------- */
+static float p5u_absf(float x) { return x < 0.0f ? -x : x; }
+
+/* Extract unified Prophet snapshot for P5 REV4, P600, or PROPHET. */
+typedef struct {
+    const char *model_tag;
+    const char *flt_tag;
+    int curtis;
+    int sync_on;
+    int low_b;
+    int saw_a, pul_a;
+    int saw_b, tri_b, pul_b;
+    int32_t pw_a, pw_b;
+    int32_t lvl_a, lvl_b, noise, sub_lvl;
+    int32_t cut, res, env_amt;
+    int32_t f_atk, f_dec, f_sus, f_rel;
+    int32_t a_atk, a_dec, a_sus, a_rel;
+    int32_t pm_env, pm_b;
+    int pm_freq, pm_pw, pm_flt;
+    int unison;
+    int32_t vintage;
+    char patch_nm[24];
+} p5u_snap_t;
+
+static void p5u_snapshot(const track_t *t, p5u_snap_t *out)
+{
+    uint32_t eng = t->eng_req % NENGINES;
+    memset(out, 0, sizeof *out);
+    if (eng == ENGI_P5) {
+        const p5s_patch_t *p = p5s_patch_of(t);
+        const uint8_t *r = p->raw;
+        p5s_patch_name(out->patch_nm, p);
+        out->model_tag = "P5 REV4";
+        out->curtis = r[P5S_FILTER_REV] != 0u;
+        out->flt_tag = out->curtis ? "CEM3320" : "SSM2040";
+        out->sync_on = r[P5S_SYNC] != 0u;
+        out->low_b = r[P5S_LOW_B] != 0u;
+        out->saw_a = r[P5S_SAW_A] != 0u;
+        out->pul_a = r[P5S_PULSE_A] != 0u;
+        out->saw_b = r[P5S_SAW_B] != 0u;
+        out->tri_b = r[P5S_TRI_B] != 0u;
+        out->pul_b = r[P5S_PULSE_B] != 0u;
+        out->pw_a = clamp((int32_t)r[P5S_PW_A] + t->p[P_E4], 0, 127);
+        out->pw_b = clamp((int32_t)r[P5S_PW_B] + t->p[P_E5], 0, 127);
+        out->lvl_a = clamp((int32_t)r[P5S_LEVEL_A] + t->p[P_E6], 0, 127);
+        out->lvl_b = clamp((int32_t)r[P5S_LEVEL_B] + t->p[P_E7], 0, 127);
+        out->noise = r[P5S_NOISE];
+        out->cut = clamp((int32_t)r[P5S_CUTOFF] + t->p[P_E0], 0, 127);
+        out->res = clamp((int32_t)r[P5S_RESONANCE] + t->p[P_E1], 0, 127);
+        out->env_amt = r[P5S_ENV_FILTER];
+        out->f_atk = r[P5S_ATTACK_FILTER];
+        out->f_dec = r[P5S_DECAY_FILTER];
+        out->f_sus = r[P5S_SUSTAIN_FILTER];
+        out->f_rel = r[P5S_RELEASE_ON] ? r[P5S_RELEASE_FILTER] : 16;
+        out->a_atk = r[P5S_ATTACK_AMP];
+        out->a_dec = r[P5S_DECAY_AMP];
+        out->a_sus = r[P5S_SUSTAIN_AMP];
+        out->a_rel = r[P5S_RELEASE_ON] ? r[P5S_RELEASE_AMP] : 16;
+        out->pm_env = r[P5S_POLY_ENV];
+        out->pm_b = r[P5S_POLY_B];
+        out->pm_freq = r[P5S_POLY_FREQ] != 0u;
+        out->pm_pw = r[P5S_POLY_PW] != 0u;
+        out->pm_flt = r[P5S_POLY_FILTER] != 0u;
+        out->unison = r[P5S_UNISON] != 0u;
+        out->vintage = r[P5S_VINTAGE];
+    } else if (eng == ENGI_P600) {
+        int32_t mix = clamp(t->p[P_E6], -64, 63);
+        int32_t dst = clamp(t->p[P_FM3_SUS], 0, 3);
+        str_cpy(out->patch_nm, "PROPHET-600", sizeof out->patch_nm);
+        out->model_tag = "P600";
+        out->curtis = 1;
+        out->flt_tag = "CEM3372";
+        out->sync_on = t->p[P_FM2_REL] != 0;
+        out->saw_a = 1; out->pul_a = 1;
+        out->saw_b = 1; out->tri_b = 1; out->pul_b = 1;
+        out->pw_a = clamp(t->p[P_FM2_ATK], 0, 127);
+        out->pw_b = clamp(t->p[P_FM2_DEC], 0, 127);
+        out->lvl_a = clamp(64 - mix, 0, 127);
+        out->lvl_b = clamp(64 + mix, 0, 127);
+        out->sub_lvl = clamp(127 - t->p[P_FM4_SUS], 0, 127);
+        out->cut = clamp(t->p[P_E4], 0, 127);
+        out->res = clamp(t->p[P_E5], 0, 127);
+        out->env_amt = clamp(t->p[P_E7], 0, 127);
+        out->f_atk = clamp(t->p[P_FM1_ATK], 0, 127);
+        out->f_dec = clamp(t->p[P_FM1_DEC], 0, 127);
+        out->f_sus = clamp(t->p[P_FM1_SUS], 0, 127);
+        out->f_rel = clamp(t->p[P_FM1_REL], 0, 127);
+        out->a_atk = clamp(t->p[P_ATK], 0, 127);
+        out->a_dec = clamp(t->p[P_DEC], 0, 127);
+        out->a_sus = clamp(t->p[P_SUS], 0, 127);
+        out->a_rel = clamp(t->p[P_REL], 0, 127);
+        out->pm_env = clamp(t->p[P_FM3_ATK], 0, 127);
+        out->pm_b = clamp(t->p[P_FM3_DEC], 0, 127);
+        out->pm_freq = (dst == 1 || dst == 3);
+        out->pm_flt = (dst == 2 || dst == 3);
+        out->unison = t->p[P_VOICE] == V_UNISON;
+        out->vintage = clamp(t->p[P_FM4_ATK], 0, 127);
+    } else {
+        int32_t mix = clamp(t->p[P_E3], -64, 63);
+        int32_t pm = clamp(t->p[P_E6], -64, 63);
+        str_cpy(out->patch_nm, "PROPHET VA", sizeof out->patch_nm);
+        out->model_tag = "PROPHET";
+        out->curtis = 0;
+        out->flt_tag = "4P LAD";
+        out->saw_a = t->p[P_E0] <= 2; out->pul_a = t->p[P_E0] >= 1;
+        out->saw_b = t->p[P_E1] <= 3; out->tri_b = t->p[P_E1] == 2 || t->p[P_E1] == 5;
+        out->pul_b = t->p[P_E1] >= 3;
+        out->pw_a = out->pw_b = clamp(t->p[P_E7], 0, 127);
+        out->lvl_a = clamp(64 - mix, 0, 127);
+        out->lvl_b = clamp(64 + mix, 0, 127);
+        out->cut = clamp(t->p[P_E4], 0, 127);
+        out->res = clamp(t->p[P_E5], 0, 127);
+        out->env_amt = clamp(t->p[P_ED_FLT] + 64, 0, 127);
+        out->f_atk = out->a_atk = clamp(t->p[P_ATK], 0, 127);
+        out->f_dec = out->a_dec = clamp(t->p[P_DEC], 0, 127);
+        out->f_sus = out->a_sus = clamp(t->p[P_SUS], 0, 127);
+        out->f_rel = out->a_rel = clamp(t->p[P_REL], 0, 127);
+        out->pm_b = pm < 0 ? -pm * 2 : pm * 2;
+        out->pm_freq = pm != 0;
+        out->pm_flt = pm < 0;
+        out->unison = t->p[P_VOICE] == V_UNISON;
+    }
+}
+
+static void p5u_draw_filter_curve(int32_t x, int32_t y, int32_t w, int32_t h,
+                                  const p5u_snap_t *s, uint16_t col, uint16_t bg)
+{
+    int32_t gx0 = x + 4, gw = w - 8, gy0 = y + 15, gh = h - 19;
+    int32_t bot = gy0 + gh, i, px = gx0, py = bot;
+    float fc_pos = 0.08f + (float)s->cut * (0.84f / 127.0f);
+    float env_pos = clamp((int32_t)((fc_pos + (float)s->env_amt * (0.48f / 127.0f)) * 1000.0f), 80, 960) * 0.001f;
+    float r = (float)s->res * (1.0f / 127.0f);
+    float k = r * (s->curtis ? 3.88f : 3.76f);
+    int32_t cx = gx0 + (int32_t)(fc_pos * (float)(gw - 1));
+    int32_t ex = gx0 + (int32_t)(env_pos * (float)(gw - 1));
+    uint16_t fill = ux_mix(bg, col, 22);
+    char hdr[20];
+
+    cv_rrect(x, y, w, h, 4, bg, T_SURF);
+    cv_frame(x, y, w, h, T_LINE);
+    cv_text_on(x + 5, y + 2, &AF_S, s->flt_tag, T_MID, bg);
+    str_cpy(hdr, "C:", sizeof hdr);
+    fmt_int(hdr + 2, s->cut);
+    str_cpy(hdr + str_len(hdr), " R:", sizeof hdr - str_len(hdr));
+    fmt_int(hdr + str_len(hdr), s->res);
+    cv_text_r(x + w - 5, y + 2, &AF_S, hdr, col, bg);
+
+    /* Log-decade grid lines (100Hz, 1kHz, 10kHz) and 0dB reference */
+    cv_rect(gx0 + gw / 4, gy0, 1, gh, T_GRID);
+    cv_rect(gx0 + gw / 2, gy0, 1, gh, T_GRID);
+    cv_rect(gx0 + (gw * 3) / 4, gy0, 1, gh, T_GRID);
+    cv_rect(gx0, gy0 + gh / 3, gw, 1, T_LINE);
+
+    /* Env-to-Cutoff modulation arrow span */
+    if (s->env_amt > 2 && ex > cx + 2) {
+        cv_rect(cx, gy0 + 3, ex - cx, 2, T_ACCENT);
+        cv_rect(ex - 2, gy0 + 1, 2, 6, T_ACCENT);
+    }
+    cv_rect(cx, gy0, 1, gh, T_DIM);
+
+    /* Analytical 4-pole ladder transfer: |H(ju)| = (1 + 0.28*k) / sqrt((1 - 6u^2 + u^4 + k)^2 + (4u - 4u^3)^2) */
+    for (i = 0; i < gw; i += 2) {
+        float pos = (float)i / (float)(gw > 1 ? gw - 1 : 1);
+        float oct = (pos - fc_pos) * 7.8f;
+        float u = fm_exp2f(oct);
+        float u2 = u * u;
+        float re = 1.0f - 6.0f * u2 + u2 * u2 + k;
+        float im = 4.0f * u * (1.0f - u2);
+        float mag = (1.0f + (s->curtis ? 0.24f : 0.34f) * k) / fm_sqrtf(re * re + im * im + 1e-4f);
+        if (!s->curtis && mag > 1.8f) {
+            /* SSM2040 gentle diode/OTA saturation compression at high resonance */
+            mag = 1.8f + (mag - 1.8f) * 0.45f;
+        }
+        float db_norm = (fm_log2f(mag > 0.03f ? mag : 0.03f) + 5.0f) * (1.0f / 6.8f);
+        int32_t yy = clamp(bot - (int32_t)(db_norm * (float)(gh - 4)), gy0 + 2, bot - 1);
+        int32_t xx = gx0 + i;
+        if (yy < bot - 1) cv_rect(xx, yy, 2, bot - yy, fill);
+        if (i > 0) cv_line_t(px, py, xx, yy, col, 2);
+        px = xx; py = yy;
+    }
+}
+
+static void p5u_draw_env_dual(int32_t x, int32_t y, int32_t w, int32_t h,
+                              const p5u_snap_t *s, uint16_t col, uint16_t bg)
+{
+    int32_t gx0 = x + 4, gw = w - 8, gy0 = y + 16, bot = y + h - 4;
+    int32_t eh = bot - gy0;
+    int32_t s_list[2][4];
+    uint16_t cols[2];
+    int pass;
+    cv_rrect(x, y, w, h, 4, bg, T_SURF);
+    cv_frame(x, y, w, h, T_LINE);
+    cv_text_on(x + 5, y + 2, &AF_S, "FLT ENV", col, bg);
+    cv_text_r(x + w - 5, y + 2, &AF_S, "AMP ENV", T_ACCENT, bg);
+    cv_rect(gx0, bot, gw, 1, T_LINE);
+
+    s_list[0][0] = s->a_atk; s_list[0][1] = s->a_dec; s_list[0][2] = s->a_sus; s_list[0][3] = s->a_rel;
+    s_list[1][0] = s->f_atk; s_list[1][1] = s->f_dec; s_list[1][2] = s->f_sus; s_list[1][3] = s->f_rel;
+    cols[0] = T_ACCENT;
+    cols[1] = col;
+
+    for (pass = 0; pass < 2; pass++) {
+        int32_t aw = 4 + s_list[pass][0] * (gw / 4) / 127;
+        int32_t dw = 4 + s_list[pass][1] * (gw / 4) / 127;
+        int32_t rw = 4 + s_list[pass][3] * (gw / 4) / 127;
+        int32_t sy = bot - s_list[pass][2] * (eh - 2) / 127;
+        int32_t x0 = gx0, x1 = x0 + aw, x2 = x1 + dw, x3 = gx0 + gw - rw;
+        int32_t i, px = x0, py = bot;
+        if (x2 > x3) x2 = x3;
+        if (pass == 1) {
+            cv_line_t(x0, bot, x1, gy0 + 1, cols[pass], 2);
+        } else {
+            cv_line(x0, bot, x1, gy0 + 1, cols[pass]);
+        }
+        px = x1; py = gy0 + 1;
+        /* Exponential RC decay (or linear SSM slope when Rev 1/2 Filter env) */
+        for (i = 1; i <= (x2 - x1); i++) {
+            float u = (float)i / (float)(x2 > x1 ? x2 - x1 : 1);
+            float frac = (pass == 1 && !s->curtis) ? (1.0f - u) : fm_exp2f(-4.5f * u);
+            int32_t yy = sy - (int32_t)((float)(sy - (gy0 + 1)) * frac);
+            if (pass == 1) cv_line_t(px, py, x1 + i, yy, cols[pass], 2);
+            else cv_line(px, py, x1 + i, yy, cols[pass]);
+            px = x1 + i; py = yy;
+        }
+        if (pass == 1) cv_line_t(px, py, x3, sy, cols[pass], 2);
+        else cv_line(px, py, x3, sy, cols[pass]);
+        px = x3; py = sy;
+        for (i = 1; i <= (gx0 + gw - x3); i++) {
+            float u = (float)i / (float)((gx0 + gw - x3) > 0 ? (gx0 + gw - x3) : 1);
+            float frac = fm_exp2f(-4.5f * u);
+            int32_t yy = bot - (int32_t)((float)(bot - sy) * frac);
+            if (pass == 1) cv_line_t(px, py, x3 + i, yy, cols[pass], 2);
+            else cv_line(px, py, x3 + i, yy, cols[pass]);
+            px = x3 + i; py = yy;
+        }
+    }
+}
+
+static void p5u_draw_flow_row(int32_t y, int32_t h, const p5u_snap_t *s, uint16_t col)
+{
+    /* VCO A/B -> Mixer -> 4P VCF -> Poly-Mod destination switches */
+    char wa[10], wb[10];
+    int32_t bh = (h - 3) / 2;
+    wa[0] = s->saw_a ? 'S' : '-'; wa[1] = s->pul_a ? 'P' : '-';
+    wa[2] = s->sync_on ? '*' : ' '; wa[3] = 0;
+    wb[0] = s->saw_b ? 'S' : '-'; wb[1] = s->tri_b ? 'T' : '-';
+    wb[2] = s->pul_b ? 'P' : '-'; wb[3] = s->low_b ? 'L' : ' '; wb[4] = 0;
+
+    /* VCO A & B boxes */
+    cv_rrect(8, y, 50, bh, 3, T_BG, T_SURF);
+    cv_frame(8, y, 50, bh, (s->saw_a || s->pul_a) ? col : T_DIM);
+    cv_text_on(12, y + 1, &AF_S, "VCO A", T_MID, T_BG);
+    cv_text_on(12, y + 13, &AF_S, s->sync_on ? "SYNC" : wa, s->sync_on ? T_ACCENT : T_TEXT, T_BG);
+
+    cv_rrect(8, y + bh + 3, 50, bh, 3, T_BG, T_SURF);
+    cv_frame(8, y + bh + 3, 50, bh, (s->saw_b || s->tri_b || s->pul_b) ? col : T_DIM);
+    cv_text_on(12, y + bh + 4, &AF_S, "VCO B", T_MID, T_BG);
+    cv_text_on(12, y + bh + 16, &AF_S, wb, s->low_b ? T_ACCENT : T_TEXT, T_BG);
+
+    /* Connectors -> Mixer */
+    cv_line(58, y + bh / 2, 66, y + h / 2 - 4, col);
+    cv_line(58, y + bh + 3 + bh / 2, 66, y + h / 2 + 4, col);
+    cv_rrect(66, y, 40, h, 3, T_BG, T_SURF);
+    cv_frame(66, y, 40, h, T_LINE);
+    cv_text_in(66, y + 2, 40, &AF_S, "MIX", T_MID, T_BG);
+    {
+        int32_t bar_h = h - 22;
+        int32_t ha = clamp(s->lvl_a * bar_h / 127, 2, bar_h);
+        int32_t hb = clamp(s->lvl_b * bar_h / 127, 2, bar_h);
+        int32_t hn = clamp((s->noise ? s->noise : s->sub_lvl) * bar_h / 127, 2, bar_h);
+        cv_rect(72, y + h - 4 - ha, 6, ha, col);
+        cv_rect(83, y + h - 4 - hb, 6, hb, T_ACCENT);
+        cv_rect(94, y + h - 4 - hn, 6, hn, T_MID);
+    }
+
+    /* Mixer -> 4P VCF */
+    cv_line(106, y + h / 2, 114, y + h / 2, col);
+    cv_rrect(114, y, 52, h, 3, T_BG, T_SURF);
+    cv_frame(114, y, 52, h, col);
+    cv_text_in(114, y + 3, 52, &AF_S, "4P VCF", T_TEXT, T_BG);
+    cv_text_in(114, y + 18, 52, &AF_S, s->curtis ? "CURTIS" : "SSI", col, T_BG);
+    cv_text_in(114, y + h - 16, 52, &AF_S, s->unison ? "UNISON" : "POLY", s->unison ? T_ACCENT : T_MID, T_BG);
+
+    /* Poly-Mod Destination Switches */
+    cv_line(166, y + h / 2, 174, y + h / 2, (s->pm_env || s->pm_b) ? T_ACCENT : T_DIM);
+    cv_rrect(174, y, 58, h, 3, T_BG, T_SURF);
+    cv_frame(174, y, 58, h, (s->pm_freq || s->pm_pw || s->pm_flt) ? T_ACCENT : T_LINE);
+    cv_text_in(174, y + 1, 58, &AF_S, "P.MOD", T_MID, T_BG);
+    {
+        static const char *const PN[3] = {"FRQ A", "PW A", "FILT"};
+        int on[3];
+        int k;
+        on[0] = s->pm_freq; on[1] = s->pm_pw; on[2] = s->pm_flt;
+        for (k = 0; k < 3; k++) {
+            int32_t sy = y + 15 + k * 14;
+            uint16_t sbg = on[k] ? T_ACCENT : T_RAISE;
+            uint16_t sfg = on[k] ? T_INK : T_MID;
+            cv_rrect(179, sy, 48, 12, 2, sbg, T_BG);
+            cv_text_in(179, sy, 48, &AF_S, PN[k], sfg, sbg);
+        }
+    }
+}
+
+static void p5u_graph(uint32_t g, uint16_t c)
+{
+    uint32_t ti = song.sel % NTRK, i, active_v = 0u;
+    const track_t *t = &trk[ti];
+    int32_t h = (int32_t)graph_h();
+    int32_t tall = (h >= 150);
+    uint16_t col = T_TRK(ti) ? T_TRK(ti) : c;
+    p5u_snap_t s;
+    char vbuf[16];
+
+    p5u_snapshot(t, &s);
+    for (i = 0u; i < NVOICE; i++)
+        if (t->v[i].active) active_v++;
+
+    /* Header (y=3..18) */
+    cv_text_on(8, 3, &AF_S, s.model_tag, col, T_SURF);
+    cv_free_text(68, 3, &AF_S, s.patch_nm[0] ? s.patch_nm : "INIT", T_TEXT, T_SURF, 108);
+    str_cpy(vbuf, "V:", sizeof vbuf);
+    fmt_int(vbuf + 2, (int32_t)active_v);
+    cv_text_r(232, 3, &AF_S, vbuf, active_v ? T_ACCENT : T_MID, T_SURF);
+
+    if (tall) {
+        /* Full 240px Prophet-5 / P600 signal-flow schematic */
+        p5u_draw_flow_row(22, 58, &s, col);
+        p5u_draw_filter_curve(8, 84, 224, 70, &s, col, T_BG);
+        p5u_draw_env_dual(8, 158, 166, 58, &s, col, T_BG);
+
+        /* Live Voice Gate Strip (x=178..232, y=158..216) */
+        cv_rrect(178, 158, 54, 58, 4, T_BG, T_SURF);
+        cv_frame(178, 158, 54, 58, T_LINE);
+        cv_text_in(178, 160, 54, &AF_S, "GATES", T_MID, T_BG);
+        for (i = 0u; i < 8u; i++) {
+            int32_t gx = 183 + (int32_t)(i & 3u) * 12;
+            int32_t gy = 177 + (int32_t)(i >> 2) * 18;
+            int act = t->v[i].active != 0u;
+            int gt = t->v[i].gate != 0u;
+            uint16_t vc = gt ? T_ACCENT : (act ? col : T_RAISE);
+            cv_rrect(gx, gy, 9, 13, 2, vc, T_BG);
+        }
+
+        /* Footer (y=h-17) */
+        {
+            const char *sec = "PROPHET";
+            if (p5u_page(g) && p5u_ok()) {
+                uint32_t nrow = 1u;
+                const p5u_row_t *rows = p5u_rows(g, &nrow);
+                sec = rows[p5u_sec[(g - GR_P5OSC) & 3u] % nrow].sec;
+            }
+            cv_text_on(8, h - 17, &AF_S, sec, T_MID, T_SURF);
+            str_cpy(vbuf, "VNT:", sizeof vbuf);
+            fmt_int(vbuf + 4, s.vintage);
+            cv_text_r(232, h - 17, &AF_S, vbuf, s.vintage ? T_ACCENT : T_DIM, T_SURF);
+        }
+        return;
+    }
+
+    /* Compact 122px layout: focus on the active page */
+    if (g == GR_P5FLT) {
+        p5u_draw_filter_curve(8, 20, 224, h - 38, &s, col, T_BG);
+    } else if (g == GR_P5ENV) {
+        p5u_draw_env_dual(8, 20, 224, h - 38, &s, col, T_BG);
+    } else {
+        p5u_draw_flow_row(22, h - 42, &s, col);
+    }
+    cv_text_on(8, h - 16, &AF_S, s.flt_tag, T_MID, T_SURF);
+    cv_text_r(232, h - 16, &AF_S, s.unison ? "UNISON" : "POLY", s.unison ? T_ACCENT : T_DIM, T_SURF);
+}
+
+static void p5u_graph_right(uint32_t g, uint16_t c)
+{
+    uint32_t ti = song.sel % NTRK, i;
+    const track_t *t = &trk[ti];
+    int32_t h = (int32_t)graph_h();
+    uint16_t col = T_TRK(ti) ? T_TRK(ti) : c;
+    p5u_snap_t s;
+    char buf[24];
+    (void)g;
+
+    p5u_snapshot(t, &s);
+    cv_text_on(10, 5, &AF_S, "POLY-MOD TELEM", T_THEME, T_SURF);
+    cv_text_r(228, 5, &AF_S, s.model_tag, T_ACCENT, T_SURF);
+    cv_rect(10, 20, 220, 1, T_RAISE);
+
+    /* Poly-Mod Source & Matrix */
+    cv_rrect(10, 26, 220, 62, 4, T_BG, T_SURF);
+    cv_text_on(16, 29, &AF_S, "POLY-MOD SOURCES", T_MID, T_BG);
+    {
+        int32_t w_env = clamp(s.pm_env * 100 / 127, 2, 100);
+        int32_t w_b = clamp(s.pm_b * 100 / 127, 2, 100);
+        cv_text_on(16, 46, &AF_S, "F.ENV", T_TEXT, T_BG);
+        cv_rrect(62, 49, 100, 7, 2, T_RAISE, T_BG);
+        cv_rrect(62, 49, w_env, 7, 2, col, T_RAISE);
+        fmt_int(buf, s.pm_env);
+        cv_text_r(222, 46, &AF_S, buf, col, T_BG);
+
+        cv_text_on(16, 63, &AF_S, "OSC B", T_TEXT, T_BG);
+        cv_rrect(62, 66, 100, 7, 2, T_RAISE, T_BG);
+        cv_rrect(62, 66, w_b, 7, 2, T_ACCENT, T_RAISE);
+        fmt_int(buf, s.pm_b);
+        cv_text_r(222, 63, &AF_S, buf, T_ACCENT, T_BG);
+    }
+
+    /* Live Voice Envelope & Drift Meters (8 voices) */
+    if (h >= 150) {
+        int32_t my = 94, mh = h - my - 22;
+        cv_rrect(10, my, 220, mh, 4, T_BG, T_SURF);
+        cv_text_on(16, my + 3, &AF_S, "LIVE VOICE ENVELOPES", T_MID, T_BG);
+        for (i = 0u; i < 8u; i++) {
+            int32_t bx = 18 + (int32_t)i * 26;
+            int32_t max_bh = mh - 36;
+            int32_t ev = (t->eng_req % NENGINES == ENGI_P5)
+                       ? (int32_t)(p5s_voice(t, &t->v[i])->amp.value * (float)max_bh)
+                       : (t->v[i].active ? clamp((t->v[i].env_out >> 8) * max_bh / 127, 2, max_bh) : 0);
+            int32_t bh = clamp(ev, 2, max_bh);
+            int act = t->v[i].active != 0u;
+            cv_rrect(bx, my + 20, 18, max_bh, 2, T_RAISE, T_BG);
+            if (act) cv_rrect(bx, my + 20 + max_bh - bh, 18, bh, 2, t->v[i].gate ? T_ACCENT : col, T_RAISE);
+            buf[0] = 'V'; buf[1] = (char)('1' + i); buf[2] = 0;
+            cv_text_in(bx, my + mh - 14, 18, &AF_S, buf, act ? T_TEXT : T_DIM, T_BG);
+        }
+        cv_text_on(10, h - 17, &AF_S, "PW A/B + SYNC + DRIFT", T_DIM, T_SURF);
+    }
+}

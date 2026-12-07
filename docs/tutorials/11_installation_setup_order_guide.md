@@ -17,7 +17,7 @@ Installing in sequence avoids permission prompts, missing-directory errors, and 
 
 ## Step 1 — Install `FrankenLuccaStudio-<ver>.apk` (`Android 10+`, `arm64-v8a`)
 
-1. Download **`FrankenLuccaStudio-<ver>.apk`** from the [FrankenLucca Studio Releases](https://github.com/cibernakaq/RemoteFM1Android/releases) page.
+1. Download **`FrankenLuccaStudio-<ver>.apk`** from the [FrankenLucca Studio Releases](https://github.com/cibernakaq/FrankenLucca-Studio/releases) page.
 2. When prompted, allow your browser or file manager under **Settings › Apps › Special app access › Install unknown apps**.
 3. **Samsung devices:** Temporarily turn off **Auto Blocker** (**Settings › Security and privacy › Auto Blocker**), install the APK, then turn Auto Blocker back on.
 4. Launch **FrankenLucca Studio**. The bundled **`NATIVE MC`** multi-core ARM64 core boots immediately with all 64 synthesis engines ready.
@@ -41,7 +41,7 @@ Installing in sequence avoids permission prompts, missing-directory errors, and 
      ├── midi/         <-- Standard MIDI Files (.mid / .midi)
      └── projects/  patterns/  songs/  p600/
    ```
-3. *(Optional DAW / 2027+ SBC Users)* Desktop (`VST3` / `CLAP` / `LV2`) and Linux `aarch64` SBC builds live in **`FrankenLucca-Unleashed-v<ver>-native-daw-bundle.zip`** on [Felucca-Unleashed Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases).
+3. *(Optional DAW / 2027+ SBC Users)* Desktop (`VST3` / `CLAP` / `LV2`) and Linux `aarch64` SBC builds live in **`FrankenLucca-Unleashed-v<ver>-native-daw-bundle.zip`** on [FrankenLucca Releases](https://github.com/cibernakaq/FrankenLucca/releases).
 
 ---
 

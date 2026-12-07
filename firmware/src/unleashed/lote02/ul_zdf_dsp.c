@@ -12,6 +12,9 @@
 #define UNLEASHED_UL_ZDF_DSP_C
 
 #include "../dsp_float.h"
+#if !defined(__PI32V2__)
+#include "../ul_vapro_wdf.h"
+#endif
 
 #define UL_PI 3.14159265358979323846f
 
@@ -345,30 +348,78 @@ static inline float ul_tptpc(float *state, float inp, float cutoff_g)
     return res;
 }
 
+#if !defined(__PI32V2__)
+static struct {
+    ul_tpt_smooth_t cut_q8;
+    ul_tpt_smooth_t res;
+} ul_zdf_sm[NTRK * NVOICE];
+#endif
+
 static void ul_zdf_filter_block(ul_zdf_voice_t *zv, uint32_t ty, const int32_t *in, int32_t *out,
                                 uint32_t n, int32_t base_cut_q8, int32_t res_i,
                                 const int32_t *fm_sig, int32_t fm_amt)
 {
-    float reso = ul_clampf((float)res_i * (1.0f / 127.0f), 0.0f, 0.99f);
+#if !defined(__PI32V2__)
+    float reso_tgt = ul_clampf((float)res_i * (1.0f / 127.0f), 0.0f, 1.0f);
+#else
+    float reso_tgt = ul_clampf((float)res_i * (1.0f / 127.0f), 0.0f, 0.99f);
+#endif
+    float reso = reso_tgt;
     float fm_sc = (float)fm_amt * (48.0f * 256.0f / 100.0f); /* +-48 st max Audio-Rate FM */
     int per_sample_fm = (fm_sig != 0 && fm_amt != 0);
     float base_hz = ul_cutq8_to_hz(base_cut_q8);
     float base_g = fm_tanf(UL_PI * base_hz / (float)FS);
+#if defined(__PI32V2__)
     float rcrate = fm_sqrtf(44000.0f / (float)FS);
     float rcor24 = (970.0f / 44000.0f) * rcrate;
     float rcor24_inv = 1.0f / rcor24;
+#endif
     float s1 = zv->s1, s2 = zv->s2, s3 = zv->s3, s4 = zv->s4;
     float fb1 = zv->fb1, fb2 = zv->fb2, fb3 = zv->fb3;
     uint32_t i;
+#if !defined(__PI32V2__)
+    uint32_t sm_idx = (zv >= &ul_zdf_v[0][0] && zv < &ul_zdf_v[0][0] + (NTRK * NVOICE))
+                    ? (uint32_t)(zv - &ul_zdf_v[0][0]) : 0xFFFFFFFFu;
+    float sm_G = ul_tpt_smooth_G(180.0f, (float)FS);
+    float cut_tgt_f = (float)base_cut_q8;
+    int slew_cut = 0, slew_res = 0;
+    if (sm_idx < NTRK * NVOICE) {
+        if (!zv->active_ar) {
+            ul_tpt_smooth_snap(&ul_zdf_sm[sm_idx].cut_q8, cut_tgt_f);
+            ul_tpt_smooth_snap(&ul_zdf_sm[sm_idx].res, reso_tgt);
+            zv->active_ar = 1u;
+        } else {
+            slew_cut = fm_fabsf(ul_zdf_sm[sm_idx].cut_q8.y - cut_tgt_f) > 0.25f;
+            slew_res = fm_fabsf(ul_zdf_sm[sm_idx].res.y - reso_tgt) > 1e-4f;
+        }
+    }
+#endif
 
     for (i = 0; i < n; i++) {
         float x = (float)in[i] * (1.0f / 32768.0f);
+#if !defined(__PI32V2__)
+        float cq8_f = cut_tgt_f;
+        if (sm_idx < NTRK * NVOICE) {
+            cq8_f = slew_cut ? ul_tpt_smooth_step(&ul_zdf_sm[sm_idx].cut_q8, cut_tgt_f, sm_G) : cut_tgt_f;
+            reso  = slew_res ? ul_tpt_smooth_step(&ul_zdf_sm[sm_idx].res, reso_tgt, sm_G) : reso_tgt;
+            if (!slew_cut) ul_tpt_smooth_snap(&ul_zdf_sm[sm_idx].cut_q8, cut_tgt_f);
+            if (!slew_res) ul_tpt_smooth_snap(&ul_zdf_sm[sm_idx].res, reso_tgt);
+        }
+        float hz = (per_sample_fm || slew_cut)
+                 ? ul_cutq8_to_hz((int32_t)(cq8_f + (per_sample_fm ? ((float)fm_sig[i] * (1.0f / 32768.0f) * fm_sc) : 0.0f)))
+                 : base_hz;
+        float g = (per_sample_fm || slew_cut) ? fm_tanf(UL_PI * hz / (float)FS) : base_g;
+#else
         float hz = per_sample_fm ? ul_cutq8_to_hz(base_cut_q8 + (int32_t)((float)fm_sig[i] * (1.0f / 32768.0f) * fm_sc))
                                  : base_hz;
         float g = per_sample_fm ? fm_tanf(UL_PI * hz / (float)FS) : base_g;
+#endif
         float y = x;
 
         if (ty == F2_OBXD12) {
+#if !defined(__PI32V2__)
+            y = ul_nr2_sem_tick(&s1, &s2, x, g, reso, 0.0f, 0) * 0.74f;
+#else
             /* OB-Xd 2-Pole 12dB Multimode with Diode Pair nonlinearity */
             float R12 = 1.0f - reso;
             float tCfb = diode_res_approx(s1 * 0.0876f) - (reso > 0.78f ? 1.035f : 1.0f);
@@ -379,7 +430,11 @@ static void ul_zdf_filter_block(ul_zdf_voice_t *zv, uint32_t ty, const int32_t *
             float y2 = y1 * g + s2;
             s2 = y1 * g + y2;
             y = y2 * 0.74f;
+#endif
         } else if (ty == F2_OBXD24) {
+#if !defined(__PI32V2__)
+            y = ul_nr2_ladder_tick(&s1, &s2, &s3, &s4, x, g, reso, 1.0f, 0.35f) * 0.85f;
+#else
             /* OB-Xd 4-Pole 24dB Ladder with atan damping + NewtonRaphson24dB */
             float R24 = 3.5f * reso;
             float lpc = g / (1.0f + g);
@@ -394,7 +449,11 @@ static void ul_zdf_filter_block(ul_zdf_voice_t *zv, uint32_t ty, const int32_t *
             float y3 = ul_tptpc(&s3, y2, g);
             float y4 = ul_tptpc(&s4, y3, g);
             y = y4 * 0.85f;
+#endif
         } else if (ty == F2_K35) {
+#if !defined(__PI32V2__)
+            y = ul_nr2_k35_tick(&s1, &s2, &s3, x, g, reso, 1.0f, 0.08f, 0u);
+#else
             /* K35 MS-20 Sallen-Key ZDF with saturation inside resonance loop */
             float gp1 = 1.0f + g;
             float G = g / gp1;
@@ -411,7 +470,11 @@ static void ul_zdf_filter_block(ul_zdf_voice_t *zv, uint32_t ty, const int32_t *
             float v3 = (y2 * mk - s2) * G;
             s2 = y2 * mk + v3 + v3; /* HPF feedback z-1 */
             y = y2;
+#endif
         } else if (ty == F2_DIODE) {
+#if !defined(__PI32V2__)
+            y = ul_nr2_diode_tick(&s1, &s2, &s3, &s4, &fb1, &fb2, &fb3, x, g, reso, 1.0f, 0.14f);
+#else
             /* Diode Ladder 24dB ZDF */
             float G4 = 0.5f * g / (1.0f + g);
             float G3 = 0.5f * g / (1.0f + g - 0.5f * g * G4);
@@ -444,6 +507,7 @@ static void ul_zdf_filter_block(ul_zdf_voice_t *zv, uint32_t ty, const int32_t *
             float r4 = (((r3 * 0.5f) - s4) * G) + s4;
             s4 = r4 + (r4 - s4);
             y = ul_clampf(fm_tanhf(r4 * 1.2f), -1.8f, 1.8f);
+#endif
         } else if (ty == F2_ZPLANE) {
             /* Airwindows ZLowpass2 Op-Amp 4-stage cascaded biquads (MIT) */
             float freq01 = ul_clampf(hz / (float)FS, 0.00162f, 0.43f);
@@ -583,6 +647,24 @@ static void ul_svf_fm_block(duell_f2_state_t *s, const int32_t *in, int32_t *out
                             int32_t base_cut_q8, int32_t res, uint32_t mode,
                             const int32_t *fm_sig, int32_t fm_amt)
 {
+#if !defined(__PI32V2__)
+    float reso = ul_clampf((float)res * (1.0f / 127.0f), 0.0f, 0.99f);
+    float s1 = (float)s->ic1 * (1.0f / 16777216.0f);
+    float s2 = (float)s->ic2 * (1.0f / 16777216.0f);
+    int32_t fm_sc = fm_amt * (48 * 256) / 100;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        int32_t cq8 = clamp(base_cut_q8 + ((fm_sig[i] * fm_sc) >> 15), 0, 127 << 8);
+        float hz = ul_cutq8_to_hz(cq8);
+        float g = fm_tanf(UL_PI * hz / (float)FS);
+        float x = (float)in[i] * (1.0f / 32768.0f);
+        float y = ul_nr2_sem_tick(&s1, &s2, x, g, reso, 0.0f, (int)(mode & 3u));
+        if (!(y >= -4.0f && y <= 4.0f)) y = 0.0f;
+        out[i] = clamp((int32_t)(ul_clampf(y, -2.0f, 2.0f) * 32768.0f), -65535, 65535);
+    }
+    s->ic1 = clamp((int32_t)(s1 * 16777216.0f), -134217728, 134217728);
+    s->ic2 = clamp((int32_t)(s2 * 16777216.0f), -134217728, 134217728);
+#else
     int32_t k = 8192 - clamp(res, 0, 127) * 7400 / 127;
     int32_t ic1 = s->ic1, ic2 = s->ic2;
     int32_t fm_sc = fm_amt * (48 * 256) / 100;
@@ -605,11 +687,35 @@ static void ul_svf_fm_block(duell_f2_state_t *s, const int32_t *in, int32_t *out
         }
     }
     s->ic1 = ic1; s->ic2 = ic2;
+#endif
 }
 
 static void ul_ladder_fm_block(duell_f2_state_t *s, const int32_t *in, int32_t *out, uint32_t n,
                                int32_t base_cut_q8, int32_t res, const int32_t *fm_sig, int32_t fm_amt)
 {
+#if !defined(__PI32V2__)
+    float reso = ul_clampf((float)res * (1.0f / 127.0f), 0.0f, 0.99f);
+    float s1 = (float)s->lp[0] * (1.0f / 16777216.0f);
+    float s2 = (float)s->lp[1] * (1.0f / 16777216.0f);
+    float s3 = (float)s->lp[2] * (1.0f / 16777216.0f);
+    float s4 = (float)s->lp[3] * (1.0f / 16777216.0f);
+    int32_t fm_sc = fm_amt * (48 * 256) / 100;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        int32_t cq8 = clamp(base_cut_q8 + ((fm_sig[i] * fm_sc) >> 15), 0, 127 << 8);
+        float hz = ul_cutq8_to_hz(cq8);
+        float g = fm_tanf(UL_PI * hz / (float)FS);
+        float x = (float)in[i] * (1.0f / 32768.0f);
+        float y = ul_nr2_ladder_tick(&s1, &s2, &s3, &s4, x, g, reso, 1.0f, 0.25f);
+        if (!(y >= -4.0f && y <= 4.0f)) y = 0.0f;
+        out[i] = clamp((int32_t)(ul_clampf(y, -2.0f, 2.0f) * 32768.0f), -65535, 65535);
+    }
+    s->lp[0] = clamp((int32_t)(s1 * 16777216.0f), -134217728, 134217728);
+    s->lp[1] = clamp((int32_t)(s2 * 16777216.0f), -134217728, 134217728);
+    s->lp[2] = clamp((int32_t)(s3 * 16777216.0f), -134217728, 134217728);
+    s->lp[3] = clamp((int32_t)(s4 * 16777216.0f), -134217728, 134217728);
+    s->lp[4] = s->lp[3];
+#else
     int32_t kf = clamp(res, 0, 127) * 17600 / 127;
     int32_t fb_comp = 4096 + (kf >> 2);
     int32_t fm_sc = fm_amt * (48 * 256) / 100;
@@ -632,6 +738,7 @@ static void ul_ladder_fm_block(duell_f2_state_t *s, const int32_t *in, int32_t *
         out[i] = clamp(((y4 + 32) >> 6) << 1, -65535, 65535);
     }
     s->lp[0] = s1; s->lp[1] = s2; s->lp[2] = s3; s->lp[3] = s4; s->lp[4] = y4;
+#endif
 }
 
 static void ul_render_mod_src(const track_t *t, voice_t *v, uint32_t ti, uint32_t vi, const vmod_t *m,

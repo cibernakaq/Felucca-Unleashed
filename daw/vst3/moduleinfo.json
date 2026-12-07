@@ -1,9 +1,9 @@
 {
   "Name": "FrankenLucca Unleashed",
-  "Version": "1.0.0",
+  "Version": "2.1.0",
   "Factory Info": {
-    "Vendor": "Hugelton Instruments / Felucca Unleashed",
-    "URL": "https://github.com/hugelton/felucca-unleashed",
+    "Vendor": "Hugelton Instruments / FrankenLucca Unleashed",
+    "URL": "https://cibernakaq.github.io/FrankenLucca/",
     "E-Mail": "dev@hugelton.org",
     "Flags": {
       "Unicode": true,
@@ -17,8 +17,8 @@
       "CID": "464C554C565354334652414E4B454E31",
       "Category": "Audio Module Class",
       "Name": "FrankenLucca Unleashed",
-      "Vendor": "Hugelton Instruments / Felucca Unleashed",
-      "Version": "1.0.0",
+      "Vendor": "Hugelton Instruments / FrankenLucca Unleashed",
+      "Version": "2.1.0",
       "SDKVersion": "VST 3.7.9",
       "Sub Categories": [
         "Instrument",

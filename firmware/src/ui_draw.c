@@ -1189,13 +1189,18 @@ static void draw_foot(void)
             cv_text_r(r, 19, &AF_S, ti, T_MID, T_BG);
 #if FELUCCA_UNLEASHED
             {
-                static const uint16_t FAM_COL[FAM_COUNT] = {
-                    0, RGB(96, 206, 96), RGB(222, 84, 192), RGB(244, 172, 44), RGB(96, 160, 255),
-                    RGB(0, 196, 206), RGB(120, 214, 150), RGB(250, 210, 90), RGB(250, 124, 60),
-                    RGB(240, 96, 120), RGB(160, 128, 250)
+                const uint16_t fam_pal[FAM_COUNT] = {
+                    T_THEME, T_TRK(0), T_TRK(3), T_ACCENT, T_TRK(1),
+                    T_THEME, T_OK, ux_mix(T_THEME, T_ACCENT, 50), T_TRK(2),
+                    T_REC, T_TEXT
                 };
-                uint16_t fc = ui.home ? T_THEME : ux_mix(T_THEME, FAM_COL[pg->fam % FAM_COUNT], 65);
+                uint16_t base = fam_pal[pg->fam % FAM_COUNT];
+                uint16_t fc = ui.home ? T_THEME
+                    : (ux.mono || (ux.surf == ux.bg && ux.mid == ux.text))
+                        ? T_THEME
+                        : ux_mix(T_THEME, base, 65);
                 int32_t tw = text_w(&AF_S, ti);
+                if (fc == T_BG) fc = T_TEXT;
                 cv_rect(r - tw, 35, tw, 2, fc);
             }
 #endif

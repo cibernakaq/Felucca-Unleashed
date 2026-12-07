@@ -124,6 +124,10 @@ static void felucca_unleashed_lcd_out(void);
 #define FM1CORE_FW_LCD_OUT(p) ((void)(p), felucca_unleashed_lcd_out())
 
 #include "fw_core.h"
+#if FELUCCA_UNLEASHED
+#include "../../firmware/src/unleashed/mi/mi_fx.h"
+#include "../../firmware/src/unleashed/mi/mi_synth.h"
+#endif
 
 /* ---------------------------------------- fb1 / touch1 / audio_in / fs1 --- */
 #define FL_FB1_MAGIC   0x31424652u
@@ -260,6 +264,11 @@ static void fl_native_init(int demo)
 {
     fl_mc_init();
     fm1core_fe_init(demo);
+#if FELUCCA_UNLEASHED
+    mi_w3_bind_fx(&ul_w3_hooks);
+    mi_w3_bind_synth(&ul_w3_hooks);
+    ul_lufs_init(&ul_lufs_master, FS);
+#endif
     fm1core_atexit(fl_mc_shutdown);
 }
 

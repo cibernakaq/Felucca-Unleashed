@@ -2,7 +2,7 @@
 
 Prev: — | [Manual Hub](../MANUAL.md) | Next: [02 — Synthesis Engines (Part 1)](02_synthesis_engines_guide.md)
 
-Welcome to **FrankenLucca Unleashed**, a **32-voice**, **4-part multitimbral**, **64-engine (`65` total incl. `#1 DIGITAL`)** open-source workstation synthesizer running natively inside **FrankenLucca Studio** (`org.frankenlucca.studio`, via the **`NATIVE MC`** ARM64 Multi-Core `float32` engine `libfm1core_frankenlucca.so`), inside modern browsers at **[`/demo/`](https://cibernakaq.github.io/Felucca-Unleashed/demo/)**, and natively as **`VST3` / `CLAP` / `LV2` DAW plugins**.
+Welcome to **FrankenLucca Unleashed**, a **32-voice**, **4-part multitimbral**, **64-engine (`65` total incl. `#1 DIGITAL`)** open-source workstation synthesizer running natively inside **FrankenLucca Studio** (`org.frankenlucca.studio`, via the **`NATIVE MC`** ARM64 Multi-Core `float32` engine `libfm1core_frankenlucca.so`), inside modern browsers at **[`/demo/`](https://cibernakaq.github.io/FrankenLucca/demo/)**, and natively as **`VST3` / `CLAP` / `LV2` DAW plugins**.
 
 ![Home Overview](../images/fw_home.png)
 

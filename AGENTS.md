@@ -20,15 +20,23 @@ Whenever any work or `connectedDebugAndroidTest` run finishes on a connected phy
 
 # Release Workflow & Metadata Sync Checklist
 
-When the user asks to prepare or publish a release (or says to proceed with commits/releases across the project), execute **all five steps** in order across **both** `cibernakaq/Felucca-Unleashed` and `cibernakaq/RemoteFM1Android` — **never stop after commit/push without updating docs + website and cutting both GitHub Releases**:
+When the user asks to prepare or publish a release (or says to proceed with commits/releases across the project), execute **all six steps** in order across **both** `cibernakaq/FrankenLucca` and `cibernakaq/FrankenLucca-Studio` — **never stop after commit/push without updating docs + website, cutting both GitHub Releases, and creating the promo flyers**:
 
-1. **Update Documentation, Tutorials & Showcase Website (`site/`):** Reflect every firmware and host change in `README.md`, `docs/` manuals/tutorials/release notes, verified screenshots (`docs/images/`), and the `site/` GitHub Pages showcase + `site/assets/img/`.
-2. **Synchronize In-App & Dual-Repo `About` Metadata:** Run `python tools/sync_github_about.py --target all --sync-in-app` (or `--local-only` when offline/without `gh` auth) so `firmware/src/generated/about_meta.h` (consumed by `firmware/src/ui_menu.c` and `daw/src/fl_android_native.c`) and the GitHub `About` descriptions for both `cibernakaq/Felucca-Unleashed` and `cibernakaq/RemoteFM1Android` stay synchronized with `versions.lock.json` and `core.h`/`fx.c`/`seq.c`.
+1. **Update Documentation, Tutorials & Showcase Website (`site/`):** Reflect every core and host change in `README.md`, `docs/` manuals/tutorials/release notes, verified screenshots (`docs/images/`), and the `site/` GitHub Pages showcase + `site/assets/img/`.
+2. **Synchronize In-App & Dual-Repo `About` Metadata:** Run `python tools/sync_github_about.py --target all --sync-in-app` (or `--local-only` when offline/without `gh` auth) so `firmware/src/generated/about_meta.h` (consumed by `firmware/src/ui_menu.c` and `daw/src/fl_android_native.c`) and the GitHub `About` descriptions for both `cibernakaq/FrankenLucca` and `cibernakaq/FrankenLucca-Studio` stay synchronized with `versions.lock.json` and `core.h`/`fx.c`/`seq.c`.
 3. **Verify Monotonic Version Locks:** Run `python tools/check_versions.py --target all` (or `--target felucca`) to confirm `versions.lock.json`, `firmware/src/felucca.c`, `app/build.gradle.kts`, and `README.md` match or advance monotonically.
-4. **Commit, Push & Verify GitHub Pages:** Commit and push clean changes to `origin/main` in **both** repositories, and confirm the `site/` showcase deploys cleanly via `.github/workflows/pages.yml` (`https://cibernakaq.github.io/Felucca-Unleashed/`).
+4. **Commit, Push & Verify GitHub Pages:** Commit and push clean changes to `origin/main` in **both** repositories, and confirm the `site/` showcase deploys cleanly via `.github/workflows/pages.yml` (`https://cibernakaq.github.io/FrankenLucca/`).
 5. **Publish Both GitHub Releases (Mandatory):** Run `python tools/publish_releases.py --target all` (preview first with `--dry-run` if needed) to generate `build/SHA256SUMS.txt` and `FrankenLuccaStudio-<ver>.apk.sha256`, create & push tags `v<fw_ver>` and `v<host_ver>`, and create GitHub Releases on **both**:
-   - `cibernakaq/Felucca-Unleashed` (`v<fw_ver>` with `FrankenLucca-Unleashed-v<fw_ver>-native-daw-bundle.zip`, `felucca_unleashed-surge_data_pack.zip`, `felucca_unleashed-soundfont_pack.zip`, `demo_sine.wasm`, `SHA256SUMS.txt`, and `docs/RELEASE-NOTES-v<fw_ver>.md`)
-   - `cibernakaq/RemoteFM1Android` (`v<host_ver>` with `FrankenLuccaStudio-<host_ver>.apk`, `FrankenLuccaStudio-<host_ver>.apk.sha256`, and `docs/RELEASE-NOTES-v<host_ver>.md`)
+   - `cibernakaq/FrankenLucca` (`v<fw_ver>` with `FrankenLucca-Unleashed-v<fw_ver>-native-daw-bundle.zip`, `felucca_unleashed-surge_data_pack.zip`, `felucca_unleashed-soundfont_pack.zip`, `demo_sine.wasm`, `SHA256SUMS.txt`, and `docs/RELEASE-NOTES-v<fw_ver>.md`)
+   - `cibernakaq/FrankenLucca-Studio` (`v<host_ver>` with `FrankenLuccaStudio-<host_ver>.apk`, `FrankenLuccaStudio-<host_ver>.apk.sha256`, and `docs/RELEASE-NOTES-v<host_ver>.md`)
+6. **Generate 4–5 Promo Flyers & Bilingual Social Copy (`EN` / `ES`):** Composite `4–5` updated `1080×1350` promotional flyers using the latest screenshots and write `promo_flyers_and_social_copy.md` with platform-ready Reddit, Facebook, and WhatsApp/X posts in Spanish and English.
+
+# Social Promo Flyers & Bilingual Copy Policy
+
+Whenever publishing or updating either project (`FrankenLucca` or `FrankenLucca-Studio`):
+
+1. **4–5 High-Resolution Promo Flyers (`1080×1350` PNG):** Generate a cohesive batch of `4` to `5` sharp promotional flyers (`1080×1350` portrait cards composited cleanly from real latest `480×360` screenshots and tablet captures, saved in the conversation artifact `flyers/` folder and presented in a carousel) showcasing flagship pillars plus the **exact latest release highlights**.
+2. **Feature Descriptions + Concise Bilingual Social Copy (`ES` & `EN`):** Deliver `promo_flyers_and_social_copy.md` with concise flyer descriptions plus ready-to-paste, attractive, persuasive social posts in **Spanish (`Español`)** and **English** (Reddit, Facebook, WhatsApp/X) pointing to `https://github.com/cibernakaq/FrankenLucca`, `https://github.com/cibernakaq/FrankenLucca-Studio`, and `https://cibernakaq.github.io/FrankenLucca/demo/`.
 
 # Audio Loudness & RMS Balance Policy
 

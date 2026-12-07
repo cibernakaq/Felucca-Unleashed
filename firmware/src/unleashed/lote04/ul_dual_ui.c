@@ -155,27 +155,33 @@ static void ul_dual_ui_graph(uint32_t g, uint32_t c)
 {
     uint32_t ti = song.sel % NTRK;
     const ul_dual_trk_t *cfg = &ul_dual_cfg[ti];
+    const track_t *t = &trk[ti];
     uint16_t tc = T_TRK(ti), bc = cfg->eng ? T_ACCENT : T_DIM;
     int32_t h = (int32_t)graph_h();
+    int32_t tall = (h >= 150);
+    char buf[24];
     (void)c;
-    cv_oy = 0;
 
     if (g == GR_DUAL_A) {
-        const char *enm = ENGINES[TSEL->eng_req % NENGINES]->name;
-        int32_t box_h = h - 50;
+        const char *enm = ENGINES[t->eng_req % NENGINES]->name;
+        int32_t box_h = tall ? 52 : (h - 50);
         if (box_h < 34) box_h = 34;
 
         /* Top bar: engine badges + status label */
-        cv_rrect(8, 3, 78, 15, 3, T_SURF, T_BG);
+        cv_rrect(8, 3, 78, 15, 3, T_BG, T_SURF);
         cv_frame(8, 3, 78, 15, T_THEME);
-        cv_text_in(8, 3 + CAP_IN(S, 15), 78, &AF_S, enm, T_THEME, T_SURF);
+        cv_text_in(8, 3 + CAP_IN(S, 15), 78, &AF_S, enm, T_THEME, T_BG);
 
         cv_text_in(88, 3 + CAP_IN(S, 15), 64, &AF_S, cfg->eng ? "DUAL" : "SOLO A",
-                   cfg->eng ? T_ACCENT : T_DIM, T_BG);
+                   cfg->eng ? T_ACCENT : T_DIM, T_SURF);
 
-        cv_rrect(154, 3, 78, 15, 3, cfg->eng ? T_THEME : T_RAISE, T_BG);
-        cv_text_in(154, 3 + CAP_IN(S, 15), 78, &AF_S, DUAL_ENG_NAMES[cfg->eng % DU_ENG_N],
-                   cfg->eng ? T_INK : T_DIM, cfg->eng ? T_THEME : T_RAISE);
+        {
+            uint16_t bbg = cfg->eng ? T_THEME : T_RAISE;
+            uint16_t bfg = cfg->eng ? T_INK : T_TEXT;
+            cv_rrect(154, 3, 78, 15, 3, bbg, T_SURF);
+            cv_text_in(154, 3 + CAP_IN(S, 15), 78, &AF_S, DUAL_ENG_NAMES[cfg->eng % DU_ENG_N],
+                       bfg, bbg);
+        }
 
         /* Dual live waveform scopes */
         dual_draw_wave(8, 21, 78, box_h, DU_SAWS, 36u, T_THEME, T_BG);
@@ -184,43 +190,136 @@ static void ul_dual_ui_graph(uint32_t g, uint32_t c)
         cv_frame(154, 21, 78, box_h, bc);
 
         /* Center topology router between ENG A and ENG B */
-        int32_t my = 21 + box_h / 2;
-        cv_line_t(87, my, 97, my, T_THEME, 2);
-        cv_line_t(143, my, 153, my, bc, 2);
-        cv_rrect(97, my - 16, 46, 32, 4, T_SURF, T_BG);
-        cv_frame(97, my - 16, 46, 32, bc);
-        cv_text_in(97, my - 13, 46, &AF_S, DUAL_TOPO_NAMES[cfg->topo % DTOPO_N], bc, T_SURF);
         {
+            int32_t my = 21 + box_h / 2;
             const char *sym = cfg->topo == DTOPO_LAYER ? "A + B" : cfg->topo == DTOPO_FLTFM ? "B->FLT"
                             : cfg->topo == DTOPO_XFM ? "B<>PM" : cfg->topo == DTOPO_WARPS ? "WARP X" : "VEL/KY";
-            cv_text_in(97, my + 2, 46, &AF_S, sym, T_MID, T_SURF);
+            cv_line_t(87, my, 97, my, T_THEME, 2);
+            cv_line_t(143, my, 153, my, bc, 2);
+            cv_rrect(97, my - 16, 46, 32, 4, T_BG, T_SURF);
+            cv_frame(97, my - 16, 46, 32, bc);
+            cv_text_in(97, my - 13, 46, &AF_S, DUAL_TOPO_NAMES[cfg->topo % DTOPO_N],
+                       cfg->eng ? T_ACCENT : T_MID, T_BG);
+            cv_text_in(97, my + 2, 46, &AF_S, sym, T_MID, T_BG);
         }
 
-        /* Bottom crossfade balance gauge */
-        int32_t gy = h - 22;
-        cv_text(8, gy, &AF_S, "A", T_THEME);
-        cv_text_r(232, gy, &AF_S, "B", bc, T_BG);
-        cv_rrect(22, gy + 1, 196, 10, 3, T_SURF, T_BG);
-        cv_frame(22, gy + 1, 196, 10, T_LINE);
-        if (cfg->eng) {
-            int32_t split_x = 24 + (int32_t)cfg->mix * 190 / 100;
-            if (split_x > 26) cv_rrect(24, gy + 3, split_x - 24, 6, 2, ux_mix(T_BG, T_THEME, 65), T_SURF);
-            if (214 - split_x > 2) cv_rrect(split_x, gy + 3, 214 - split_x, 6, 2, ux_mix(T_BG, bc, 75), T_SURF);
-            cv_rect(split_x - 1, gy, 3, 12, T_TEXT);
+        if (tall) {
+            /* Filter A & Filter/Shape B status strips under each oscillator box */
+            int32_t fy = 76;
+            int32_t cut_a = clamp(duell_f1_cut_get(t), 0, 127);
+            cv_rrect(8, fy, 78, 16, 3, T_BG, T_SURF);
+            cv_text_on(12, fy + 1, &AF_S, "FLT A", T_MID, T_BG);
+            cv_rrect(48, fy + 5, 34, 6, 2, T_RAISE, T_BG);
+            cv_rrect(48, fy + 5, clamp(cut_a * 34 / 127, 2, 34), 6, 2, T_THEME, T_RAISE);
+
+            cv_rrect(154, fy, 78, 16, 3, T_BG, T_SURF);
+            cv_text_on(158, fy + 1, &AF_S, "FLT B", T_MID, T_BG);
+            cv_rrect(194, fy + 5, 34, 6, 2, T_RAISE, T_BG);
+            cv_rrect(194, fy + 5, clamp((int32_t)cfg->shape * 34 / 100, 2, 34), 6, 2, bc, T_RAISE);
+
+            /* Middle Harmonic Mix & Routing Schematic */
+            int32_t my = 96, mh = 82;
+            cv_rrect(8, my, 224, mh, 4, T_BG, T_SURF);
+            cv_frame(8, my, 224, mh, T_LINE);
+            cv_text_on(13, my + 2, &AF_S, "HARMONIC MIX", T_MID, T_BG);
+            str_cpy(buf, "ST:", sizeof buf);
+            duell_fmt_signed(buf + 3, cfg->coarse);
+            cv_text_r(227, my + 2, &AF_S, buf, cfg->coarse ? T_ACCENT : T_TEXT, T_BG);
+
+            {
+                int32_t k, sb = my + mh - 18, sh_max = mh - 36;
+                int32_t w_b = cfg->eng ? (int32_t)cfg->mix : 0;
+                int32_t w_a = 100 - w_b / 2;
+                for (k = 0; k < 8; k++) {
+                    int32_t bx = 16 + k * 26;
+                    int32_t ha = (100 / (k + 1)) * w_a / 100;
+                    int32_t hb = 0;
+                    if (cfg->eng) {
+                        int32_t mod_boost = (int32_t)cfg->xmod * (k + 1) / 14;
+                        if (cfg->eng == DU_VA) hb = (90 - (int32_t)cfg->shape / 2) / (k + 1);
+                        else if (cfg->eng == DU_FM2 || cfg->topo == DTOPO_XFM) hb = 24 + ((k * 17 + (int32_t)cfg->shape + mod_boost) % 68);
+                        else if (cfg->eng == DU_PRISM || cfg->topo == DTOPO_WARPS) hb = 30 + ((k * 29 + (int32_t)cfg->xmod) % 65);
+                        else hb = 80 / (k + 1) + (int32_t)cfg->shape / 4;
+                        hb = hb * w_b / 100;
+                    }
+                    int32_t tot = clamp((ha + hb) * sh_max / 115, 2, sh_max);
+                    int32_t b_part = clamp(hb * sh_max / 115, 0, tot);
+                    cv_rrect(bx, sb - tot, 18, tot, 2, T_THEME, T_BG);
+                    if (b_part > 1) cv_rrect(bx, sb - b_part, 18, b_part, 2, T_ACCENT, T_THEME);
+                }
+                cv_line(14, sb, 226, sb, T_LINE);
+            }
+
+            str_cpy(buf, "XMOD:", sizeof buf);
+            fmt_int(buf + 5, cfg->xmod);
+            str_cpy(buf + str_len(buf), "%", sizeof buf - str_len(buf));
+            cv_text_on(13, my + mh - 15, &AF_S, buf, cfg->xmod ? T_ACCENT : T_MID, T_BG);
+            str_cpy(buf, "ENV:", sizeof buf);
+            duell_fmt_signed(buf + 4, cfg->env_amt);
+            cv_text_r(227, my + mh - 15, &AF_S, buf, cfg->env_amt ? T_TEXT : T_DIM, T_BG);
+
+            /* Bottom Live Layer Gain Bars + Crossfade Balance Gauge */
+            int32_t ly = 182;
+            int32_t ga = cfg->eng ? clamp((100 - (int32_t)cfg->mix / 2) * 84 / 100, 2, 84) : 84;
+            int32_t gb = cfg->eng ? clamp((int32_t)ul_dual_telem[ti] * 84 / 32767, (int32_t)cfg->mix * 84 / 100, 84) : 0;
+            cv_text_on(8, ly, &AF_S, "GAIN A", T_THEME, T_SURF);
+            cv_rrect(52, ly + 4, 62, 6, 2, T_RAISE, T_SURF);
+            cv_rrect(52, ly + 4, clamp(ga * 62 / 84, 2, 62), 6, 2, T_THEME, T_RAISE);
+
+            cv_text_on(124, ly, &AF_S, "GAIN B", bc, T_SURF);
+            cv_rrect(168, ly + 4, 64, 6, 2, T_RAISE, T_SURF);
+            if (gb > 0) cv_rrect(168, ly + 4, clamp(gb * 64 / 84, 2, 64), 6, 2, bc, T_RAISE);
+
+            int32_t gy = ly + 19;
+            cv_text_on(8, gy, &AF_S, "A", T_THEME, T_SURF);
+            cv_text_r(232, gy, &AF_S, "B", bc, T_SURF);
+            cv_rrect(22, gy + 2, 196, 10, 3, T_BG, T_SURF);
+            cv_frame(22, gy + 2, 196, 10, T_LINE);
+            if (cfg->eng) {
+                int32_t split_x = 24 + (int32_t)cfg->mix * 190 / 100;
+                if (split_x > 26) cv_rrect(24, gy + 4, split_x - 24, 6, 2, ux_mix(T_BG, T_THEME, 65), T_BG);
+                if (214 - split_x > 2) cv_rrect(split_x, gy + 4, 214 - split_x, 6, 2, ux_mix(T_BG, bc, 75), T_BG);
+                cv_rect(split_x - 1, gy + 1, 3, 12, T_TEXT);
+            }
+            str_cpy(buf, "MIX:", sizeof buf);
+            fmt_int(buf + 4, cfg->mix);
+            str_cpy(buf + str_len(buf), "%", sizeof buf - str_len(buf));
+            cv_text_in(8, h - 17, 224, &AF_S, buf, T_MID, T_SURF);
+        } else {
+            int32_t gy = h - 22;
+            cv_text_on(8, gy, &AF_S, "A", T_THEME, T_SURF);
+            cv_text_r(232, gy, &AF_S, "B", bc, T_SURF);
+            cv_rrect(22, gy + 1, 196, 10, 3, T_BG, T_SURF);
+            cv_frame(22, gy + 1, 196, 10, T_LINE);
+            if (cfg->eng) {
+                int32_t split_x = 24 + (int32_t)cfg->mix * 190 / 100;
+                if (split_x > 26) cv_rrect(24, gy + 3, split_x - 24, 6, 2, ux_mix(T_BG, T_THEME, 65), T_BG);
+                if (214 - split_x > 2) cv_rrect(split_x, gy + 3, 214 - split_x, 6, 2, ux_mix(T_BG, bc, 75), T_BG);
+                cv_rect(split_x - 1, gy, 3, 12, T_TEXT);
+            }
         }
         return;
     }
 
     if (g == GR_DUAL_B) {
-        int32_t bh = h - 38;
+        int32_t bh = tall ? 104 : (h - 38);
         if (bh < 32) bh = 32;
-        cv_text(8, 3, &AF_S, "ENG B VOICE TELEMETRY & MOD", tc);
+        cv_text_on(8, 3, &AF_S, "ENG B VOICE TELEMETRY & MOD", tc, T_SURF);
+        cv_text_r(232, 3, &AF_S, DUAL_ENG_NAMES[cfg->eng % DU_ENG_N], bc, T_SURF);
+
         /* 3 framed columns: Level | Pitch Offset | XMOD + ENV */
         cv_rrect(8, 20, 68, bh, 3, T_BG, T_SURF);
         cv_frame(8, 20, 68, bh, T_LINE);
-        int32_t lvl = clamp((int32_t)ul_dual_telem[ti] * (bh - 16) / 32767, 0, bh - 16);
-        if (lvl > 1) cv_rrect(14, 20 + bh - 4 - lvl, 56, lvl, 2, bc, T_BG);
-        cv_text_in(8, 22, 68, &AF_S, "OUT B", T_MID, T_BG);
+        {
+            int32_t max_h = bh - 34;
+            int32_t lvl = clamp((int32_t)ul_dual_telem[ti] * max_h / 32767, 0, max_h);
+            cv_text_in(8, 22, 68, &AF_S, "OUT B", T_MID, T_BG);
+            cv_rrect(16, 36, 52, max_h, 2, T_RAISE, T_BG);
+            if (lvl > 1) cv_rrect(16, 36 + max_h - lvl, 52, lvl, 2, bc, T_RAISE);
+            fmt_int(buf, (int32_t)ul_dual_telem[ti] * 100 / 32767);
+            str_cpy(buf + str_len(buf), "%", sizeof buf - str_len(buf));
+            if (tall) cv_text_in(8, 20 + bh - 15, 68, &AF_S, buf, T_TEXT, T_BG);
+        }
 
         cv_rrect(84, 20, 72, bh, 3, T_BG, T_SURF);
         cv_frame(84, 20, 72, bh, T_LINE);
@@ -230,18 +329,56 @@ static void ul_dual_ui_graph(uint32_t g, uint32_t c)
             int32_t px = ((int32_t)cfg->coarse * 26) / 24 + ((int32_t)cfg->fine * 6) / 50;
             px = clamp(px, -30, 30);
             cv_line(90, bar_y, 150, bar_y, T_LINE);
-            cv_rect(mid_x, bar_y - 6, 1, 12, T_DIM);
-            if (px >= 0) cv_rrect(mid_x, bar_y - 3, px < 2 ? 2 : px, 6, 1, T_THEME, T_BG);
-            else         cv_rrect(mid_x + px, bar_y - 3, (-px) < 2 ? 2 : -px, 6, 1, T_THEME, T_BG);
+            cv_rect(mid_x, bar_y - 8, 1, 16, T_DIM);
+            if (px >= 0) cv_rrect(mid_x, bar_y - 4, px < 2 ? 2 : px, 8, 1, T_THEME, T_BG);
+            else         cv_rrect(mid_x + px, bar_y - 4, (-px) < 2 ? 2 : -px, 8, 1, T_THEME, T_BG);
+            if (tall) {
+                duell_fmt_signed(buf, cfg->coarse);
+                str_cpy(buf + str_len(buf), "st", sizeof buf - str_len(buf));
+                cv_text_in(84, 20 + bh - 15, 72, &AF_S, buf, T_TEXT, T_BG);
+            }
         }
 
         cv_rrect(164, 20, 68, bh, 3, T_BG, T_SURF);
         cv_frame(164, 20, 68, bh, T_LINE);
         cv_text_in(164, 22, 68, &AF_S, "XMOD/EV", T_MID, T_BG);
-        int32_t xm = clamp((int32_t)cfg->xmod * (bh - 16) / 100, 0, bh - 16);
-        int32_t ev = clamp((abs((int32_t)cfg->env_amt)) * (bh - 16) / 100, 0, bh - 16);
-        if (xm > 1) cv_rrect(170, 20 + bh - 4 - xm, 24, xm, 2, tc, T_BG);
-        if (ev > 1) cv_rrect(200, 20 + bh - 4 - ev, 24, ev, 2, T_THEME, T_BG);
+        {
+            int32_t max_h = bh - 34;
+            int32_t xm = clamp((int32_t)cfg->xmod * max_h / 100, 0, max_h);
+            int32_t ev = clamp((abs((int32_t)cfg->env_amt)) * max_h / 100, 0, max_h);
+            cv_rrect(172, 36, 22, max_h, 2, T_RAISE, T_BG);
+            cv_rrect(202, 36, 22, max_h, 2, T_RAISE, T_BG);
+            if (xm > 1) cv_rrect(172, 36 + max_h - xm, 22, xm, 2, tc, T_RAISE);
+            if (ev > 1) cv_rrect(202, 36 + max_h - ev, 22, ev, 2, T_THEME, T_RAISE);
+            if (tall) {
+                duell_fmt_signed(buf, cfg->env_amt);
+                cv_text_in(164, 20 + bh - 15, 68, &AF_S, buf, cfg->env_amt ? T_ACCENT : T_DIM, T_BG);
+            }
+        }
+
+        if (tall) {
+            /* Lower Panel: Env -> Engine B Modulation Contour & Topology Card */
+            int32_t ey = 128, eh = h - ey - 20;
+            int32_t mid_y = ey + eh / 2 + 4, i, px = 14, py = mid_y;
+            float e_amt = (float)cfg->env_amt * 0.01f;
+            cv_rrect(8, ey, 224, eh, 4, T_BG, T_SURF);
+            cv_frame(8, ey, 224, eh, T_LINE);
+            cv_text_on(13, ey + 2, &AF_S, "ENV -> ENG B CONTOUR", T_MID, T_BG);
+            cv_text_r(227, ey + 2, &AF_S, DUAL_TOPO_NAMES[cfg->topo % DTOPO_N], bc, T_BG);
+            cv_line(14, mid_y, 226, mid_y, T_LINE);
+            for (i = 0; i <= 52; i++) {
+                float u = (float)i / 52.0f;
+                float env = u < 0.15f ? (u / 0.15f) : fm_exp2f(-3.4f * (u - 0.15f));
+                int32_t xx = 14 + i * 212 / 52;
+                int32_t yy = clamp(mid_y - (int32_t)(env * e_amt * (float)(eh / 2 - 14)), ey + 17, ey + eh - 4);
+                if (i > 0) cv_line_t(px, py, xx, yy, cfg->env_amt ? T_ACCENT : T_DIM, 2);
+                px = xx; py = yy;
+            }
+            cv_text_on(8, h - 17, &AF_S, (cfg->flags & DU_F_NOKEY) ? "KEY:FIXED" : "KEY:TRACK", T_MID, T_SURF);
+            str_cpy(buf, "MIX:", sizeof buf); fmt_int(buf + 4, cfg->mix);
+            str_cpy(buf + str_len(buf), "%", sizeof buf - str_len(buf));
+            cv_text_r(232, h - 17, &AF_S, buf, T_TEXT, T_SURF);
+        }
     }
 }
 

@@ -69,9 +69,20 @@ static inline int32_t fm6_freq(int32_t x)
 /* sine of a Q24 phase (one cycle = 2^24), Q15, linear between SINE's 1024 points (its 1025th = the 1st) */
 static inline int32_t fm6_sin(int32_t ph)
 {
+#if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
+    float s = fm_sin_turns((float)((uint32_t)ph & 0xFFFFFFu) * (1.0f / 16777216.0f));
+    return (int32_t)(s * 32767.0f);
+#else
     const int16_t *s = &SINE[((uint32_t)ph >> 14) & 1023u];
     return s[0] + (((s[1] - s[0]) * (int32_t)(ph & 0x3FFF)) >> 14);
+#endif
 }
+#if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
+static inline float fm6_sin_f32(uint32_t ph)
+{
+    return fm_sin_turns((float)(ph & 0xFFFFFFu) * (1.0f / 16777216.0f));
+}
+#endif
 
 /* ------------------------------------------------------------ envelope --- */
 typedef struct {                 /* msfa Env: level in Q24 log2 (2^24 = 6 dB), 16 more bits than the original */
@@ -416,7 +427,117 @@ typedef struct {                 /* a sounding note (msfa's note): 244 bytes */
     uint8_t fixed;               /* bit k: operator k has a fixed frequency */
     uint8_t live, down, rsv;
     int32_t dc;                  /* (eng_fm6.c) the output's DC blocker */
+#if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
+    dsp_hiir_2x_t fb_hiir;
+    dsp_hiir_2x_t op_hiir[6];
+    int32_t op_in_prev[6];
+    fm_adaa2_t out_adaa;
+#endif
 } fm6_note_t;
+
+#if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
+static __attribute__((noinline)) void fm6_op_run_2x(int32_t *out, const int32_t *in, int32_t *in_prev,
+                                                    dsp_hiir_2x_t *hiir, int32_t phase, int32_t freq,
+                                                    int32_t g1, int32_t g2, int add)
+{
+    float gf = (float)g1;
+    float dgf = (float)(g2 - g1) * (1.0f / (float)(2u * FM6_N));
+    uint32_t ph = (uint32_t)phase;
+    uint32_t f2 = (uint32_t)freq >> 1;
+    int32_t prev = *in_prev;
+    uint32_t i;
+    for (i = 0; i < FM6_N; i++) {
+        int32_t cur = in[i];
+        int32_t mid = prev + ((cur - prev) >> 1);
+        float y0, y1, yd;
+        gf += dgf;
+        y0 = fm6_sin_f32(ph + (uint32_t)mid) * gf;
+        ph += f2;
+        gf += dgf;
+        y1 = fm6_sin_f32(ph + (uint32_t)cur) * gf;
+        ph += (uint32_t)freq - f2;
+        prev = cur;
+        yd = dsp_hiir_2x_down(hiir, y0, y1);
+        if (add) out[i] += (int32_t)yd;
+        else out[i] = (int32_t)yd;
+    }
+    *in_prev = prev;
+}
+
+static __attribute__((noinline)) void fm6_op_fb_2x(int32_t *out, dsp_hiir_2x_t *hiir, int32_t phase,
+                                                   int32_t freq, int32_t g1, int32_t g2,
+                                                   int32_t *fb, int32_t shift, int add)
+{
+    float gf = (float)g1;
+    float dgf = (float)(g2 - g1) * (1.0f / (float)(2u * FM6_N));
+    uint32_t ph = (uint32_t)phase;
+    uint32_t f2 = (uint32_t)freq >> 1;
+    int32_t y0 = fb[0], y = fb[1];
+    uint32_t i;
+    for (i = 0; i < FM6_N; i++) {
+        int32_t s0 = (y0 + y) >> (shift + 1), s1;
+        float fy0, fy1, yd;
+        gf += dgf;
+        fy0 = fm6_sin_f32(ph + (uint32_t)s0) * gf;
+        y0 = y;
+        y = (int32_t)fy0;
+        ph += f2;
+        s1 = (y0 + y) >> (shift + 1);
+        gf += dgf;
+        fy1 = fm6_sin_f32(ph + (uint32_t)s1) * gf;
+        y0 = y;
+        y = (int32_t)fy1;
+        ph += (uint32_t)freq - f2;
+        yd = dsp_hiir_2x_down(hiir, fy0, fy1);
+        if (add) out[i] += (int32_t)yd;
+        else out[i] = (int32_t)yd;
+    }
+    fb[0] = y0;
+    fb[1] = y;
+}
+
+static int fm6_core_render_ul(fm6_note_t *n, int32_t *out, uint32_t alg, int32_t fb_shift)
+{
+    int32_t fm6_bus_l[2][FM6_N];
+    const uint8_t *a = FM6_ALG[alg & 31u];
+    uint8_t has[3] = {0, 0, 0};
+    uint32_t k;
+    for (k = 0; k < 6u; k++) {
+        uint32_t f = a[k], inbus = (f >> 4) & 3u, outbus = f & 3u;
+        int add = (f & FM6_OADD) != 0;
+        int32_t *o = outbus ? fm6_bus_l[outbus - 1u] : out;
+        int32_t g1 = n->op[k].gain_out, g2 = fm6_exp2(n->op[k].level_in - (14 << 24));
+        n->op[k].gain_out = g2;
+        if (g1 >= FM6_THRESH || g2 >= FM6_THRESH) {
+            if (!has[outbus])
+                add = 0;
+            if (inbus == 0u || !has[inbus]) {
+                if ((f & 0xc0u) == 0xc0u && fb_shift < 16)
+                    fm6_op_fb_2x(o, &n->fb_hiir, n->op[k].phase, n->op[k].freq, g1, g2, n->fb, fb_shift, add);
+                else
+                    fm6_op_run(o, 0, n->op[k].phase, n->op[k].freq, g1, g2, add);
+            } else {
+                fm6_op_run_2x(o, fm6_bus_l[inbus - 1u], &n->op_in_prev[k], &n->op_hiir[k],
+                              n->op[k].phase, n->op[k].freq, g1, g2, add);
+            }
+            has[outbus] = 1;
+        } else if (!add) {
+            has[outbus] = 0;
+        }
+        n->op[k].phase = (int32_t)((uint32_t)n->op[k].phase + ((uint32_t)n->op[k].freq << FM6_LG_N));
+    }
+    if (has[0]) {
+        const float inv_fs = 1.0f / (float)(1 << 27);
+        const float scl_fs = (float)(1 << 27);
+        uint32_t i;
+        for (i = 0; i < FM6_N; i++) {
+            float s = fm_tanh_adaa2((float)out[i] * inv_fs, &n->out_adaa);
+            out[i] = (int32_t)(s * scl_fs);
+        }
+    }
+    return has[0];
+}
+#endif
 
 static const int32_t FM6_COARSE[32] = {
     -16777216, 0, 16777216, 26591258, 33554432, 38955489, 43368474, 47099600, 50331648, 53182516, 55732705,
@@ -481,6 +602,14 @@ static void fm6_note_init(fm6_note_t *n, const uint8_t *p, int32_t note, int32_t
             n->op[k].phase = n->op[k].gain_out = 0;
         n->fb[0] = n->fb[1] = 0;
         n->dc = 0;
+#if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
+        dsp_hiir_2x_init(&n->fb_hiir);
+        for (k = 0; k < 6u; k++) {
+            dsp_hiir_2x_init(&n->op_hiir[k]);
+            n->op_in_prev[k] = 0;
+        }
+        fm_adaa2_init(&n->out_adaa);
+#endif
     }
     n->fixed = 0;
     for (k = 0; k < 6u; k++) {
@@ -543,7 +672,11 @@ static int fm6_note_compute(fm6_note_t *n, const uint8_t *p, int32_t *out, int32
             level += modlvl;
         n->op[k].level_in = level < 0 ? 0 : level > (17 << 24) ? 17 << 24 : level;
     }
+#if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
+    return fm6_core_render_ul(n, out, alg, fb ? 8 - fb : 16);
+#else
     return fm6_core_render(out, n->op, alg, n->fb, fb ? 8 - fb : 16);
+#endif
 }
 
 /* the note can be dropped: every carrier silent for good (released and done, or held at a silent

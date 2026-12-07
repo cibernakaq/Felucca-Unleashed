@@ -652,7 +652,7 @@ static void ul_render_mod_src(const track_t *t, voice_t *v, uint32_t ti, uint32_
             int32_t s = 0;
             switch (w) {
             case 0:  s = sine_i(ph); break;
-            case 1:  s = osc_tri(ph + 0x40000000u, inc); break;
+            case 1:  s = ul_osc_tri_blamp(ph + 0x40000000u, inc); break;
             case 2:  s = osc_pulse(ph, inc, 0x80000000u); break;
             default: s = (osc_pulse(ph, inc, 0x40000000u) * 21845) >> 14; break;
             }

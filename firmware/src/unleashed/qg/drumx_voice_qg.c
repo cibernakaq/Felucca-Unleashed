@@ -59,7 +59,7 @@ static uint32_t qdx_tau(uint32_t d)            { return ((qdx_exp2(d * 9u * 4096
 
 static inline int32_t qdx_tri(uint32_t ph, uint32_t inc)
 {
-    return osc_tri(ph, inc);
+    return ul_osc_tri_blamp(ph, inc);
 }
 
 static __attribute__((noinline)) void qdx_layer(qdx_voice_t *v, int32_t *y, uint32_t n, uint32_t *php, uint32_t *ph2p,

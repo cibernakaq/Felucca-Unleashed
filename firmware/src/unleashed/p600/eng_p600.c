@@ -120,7 +120,7 @@ static inline int32_t p6_osc(uint32_t w, uint32_t ph, uint32_t inc, uint32_t pw)
     if (w & 1u)
         s += osc_saw(ph, inc);
     if (w & 2u)
-        s += osc_tri(ph, inc);
+        s += ul_osc_tri_blamp(ph, inc);
     if (w & 4u)
         s += osc_pulse(ph, inc, pw) << 1;
     return s >> 1;
@@ -257,7 +257,7 @@ static void p600_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     uint32_t slope_12db = (p[P_FTYPE] == UL_GURU_SLOPE_12DB) ? UL_GURU_SLOPE_12DB : UL_GURU_SLOPE_24DB;
     if (pmd2 != UL_PMD2_OFF) {
         int32_t d_res = 0, d_pb = 0, d_nz = 0;
-        int32_t mod_src = p[P6_PMENV] ? fenv : osc_tri(ph1, 0u);
+        int32_t mod_src = p[P6_PMENV] ? fenv : ul_osc_tri_blamp(ph1, 0u);
         int32_t mod_amt = p[P6_PMENV] ? p[P6_PMENV] : p[P6_PMB];
         ul_guru_pmd2_eval(pmd2, mod_src, mod_amt, &d_res, &d_pb, &d_nz);
         k = clamp(k + d_res, 0, 23406);
@@ -302,7 +302,7 @@ static void p600_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         int32_t b = p6_osc_m(wb, wb1, mk, ph1, incb, pwb), a, s;
         uint32_t ia = inca;
         if (pmb) {                                    /* POLY-MOD from OSC B at audio rate */
-            int32_t src = wb ? b : osc_tri(ph1, incb);
+            int32_t src = wb ? b : ul_osc_tri_blamp(ph1, incb);
             int32_t d = (src * pmb) >> 7;             /* +-32767 at full */
             if (dst & 1u)
                 ia = pitch_inc(clamp(pa + ((((d * 768) >> 15) * wf) >> 8), 0, 2047));   /* up to +-4 octaves */

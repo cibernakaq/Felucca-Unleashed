@@ -189,7 +189,7 @@ static inline int32_t mtw_naive(const mtw_t *w, uint32_t ph)
     switch (w->kind) {
     case MWK_TRI:
     case MWK_TS:
-        b = osc_tri(ph, 0u);
+        b = ul_osc_tri_blamp(ph, 0u);
         return b + (((a - b) * w->f) >> 10);
     case MWK_SAW:
     case MWK_SS:

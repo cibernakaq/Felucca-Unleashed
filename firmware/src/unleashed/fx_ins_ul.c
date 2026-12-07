@@ -641,7 +641,7 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
                 u->r = u->rnd >> 16;
             }
             lv = wv == 0u ? osc_sine(u->ph)
-               : wv == 1u ? osc_tri(u->ph, 0u)
+               : wv == 1u ? ul_osc_tri_blamp(u->ph, 0u)
                : wv == 2u ? (u->ph < 0x80000000u ? 32767 : -32767)
                : u->r;
             pan = mulq15(lv, dep);

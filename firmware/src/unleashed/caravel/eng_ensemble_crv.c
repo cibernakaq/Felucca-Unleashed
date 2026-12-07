@@ -103,7 +103,7 @@ static void ens_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
     for (i = 0; i < n; i++) {
         int32_t a = osc_saw(ph0, inc0);
         int32_t b = osc_saw(ph0 << 1, inc0 << 1);
-        int32_t c = osc_tri(ph2, inc2);
+        int32_t c = ul_osc_tri_blamp(ph2, inc2);
         int32_t x = (a * g8 + b * g4 + c * g16) >> 15, v3, bp, lp, y;
         if (rough)
             x += mulq15(mulq15(a, osc_pulse(ph1, inc1, pw)), rough);

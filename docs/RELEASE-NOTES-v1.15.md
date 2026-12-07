@@ -1,7 +1,7 @@
 # FrankenLucca Unleashed `v1.15` — Release Notes
 
 **Release:** `v1.15` (`frankenlucca_unleashed-1.15.rfm1`, `NATIVE MC` Hybrid Native ARM64 Multi-Core `libfm1core_frankenlucca.so`, Android-parity `web/emu/` live browser WebAssembly workstation `/demo/`, native `VST3` / `CLAP` / `LV2` DAW builds, `tools/dsp2felucca.py`, `demo_sine.wasm`, `felucca_unleashed-surge_data_pack.zip`, and `felucca_unleashed-soundfont_pack.zip`)  
-**Firmware `.rfm1` Size & SHA-256:** `4,594,779` bytes · `a0c4533b617ded1f1ab2df96ddf78950dcc8c7f934b2554c3022de847e5a6d99`  
+**Firmware `.rfm1` Size & SHA-256:** `4,595,227` bytes · `4ebddca94dcf0a4928d40740827688850b4df05324da146507e34ec0f0c9f8b2`  
 **Companion Data Pack 1 (Surge XT) Size & SHA-256:** `2,945,489` bytes (`felucca_unleashed-surge_data_pack.zip`) · `ad39ea0e780a4870950c0a45890e3dc246c98bbc63412d2ad46440bd7acc47bd`  
 **Companion Data Pack 2 (SoundFont `CC0 1.0`) Size & SHA-256:** `6,296,075` bytes (`felucca_unleashed-soundfont_pack.zip`) · `8fe176e855cd961d6de24ff2689d306a8bd59365bfd3a1e7a26db48431bd5841`  
 **User DSP Example Size & SHA-256:** `456` bytes (`demo_sine.wasm`) · `8d13e75c10eb9328dc24b617f36dc0120724452d52b63cdf67888b336af0add6`  
@@ -26,7 +26,7 @@ See **[Tutorial 11 — Ordered Installation Guide](tutorials/11_installation_set
 ## Verification (`v1.15`)
 
 - **C Host Test Suites (`28/28` Passed, `0` Failed):** Includes **`test_dsp_aliasing_upgrade.c` (`58/58` passed)**, **`test_midi_file_smf.c` (`62/62` passed incl. `16`-ch GM bus)**, **`test_sample_sf2_pro.c` (`46/46` passed)**, and **`test_all64_rms_audit.c` (`64` engines / `1,989` presets, `grand_avg_rms = 0.1650`, `0` silent engines, `0` NaN, `0` clipping)**.
-- **Browser WebAssembly (`web/emu/`):** `build/emu/felucca.wasm` (`4,038,598` bytes, `v1.15`), `emu_test.mjs`: `emu: all ok` (`7.2%` real time), and headless Chrome CDP verification (`0` console/runtime errors, `web_demo_ws_studio.png`).
+- **Browser WebAssembly (`web/emu/`):** `build/emu/felucca.wasm` (`4,039,747` bytes, `v1.15`), `emu_test.mjs`: `emu: all ok` (`4.7%` real time), and headless Chrome CDP verification (`0` console/runtime errors, `web_demo_ws_studio.png`).
 - **Native DAW Plugins (`daw/`):** `ctest --test-dir build/daw` -> `1/1 Passed` (`FrankenLucca.vst3` / `FrankenLucca.clap` / `frankenlucca.lv2`).
 - **`.rfm1` Validation (`rfm1_check.py` / `rfm1_run.exe`):** `ok` (`85` exports, `4.9×` real time, `chord rms 0.1289`, `peak 0.261`).
 

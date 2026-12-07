@@ -165,7 +165,7 @@ static FAST(plaits) void pl_wsh(pl_voice_t *S, const vmod_t *m, int32_t h, int32
         tq = clamp(16384 + ((x * wfg) >> 15), 0, 32767);
         out = pl_lut(PL_FOLD, tq);
         if (ax) {
-            int32_t sn = sine_i(0x80000000u + ((uint32_t)osc_tri(ph, f0) << 15)), f2 = -pl_lut(PL_FOLD2, tq);
+            int32_t sn = sine_i(0x80000000u + ((uint32_t)ul_osc_tri_blamp(ph, f0) << 15)), f2 = -pl_lut(PL_FOLD2, tq);
             int32_t a = sn + (((f2 - sn) * og) >> 15);
             out += ((a - out) * ax) >> 15;
         }

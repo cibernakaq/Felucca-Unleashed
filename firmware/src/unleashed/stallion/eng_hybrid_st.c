@@ -208,7 +208,7 @@ static int32_t hy_lfo(const hy_lfo_t *L, hy_voice_t *hv, uint32_t k, int32_t rat
         hv->lnext[k] = (int32_t)(hy_vr(hv) >> 16) - 32768;
     }
     switch (L->wave) {
-    case HYW_TRI:    y = osc_tri(hv->lph[k], 0u); break;
+    case HYW_TRI:    y = ul_osc_tri_blamp(hv->lph[k], 0u); break;
     case HYW_SAW:    y = (int32_t)(hv->lph[k] >> 16) - 32768; break;
     case HYW_SQR:    y = hv->lph[k] < 0x80000000u ? 32767 : -32767; break;
     case HYW_SH:     y = hv->lnext[k]; break;

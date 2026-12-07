@@ -3,7 +3,7 @@
  *
  * Host Spectral Aliasing & DSP Frontier Modernization Audit (Lote 1E):
  *   1. Direct A/B spectral comparisons at C6 (1046.5 Hz) / A6 (1760.0 Hz):
- *      - PolyBLAMP osc_tri(ph, inc) vs naive osc_tri(ph, 0)
+ *      - PolyBLAMP ul_osc_tri_blamp(ph, inc) vs naive ul_osc_tri_blamp(ph, 0)
  *      - Interpolated sine_i(ph) vs raw SINE[ph >> 22]
  *      - fm_tanh_adaa1 vs naive fm_tanhf on 3.5x overdriven A6 saw
  *      - hermite4_q15 vs linear interpolation on 256-sample wavetable
@@ -300,13 +300,13 @@ int main(void)
     printf("=== 1. Direct DSP Primitive Spectral A/B Tests (C6 / A6) ===\n");
     static float buf_a[SPEC_N], buf_b[SPEC_N];
 
-    /* A. PolyBLAMP osc_tri(ph, inc) vs naive osc_tri(ph, 0) at A6 (1760 Hz) */
+    /* A. PolyBLAMP ul_osc_tri_blamp(ph, inc) vs naive ul_osc_tri_blamp(ph, 0) at A6 (1760 Hz) */
     {
         uint32_t inc = (uint32_t)((1760.0 / (double)FS) * 4294967296.0);
         uint32_t ph1 = 0u, ph2 = 0u;
         for (int i = 0; i < SPEC_N; i++) {
-            buf_a[i] = (float)osc_tri(ph1, 0u) * (1.0f / 32768.0f);
-            buf_b[i] = (float)osc_tri(ph2, inc) * (1.0f / 32768.0f);
+            buf_a[i] = (float)ul_osc_tri_blamp(ph1, 0u) * (1.0f / 32768.0f);
+            buf_b[i] = (float)ul_osc_tri_blamp(ph2, inc) * (1.0f / 32768.0f);
             ph1 += inc;
             ph2 += inc;
         }

@@ -1967,7 +1967,7 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
         uint32_t ti_v = (uint32_t)(t - trk) % NTRK;
         for (i = 0; i < n; i++) voc_d[i] = 0;
         ul_voc_track_hook(ti_v, b, voc_d, n);
-        if (ul_voc_cfg[ti_v].src != VOC_OFF && ul_voc_cfg[ti_v].mix)
+        if (ul_voc_cfg[ti_v].src != VOC_OFF && ul_voc_cfg[ti_v].mix && !ul_voc_track_is_bypassed(ti_v))
             voc_dry_q15 = 32767 - ((int32_t)ul_voc_cfg[ti_v].mix * 32767) / 100;
 #if !defined(__PI32V2__)
         {
@@ -2286,6 +2286,56 @@ static __attribute__((noinline)) void scope_take_mix(uint32_t n)
     }
 }
 
+#if FELUCCA_UNLEASHED && !defined(__PI32V2__)
+/* Fast-math-safe IEEE-754 finite check + subnormal flush for float32 master bus */
+static inline int ul_f32_isfinite(float x)
+{
+    union { float f; uint32_t u; } b;
+    b.f = x;
+    return (b.u & 0x7F800000u) != 0x7F800000u;
+}
+
+static inline float ul_f32_clean(float x, int *had_nonfinite)
+{
+    union { float f; uint32_t u; } b;
+    if (!ul_f32_isfinite(x)) {
+        *had_nonfinite = 1;
+        return 0.0f;
+    }
+    b.f = x;
+    if ((b.u & 0x7F800000u) == 0u && (b.u & 0x007FFFFFu) != 0u)
+        return 0.0f;
+    return x;
+}
+
+static void ul_master_f32_reset_state(void)
+{
+    memset(duell_bm_f32.m_lp, 0, sizeof duell_bm_f32.m_lp);
+    memset(duell_bm_f32.m_hp, 0, sizeof duell_bm_f32.m_hp);
+    memset(duell_bm_f32.s_lp, 0, sizeof duell_bm_f32.s_lp);
+    memset(duell_bm_f32.s_hp, 0, sizeof duell_bm_f32.s_hp);
+    duell_bm_f32.att = 0.0f;
+    memset(&duell_aw_f32, 0, sizeof duell_aw_f32);
+    ul_mc_f32.gr_db = ul_mc_f32.slow_db = ul_mc_f32.gr_pk_db = 0.0f;
+    ul_mc_f32.g_lin = 1.0f;
+    ul_mlim_reset_f32(&ul_mlim_f32);
+    memset(&ul_mast_f32, 0, sizeof ul_mast_f32);
+    ul_mast_f32.saf_env = UL_DBTP_1_LIN;
+}
+
+static void ul_f32_sanitize_block(float *l, float *r, uint32_t n)
+{
+    uint32_t i;
+    int bad = 0;
+    for (i = 0u; i < n; i++) {
+        l[i] = ul_f32_clean(l[i], &bad);
+        r[i] = ul_f32_clean(r[i], &bad);
+    }
+    if (bad)
+        ul_master_f32_reset_state();
+}
+#endif
+
 /* the master with the FX layer's effects between its level and master_out (perform.c) */
 static __attribute__((noinline)) void perf_master(int32_t *out, uint32_t n)
 {
@@ -2319,7 +2369,9 @@ static __attribute__((noinline)) void perf_master(int32_t *out, uint32_t n)
             if (mix_r[i] != pm_pre_r[i])
                 fr[i] += (float)(mix_r[i] - pm_pre_r[i]) * (1.0f / 32768.0f);
         }
+        ul_f32_sanitize_block(fl, fr, n);
         ul_master_out_f32(fl, fr, n, 0);
+        ul_f32_sanitize_block(fl, fr, n);
         for (i = 0; i < n && i < UL_W3_MAX_BLK; i++) {
             ul_f32_out_l[i] = fl[i];
             ul_f32_out_r[i] = fr[i];
@@ -2623,6 +2675,7 @@ static void mix_block(int32_t *out, uint32_t n)
             fl[i] = l0 * mg_f;
             fr[i] = r0 * mg_f;
         }
+        ul_f32_sanitize_block(fl, fr, n);
         duell_bass_mono_f32(fl, fr, n);
         duell_warm_stage_f32(fl, fr, n);
         if (song.g[G_DRLVL] > 0) {
@@ -2634,6 +2687,7 @@ static void mix_block(int32_t *out, uint32_t n)
             ul_mc_f32.g_lin = 1.0f;
         }
         ul_master_out_f32(fl, fr, n, lim_on);
+        ul_f32_sanitize_block(fl, fr, n);
         for (i = 0; i < n && i < UL_W3_MAX_BLK; i++) {
             ul_f32_out_l[i] = fl[i];
             ul_f32_out_r[i] = fr[i];

@@ -91,6 +91,23 @@ static ul_voc_file_state_t ul_voc_file __attribute__((section(".pool")));
 static ul_voc_load_req_t   ul_voc_auto_req __attribute__((section(".pool")));
 static uint8_t             ul_voc_file_prev_gate[NTRK] __attribute__((section(".pool")));
 static uint32_t            ul_voc_file_prev_age[NTRK] __attribute__((section(".pool")));
+static uint32_t            ul_voc_ext_active_frames __attribute__((section(".pool")));
+static uint8_t             ul_voc_bypassed[NTRK] __attribute__((section(".pool")));
+static uint8_t             ul_voc_ext_sync_pend __attribute__((section(".pool")));
+static uint8_t             ul_voc_ext_sync_on __attribute__((section(".pool")));
+static uint8_t             ul_voc_ext_sync_trk __attribute__((section(".pool")));
+
+static inline int ul_voc_track_is_bypassed(uint32_t ti)
+{
+    return ul_voc_bypassed[ti % NTRK] != 0u;
+}
+
+static inline void ul_voc_notify_ext_change(uint32_t ti, int on)
+{
+    ul_voc_ext_sync_pend = 1u;
+    ul_voc_ext_sync_trk = (uint8_t)(ti % NTRK);
+    ul_voc_ext_sync_on = on ? 1u : 0u;
+}
 
 static inline void ul_ain_push_stereo(const int16_t *st, uint32_t frames)
 {
@@ -101,6 +118,7 @@ static inline void ul_ain_push_stereo(const int16_t *st, uint32_t frames)
         ul_ain_ring[ul_ain_w & (UL_AIN_LEN - 1u)] = (int16_t)(m > 32767 ? 32767 : (m < -32767 ? -32767 : m));
         ul_ain_w++;
     }
+    ul_voc_ext_active_frames = 22050u;
 }
 
 static void ul_xyz_block_tick(uint32_t ti);

@@ -319,6 +319,16 @@ static void ed_crv_emit_telem(void)
 
 static void ed_crv_telem_poll(void)
 {
+    if (ul_voc_ext_sync_pend && usb.config && (so_w - so_r + 16u <= SXQ)) {
+        ul_voc_ext_sync_pend = 0u;
+        ed_begin(ED_CRV);
+        ed_b(126u);
+        ed_b(2u);
+        ed_b(ul_voc_ext_sync_trk & 0x7Fu);
+        ed_b(ul_voc_ext_sync_on & 1u);
+        ed_b(2u);
+        ed_send();
+    }
     if (!crv_telem_armed)
         return;
     if (!usb.config || usb.resets != crv_telem_resets) {
@@ -1884,6 +1894,7 @@ static int ed_crv_v126_op126(const uint8_t *a, uint32_t n)
         vc->src = on ? VOC_EXT : VOC_OFF;
         if (on && !vc->mix)
             vc->mix = 100u;
+        ul_voc_ext_sync_pend = 0u;
         ul_ws_telem.dirty = 1u;
         ui.force = 1;
         ed_b(126u);

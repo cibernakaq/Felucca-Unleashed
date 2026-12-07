@@ -38,14 +38,14 @@
       <div class="container hero-grid">
         <div class="hero-copy">
           <div class="pill-row">
-            <span class="pill pill-accent">v2.20 Flagship &bull; 67 Engines &bull; 2,005 Presets</span>
+            <span class="pill pill-accent">v2.21 Flagship &bull; 67 Engines &bull; 2,005 Presets</span>
             <span class="pill">GPL-3.0-only</span>
-            <span class="pill">Android 2.2.0 &bull; Win11 &bull; Linux &bull; ARM64 SBC</span>
+            <span class="pill">Android 2.2.1 &bull; Win11 &bull; Linux &bull; ARM64 SBC</span>
           </div>
           <h1>Flagship Multi-Engine Workstation.<br /><span>Zero Gatekeeping.</span></h1>
           <p class="lead">
             Open Source (<code>GPL-3.0-only</code>) <strong>67-engine</strong>, <strong>2,005-preset</strong>, <strong>32-voice</strong>, <strong>4-part</strong> synthesizer workstation.
-            Runs natively on Android Tablets via <strong>FrankenLucca Studio 2.2.0</strong> (<code>NATIVE MC</code> ARM64 <code>float32</code> &bull; Wave 4 Signalsmith/RTNeural DSP &bull; <code>WAV/MP3/FLAC/OGG</code> Vocoder &bull; <code>BS.1770-4 LUFS</code> &bull; <code>16</code>-Ch GM Bus),
+            Runs natively on Android Tablets via <strong>FrankenLucca Studio 2.2.1</strong> (<code>NATIVE MC</code> ARM64 <code>float32</code> &bull; Wave 4 Signalsmith/RTNeural DSP &bull; <strong>Live Concert Mode</strong> &bull; Pro MIDI/Audio &amp; Tablet Mic Controls &bull; <code>WAV/MP3/FLAC/OGG</code> Vocoder &bull; <code>16</code>-Ch GM Bus),
             in any browser with Turbo Wasm, Mic-In &amp; drag-and-drop at <a href="demo/"><strong><code>/demo/</code></strong></a>, on Windows &amp; Linux DAWs (<code>VST3</code> / <code>CLAP</code> / <code>LV2</code> w/ Sidechain), and targets 2027+ ARM64 SBCs.
           </p>
           <div class="hero-actions">
@@ -161,11 +161,11 @@
             <div class="card-tag">Native Multi-Core &amp; Host</div>
             <h3><code>NATIVE MC</code>, Turbo Browser <code>/demo/</code> &amp; Native DAWs</h3>
             <p>
-              <strong>FrankenLucca Studio 2.2.0</strong> (Android) embeds the <code>NATIVE MC</code> ARM64 <code>float32</code> core (up to 6
-              Big/Prime futex workers + ADPF), Wave 4 DSP (SignalsmithStretch, <code>RTNeural</code>, full float32 mix bus), enlarged tactile <code>SEL -/+</code> &amp; <code>VAL -/+</code> buttons, active <strong>OLED Side Rails</strong> (<code>PAGE/PRST -/+</code>, <code>STEP-1</code> knob lock, <code>VOC MIC</code>, <code>AUD FILE</code>, <code>FINE</code>, <code>HOLD</code>, <code>SNAP</code>), 8 auto-mapped MIDI profiles, and Hexagon NPU <code>#67 NEURAL</code> sync. On desktop &amp; 2027+ ARM64 SBCs, compile zero-SDK <code>VST3</code> / <code>CLAP</code> / <code>LV2</code> plugins w/ sidechain.
+              <strong>FrankenLucca Studio 2.2.1</strong> (Android) embeds the <code>NATIVE MC</code> ARM64 <code>float32</code> core (up to 6
+              Big/Prime futex workers + ADPF), <strong>Live Concert Mode</strong> (sustained performance, wake/screen locks, exclusive audio focus), Pro Audio/MIDI controls (<code>Exclusive/Shared</code> Oboe, 2&ndash;6 bursts, <code>Soft/Linear/Hard</code> velocity curves, <code>MPE</code>, <code>&plusmn;2..48</code> Pitch Bend), configurable Tablet <code>Microphone</code> Vocoder preamp, proportional <code>Cxx% Ryy%</code> telemetry, enlarged tactile <code>SEL -/+</code> &amp; <code>VAL -/+</code> buttons, active <strong>OLED Side Rails</strong>, 8 auto-mapped MIDI profiles, and Hexagon NPU <code>#67 NEURAL</code> sync.
             </p>
             <ul class="mini-list">
-              <li>3 Studio &amp; Firmware hardware palettes: <code>Stellar Freak</code> (<code>FREAK</code> default), <code>Leviathan Teal</code> (<code>LEVIA</code>) &amp; <code>Titanium MK2</code> (<code>TITAN</code>)</li>
+              <li>Verified Tablet Spec: Minimum <code>4 GB</code> RAM / Android 10+; Recommended <code>8 GB+</code> RAM / octa-core <code>2.4 GHz+</code> / Android 13+ ADPF</li>
               <li>Turbo Live Browser Wasm <code>/demo/</code> (<code>-O3 -msimd128</code>, Mic-In, drag-and-drop <code>.mid/.sf2/.wav/.wt</code>, <code>KN1..K8</code>) + 14-bit NRPN, MPE &amp; Poly-AT</li>
               <li>100% open source: no subscriptions, no iLok, no cloud lock-in</li>
             </ul>
@@ -398,24 +398,24 @@
             <span class="doc-link-hint">FrankenLucca-Studio/README.md &nearr;</span>
           </a>
 
-          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/RELEASE-NOTES-v2.20.md" target="_blank" rel="noopener">
+          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/RELEASE-NOTES-v2.21.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--manual">Release Notes</span>
-              <span class="doc-meta">v2.20</span>
+              <span class="doc-meta">v2.21</span>
             </div>
-            <h3>Core Bundle Release Notes (v2.20)</h3>
-            <p>Wave 4 SignalsmithStretch &amp; RTNeural DSP, <code>PULSAR</code>/<code>SCANNED</code>/<code>NEURAL</code> (`67` engines), <code>WAV/MP3/FLAC/OGG</code> Vocoder &amp; Tessera UI upgrades.</p>
-            <span class="doc-link-hint">docs/RELEASE-NOTES-v2.20.md &nearr;</span>
+            <h3>Core Bundle Release Notes (v2.21)</h3>
+            <p>Anti-silence Vocoder &amp; boot safety guards, IEEE-754 float32 mix protection, calibrated <code>#65 PULSAR</code> headroom, and compressed CC0 Vocoder test suite.</p>
+            <span class="doc-link-hint">docs/RELEASE-NOTES-v2.21.md &nearr;</span>
           </a>
 
-          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/RELEASE-NOTES-v2.2.0.md" target="_blank" rel="noopener">
+          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/RELEASE-NOTES-v2.2.1.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--manual">Release Notes</span>
-              <span class="doc-meta">2.2.0</span>
+              <span class="doc-meta">2.2.1</span>
             </div>
-            <h3>Android Host Release Notes (2.2.0)</h3>
-            <p>FrankenLucca Studio 2.2.0: enlarged tactile navigation, OLED side rails, <code>STEP-1</code> knob lock, Vocoder <code>AUD FILE</code>/<code>VOC MIC</code>, &amp; Hexagon <code>NEURAL</code> sync.</p>
-            <span class="doc-link-hint">RemoteFM1Android/docs/RELEASE-NOTES-v2.2.0.md &nearr;</span>
+            <h3>Android Host Release Notes (2.2.1)</h3>
+            <p>FrankenLucca Studio 2.2.1: Live Concert Mode, Pro Audio/MIDI settings (<code>Velocity/MPE/Bend/Exclusive/Bursts</code>), Tablet Mic Vocoder settings, &amp; fixed <code>VuHealthPill</code>.</p>
+            <span class="doc-link-hint">RemoteFM1Android/docs/RELEASE-NOTES-v2.2.1.md &nearr;</span>
           </a>
 
           <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/DESIGN_GUIDELINES.md" target="_blank" rel="noopener">
@@ -554,9 +554,19 @@
               <span class="doc-badge doc-badge--tutorial">Tutorial 11</span>
               <span class="doc-meta">Setup Order</span>
             </div>
-            <h3>Ordered Installation &amp; Setup Guide</h3>
-            <p>Step-by-step setup order: APK &rarr; Data Folder &rarr; Surge XT Pack &rarr; SoundFont <code>CC0</code> Pack + <code>gm_default.sf2</code> &rarr; 60s Checklist.</p>
+            <h3>Ordered Installation &amp; Tablet Specs Guide</h3>
+            <p>Minimum/recommended tablet hardware specs + step-by-step setup order: APK &rarr; Data Folder &rarr; Data Packs 1 &amp; 2 &rarr; 60s Checklist.</p>
             <span class="doc-link-hint">11_installation_setup_order_guide.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="tutorials android-daw" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/12_vocoder_wav_mp3_mic_sidechain_guide.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--tutorial">Tutorial 12</span>
+              <span class="doc-meta">Vocoder FX</span>
+            </div>
+            <h3>Vocoder Complete Guide (WAV/MP3 &amp; Mic)</h3>
+            <p>Route Carrier synth tracks through 20-band robot voice, sung phrases, live Tablet Mic preamp, or DAW Stereo Sidechain.</p>
+            <span class="doc-link-hint">12_vocoder_wav_mp3_mic_sidechain_guide.md &nearr;</span>
           </a>
 
           <!-- Sound Design Cookbook (67 Engines x 3 Progressive Examples) -->
@@ -685,7 +695,7 @@
         <div class="deploy-grid">
           <div class="card deploy-card">
             <h3>1. Android Tablet Workstation</h3>
-            <p>Install <strong>FrankenLucca Studio 2.2.0</strong> (which embeds the <code>v2.20</code> native ARM64 core directly — zero <code>.rfm1</code> needed), then follow <a href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md" target="_blank" rel="noopener">Tutorial 11</a> to mount your Data Folder and add Surge Data Pack 1 &amp; SoundFont CC0 Data Pack 2.</p>
+            <p>Install <strong>FrankenLucca Studio 2.2.1</strong> (which embeds the <code>v2.21</code> native ARM64 core directly — zero <code>.rfm1</code> needed), then follow <a href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md" target="_blank" rel="noopener">Tutorial 11</a> to mount your Data Folder and add Surge Data Pack 1 &amp; SoundFont CC0 Data Pack 2.</p>
             <div class="link-stack">
               <a class="btn btn-primary" href="https://github.com/cibernakaq/FrankenLucca-Studio/releases" target="_blank" rel="noopener">
                 FrankenLucca Studio APK Releases

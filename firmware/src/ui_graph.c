@@ -2045,6 +2045,7 @@ static uint32_t graph_signature(void)
         h ^= (((uint32_t)(uint8_t)(ul_voc_cfg[ti].mod_gain + 50) << 24) ^
               ((uint32_t)ul_voc_cfg[ti].flags << 16) ^ ((uint32_t)ul_voc_file.loaded << 8) ^
               ((uint32_t)ul_voc_file.playing << 9) ^ ((uint32_t)ul_voc_file.loop << 10) ^
+              ((uint32_t)(ul_voc_ext_active_frames > 0u) << 11) ^
               (ul_voc_file.pos >> 8)) * 7919u;
         h ^= (((uint32_t)afb_cfg.on << 24) ^ ((uint32_t)afb_cfg.time << 16) ^
               ((uint32_t)afb_cfg.amt << 8) ^ (uint32_t)afb_cfg.damp) * 16777619u;
@@ -4718,7 +4719,10 @@ static void draw_graph_vocod_right_480(const track_t *t, uint16_t c, int32_t h)
     if (plot_h < 36) plot_h = 36;
 
     cv_text_on(10, 6, &AF_S, "20-BAND MOD vs CARRIER", T_THEME, T_SURF);
-    cv_text_r(228, 6, &AF_S, ul_voc_src_names[src_i], vc->src ? T_ACCENT : T_DIM, T_SURF);
+    {
+        const char *src_lbl = (vc->src == VOC_EXT && !ul_voc_ext_active_frames) ? "EXT(DRY)" : ul_voc_src_names[src_i];
+        cv_text_r(228, 6, &AF_S, src_lbl, vc->src ? T_ACCENT : T_DIM, T_SURF);
+    }
     cv_rect(10, 21, 220, 1, T_RAISE);
 
     cv_rrect(10, plot_y, 220, plot_h, 4, T_BG, T_SURF);

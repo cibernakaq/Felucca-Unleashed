@@ -209,6 +209,11 @@ static void reset_all(void)
     memset(ul_voc_car_bands, 0, sizeof ul_voc_car_bands);
     memset(ul_voc_file_prev_gate, 0, sizeof ul_voc_file_prev_gate);
     memset(ul_voc_file_prev_age, 0, sizeof ul_voc_file_prev_age);
+    ul_voc_ext_active_frames = 0u;
+    memset(ul_voc_bypassed, 0, sizeof ul_voc_bypassed);
+    ul_voc_ext_sync_pend = 0u;
+    ul_voc_ext_sync_on = 0u;
+    ul_voc_ext_sync_trk = 0u;
     ul_voc_file_clear();
     memset(ul_ain_ring, 0, sizeof ul_ain_ring);
     ul_ain_w = 0u;
@@ -543,6 +548,135 @@ static void render_blocks_audit(uint32_t nblk, float *out_rms, float *out_pk, in
     *out_clip = clp_c;
 }
 
+static uint8_t *read_fixture_file(const char *fname, uint32_t *out_len)
+{
+    const char *prefixes[] = {
+#ifdef VOC_FIXTURE_DIR
+        VOC_FIXTURE_DIR "/",
+#endif
+        "tests/fixtures/",
+        "fixtures/",
+        "../tests/fixtures/"
+    };
+    char path[512];
+    FILE *fp = NULL;
+    uint32_t p_idx;
+    long fsz;
+    uint8_t *buf;
+
+    *out_len = 0u;
+    for (p_idx = 0u; p_idx < (uint32_t)(sizeof prefixes / sizeof prefixes[0]); p_idx++) {
+        snprintf(path, sizeof path, "%s%s", prefixes[p_idx], fname);
+        fp = fopen(path, "rb");
+        if (fp) break;
+    }
+    if (!fp)
+        return NULL;
+    if (fseek(fp, 0, SEEK_END) != 0) {
+        fclose(fp);
+        return NULL;
+    }
+    fsz = ftell(fp);
+    if (fsz <= 0 || fsz > 16 * 1024 * 1024) {
+        fclose(fp);
+        return NULL;
+    }
+    rewind(fp);
+    buf = (uint8_t *)malloc((size_t)fsz);
+    if (!buf) {
+        fclose(fp);
+        return NULL;
+    }
+    if (fread(buf, 1, (size_t)fsz, fp) != (size_t)fsz) {
+        free(buf);
+        fclose(fp);
+        return NULL;
+    }
+    fclose(fp);
+    *out_len = (uint32_t)fsz;
+    return buf;
+}
+
+static void test_real_compressed_fixtures(void)
+{
+    static const struct {
+        const char *file;
+        const char *expected_tag;
+        uint32_t    expected_sr;
+        uint32_t    min_samples;
+    } specs[4] = {
+        { "voc_test_44k.wav",  "WAV",  44100u,  256u },
+        { "voc_test_48k.flac", "FLAC", 48000u,  256u },
+        { "voc_test_44k.mp3",  "MP3",  44100u, 1024u },
+        { "voc_test_44k.ogg",  "OGG",  44100u,  256u },
+    };
+    uint32_t idx;
+
+    printf("[2b] Testing real WAV/FLAC/MP3/OGG fixtures from tests/fixtures/...\n");
+    for (idx = 0u; idx < 4u; idx++) {
+        uint32_t fsz = 0u, i;
+        uint8_t *raw = read_fixture_file(specs[idx].file, &fsz);
+        char lbl[128];
+        int rc;
+        double sum_sq = 0.0;
+        int32_t pk = 0;
+        float dec_rms = 0.0f, mix_rms = 0.0f, mix_pk = 0.0f;
+        int nans = 0, clips = 0, nz_mod = 0, nz_car = 0;
+
+        reset_all();
+        snprintf(lbl, sizeof lbl, "Fixture %s found & read", specs[idx].file);
+        check(lbl, raw != NULL && fsz > 16u);
+        if (!raw) continue;
+
+        rc = ul_voc_load_audio_mem(raw, fsz, specs[idx].file);
+        free(raw);
+
+        snprintf(lbl, sizeof lbl, "Fixture %s decoded >= %u samples", specs[idx].file, specs[idx].min_samples);
+        check(lbl, rc >= (int)specs[idx].min_samples && ul_voc_file.len == (uint32_t)rc);
+        snprintf(lbl, sizeof lbl, "Fixture %s fmt_tag == %s", specs[idx].file, specs[idx].expected_tag);
+        check(lbl, strcmp(ul_voc_file.fmt_tag, specs[idx].expected_tag) == 0);
+        snprintf(lbl, sizeof lbl, "Fixture %s src_sr == %u Hz", specs[idx].file, specs[idx].expected_sr);
+        check(lbl, ul_voc_file.src_sr == specs[idx].expected_sr);
+
+        for (i = 0u; i < ul_voc_file.len; i++) {
+            double s = (double)ul_voc_file_buf[i] / 32768.0;
+            int32_t a = ul_voc_file_buf[i] < 0 ? -ul_voc_file_buf[i] : ul_voc_file_buf[i];
+            if (a > pk) pk = a;
+            sum_sq += s * s;
+        }
+        dec_rms = ul_voc_file.len ? (float)sqrt(sum_sq / (double)ul_voc_file.len) : 0.0f;
+        snprintf(lbl, sizeof lbl, "Fixture %s non-silent decoded PCM (rms > 0.02, peak > 1000)", specs[idx].file);
+        check(lbl, dec_rms > 0.02f && pk > 1000);
+
+        /* Exercise full mix_block() VOC_FILE vocoder path with the decoded compressed fixture */
+        trk_init_sound(&trk[0], ENGI_SUPER, PRESET_INIT_SLOT);
+        trk[0].p[P_LEVEL] = 112;
+        trk[0].p[P_ATK] = 0;
+        trk[0].p[P_SUS] = 127;
+        trk[0].p[P_E4] = 127;
+        ul_voc_cfg[0].src = VOC_FILE;
+        ul_voc_cfg[0].mix = 100u;
+        ul_voc_cfg[0].formant = 0;
+        ul_voc_cfg[0].release = 40u;
+        ul_voc_cfg[0].mod_gain = 15;
+        ul_voc_file.loop = 1u;
+        ul_voc_file.auto_trig = 1u;
+        trk_note_on(&trk[0], 48u, 115u);
+        trk_note_on(&trk[0], 55u, 115u);
+        trk_note_on(&trk[0], 60u, 115u);
+        render_blocks_audit(96u, &mix_rms, &mix_pk, &nans, &clips);
+        for (i = 0u; i < 20u; i++) {
+            if (ul_voc_mod_bands[0][i] > 0u) nz_mod++;
+            if (ul_voc_car_bands[0][i] > 0u) nz_car++;
+        }
+        printf("  -> %-18s fmt=%-4s sr=%5u out_n=%4u dec_rms=%.4f pk=%5d mix_rms=%.4f bands=%d/%d\n",
+               specs[idx].file, ul_voc_file.fmt_tag, ul_voc_file.src_sr, ul_voc_file.len,
+               dec_rms, (int)pk, mix_rms, nz_mod, nz_car);
+        snprintf(lbl, sizeof lbl, "Fixture %s mix_block VOC_FILE audible & clean", specs[idx].file);
+        check(lbl, nans == 0 && clips == 0 && mix_rms > 0.015f && nz_mod >= 4 && nz_car >= 4);
+    }
+}
+
 static void test_w3_vocoder_f32_and_file_deck(void)
 {
     static uint8_t wav_buf[16384u];
@@ -638,11 +772,17 @@ static void test_w3_vocoder_f32_and_file_deck(void)
     check("mix_block VOC_FILE telemetry > 0", ul_voc_telem[0] > 0);
     check("mix_block VOC_FILE mod & car 20-band followers active", nz_mod >= 4 && nz_car >= 4);
 
-    /* 3c. One-shot (loop=0) stops at end, then auto_trig=1 rewinds on fresh note_on */
+    /* 3c. One-shot (loop=0) stops at end -> auto-passthrough safety, then auto_trig=1 rewinds */
     ul_voc_file.loop = 0u;
     ul_voc_file.pos = ul_voc_file.len - 20u;
     render_blocks_audit(4u, &rms, &pk, &nans, &clips);
     check("VOC_FILE loop=0 stops at end", ul_voc_file.playing == 0u && ul_voc_file.pos == ul_voc_file.len);
+    {
+        float rms_bypass = 0.0f;
+        render_blocks_audit(32u, &rms_bypass, &pk, &nans, &clips);
+        check("VOC_FILE stopped -> auto-passthrough dry carrier (rms >= 0.08, bypassed==1)",
+              nans == 0 && clips == 0 && ul_voc_track_is_bypassed(0u) && rms_bypass >= 0.08f);
+    }
 
     /* Release notes so gate_cnt drops to 0, then trigger new note */
     trk_all_off(&trk[0]);
@@ -659,6 +799,74 @@ static void test_w3_vocoder_f32_and_file_deck(void)
     render_blocks_audit(2u, &rms, &pk, &nans, &clips);
     check("auto_trig=1 rewinds & restarts deck on new note_on", ul_voc_file.playing == 1u && ul_voc_file.pos == 2u * CTL);
 
+    /* 3d. Parameter sensitivity: file gain (50% vs 150%), mod_gain, formant (-40 vs +40), release */
+    ul_voc_file.loop = 1u;
+    trk_note_on(&trk[0], 48u, 115u);
+    trk_note_on(&trk[0], 55u, 115u);
+    render_blocks_audit(64u, &rms, &pk, &nans, &clips); /* settle carrier & followers */
+    {
+        float rms_g50 = 0.0f, rms_g150 = 0.0f;
+        float rms_mg_lo = 0.0f, rms_mg_hi = 0.0f;
+        float rms_frm_lo = 0.0f, rms_frm_hi = 0.0f;
+        float rms_rel_lo = 0.0f, rms_rel_hi = 0.0f;
+        uint8_t mb_lo[20], mb_hi[20];
+        int band_diff = 0;
+
+        ul_voc_cfg[0].mod_gain = 0;
+        ul_voc_cfg[0].formant = 0;
+        ul_voc_cfg[0].release = 40u;
+        ul_voc_file.gain = 50u;
+        ul_voc_file.pos = 0u;
+        render_blocks_audit(48u, &rms_g50, &pk, &nans, &clips);
+        int mb_sum_g50 = 0, mb_sum_g150 = 0;
+        for (i = 0u; i < 20u; i++) mb_sum_g50 += (int)ul_voc_mod_bands[0][i];
+
+        ul_voc_file.gain = 150u;
+        ul_voc_file.pos = 0u;
+        render_blocks_audit(48u, &rms_g150, &pk, &nans, &clips);
+        for (i = 0u; i < 20u; i++) mb_sum_g150 += (int)ul_voc_mod_bands[0][i];
+        printf("  -> gain 50%% vs 150%%: rms=%.4f vs %.4f, mod_bands_sum=%d vs %d\n",
+               rms_g50, rms_g150, mb_sum_g50, mb_sum_g150);
+        check("VOC_FILE gain 150% > 50% RMS & mod_bands (0 NaN/clip)",
+              nans == 0 && clips == 0 && rms_g150 > rms_g50 && mb_sum_g150 > mb_sum_g50 + 80);
+
+        ul_voc_file.gain = 100u;
+        ul_voc_cfg[0].mod_gain = -35;
+        render_blocks_audit(48u, &rms_mg_lo, &pk, &nans, &clips);
+        int mb_sum_lo = 0, mb_sum_hi = 0;
+        for (i = 0u; i < 20u; i++) mb_sum_lo += (int)ul_voc_mod_bands[0][i];
+        ul_voc_cfg[0].mod_gain = 35;
+        render_blocks_audit(48u, &rms_mg_hi, &pk, &nans, &clips);
+        for (i = 0u; i < 20u; i++) mb_sum_hi += (int)ul_voc_mod_bands[0][i];
+        printf("  -> mod_gain -35 vs +35: rms=%.4f vs %.4f, mod_bands_sum=%d vs %d\n",
+               rms_mg_lo, rms_mg_hi, mb_sum_lo, mb_sum_hi);
+        check("mod_gain +35 > -35 RMS & mod_bands (0 NaN/clip)",
+              nans == 0 && clips == 0 && rms_mg_hi > rms_mg_lo && mb_sum_hi > mb_sum_lo + 100);
+
+        ul_voc_cfg[0].mod_gain = 15;
+        ul_voc_cfg[0].formant = -40;
+        render_blocks_audit(48u, &rms_frm_lo, &pk, &nans, &clips);
+        memcpy(mb_lo, ul_voc_car_bands[0], 20u);
+        ul_voc_cfg[0].formant = 40;
+        render_blocks_audit(48u, &rms_frm_hi, &pk, &nans, &clips);
+        memcpy(mb_hi, ul_voc_car_bands[0], 20u);
+        for (i = 0u; i < 20u; i++) {
+            if (abs((int)mb_lo[i] - (int)mb_hi[i]) >= 2)
+                band_diff++;
+        }
+        check("formant -40 vs +40 alters vocoder band profile / level (0 NaN/clip)",
+              nans == 0 && clips == 0 && (fabsf(rms_frm_hi - rms_frm_lo) > 0.002f || band_diff > 0));
+
+        ul_voc_cfg[0].formant = 0;
+        ul_voc_cfg[0].release = 10u;
+        render_blocks_audit(48u, &rms_rel_lo, &pk, &nans, &clips);
+        ul_voc_cfg[0].release = 90u;
+        render_blocks_audit(48u, &rms_rel_hi, &pk, &nans, &clips);
+        check("release 10 vs 90 clean & distinct (0 NaN/clip)",
+              nans == 0 && clips == 0 && rms_rel_lo > 0.01f && rms_rel_hi > 0.01f &&
+              fabsf(rms_rel_hi - rms_rel_lo) > 0.0005f);
+    }
+
     /* Turning VOC_OFF clears band telemetry */
     ul_voc_cfg[0].src = VOC_OFF;
     render_blocks_audit(2u, &rms, &pk, &nans, &clips);
@@ -668,6 +876,39 @@ static void test_w3_vocoder_f32_and_file_deck(void)
             all_zero = 0;
     }
     check("VOC_OFF zeroes 20-band followers & telem", all_zero && ul_voc_telem[0] == 0);
+
+    /* 3e. VOC_F_MUTE_MOD: Track 1 modulates Track 0 (VOC_T2), muting Track 1 from main mix */
+    reset_all();
+    trk_init_sound(&trk[0], ENGI_SUPER, PRESET_INIT_SLOT);
+    trk_init_sound(&trk[1], ENGI_SUPER, PRESET_INIT_SLOT);
+    trk[0].p[P_LEVEL] = 0;   /* silence Track 0 in main mix first to measure Track 1 main-mix mute */
+    trk[0].p[P_ATK] = 0;
+    trk[0].p[P_SUS] = 127;
+    trk[0].p[P_E4] = 127;
+    trk[1].p[P_LEVEL] = 112;
+    trk[1].p[P_ATK] = 0;
+    trk[1].p[P_SUS] = 127;
+    trk[1].p[P_E4] = 127;
+    ul_voc_cfg[0].src = VOC_T2;
+    ul_voc_cfg[0].mix = 100u;
+    ul_voc_cfg[0].mod_gain = 15;
+    ul_voc_cfg[0].release = 40u;
+    ul_voc_cfg[0].flags = 0u;
+    trk_note_on(&trk[0], 48u, 115u);
+    trk_note_on(&trk[1], 60u, 115u);
+    {
+        float rms_unmuted = 0.0f, rms_muted = 0.0f, rms_car_with_mute = 0.0f;
+        render_blocks_audit(48u, &rms_unmuted, &pk, &nans, &clips);
+        ul_voc_cfg[0].flags = VOC_F_MUTE_MOD;
+        render_blocks_audit(48u, &rms_muted, &pk, &nans, &clips);
+        check("VOC_F_MUTE_MOD silences modulator Track 1 in main mix",
+              nans == 0 && clips == 0 && rms_unmuted > 0.05f && rms_muted < 0.005f && ul_voc_mod_muted(1u) == 1);
+
+        trk[0].p[P_LEVEL] = 112; /* bring carrier Track 0 up while modulator Track 1 stays muted */
+        render_blocks_audit(64u, &rms_car_with_mute, &pk, &nans, &clips);
+        check("VOC_F_MUTE_MOD still feeds Track 0 vocoder carrier",
+              nans == 0 && clips == 0 && rms_car_with_mute > 0.02f && ul_voc_telem[0] > 0);
+    }
 }
 
 static void test_voc_ext_and_sysex(void)
@@ -697,6 +938,14 @@ static void test_voc_ext_and_sysex(void)
     trk_note_on(&trk[0], 55u, 115u);
     trk_note_on(&trk[0], 60u, 115u);
 
+    /* Case 0: VOC_EXT + MIX=100% WITHOUT any ul_ain_push_stereo() MUST passthrough dry audio */
+    {
+        float rms_nopush = 0.0f;
+        render_blocks_audit(64u, &rms_nopush, &pk, &nans, &clips);
+        check("VOC_EXT without ul_ain_push_stereo() passthroughs dry audio (rms >= 0.08, bypassed==1)",
+              nans == 0 && clips == 0 && ul_voc_track_is_bypassed(0u) && rms_nopush >= 0.08f);
+    }
+
     /* Case A: Silent external sidechain (push zeros via ul_ain_push_stereo) */
     {
         int16_t zeros[2 * CTL];
@@ -713,7 +962,8 @@ static void test_voc_ext_and_sysex(void)
         }
         rms_sil = (float)sqrt(sq / (double)(64u * 2u * CTL));
     }
-    check("VOC_EXT with silent sidechain stays near silent (< 0.005)", rms_sil < 0.005f);
+    check("VOC_EXT with silent sidechain activates wet & stays near silent (< 0.005)",
+          !ul_voc_track_is_bypassed(0u) && rms_sil < 0.005f);
     if (rms_sil >= 0.005f) {
         printf("    diag: rms_sil=%.6f src=%u mix=%u telem=%d sprd=%d rev=%d chor=%d dly=%d dist=%d itype=%d flt=%d lvl=%d lr0=%d\n",
                rms_sil, ul_voc_cfg[0].src, ul_voc_cfg[0].mix, ul_voc_telem[0],
@@ -831,6 +1081,7 @@ int main(void)
     printf("=== Wave 3 Vocoder & In-Memory Audio Decoder Test Suite ===\n");
     test_wav_decoders_and_resampling();
     test_magic_guards_and_corruption();
+    test_real_compressed_fixtures();
     test_w3_vocoder_f32_and_file_deck();
     test_voc_ext_and_sysex();
 

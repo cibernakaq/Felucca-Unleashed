@@ -2091,6 +2091,16 @@ static int project_restore_runtime(const project_t *input)
     memset(ul_xyz_cur, 0, sizeof ul_xyz_cur);
     memset(ul_voc_trk_buf, 0, sizeof ul_voc_trk_buf);
     memset(ul_voc_telem, 0, sizeof ul_voc_telem);
+    {
+        uint32_t ti;
+        for (ti = 0u; ti < NTRK; ti++) {
+            if (ul_voc_cfg[ti].src == VOC_EXT || (ul_voc_cfg[ti].src == VOC_FILE && !ul_voc_file.loaded))
+                ul_voc_cfg[ti].src = VOC_OFF;
+        }
+    }
+    ul_ain_w = ul_ain_r = 0u;
+    ul_voc_ext_active_frames = 0u;
+    memset(ul_voc_bypassed, 0, sizeof ul_voc_bypassed);
     if (proj_l6_has) {
         memcpy(ul_ins3, proj_l6_ins3, sizeof ul_ins3);
         proj_l6_has = 0u;

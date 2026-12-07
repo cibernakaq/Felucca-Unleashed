@@ -37,8 +37,6 @@ typedef struct {
     dsp_hiir_2x_t   hiir_s;
     fm_adaa2_t      adaa_drv_l;
     fm_adaa2_t      adaa_drv_s;
-    fm_adaa2_t      adaa_out_l;
-    fm_adaa2_t      adaa_out_s;
 #else
     float           adaa_l_x1, adaa_l_F1;
     float           adaa_s_x1, adaa_s_F1;
@@ -223,8 +221,6 @@ static void pulsar_note_on(track_t *t, voice_t *v)
     dsp_hiir_2x_init(&vs->hiir_s);
     fm_adaa2_init(&vs->adaa_drv_l);
     fm_adaa2_init(&vs->adaa_drv_s);
-    fm_adaa2_init(&vs->adaa_out_l);
-    fm_adaa2_init(&vs->adaa_out_s);
 #endif
     vs->inited = 1u;
 
@@ -268,8 +264,8 @@ static void pulsar_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
     float fs = (float)FS;
     float g_duty = ul_tpt_smooth_G(48.0f, fs);
     float g_form = ul_tpt_smooth_G(64.0f, fs);
-    float drv_gain = 1.0f + 3.2f * drive01;
-    float drv_comp = 1.0f / (1.0f + 0.52f * drive01);
+    float drv_gain = 1.0f + 1.35f * drive01;
+    float drv_comp = 1.0f / (1.0f + 0.35f * drive01);
     int has_stereo = (spread01 > 0.01f);
 
     float ph = vs->ph;
@@ -330,8 +326,9 @@ static void pulsar_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
                 float skirt = (u < 0.10f) ? (0.5f - 0.5f * fm_cosf(FM_PI * (u / 0.10f))) : 1.0f;
                 float tail = (u > 0.92f) ? (0.5f + 0.5f * fm_cosf(FM_PI * ((u - 0.92f) / 0.08f))) : 1.0f;
                 float env_fof = skirt * tail * fm_expf(-(1.6f + 3.4f * (1.0f - shape01)) * u);
-                g_l = fm_sin_turns(fph_l) * env_fof * 1.72f;
-                g_r = fm_sin_turns(fph_r) * env_fof * 1.72f;
+                float fof_g = 2.35f + 0.85f * (1.0f - shape01);
+                g_l = fm_sin_turns(fph_l) * env_fof * fof_g;
+                g_r = fm_sin_turns(fph_r) * env_fof * fof_g;
                 break;
             }
             case PLS_VOSIM: {
@@ -341,8 +338,8 @@ static void pulsar_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
                 float pulse_dec = fm_expf(-(1.0f + 1.8f * shape01) * u);
                 float vos_l = (s_l * s_l * 2.0f - 0.72f) * pulse_dec;
                 float vos_r = (s_r * s_r * 2.0f - 0.72f) * pulse_dec;
-                g_l = vos_l * win * 0.85f;
-                g_r = vos_r * win * 0.85f;
+                g_l = vos_l * win * 1.12f;
+                g_r = vos_r * win * 1.12f;
                 break;
             }
             case PLS_GLISS: {
@@ -362,8 +359,8 @@ static void pulsar_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
                 float aa2 = (f2_dt > 0.34f) ? pulsar_clampf((0.45f - f2_dt) / 0.11f, 0.0f, 1.0f) : 1.0f;
                 float v2 = fm_sin_turns(fph2) * aa2;
                 fph2 = pulsar_wrap01(fph2 + f2_dt);
-                g_l = (fm_sin_turns(fph_l) * 0.68f + v2 * 0.44f) * win;
-                g_r = (fm_sin_turns(fph_r) * 0.68f - v2 * 0.44f * (0.4f + 0.6f * spread01)) * win;
+                g_l = (fm_sin_turns(fph_l) * 0.82f + v2 * 0.48f) * win;
+                g_r = (fm_sin_turns(fph_r) * 0.82f - v2 * 0.48f * (0.4f + 0.6f * spread01)) * win;
                 break;
             }
             case PLS_STOCH_MASK: {
@@ -387,16 +384,16 @@ static void pulsar_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
             fph_r = pulsar_wrap01(fph_r + f_dt_r);
 
             /* Duty + Mask RMS compensation so sparse/masked pulsarets stay present */
-            float rms_mk = 1.0f / fm_powf(pulsar_clampf(duty_cur, 0.10f, 1.0f), 0.62f);
-            if (rms_mk > 3.45f) rms_mk = 3.45f;
-            float mask_mk = 1.0f + 0.68f * mask01;
-            float mk_scale = 0.44f * rms_mk * mask_mk;
+            float rms_mk = 1.0f / fm_powf(pulsar_clampf(duty_cur, 0.10f, 1.0f), 0.52f);
+            if (rms_mk > 2.65f) rms_mk = 2.65f;
+            float mask_mk = 1.0f + 0.45f * mask01;
+            float mk_scale = 0.86f * rms_mk * mask_mk;
             sig_l = g_l * aa_l * mk_scale;
             sig_r = g_r * aa_r * mk_scale;
         }
 
-        float mid_in  = has_stereo ? (0.5f * (sig_l + sig_r)) : sig_l;
-        float side_in = has_stereo ? (0.5f * (sig_r - sig_l)) : 0.0f;
+        float mid_in  = pulsar_clampf(has_stereo ? (0.5f * (sig_l + sig_r)) : sig_l, -2.0f, 2.0f);
+        float side_in = pulsar_clampf(has_stereo ? (0.5f * (sig_r - sig_l)) : 0.0f, -2.0f, 2.0f);
 
 #if !defined(__PI32V2__)
         /* 2x oversampled HIIR + ADAA2 tanh drive stage */
@@ -407,12 +404,12 @@ static void pulsar_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
         float mid_drv = dsp_hiir_2x_down(&vs->hiir_l, d0, d1);
         float mid_dc = mid_drv - dc_x + 0.9965f * dc_y;
         dc_x = mid_drv; dc_y = mid_dc;
-        float y_mid = fm_tanh_adaa2(mid_dc * 1.28f, &vs->adaa_out_l);
+        float y_mid = pulsar_clampf(mid_dc, -0.96f, 0.96f);
 #else
         float mid_drv = fm_tanh_adaa1(mid_in * drv_gain, &vs->adaa_l_x1, &vs->adaa_l_F1) * drv_comp;
         float mid_dc = mid_drv - dc_x + 0.9965f * dc_y;
         dc_x = mid_drv; dc_y = mid_dc;
-        float y_mid = fm_tanhf(mid_dc * 1.28f);
+        float y_mid = pulsar_clampf(mid_dc, -0.96f, 0.96f);
 #endif
         out[i] += voice_amp((int32_t)(y_mid * 41000.0f), m, i);
 
@@ -425,12 +422,12 @@ static void pulsar_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
             float side_drv = dsp_hiir_2x_down(&vs->hiir_s, sd0, sd1);
             float side_dc = side_drv - dc_xs + 0.9965f * dc_ys;
             dc_xs = side_drv; dc_ys = side_dc;
-            float y_side = fm_tanh_adaa2(side_dc * 1.28f, &vs->adaa_out_s);
+            float y_side = pulsar_clampf(side_dc, -0.96f, 0.96f);
 #else
             float side_drv = fm_tanh_adaa1(side_in * drv_gain, &vs->adaa_s_x1, &vs->adaa_s_F1) * drv_comp;
             float side_dc = side_drv - dc_xs + 0.9965f * dc_ys;
             dc_xs = side_drv; dc_ys = side_dc;
-            float y_side = fm_tanhf(side_dc * 1.28f);
+            float y_side = pulsar_clampf(side_dc, -0.96f, 0.96f);
 #endif
             vside[i] = voice_amp((int32_t)(y_side * 41000.0f), m, i);
         }
@@ -488,30 +485,30 @@ static void pulsar_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
 static const preset_t PULSAR_PRESETS[N_PULSAR_PRESETS] = {
     { "PULSAR CHOIR", { PLS_DUAL_FORM,  78,  48,  34,   0,  22,  64,  18 }, { 26, 94, 118, 72 }, 14, 0, FX(0, 38, 28, 70), PAT(5)  },
     { "ACID FORMANTS",{ PLS_PULSAR,     34,  76,  62,   0,   8,  28,  72 }, {  0, 74,  92, 30 }, 34, 1, FX(8, 12, 22, 32), PAT(1)  },
-    { "GLASS PULSAR", { PLS_FOF,        34,  92,  24,   0,  14,  54,  12 }, {  2, 88,  74, 66 }, 18, 0, FX(0, 32, 38, 74), PAT(7)  },
+    { "GLASS PULSAR", { PLS_FOF,        38,  92,  24,   0,  14,  54,  18 }, {  2, 88,  82, 66 }, 18, 0, FX(0, 32, 38, 74), PAT(7)  },
     { "SUB RHYTHM",   { PLS_PULSAR,     52,  16,  84,  48,  10,  22,  58 }, {  0, 78, 112, 32 }, 26, 1, FX(6,  8, 18, 24), PAT(2)  },
-    { "EUCLID BELL",  { PLS_FOF,        30,  86,  48,  56,  16,  62,  16 }, {  0, 92,  48, 76 }, 16, 0, FX(0, 26, 42, 72), PAT(7)  },
+    { "EUCLID BELL",  { PLS_FOF,        40,  86,  52,  56,  16,  62,  32 }, {  0, 92,  86, 76 }, 16, 0, FX(0, 26, 42, 72), PAT(7)  },
     { "CLOUD TRAIN",  { PLS_STOCH_MASK, 64,  62,  52,  68,  74,  88,  20 }, { 34, 96, 116, 84 }, 12, 0, FX(0, 44, 44, 82), PAT(5)  },
     { "VOSIM BRASS",  { PLS_VOSIM,      66,  54,  40,   0,  12,  36,  42 }, {  8, 86, 112, 46 }, 24, 0, FX(4, 22, 20, 48), PAT(4)  },
     { "FOF SOPRANO",  { PLS_FOF,        82,  64,  58,   0,  20,  48,  14 }, { 22, 92, 116, 68 }, 14, 0, FX(0, 30, 32, 68), PAT(5)  },
 
     { "GLISS LIQUID", { PLS_GLISS,      58,  72, 108,   0,  18,  72,  26 }, {  6, 86, 108, 54 }, 22, 0, FX(0, 36, 36, 64), PAT(3)  },
-    { "STOCH SPARK",  { PLS_STOCH_MASK, 22, 104,  36,  82,  88,  94,  34 }, {  0, 80,  76, 56 }, 20, 0, FX(0, 28, 46, 76), PAT(7)  },
+    { "STOCH SPARK",  { PLS_STOCH_MASK, 36, 104,  38,  68,  88,  94,  38 }, {  0, 84,  94, 56 }, 20, 0, FX(0, 28, 46, 76), PAT(7)  },
     { "TAPE GRANULE", { PLS_PULSAR,     74,  38,  44,  24,  48,  58,  46 }, { 16, 90, 114, 62 }, 16, 0, FX(4, 26, 28, 60), PAT(5)  },
     { "WARM VOWEL",   { PLS_DUAL_FORM,  88,  42,  68,   0,  14,  44,  22 }, { 18, 90, 118, 64 }, 16, 0, FX(0, 34, 24, 62), PAT(5)  },
-    { "CHIRP PLUCK",  { PLS_GLISS,      28,  96,  14,   0,  10,  40,  28 }, {  0, 70,  36, 42 }, 26, 0, FX(0, 20, 32, 52), PAT(3)  },
+    { "CHIRP PLUCK",  { PLS_GLISS,      38,  96,  26,   0,  10,  40,  34 }, {  0, 86,  64, 48 }, 26, 0, FX(0, 20, 32, 52), PAT(3)  },
     { "CYBER REED",   { PLS_VOSIM,      44,  78,  82,  16,  12,  52,  64 }, {  2, 80, 102, 40 }, 28, 0, FX(6, 24, 26, 46), PAT(6)  },
-    { "HOLLOW PIPE",  { PLS_FOF,        68,  34,  96,   0,  18,  32,  16 }, { 12, 88, 112, 58 }, 14, 0, FX(0, 22, 30, 64), PAT(4)  },
+    { "HOLLOW PIPE",  { PLS_FOF,        72,  34,  96,   0,  18,  32,  24 }, { 12, 90, 114, 58 }, 14, 0, FX(0, 22, 30, 64), PAT(4)  },
     { "CELLO GRAIN",  { PLS_PULSAR,     84,  28,  28,   0,  26,  42,  32 }, { 28, 94, 118, 68 }, 14, 0, FX(0, 28, 22, 60), PAT(5)  },
 
     { "DRONE SWARM",  { PLS_DUAL_FORM,  94,  58,  48,  34,  56,  96,  38 }, { 48, 98, 122, 92 }, 12, 0, FX(0, 48, 40, 84), PAT(5)  },
     { "STEP STUTTER", { PLS_STOCH_MASK, 46,  66,  72,  76,  28,  68,  48 }, {  0, 76,  96, 36 }, 24, 0, FX(4, 18, 34, 48), PAT(13) },
     { "ROBOT TALK",   { PLS_VOSIM,      54,  44, 104,   0,   6,  24,  54 }, {  0, 74, 106, 34 }, 22, 1, FX(4, 14, 24, 38), PAT(6)  },
-    { "CRYSTAL DROP", { PLS_GLISS,      40, 108,  86,  24,  24,  76,  14 }, {  0, 84,  42, 68 }, 18, 0, FX(0, 30, 44, 78), PAT(7)  },
+    { "CRYSTAL DROP", { PLS_GLISS,      46, 108,  86,  18,  24,  76,  30 }, {  0, 92,  80, 68 }, 18, 0, FX(0, 30, 44, 78), PAT(7)  },
     { "DEEP PULSE",   { PLS_PULSAR,     38,  12, 112,   0,   8,  18,  68 }, {  0, 76, 114, 30 }, 28, 1, FX(8, 10, 12, 22), PAT(2)  },
     { "DUAL CHORD",   { PLS_DUAL_FORM,  72,  68,  22,   0,  18,  82,  20 }, { 14, 92, 114, 66 }, 16, 0, FX(0, 40, 34, 72), PAT(5)  },
-    { "LASER FOF",    { PLS_FOF,        24, 118,  66,   0,  10,  46,  44 }, {  0, 68,  52, 36 }, 32, 1, FX(4, 16, 28, 42), PAT(1)  },
-    { "MICRO RAIN",   { PLS_STOCH_MASK, 28,  88,  32,  92,  96, 104,  14 }, {  8, 90, 102, 78 }, 14, 0, FX(0, 36, 48, 86), PAT(7)  },
+    { "LASER FOF",    { PLS_FOF,        36, 114,  72,   0,  10,  46,  52 }, {  0, 84,  84, 42 }, 32, 1, FX(4, 16, 28, 42), PAT(1)  },
+    { "MICRO RAIN",   { PLS_STOCH_MASK, 42,  88,  42,  74,  96, 104,  28 }, {  8, 90, 102, 78 }, 14, 0, FX(0, 36, 48, 86), PAT(7)  },
 };
 
 static const engine_t ENG_PULSAR = {

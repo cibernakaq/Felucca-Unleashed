@@ -146,6 +146,8 @@ static void ul_perf5_ui_knob(uint32_t g, uint32_t c, int32_t s)
                 ul_voc_file.pos = 0u;
                 ul_voc_file.playing = 1u;
             }
+            if ((prev == VOC_EXT) != (vc->src == VOC_EXT))
+                ul_voc_notify_ext_change(ti, vc->src == VOC_EXT);
         } else if (c == 1u) vc->mix     = (uint8_t)clamp((int32_t)vc->mix + s * 2, 0, 100);
         else if (c == 2u)   vc->formant = (int8_t)clamp((int32_t)vc->formant + s * 2, -50, 50);
         else                vc->release = (uint8_t)clamp((int32_t)vc->release + s * 2, 0, 100);

@@ -216,12 +216,15 @@ static int ul_touch_vocod(int32_t kind, int32_t rx, int32_t ry, int32_t gh)
 
     if (kind == UL_TOUCH_DOWN) {
         if (rx >= 168 && rx < 232 && ry >= 2 && ry < 19) {
+            uint8_t prev = vc->src;
             vc->src = (uint8_t)((vc->src + 1u) % VOC_SRC_N);
             if (vc->src && vc->mix == 0u) vc->mix = 100u;
             if (vc->src == VOC_FILE && ul_voc_file.loaded && !ul_voc_file.playing) {
                 ul_voc_file.pos = 0u;
                 ul_voc_file.playing = 1u;
             }
+            if ((prev == VOC_EXT) != (vc->src == VOC_EXT))
+                ul_voc_notify_ext_change(ti, vc->src == VOC_EXT);
             ui.force = 1;
             return 1;
         }
@@ -233,12 +236,16 @@ static int ul_touch_vocod(int32_t kind, int32_t rx, int32_t ry, int32_t gh)
         }
         if (gh >= 165 && ry >= gh - 24 && ry < gh - 2) {
             if (rx >= 10 && rx < 47) {
+                uint8_t prev = vc->src;
                 vc->src = (vc->src == VOC_EXT) ? VOC_OFF : VOC_EXT;
                 if (vc->src == VOC_EXT && vc->mix == 0u) vc->mix = 100u;
+                if ((prev == VOC_EXT) != (vc->src == VOC_EXT))
+                    ul_voc_notify_ext_change(ti, vc->src == VOC_EXT);
                 ui.force = 1;
                 return 1;
             }
             if (rx >= 49 && rx < 88) {
+                uint8_t prev = vc->src;
                 if (vc->src != VOC_FILE) {
                     vc->src = VOC_FILE;
                     if (vc->mix == 0u) vc->mix = 100u;
@@ -254,6 +261,8 @@ static int ul_touch_vocod(int32_t kind, int32_t rx, int32_t ry, int32_t gh)
                         ul_voc_file.playing = 1u;
                     }
                 }
+                if ((prev == VOC_EXT) != (vc->src == VOC_EXT))
+                    ul_voc_notify_ext_change(ti, vc->src == VOC_EXT);
                 ui.force = 1;
                 return 1;
             }

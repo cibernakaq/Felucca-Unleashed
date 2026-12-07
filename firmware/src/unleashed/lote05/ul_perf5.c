@@ -48,6 +48,20 @@ static void ul_ain_consume_block(uint32_t n)
             ul_voc_ext_buf[i] = 0;
         }
     }
+    if (ul_voc_ext_active_frames > n)
+        ul_voc_ext_active_frames -= n;
+    else
+        ul_voc_ext_active_frames = 0u;
+}
+
+static inline void ul_voc_clear_meters(uint32_t ti)
+{
+    uint32_t i;
+    ul_voc_telem[ti] = 0;
+    for (i = 0u; i < 20u; i++) {
+        ul_voc_mod_bands[ti][i] = 0u;
+        ul_voc_car_bands[ti][i] = 0u;
+    }
 }
 
 static void ul_vocoder_track_process(uint32_t ti, int32_t *b, int32_t *d, uint32_t n)
@@ -60,19 +74,18 @@ static void ul_vocoder_track_process(uint32_t ti, int32_t *b, int32_t *d, uint32
     uint32_t i;
     int32_t pk = 0;
 
+    ul_voc_bypassed[ti] = 0u;
+
     if (vc->src == VOC_OFF || !vc->mix || !n) {
-        ul_voc_telem[ti] = 0;
         ul_voc_file_prev_gate[ti] = 0u;
-        for (i = 0u; i < 20u; i++) {
-            ul_voc_mod_bands[ti][i] = 0u;
-            ul_voc_car_bands[ti][i] = 0u;
-        }
+        ul_voc_clear_meters(ti);
         return;
     }
 
     if (vc->src == VOC_FILE) {
         uint8_t gate_cnt = 0u;
         uint32_t max_age = 0u, k;
+        int file_live;
         for (k = 0u; k < NVOICE; k++) {
             const voice_t *v = &trk[ti].v[k];
             if (v->active && v->gate) {
@@ -89,10 +102,13 @@ static void ul_vocoder_track_process(uint32_t ti, int32_t *b, int32_t *d, uint32
         ul_voc_file_prev_gate[ti] = gate_cnt;
         ul_voc_file_prev_age[ti] = max_age;
 
-        if (!ul_voc_file.loaded || !ul_voc_file.playing || ul_voc_file.len == 0u) {
-            for (i = 0u; i < n; i++)
-                file_buf[i] = 0;
-        } else {
+        file_live = (ul_voc_file.loaded && ul_voc_file.playing && ul_voc_file.len > 0u);
+        if (!file_live) {
+            ul_voc_bypassed[ti] = 1u;
+            ul_voc_clear_meters(ti);
+            return;
+        }
+        {
             int32_t dg = (int32_t)ul_voc_file.gain;
             for (i = 0u; i < n; i++) {
                 if (ul_voc_file.pos >= ul_voc_file.len) {
@@ -110,6 +126,12 @@ static void ul_vocoder_track_process(uint32_t ti, int32_t *b, int32_t *d, uint32
         }
         mod_ptr = file_buf;
     } else if (vc->src == VOC_EXT) {
+        int ext_live = (ul_ain_w != ul_ain_r) || (ul_voc_ext_active_frames > 0u);
+        if (!ext_live) {
+            ul_voc_bypassed[ti] = 1u;
+            ul_voc_clear_meters(ti);
+            return;
+        }
         mod_ptr = ul_voc_ext_buf;
     } else {
         uint32_t mti = (uint32_t)(vc->src - 1u) % NTRK;
@@ -200,12 +222,8 @@ static void ul_voc_clear_buf(uint32_t ti, uint32_t n)
     ti %= NTRK;
     for (i = 0u; i < n; i++)
         ul_voc_trk_buf[ti][i] = 0;
-    ul_voc_telem[ti] = 0;
     ul_voc_file_prev_gate[ti] = 0u;
-    for (i = 0u; i < 20u; i++) {
-        ul_voc_mod_bands[ti][i] = 0u;
-        ul_voc_car_bands[ti][i] = 0u;
-    }
+    ul_voc_clear_meters(ti);
 }
 
 #endif /* UNLEASHED_UL_PERF5_C */

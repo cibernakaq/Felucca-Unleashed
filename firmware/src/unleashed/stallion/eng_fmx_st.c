@@ -12,6 +12,7 @@
 #define UNLEASHED_STALLION_FMX_C
 
 #include "fmx_tables.h"
+#include "fmx_mipmap.h"
 
 #define FMX_NOP      6u
 #define FMX_MAX_V    16u
@@ -328,20 +329,23 @@ static int fmx_done(track_t *t, voice_t *v)
     return 1;
 }
 
-static inline int32_t fmx_wave(uint32_t w, uint32_t ph, int hi, uint32_t *rnd)
+static inline int32_t fmx_wave(uint32_t w, uint32_t ph, uint8_t band, uint32_t *rnd)
 {
     const int16_t *T;
     uint32_t i;
     int32_t a, b;
-    switch (w) {
-    case FXW_SINE:  return sine_i(ph);
-    case FXW_NOISE:
+    if (w == FXW_SINE)
+        return sine_i(ph);
+    if (w == FXW_NOISE) {
         *rnd = *rnd * 1664525u + 1013904223u;
         return (int32_t)(*rnd >> 16) - 32768;
-    case FXW_SAW:   T = FMX_WAVE[hi ? FXW_SAW8 : FXW_SAW]; break;
-    case FXW_SQR:   T = FMX_WAVE[hi ? FXW_SQR8 : FXW_SQR]; break;
-    case FXW_PULSE: T = FMX_WAVE[hi ? FXW_PULS8 : FXW_PULSE]; break;
-    default:        T = FMX_WAVE[w]; break;
+    }
+    if (w >= FXW_TRI && w <= FXW_SIN8) {
+        if (band > 0u || w == FXW_HALF || w == FXW_ABS || w == FXW_QUART)
+            return fmx_mip_lookup(w - 1u, band, ph);
+        T = FMX_WAVE[w];
+    } else {
+        T = FMX_WAVE[w < FMX_WN ? w : FXW_SINE];
     }
     i = ph >> 22;
     a = T[i];
@@ -359,7 +363,7 @@ static void fmx_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
     uint32_t inc[FMX_NOP];
     int32_t g0[FMX_NOP], dg[FMX_NOP], vel = v->vel, ktk = clamp(ev[7], -64, 63);
     int32_t vmod = clamp(ev[6], -64, 63), keyo = (int32_t)v->note - 60;
-    uint8_t hi[FMX_NOP];
+    uint8_t band[FMX_NOP];
     uint32_t act = 0;
     int16_t amt[FMX_NOP][FMX_NOP];
     /* Both SHAPE (TIMBR/LFO/Mod) and CUTOFF (CC74) modulate operator index brightness */
@@ -367,6 +371,7 @@ static void fmx_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
 
     if (!x || tr >= NPART || !n)
         return;
+    fmx_mip_ensure();
     f = &fmx_eff[tr];
     pt = &fmx_cur[tr];
     if (!f->ok)
@@ -402,7 +407,7 @@ static void fmx_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         inc[k] = (f->mode[k] & FXM_FIX) ? f->ratio[k] : (uint32_t)(((uint64_t)base * f->ratio[k]) >> 16);
         if (inc[k] > 0x7FFFFFFFu)
             inc[k] = 0x7FFFFFFFu;
-        hi[k] = inc[k] > 44700000u;
+        band[k] = fmx_mip_band(inc[k]);
         if (g0[k] | g) {
             act |= 1u << k;
         } else {
@@ -430,16 +435,16 @@ static void fmx_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
             switch (f->mode[k] & 3u) {
             case FXM_FM:
                 x->ph[k] = ph + inc[k] + (uint32_t)(int32_t)(((int64_t)(int32_t)(inc[k] >> 1) * acc) >> 22);
-                w = fmx_wave(f->wave[k], ph, hi[k], &x->rnd);
+                w = fmx_wave(f->wave[k], ph, band[k], &x->rnd);
                 break;
             case FXM_RING:
-                w = fmx_wave(f->wave[k], ph, hi[k], &x->rnd);
+                w = fmx_wave(f->wave[k], ph, band[k], &x->rnd);
                 if (f->n[k])
                     w = (w * clamp(acc >> 10, -32767, 32767)) >> 15;
                 x->ph[k] = ph + inc[k];
                 break;
             default:
-                w = fmx_wave(f->wave[k], ph + ((uint32_t)acc << 8), hi[k], &x->rnd);
+                w = fmx_wave(f->wave[k], ph + ((uint32_t)acc << 8), band[k], &x->rnd);
                 x->ph[k] = ph + inc[k];
                 break;
             }

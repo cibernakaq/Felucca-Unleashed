@@ -34,7 +34,7 @@ static void sem_note_on(track_t *t, voice_t *v)
 static inline int32_t sem_osc(uint32_t wave, uint32_t ph, uint32_t inc, uint32_t pw)
 {
     if (wave == 2u)
-        return osc_tri(ph);
+        return osc_tri(ph, inc);
     if (wave == 1u || wave == 3u)
         return osc_pulse(ph, inc, wave == 3u ? pw : 0x80000000u);
     return osc_saw(ph, inc);

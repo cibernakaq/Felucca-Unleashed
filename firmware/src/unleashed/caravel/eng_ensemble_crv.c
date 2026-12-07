@@ -103,7 +103,7 @@ static void ens_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
     for (i = 0; i < n; i++) {
         int32_t a = osc_saw(ph0, inc0);
         int32_t b = osc_saw(ph0 << 1, inc0 << 1);
-        int32_t c = osc_tri(ph2);
+        int32_t c = osc_tri(ph2, inc2);
         int32_t x = (a * g8 + b * g4 + c * g16) >> 15, v3, bp, lp, y;
         if (rough)
             x += mulq15(mulq15(a, osc_pulse(ph1, inc1, pw)), rough);
@@ -197,20 +197,26 @@ static uint32_t ens_post(track_t *t, int32_t *b, uint32_t n)
         for (j = 0; j < 3u; j++) {
             int32_t d = s->delay[j] + step[j] * (int32_t)(i + 1u);
             uint32_t di = (uint32_t)d >> 8;
-            uint32_t idx0 = (s->w - di) & (ENS_RING - 1u);
-            uint32_t idx1 = (idx0 - 1u) & (ENS_RING - 1u);
-            int32_t r0 = s->ring[idx0], r1 = s->ring[idx1];
-            sum += r0 + (((r1 - r0) * (d & 255)) >> 8);
+            if (di < 2u) di = 2u;
+            uint32_t idx1 = (s->w - di) & (ENS_RING - 1u);
+            uint32_t idx0 = (idx1 + 1u) & (ENS_RING - 1u);
+            uint32_t idx2 = (idx1 - 1u) & (ENS_RING - 1u);
+            uint32_t idx3 = (idx1 - 2u) & (ENS_RING - 1u);
+            int32_t f_q15 = (d & 255) << 7;
+            sum += hermite4_q15(f_q15, s->ring[idx0], s->ring[idx1], s->ring[idx2], s->ring[idx3]);
         }
         if (stereo) {
             int32_t sumr = 0;
             for (j = 3u; j < ENS_NT; j++) {
                 int32_t d = s->delay[j] + step[j] * (int32_t)(i + 1u);
                 uint32_t di = (uint32_t)d >> 8;
-                uint32_t idx0 = (s->w - di) & (ENS_RING - 1u);
-                uint32_t idx1 = (idx0 - 1u) & (ENS_RING - 1u);
-                int32_t r0 = s->ring[idx0], r1 = s->ring[idx1];
-                sumr += r0 + (((r1 - r0) * (d & 255)) >> 8);
+                if (di < 2u) di = 2u;
+                uint32_t idx1 = (s->w - di) & (ENS_RING - 1u);
+                uint32_t idx0 = (idx1 + 1u) & (ENS_RING - 1u);
+                uint32_t idx2 = (idx1 - 1u) & (ENS_RING - 1u);
+                uint32_t idx3 = (idx1 - 2u) & (ENS_RING - 1u);
+                int32_t f_q15 = (d & 255) << 7;
+                sumr += hermite4_q15(f_q15, s->ring[idx0], s->ring[idx1], s->ring[idx2], s->ring[idx3]);
             }
             s->w = (s->w + 1u) & (ENS_RING - 1u);
             b[i] = dry + mulq16(mulq16(sum + sumr, ENS_MID_Q16) - dry, (uint32_t)mix);

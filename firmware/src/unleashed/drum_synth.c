@@ -487,7 +487,7 @@ static HOT int ds_layers(dsv_t *s, int32_t *__restrict out, uint32_t n)
                 }
                 switch (wave) {
                 case DW_SINE: tone = sine_i(p); break;
-                case DW_TRI: tone = osc_tri(p); break;
+                case DW_TRI: tone = osc_tri(p, (uint32_t)inc); break;
                 case DW_SQUARE: tone = (int32_t)p < 0 ? -24000 : 24000; break;
                 case DW_FM:                             /* ratio 1.41: metallic, index follows the tone */
                     tone = sine_i(p + ((uint32_t)(sine_i(ph2) * a) << 1));

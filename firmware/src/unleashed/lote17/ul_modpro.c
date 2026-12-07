@@ -50,7 +50,7 @@ static int32_t ul_kmpx_eval_shape(uint32_t shp, uint32_t ph, uint32_t seed)
     case KMPX_SINE:
         return osc_sine(ph);
     case KMPX_TRI:
-        return osc_tri(ph);
+        return osc_tri(ph, 0u);
     case KMPX_SAW:
         return (int32_t)(ph >> 16) - 32768;
     case KMPX_SQR:
@@ -65,7 +65,7 @@ static int32_t ul_kmpx_eval_shape(uint32_t shp, uint32_t ph, uint32_t seed)
         return (int32_t)(h >> 16) - 32768;
     }
     case KMPX_CHAO: {
-        int32_t a = osc_tri(ph);
+        int32_t a = osc_tri(ph, 0u);
         int32_t b = osc_sine(ph * 3u + (seed << 16));
         int32_t m = ((a * b) >> 14);
         return clamp(m, -32767, 32767);
@@ -95,7 +95,7 @@ static int32_t ul_kmpx_eval_preview(const ul_kmpx_cfg_t *c, uint32_t ph, int32_t
     vb = ul_kmpx_eval_shape(c->shape_b, ph_w, seed ^ 0xA5A5u);
     vm = va + (((vb - va) * em) / 100);
     if (ee > 0) {
-        int32_t r = osc_tri(ph * 7u + (seed >> 1));
+        int32_t r = osc_tri(ph * 7u + (seed >> 1), 0u);
         vm = clamp(vm + ((r * ee) / 260), -32767, 32767);
     }
     return vm;

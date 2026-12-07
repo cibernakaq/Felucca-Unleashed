@@ -378,8 +378,8 @@ static void ul_wp_orbit_tick(uint32_t ti)
             oy = (osc_sine(ph << 1) * rad) >> 15;
             break;
         case UL_WP_ORB_DIAMOND:
-            ox = (osc_tri(ph + 0x40000000u) * rad) >> 15;
-            oy = (osc_tri(ph) * rad) >> 15;
+            ox = (osc_tri(ph + 0x40000000u, 0u) * rad) >> 15;
+            oy = (osc_tri(ph, 0u) * rad) >> 15;
             break;
         case UL_WP_ORB_WANDER:
             ox = (((osc_sine(ph) * 3 + osc_sine(ph * 3u)) >> 2) * rad) >> 15;

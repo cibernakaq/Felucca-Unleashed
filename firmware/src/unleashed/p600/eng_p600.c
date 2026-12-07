@@ -120,7 +120,7 @@ static inline int32_t p6_osc(uint32_t w, uint32_t ph, uint32_t inc, uint32_t pw)
     if (w & 1u)
         s += osc_saw(ph, inc);
     if (w & 2u)
-        s += osc_tri(ph);
+        s += osc_tri(ph, inc);
     if (w & 4u)
         s += osc_pulse(ph, inc, pw) << 1;
     return s >> 1;
@@ -187,7 +187,7 @@ static int32_t p6_fenv(const int16_t *p, voice_t *v)
 
 /* EXTRAS 2's state, a voice's own (the part's engine memory, engines.c ENG_MEM): the high-pass's two stages, the
  * sub-oscillator's sign (flips each time OSC A wraps) */
-typedef struct { int32_t h1, h2, sub; } p6x_t;
+typedef struct { int32_t h1, h2, sub, sync_blep; adaa1_q15_t adaa; } p6x_t;
 typedef struct { p6x_t v[NVOICE]; uint32_t l2ph; int32_t l2; } p6mem_t;   /* (and the part's LFO B: phase, value Q15) */
 ENG_MEM_FITS("P600", sizeof(p6mem_t));
 static p6mem_t *p6mem_of(const track_t *t) { return (p6mem_t *)ENG_MEM((uint32_t)(t - trk) % NPART); }
@@ -257,7 +257,7 @@ static void p600_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     uint32_t slope_12db = (p[P_FTYPE] == UL_GURU_SLOPE_12DB) ? UL_GURU_SLOPE_12DB : UL_GURU_SLOPE_24DB;
     if (pmd2 != UL_PMD2_OFF) {
         int32_t d_res = 0, d_pb = 0, d_nz = 0;
-        int32_t mod_src = p[P6_PMENV] ? fenv : osc_tri(ph1);
+        int32_t mod_src = p[P6_PMENV] ? fenv : osc_tri(ph1, 0u);
         int32_t mod_amt = p[P6_PMENV] ? p[P6_PMENV] : p[P6_PMB];
         ul_guru_pmd2_eval(pmd2, mod_src, mod_amt, &d_res, &d_pb, &d_nz);
         k = clamp(k + d_res, 0, 23406);
@@ -302,7 +302,7 @@ static void p600_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         int32_t b = p6_osc_m(wb, wb1, mk, ph1, incb, pwb), a, s;
         uint32_t ia = inca;
         if (pmb) {                                    /* POLY-MOD from OSC B at audio rate */
-            int32_t src = wb ? b : osc_tri(ph1);
+            int32_t src = wb ? b : osc_tri(ph1, incb);
             int32_t d = (src * pmb) >> 7;             /* +-32767 at full */
             if (dst & 1u)
                 ia = pitch_inc(clamp(pa + ((((d * 768) >> 15) * wf) >> 8), 0, 2047));   /* up to +-4 octaves */
@@ -311,14 +311,23 @@ static void p600_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
             if (dst & 4u)                             /* PW A from OSC B: +-45 % of the cycle */
                 pwa = (uint32_t)clamp(pwq + ((((d * 29491) >> 15) * wp) >> 8), 1311, 64225) << 16;
         }
-        a = p6_osc_m(wa, wa1, mk, ph0, ia, pwa);
+        a = p6_osc_m(wa, wa1, mk, ph0, ia, pwa) + x->sync_blep;
+        x->sync_blep = 0;
         ph0 += ia;
         if (ph0 < ia)                                 /* (OSC A wrapped: the sub-oscillator's half period ends) */
             x->sub = !x->sub;
         ph1 += incb;
         if (sync && ph1 < incb) {                     /* OSC B wrapped: OSC A restarts with it */
             uint32_t to = (ph1 / ((incb >> 16) | 1u)) * (ia >> 16);
-            ph0 = ks >= 256 ? to : ph0 + (uint32_t)((((int32_t)(to - ph0)) >> 8) * ks);   /* (MORPH: part way) */
+            uint32_t ph_new = ks >= 256 ? to : ph0 + (uint32_t)((((int32_t)(to - ph0)) >> 8) * ks);
+            int32_t frac_q15 = clamp((int32_t)(ph1 / ((incb >> 15) | 1u)), 0, 32767);
+            int32_t rem_q15 = 32768 - frac_q15;
+            uint32_t ph_bef = ph0 - to;
+            uint32_t ph_aft = ph_new - to;
+            int32_t step = p6_osc_m(wa, wa1, mk, ph_aft, 0u, pwa) - p6_osc_m(wa, wa1, mk, ph_bef, 0u, pwa);
+            a += ((step >> 1) * ((frac_q15 * frac_q15) >> 15)) >> 15;
+            x->sync_blep = -(((step >> 1) * ((rem_q15 * rem_q15) >> 15)) >> 15);
+            ph0 = ph_new;
         }
         {
             uint32_t r = noise32(&nz);
@@ -349,7 +358,7 @@ static void p600_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
             x->h2 = l + u;
             s -= l;
         }
-        out[i] += voice_amp(soft_knee(s, 16000), m, i) << 2;   /* (x4: +6 dB over the other engines, as loud as the
+        out[i] += voice_amp(softclip_adaa1(s, &x->adaa), m, i) << 2;   /* (x4: +6 dB over the other engines, as loud as the
                                                              * loudest firmwares; the master limiter holds the chords) */
     }
     v->ph[0] = ph0;

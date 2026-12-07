@@ -801,6 +801,329 @@ static void test_fs1_and_op125(void)
     check("Guard: op 125 sub 2 dir=0 out-of-range offset rejected", host_wire_n >= 10u && host_wire[8] == 1u);
 }
 
+static void gm_wr16_l(uint8_t *p, uint16_t v) { p[0] = (uint8_t)(v & 0xFFu); p[1] = (uint8_t)(v >> 8); }
+static void gm_wr32_l(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)(v & 0xFFu); p[1] = (uint8_t)((v >> 8) & 0xFFu);
+    p[2] = (uint8_t)((v >> 16) & 0xFFu); p[3] = (uint8_t)(v >> 24);
+}
+static uint32_t gm_add_c(uint8_t *dst, const char *id4, const void *pl, uint32_t sz)
+{
+    memcpy(dst, id4, 4); gm_wr32_l(dst + 4, sz);
+    if (sz) memcpy(dst + 8, pl, sz);
+    if (sz & 1u) dst[8 + sz] = 0;
+    return 8u + ((sz + 1u) & ~1u);
+}
+
+/* Helper to build a synthetic multi-preset GM SF2 (Bank 0 presets 0 & 73 + Bank 128 preset 0 drums) */
+static uint32_t build_test_gm_sf2(uint8_t *out, uint32_t cap)
+{
+    static int16_t smpl[2048 + 46];
+    uint32_t sr = 22050u, i;
+    for (i = 0u; i < 1024u; i++)
+        smpl[i] = (int16_t)(sin(6.283185307179586 * 440.0 * (double)i / (double)sr) * 24000.0);
+    for (i = 1024u; i < 2048u; i++)
+        smpl[i] = (int16_t)(((i & 32u) ? 16000 : -16000) * exp(-0.002 * (double)(i - 1024u)));
+
+    uint8_t info[64];
+    uint32_t io = 4u;
+    memcpy(info, "INFO", 4);
+    uint8_t ver[4] = {2, 0, 4, 0};
+    io += gm_add_c(info + io, "ifil", ver, 4u);
+    io += gm_add_c(info + io, "INAM", "GMDefault\0", 10u);
+
+    static uint8_t sdta[4 + 8 + (2048 + 46) * 2];
+    memcpy(sdta, "sdta", 4);
+    uint32_t so = 4u + gm_add_c(sdta + 4u, "smpl", smpl, sizeof(smpl));
+
+    /* 3 presets + EOP: (bank=0,prog=0), (bank=0,prog=73), (bank=128,prog=0) */
+    uint8_t phdr[4 * 38] = {0};
+    memcpy(phdr + 0,   "GM Piano", 8); gm_wr16_l(phdr + 20, 0u);  gm_wr16_l(phdr + 22, 0u);   gm_wr16_l(phdr + 24, 0u);
+    memcpy(phdr + 38,  "GM Flute", 8); gm_wr16_l(phdr + 58, 73u); gm_wr16_l(phdr + 60, 0u);   gm_wr16_l(phdr + 62, 1u);
+    memcpy(phdr + 76,  "GM Drums", 8); gm_wr16_l(phdr + 96, 0u);  gm_wr16_l(phdr + 98, 128u); gm_wr16_l(phdr + 100, 2u);
+    memcpy(phdr + 114, "EOP", 3);      gm_wr16_l(phdr + 138, 3u);
+
+    uint8_t pbag[4 * 4] = {0};
+    gm_wr16_l(pbag + 0, 0u); gm_wr16_l(pbag + 4, 1u); gm_wr16_l(pbag + 8, 2u); gm_wr16_l(pbag + 12, 3u);
+    uint8_t pmod[10] = {0};
+    uint8_t pgen[4 * 4] = {0};
+    gm_wr16_l(pgen + 0, 41u); gm_wr16_l(pgen + 2, 0u);
+    gm_wr16_l(pgen + 4, 41u); gm_wr16_l(pgen + 6, 0u);
+    gm_wr16_l(pgen + 8, 41u); gm_wr16_l(pgen + 10, 1u);
+
+    uint8_t inst[3 * 22] = {0};
+    memcpy(inst + 0,  "MelInst", 7); gm_wr16_l(inst + 20, 0u);
+    memcpy(inst + 22, "DrmInst", 7); gm_wr16_l(inst + 42, 1u);
+    memcpy(inst + 44, "EOI", 3);     gm_wr16_l(inst + 64, 2u);
+
+    uint8_t ibag[3 * 4] = {0};
+    gm_wr16_l(ibag + 0, 0u); gm_wr16_l(ibag + 4, 4u); gm_wr16_l(ibag + 8, 8u);
+    uint8_t imod[10] = {0};
+    uint8_t igen[9 * 4] = {0};
+    /* Inst 0 (melodic): 0..127, root=69, loop=1, sample 0 */
+    gm_wr16_l(igen + 0,  43u); igen[2] = 0; igen[3] = 127;
+    gm_wr16_l(igen + 4,  58u); gm_wr16_l(igen + 6, 69u);
+    gm_wr16_l(igen + 8,  54u); gm_wr16_l(igen + 10, 1u);
+    gm_wr16_l(igen + 12, 53u); gm_wr16_l(igen + 14, 0u);
+    /* Inst 1 (drum): 35..81, root=36, loop=0, sample 1 */
+    gm_wr16_l(igen + 16, 43u); igen[18] = 35; igen[19] = 81;
+    gm_wr16_l(igen + 20, 58u); gm_wr16_l(igen + 22, 36u);
+    gm_wr16_l(igen + 24, 54u); gm_wr16_l(igen + 26, 0u);
+    gm_wr16_l(igen + 28, 53u); gm_wr16_l(igen + 30, 1u);
+
+    uint8_t shdr[3 * 46] = {0};
+    memcpy(shdr + 0, "MelSine", 7);
+    gm_wr32_l(shdr + 20, 0u); gm_wr32_l(shdr + 24, 1024u);
+    gm_wr32_l(shdr + 28, 100u); gm_wr32_l(shdr + 32, 900u);
+    gm_wr32_l(shdr + 36, sr); shdr[40] = 69u; gm_wr16_l(shdr + 44, 1u);
+    memcpy(shdr + 46, "DrmHit", 6);
+    gm_wr32_l(shdr + 66, 1024u); gm_wr32_l(shdr + 70, 2048u);
+    gm_wr32_l(shdr + 74, 0u); gm_wr32_l(shdr + 78, 0u);
+    gm_wr32_l(shdr + 82, sr); shdr[86] = 36u; gm_wr16_l(shdr + 90, 1u);
+    memcpy(shdr + 92, "EOS", 3);
+
+    uint8_t pdta[1024];
+    uint32_t po = 4u;
+    memcpy(pdta, "pdta", 4);
+    po += gm_add_c(pdta + po, "phdr", phdr, sizeof phdr);
+    po += gm_add_c(pdta + po, "pbag", pbag, sizeof pbag);
+    po += gm_add_c(pdta + po, "pmod", pmod, sizeof pmod);
+    po += gm_add_c(pdta + po, "pgen", pgen, sizeof pgen);
+    po += gm_add_c(pdta + po, "inst", inst, sizeof inst);
+    po += gm_add_c(pdta + po, "ibag", ibag, sizeof ibag);
+    po += gm_add_c(pdta + po, "imod", imod, sizeof imod);
+    po += gm_add_c(pdta + po, "igen", igen, sizeof igen);
+    po += gm_add_c(pdta + po, "shdr", shdr, sizeof shdr);
+
+    uint32_t pos = 12u;
+    if (cap < 12u + io + so + po + 64u) return 0u;
+    memcpy(out, "RIFF", 4);
+    memcpy(out + 8, "sfbk", 4);
+    pos += gm_add_c(out + pos, "LIST", info, io);
+    pos += gm_add_c(out + pos, "LIST", sdta, so);
+    pos += gm_add_c(out + pos, "LIST", pdta, po);
+    gm_wr32_l(out + 4, pos - 8u);
+    return pos;
+}
+
+static void test_hybrid_16ch_and_gm_bus(void)
+{
+    printf("[7] Testing Lote 1D HYBRID_16CH (10-ch & 16-ch .mid), 16-ch GM Bus DSP, SF2/DataPack2/Fallback, & op 125 sub 3...\n");
+    reset_all();
+    ul_gm_bank_clear();
+    ul_gm_bus_init();
+
+    smf_builder_t sb;
+    ul_smf_import_opts_t opts;
+    ul_smf_info_t info;
+
+    /* 7A: 10-channel Type 1 .mid in UL_SMF_STRAT_HYBRID_16CH */
+    sb_init(&sb, 1u, 11u, 480u);
+    sb_mtrk_begin(&sb); sb_tempo(&sb, 0u, 124u); sb_mtrk_end(&sb);
+    static const uint8_t PROGS10[10] = {33u, 81u, 48u, 0u, 4u, 16u, 56u, 73u, 79u, 0u};
+    for (uint32_t c = 0u; c < 10u; c++) {
+        uint8_t ch = (uint8_t)c;
+        sb_mtrk_begin(&sb);
+        if (ch == 9u) {
+            sb_name(&sb, 0u, "Drums");
+            sb_note_on(&sb, 0u, 9u, 36u, 120u, 0); sb_note_off(&sb, 120u, 9u, 36u);
+            sb_note_on(&sb, 240u, 9u, 42u, 95u, 0); sb_note_off(&sb, 360u, 9u, 42u);
+        } else {
+            sb_prog(&sb, 0u, ch, PROGS10[c]);
+            uint8_t note = (c == 0u) ? 36u : (c == 1u) ? 76u : (uint8_t)(48u + c * 3u);
+            sb_note_on(&sb, 0u, ch, note, 105u, 0);
+            sb_note_off(&sb, 360u, ch, note);
+        }
+        sb_mtrk_end(&sb);
+    }
+    ul_smf_import_defaults(&opts);
+    opts.strat = UL_SMF_STRAT_HYBRID_16CH;
+    int rc = ul_smf_import(sb.buf, sb.pos, &opts, &info);
+    check("10-ch HYBRID_16CH import rc==0 & eff_tracks==10", rc == 0 && info.eff_tracks == 10u);
+    check("10-ch HYBRID_16CH keeps 4 hero tracks T1..T4 + 6 GM bus channels",
+          info.gm_channels == 6u && ul_gm_bus.bus_enabled == 1u && ul_gm_bus.seq_loaded == 1u);
+
+    /* 7B: 16-channel Type 1 .mid in UL_SMF_STRAT_HYBRID_16CH */
+    reset_all();
+    sb_init(&sb, 1u, 17u, 480u);
+    sb_mtrk_begin(&sb); sb_tempo(&sb, 0u, 132u); sb_mtrk_end(&sb);
+    for (uint32_t c = 0u; c < 16u; c++) {
+        uint8_t ch = (uint8_t)c;
+        sb_mtrk_begin(&sb);
+        if (ch == 9u) {
+            sb_name(&sb, 0u, "GM Drums");
+            sb_note_on(&sb, 0u, 9u, 36u, 120u, 0); sb_note_off(&sb, 120u, 9u, 36u);
+            sb_note_on(&sb, 240u, 9u, 38u, 110u, 0); sb_note_off(&sb, 360u, 9u, 38u);
+        } else {
+            uint8_t prog = (uint8_t)((c * 7u) & 127u);
+            sb_prog(&sb, 0u, ch, prog);
+            uint8_t note = (c == 0u) ? 36u : (c == 1u) ? 79u : (uint8_t)(48u + (c % 8u) * 4u);
+            sb_note_on(&sb, 0u, ch, note, 100u, 0);
+            sb_note_off(&sb, 480u, ch, note);
+        }
+        sb_mtrk_end(&sb);
+    }
+    rc = ul_smf_import(sb.buf, sb.pos, &opts, &info);
+    check("16-ch HYBRID_16CH import rc==0 & eff_tracks==16 & gm_channels==12",
+          rc == 0 && info.eff_tracks == 16u && info.gm_channels == 12u);
+
+    uint32_t t14_cnt = 0u, bus_cnt = 0u;
+    for (uint32_t c = 0u; c < 16u; c++) {
+        if (ul_gm_bus.ch_mode[c] >= UL_GM_MODE_T1 && ul_gm_bus.ch_mode[c] <= UL_GM_MODE_T4) t14_cnt++;
+        else if (ul_gm_bus.ch_mode[c] == UL_GM_MODE_BUS) bus_cnt++;
+    }
+    check("16-ch HYBRID_16CH routes 4 channels to T1..T4 and 12 to GM Bus", t14_cnt == 4u && bus_cnt == 12u);
+
+    /* Render GM Bus alongside T1..T4 via algorithmic fallback (zero files on disk) */
+    ul_gm_bus_tick_step(0u);
+    check("ul_gm_bus_tick_step(0) triggers >= 10 voices on GM Bus", ul_gm_bus_active_voices() >= 10u);
+
+    int32_t out_l[CTL], out_r[CTL], trk_lr[2 * CTL];
+    double gm_sq = 0.0, t_sq = 0.0;
+    int gm_clip = 0, gm_nan = 0;
+    for (uint32_t b = 0u; b < 32u; b++) {
+        memset(out_l, 0, sizeof out_l);
+        memset(out_r, 0, sizeof out_r);
+        ul_gm_bus_tick_step(b * 60u);
+        ul_gm_bus_render(out_l, out_r, CTL);
+        ul_blk_id++;
+        mix_block(trk_lr, CTL);
+        for (uint32_t i = 0u; i < CTL; i++) {
+            if (abs(out_l[i]) > 32767 || abs(out_r[i]) > 32767) gm_clip++;
+            float sl = (float)out_l[i] / 32768.0f;
+            float sr = (float)out_r[i] / 32768.0f;
+            if (!isfinite(sl) || !isfinite(sr)) gm_nan++;
+            gm_sq += (double)sl * sl + (double)sr * sr;
+            t_sq  += (double)trk_lr[2u * i] * trk_lr[2u * i];
+        }
+    }
+    double gm_rms = sqrt(gm_sq / (32.0 * 2.0 * CTL));
+    printf("    16-ch GM Bus (algo fallback): rms=%.4f voices=%u clip=%d\n",
+           gm_rms, (unsigned)ul_gm_bus_active_voices(), gm_clip);
+    check("16-ch GM Bus renders clean non-zero stereo audio with 0 clips & 0 NaNs",
+          gm_rms > 0.02 && gm_clip == 0 && gm_nan == 0 && t_sq >= 0.0);
+
+    /* Transport sync test (song.playing = 1 -> advances with song.g[G_BPM], stop -> releases) */
+    song.playing = 1;
+    ul_gm_bus.was_playing = 0u;
+    ul_gm_bus_sync_transport(CTL);
+    check("ul_gm_bus_sync_transport starts on song.playing=1", ul_gm_bus.was_playing == 1u && ul_gm_bus_active_voices() > 0u);
+    song.playing = 0;
+    ul_gm_bus_sync_transport(CTL);
+    check("ul_gm_bus_sync_transport stops & releases on song.playing=0", ul_gm_bus.was_playing == 0u);
+
+    /* 7C: Priority 1 (gm_default.sf2) + Priority 2 (Data Pack 2 .sf2) + Pool Isolation */
+    static uint8_t gm_sf2_buf[32768];
+    uint32_t gm_sf2_len = build_test_gm_sf2(gm_sf2_buf, sizeof gm_sf2_buf);
+    uint8_t req_progs[2] = {0u, 73u};
+    int gm_z = ul_gm_bank_load_sf2_from_memory(gm_sf2_buf, gm_sf2_len, req_progs, 2u, 1, UL_GM_SRC_SF2_GM);
+    check("gm_default.sf2 loaded GM 0, GM 73, + Bank 128 Drums",
+          gm_z >= 3 && ul_gm_bank.has_gm_default == 1u &&
+          ul_gm_bank.slots[ul_gm_bank.prog_to_slot[73]].source_kind == UL_GM_SRC_SF2_GM &&
+          ul_gm_bank.slots[UL_GM_DRUM_SLOT].source_kind == UL_GM_SRC_SF2_GM);
+
+    /* Load real Data Pack 2 SF2 (ChamberStrings.sf2 -> GM 48) */
+    FILE *dpf = fopen("data_pack_sf2/soundfonts/ChamberStrings.sf2", "rb");
+    check("Data Pack 2 ChamberStrings.sf2 available on disk", dpf != 0);
+    if (dpf) {
+        fseek(dpf, 0, SEEK_END);
+        long dsz = ftell(dpf);
+        fseek(dpf, 0, SEEK_SET);
+        uint8_t *dpb = (uint8_t *)malloc((size_t)dsz);
+        fread(dpb, 1, (size_t)dsz, dpf);
+        fclose(dpf);
+        int dp_z = ul_gm_bank_load_sf2_single(dpb, (uint32_t)dsz, 48u, 0u, 0, UL_GM_SRC_DATAPACK2);
+        free(dpb);
+        check("Data Pack 2 ChamberStrings.sf2 loaded into GM 48 slot",
+              dp_z >= 3 && ul_gm_bank.slots[ul_gm_bank.prog_to_slot[48]].source_kind == UL_GM_SRC_DATAPACK2);
+    }
+
+    /* Pool boundary isolation: load #12 SAMPLE SF2 while ul_gm_bank is active */
+    uint32_t npres_s = 0u;
+    int smp_z = ul_sf2_load_from_memory(gm_sf2_buf, gm_sf2_len, 0, &npres_s);
+    check("#12 SAMPLE SF2 + ul_gm_bank share 8 MiB pool without collision",
+          smp_z >= 1 && ul_sfz_bank.pool_used <= ul_gm_bank.pool_base &&
+          ul_gm_bank.pool_base >= UL_GM_POOL_SPLIT && ul_gm_bank.pool_used <= UL_SFZ_POOL_SAMPLES);
+
+    /* Render real Data Pack 2 GM 48 + gm_default Drum Ch 9 */
+    ul_gm_bus.ch_mode[5] = UL_GM_MODE_BUS;
+    ul_gm_bus.ch_prog[5] = 48u;
+    ul_gm_bus.ch_mode[9] = UL_GM_MODE_BUS;
+    ul_gm_bus.bus_enabled = 1u;
+    ul_gm_bus_note_on(5u, 60u, 110u);
+    ul_gm_bus_note_on(9u, 36u, 120u);
+    memset(out_l, 0, sizeof out_l);
+    memset(out_r, 0, sizeof out_r);
+    ul_gm_bus_render(out_l, out_r, CTL);
+    int32_t pk_sf2 = 0;
+    for (uint32_t i = 0u; i < CTL; i++) {
+        if (abs(out_l[i]) > pk_sf2) pk_sf2 = abs(out_l[i]);
+        if (abs(out_r[i]) > pk_sf2) pk_sf2 = abs(out_r[i]);
+    }
+    check("Data Pack 2 + gm_default.sf2 render non-zero audio via ul_gm_bus_render", pk_sf2 > 100);
+
+    /* 7D: ED_CRV op 125 sub 0 (strat=3) & sub 3 (query / set_bus / set_ch / mute_solo / panic) */
+    uint8_t rst[3] = {125u, 0u, 2u};
+    send_crv_sysex(rst, sizeof rst);
+    uint32_t up_off = 0u, seq = 0u;
+    while (up_off < sb.pos) {
+        uint32_t rlen = sb.pos - up_off;
+        if (rlen > 128u) rlen = 128u;
+        uint8_t pkt[300];
+        uint32_t pn = 0u, pos = 0u;
+        pkt[pn++] = 125u; pkt[pn++] = 2u; pkt[pn++] = 1u;
+        pkt[pn++] = (uint8_t)(seq & 0x7Fu); pkt[pn++] = (uint8_t)((seq >> 7) & 0x7Fu);
+        pkt[pn++] = (uint8_t)(rlen & 0x7Fu); pkt[pn++] = (uint8_t)((rlen >> 7) & 0x7Fu);
+        while (pos < rlen) {
+            uint32_t grp = (rlen - pos) > 7u ? 7u : (rlen - pos);
+            uint8_t mask = 0u;
+            for (uint32_t j = 0u; j < grp; j++)
+                mask |= (uint8_t)((sb.buf[up_off + pos + j] >> 7) << j);
+            pkt[pn++] = mask;
+            for (uint32_t j = 0u; j < grp; j++)
+                pkt[pn++] = (uint8_t)(sb.buf[up_off + pos + j] & 0x7Fu);
+            pos += grp;
+        }
+        send_crv_sysex(pkt, pn);
+        up_off += rlen;
+        seq++;
+    }
+    uint8_t imp_hyb[9] = {125u, 0u, 0u, 3u, 1u, 2u, 1u, 127u, 1u};
+    send_crv_sysex(imp_hyb, sizeof imp_hyb);
+    check("op 125 sub 0 with strat=3 (HYBRID_16CH) succeeds",
+          host_wire_n >= 16u && host_wire[7] == 0u && ul_gm_bus.bus_enabled == 1u);
+
+    uint8_t sub3_set_bus[5] = {125u, 3u, 1u, 1u, 88u};
+    send_crv_sysex(sub3_set_bus, sizeof sub3_set_bus);
+    check("op 125 sub 3 act=1 (SET_BUS) reply valid & master_vol=88",
+          host_wire_n == 82u && host_wire[6] == 3u && host_wire[7] == 0u &&
+          host_wire[8] == 1u && host_wire[9] == 88u);
+
+    uint8_t sub3_set_ch[8] = {125u, 3u, 2u, 5u, UL_GM_MODE_MUTE, 48u, 90u, 40u};
+    send_crv_sysex(sub3_set_ch, sizeof sub3_set_ch);
+    check("op 125 sub 3 act=2 (SET_CH) updates ch 5 mode/prog/vol/pan",
+          host_wire_n == 82u && host_wire[7] == 0u &&
+          host_wire[17u + 5u] == UL_GM_MODE_MUTE && host_wire[33u + 5u] == 48u &&
+          host_wire[49u + 5u] == 90u && host_wire[65u + 5u] == 40u &&
+          ul_gm_bus.ch_pan[5] == -24);
+
+    uint8_t sub3_ms[9] = {125u, 3u, 3u, 0x34u, 0x24u, 0x00u, 0x40u, 0x00u, 0x00u};
+    send_crv_sysex(sub3_ms, sizeof sub3_ms);
+    uint16_t got_mute = (uint16_t)(host_wire[11] | (host_wire[12] << 7) | (host_wire[13] << 14));
+    uint16_t got_solo = (uint16_t)(host_wire[14] | (host_wire[15] << 7) | (host_wire[16] << 14));
+    check("op 125 sub 3 act=3 (SET_MUTE_SOLO) round-trips 16-bit masks",
+          host_wire_n == 82u && got_mute == 0x1234u && got_solo == 0x0040u);
+
+    uint8_t sub3_qry[3] = {125u, 3u, 0u};
+    send_crv_sysex(sub3_qry, sizeof sub3_qry);
+    check("op 125 sub 3 act=0 (QUERY) returns 82-byte 7-bit-safe snapshot",
+          host_wire_n == 82u && host_wire[5] == 125u && host_wire[6] == 3u && host_wire[7] == 0u);
+
+    printf("    Memory footprint: ul_gm_bank=%u B, ul_gm_bus=%u B, ul_gm_ev_order=%u B, bgm_voice_t=%u B\n",
+           (unsigned)sizeof(ul_gm_bank), (unsigned)sizeof(ul_gm_bus),
+           (unsigned)sizeof(ul_gm_ev_order), (unsigned)sizeof(bgm_voice_t));
+}
+
 int main(void)
 {
     printf("=== Felucca Unleashed v1.14 Native SMF Engine & Bridge Test Suite ===\n");
@@ -810,6 +1133,7 @@ int main(void)
     test_export_and_roundtrip();
     test_long_song_and_chain();
     test_fs1_and_op125();
+    test_hybrid_16ch_and_gm_bus();
     printf("\n=== SMF Suite Summary: %d passed, %d failed ===\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

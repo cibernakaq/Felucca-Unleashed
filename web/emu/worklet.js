@@ -59,6 +59,7 @@ if (typeof registerProcessor === "function") {
       this.sentDraws = -1;
       this.sentWrites = -1;
       this.sentLeds = "";
+      this.sentWs = null;
       this.lastFrame = 0;
       this.period = 1 / 30;
       this.busy = 0;
@@ -94,6 +95,24 @@ if (typeof registerProcessor === "function") {
       else if (m.type === "midi") ex.web_midi(m.data[0] | 0, m.data[1] | 0, m.data[2] | 0);
       else if (m.type === "touch") ex.web_touch?.(m.x | 0, m.y | 0, m.down | 0);
       else if (m.type === "engine") ex.web_select_engine?.(m.eng | 0, m.preset | 0);
+      else if (m.type === "track") ex.web_select_track?.(m.trk | 0);
+      else if (m.type === "step_engine") ex.web_step_engine?.(m.dir | 0);
+      else if (m.type === "knob8") ex.web_knob8?.(m.k | 0, m.delta | 0, m.macro ? 1 : 0);
+      else if (m.type === "ws_action") ex.web_ws_action?.(m.op | 0, m.a0 | 0, m.a1 | 0);
+      else if (m.type === "midi_out_enable") ex.web_midi_out_enable?.(m.on ? 1 : 0);
+      else if (m.type === "smf_load") {
+        let rc = -1;
+        if (ex.web_smf_buf && ex.web_smf_buf_cap && ex.web_smf_load && m.bytes) {
+          const bytes = m.bytes instanceof Uint8Array ? m.bytes : new Uint8Array(m.bytes);
+          const cap = ex.web_smf_buf_cap();
+          if (bytes.length > 0 && bytes.length <= cap) {
+            const ptr = ex.web_smf_buf();
+            new Uint8Array(ex.memory.buffer, ptr, cap).set(bytes, 0);
+            rc = ex.web_smf_load(ptr, bytes.length);
+          }
+        }
+        this.port.postMessage({ type: "smf_loaded", rc });
+      }
       else if (m.type === "visible") this.period = m.on ? 1 / 30 : 1 / 4;
     }
 
@@ -129,7 +148,34 @@ if (typeof registerProcessor === "function") {
         this.sentWrites = writes;
         msg.sectors = storeSectors(new Uint8Array(mem, ex.web_nor(), ex.web_nor_size()));
       }
-      if (msg.leds || msg.fb || msg.sectors || msg.load !== undefined) this.port.postMessage(msg, transfer);
+      if (ex.web_ws_state && ex.web_ws_state_bytes) {
+        const ptr = ex.web_ws_state(), len = ex.web_ws_state_bytes();
+        if (ptr && len > 0) {
+          const view = new Uint8Array(mem, ptr, len);
+          let changed = !this.sentWs || this.sentWs.length !== len;
+          if (!changed) {
+            for (let i = 0; i < len; i++) {
+              if (view[i] !== this.sentWs[i]) { changed = true; break; }
+            }
+          }
+          if (changed) {
+            const copy = view.slice();
+            this.sentWs = copy;
+            msg.ws = copy;
+            transfer.push(copy.buffer);
+          }
+        }
+      }
+      if (ex.web_midi_out_pop) {
+        const pkts = [];
+        for (let i = 0; i < 32; i++) {
+          const pkt = ex.web_midi_out_pop();
+          if (!pkt) break;
+          pkts.push(pkt >>> 0);
+        }
+        if (pkts.length) msg.midiOut = pkts;
+      }
+      if (msg.leds || msg.fb || msg.sectors || msg.ws || msg.midiOut || msg.load !== undefined) this.port.postMessage(msg, transfer);
     }
 
     // A click's down and up can arrive within one render quantum, but the FM-1's contacts never close for less than

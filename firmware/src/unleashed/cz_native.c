@@ -205,8 +205,19 @@ static FAST(cz) void cz_native_render(track_t *t, voice_t *v, int32_t *__restric
                 xorshift32(&c->noise);   /* (Optimist: dsp_common.h, the same xorshift32) */
                 if (c->noise&1u) delta = delta > 0x1428A2F9u ? 0x7FFFFFFFu : (delta>>8)*1625u;
             }
+#if !defined(__PI32V2__)
+            uint32_t d2 = delta >> 1;
+            int32_t r0 = cz_native_wave(&pd[l], ph[l], tg[l]); ph[l] += d2;
+            if (ph[l] < old) tg[l] ^= 1u;
+            uint32_t old2 = ph[l];
+            int32_t r1 = cz_native_wave(&pd[l], ph[l], tg[l]); ph[l] += (delta - d2);
+            if (ph[l] < old2) tg[l] ^= 1u;
+            int32_t raw = ((int32_t)c->hb_z[l] + 2 * r0 + r1 + 2) >> 2;
+            c->hb_z[l] = (int16_t)r1;
+#else
             int32_t raw=cz_native_wave(&pd[l],ph[l],tg[l]); ph[l]+=delta;
             if (ph[l]<old) tg[l]^=1u;
+#endif
             dc[l]+=raw-(dc[l]>>10); raw=(raw-(dc[l]>>10))>>1;
             line[l]=mulq15(raw,amp[l][0]+((step[l]*(int32_t)i)>>8));
         }

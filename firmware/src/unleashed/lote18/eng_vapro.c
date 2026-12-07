@@ -69,6 +69,7 @@ typedef struct {
     float    agc_g;
     float    agc_tgt;
     float    dc_x, dc_y;
+    float    adaa_x1, adaa_F1;
     ul_vapro_wdf_state_t wdf;
 } vp_vstate_t;
 
@@ -470,7 +471,7 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
 
         float filt = ul_vapro_wdf_tick(&vs->wdf, &wcoef, sig * pre_drv) * mdl_gain;
         blk_sq += filt * filt;
-        float y_sat = vp_tanhf(filt * agc);
+        float y_sat = fm_tanh_adaa1(filt * agc, &vs->adaa_x1, &vs->adaa_F1);
         float dc = y_sat - dc_x + 0.9965f * dc_y;
         dc_x = y_sat;
         dc_y = dc;

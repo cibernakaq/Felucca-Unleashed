@@ -28,6 +28,9 @@ typedef struct {
     uint32_t mod2_ph;    /* FM3 op3 phase */
     uint32_t sub_ph;     /* Sub-oscillator phase */
     int32_t  fb;         /* FM feedback state */
+    int32_t  sync_blep;  /* Hard-sync sub-sample PolyBLEP residual tail */
+    float    adaa_pre_x1, adaa_pre_F1;
+    float    adaa_out_x1, adaa_out_F1;
     float    s1, s2, s3; /* 3-pole ZDF state-variable / ladder filter state */
     float    rms_sq;
     float    agc_g;
@@ -225,23 +228,34 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
             }
             if (n_un > 1u) osc_acc = (osc_acc * inv_un) >> 15;
         } else if (mode == SG_MODRN) {
+            int32_t sync_tail = vs->sync_blep;
+            vs->sync_blep = 0;
             for (k = 0; k < n_un; k++) {
                 uint32_t prev = vs->ph[k];
                 vs->ph[k] += uinc[k];
-                if (k == 0u && vs->ph[0] < prev)
-                    vs->sync_ph = 0u;
+                if (k == 0u && vs->ph[0] < prev) {
+                    int32_t frac_q15 = clamp((int32_t)(vs->ph[0] / (ud15[0] ? ud15[0] : 1u)), 0, 32767);
+                    int32_t rem_q15 = 32768 - frac_q15;
+                    uint32_t ph_sub = (uint32_t)(((uint64_t)vs->ph[0] * sync_inc) / (uinc[0] ? uinc[0] : 1u));
+                    uint32_t old_at_reset = vs->sync_ph + sync_inc - ph_sub;
+                    int32_t step = -32768 - ((int32_t)(old_at_reset >> 16) - 32768);
+                    sync_tail += (((step >> 1) * ((frac_q15 * frac_q15) >> 15)) >> 15) * 3 >> 2;
+                    vs->sync_blep = -((((step >> 1) * ((rem_q15 * rem_q15) >> 15)) >> 15) * 3 >> 2);
+                    vs->sync_ph = ph_sub;
+                }
                 int32_t s = sg_saw(vs->sync_ph + k * 0x20000000u, sync_inc, sync_d15);
                 int32_t base_s = sg_saw(vs->ph[k], uinc[k], ud15[k]);
                 osc_acc += (s * 3 + base_s) >> 2;
                 vs->sync_ph += sync_inc;
             }
+            osc_acc += sync_tail;
             if (n_un > 1u) osc_acc = (osc_acc * inv_un) >> 15;
         } else if (mode == SG_WINDW) {
             for (k = 0; k < n_un; k++) {
                 uint32_t prev = vs->ph[k];
                 vs->ph[k] += uinc[k];
                 if (k == 0u && vs->ph[0] < prev)
-                    vs->sync_ph = 0u;
+                    vs->sync_ph = (uint32_t)(((uint64_t)vs->ph[0] * form_inc) / (uinc[0] ? uinc[0] : 1u));
                 int32_t win = (32767 - sine_i(vs->ph[k] + 0x40000000u)) >> 1;
                 int32_t car = sine_i(vs->sync_ph + k * 0x18000000u);
                 osc_acc += (car * win) >> 13;
@@ -298,7 +312,7 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
 
         float xf = (float)osc_acc * drv_scl;
         if (drv_i > 0)
-            xf = sg_fast_tanh(xf);
+            xf = fm_tanh_adaa1(xf, &vs->adaa_pre_x1, &vs->adaa_pre_F1);
         float v3 = xf - s2;
         float v1 = a1 * s1 + a2 * v3;
         float v2 = s2 + a2 * s1 + a3 * v3;
@@ -310,7 +324,7 @@ static void sg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         float hp = xf - k_svf * v1 - v2;
         float fout = (w_lp * lp + w_bp * bp + w_hp * hp + (it1 == 38u ? 0.85f * lp : 0.0f)) * bp_comp;
         blk_sq += fout * fout;
-        float y_lim = sg_fast_tanh(fout * agc * pre_comp);
+        float y_lim = fm_tanh_adaa1(fout * agc * pre_comp, &vs->adaa_out_x1, &vs->adaa_out_F1);
         int32_t samp = (int32_t)(y_lim * post_scl);
         if (samp > 65200) samp = 65200;
         else if (samp < -65200) samp = -65200;

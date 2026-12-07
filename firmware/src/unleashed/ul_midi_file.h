@@ -18,9 +18,10 @@
 #define UL_SMF_SYX_CAP      (128u * 1024u)
 
 typedef enum {
-    UL_SMF_STRAT_AUTO       = 0, /* 1-trk, Type 0 ch split, 2-4 1:1, >4 Smart Fold */
-    UL_SMF_STRAT_EXACT4     = 1, /* Direct 1:1 virtual tracks 0..3 -> T1..T4 */
-    UL_SMF_STRAT_MERGE_ROLE = 2  /* Role fold: Bass->T1, Chords->T2, Lead->T3, Drum->T4 */
+    UL_SMF_STRAT_AUTO        = 0, /* 1-trk, Type 0 ch split, 2-4 1:1, >4 Smart Fold */
+    UL_SMF_STRAT_EXACT4      = 1, /* Direct 1:1 virtual tracks 0..3 -> T1..T4 */
+    UL_SMF_STRAT_MERGE_ROLE  = 2, /* Role fold: Bass->T1, Chords->T2, Lead->T3, Drum->T4 */
+    UL_SMF_STRAT_HYBRID_16CH = 3  /* Top 4 tracks -> T1..T4; remaining active channels -> 16-ch GM Bus */
 } ul_smf_strat_t;
 
 typedef enum {
@@ -55,6 +56,8 @@ typedef struct {
     uint8_t  trk_role[4];   /* ul_smf_role_t assigned to T1..T4 */
     uint8_t  chain_sections;/* > 0 if split into Song Chain */
     uint8_t  truncated;     /* 1 if events or steps hit capacity */
+    uint16_t gm_ch_mask;    /* 16-bit mask of MIDI channels armed on ul_gm_bus */
+    uint8_t  gm_channels;   /* count of active GM backing bus channels */
 } ul_smf_info_t;
 
 typedef struct {

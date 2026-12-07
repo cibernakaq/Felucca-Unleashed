@@ -117,7 +117,7 @@ static int32_t lfo_wave(track_t *t, uint32_t ph)
 {
     switch (t->p[P_LWAVE]) {
     case 1:
-        return osc_tri(ph);
+        return osc_tri(ph, 0u);
     case 2:
         return (int32_t)(ph >> 16) - 32768;
     case 3:

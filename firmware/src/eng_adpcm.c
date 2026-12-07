@@ -35,7 +35,7 @@
 typedef struct {                        /* a voice of the engine: the DSP's, and the key */
     adp_chv_t c;
     uint8_t inst, down;                 /* the wave (ADP_INST) at key-on; the key held */
-    int16_t o0, o1;                     /* the last two DSP samples (to 44.1 kHz) */
+    int16_t o0, o1, o2, o3;             /* the last four DSP samples (4-pt Hermite to 44.1 kHz) */
 } adp_voice_t;
 
 #define ADP_TICKS 24u                   /* DSP samples in a block of CTL, at most (32 x 0.7256 = 23.2) */
@@ -47,7 +47,7 @@ typedef struct {                        /* a part's DSP: what its voices share *
     int16_t nz[ADP_TICKS];              /* .. the noise; the voices read them in step */
     int16_t ein[ADP_TICKS];             /* .. and add their outputs here: the echo's input */
     adp_echo_t ec;
-    int16_t e0, e1;                     /* the echo's last two outputs (to 44.1 kHz) */
+    int16_t e0, e1, e2, e3;             /* the echo's last four outputs (4-pt Hermite to 44.1 kHz) */
     uint16_t quiet;                     /* DSP samples the echo has stayed flat (its FIR output and what it */
     int16_t qlo[2], qhi[2];             /* writes within 8 of a level, the range in qlo .. qhi) */
     uint8_t init, edirty;               /* the rate counters and the noise are set up; the echo line holds sound */
@@ -177,9 +177,11 @@ static void adp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
             ph -= ADP_ONE;
             if (k < ADP_TICKS) {
                 sv->o0 = sv->o1;
-                sv->o1 = (int16_t)((adp_tick(&sv->c, d->fire[k], d->nz[k], pitch, non, koff) * vol) >> 7);
+                sv->o1 = sv->o2;
+                sv->o2 = sv->o3;
+                sv->o3 = (int16_t)((adp_tick(&sv->c, d->fire[k], d->nz[k], pitch, non, koff) * vol) >> 7);
                 if (eon) {                              /* EON: into the echo (SPC_DSP voice_output) */
-                    int32_t e = d->ein[k] + sv->o1;
+                    int32_t e = d->ein[k] + sv->o3;
                     adp_eclips += (int16_t)e != e;
                     d->ein[k] = (int16_t)adp_clamp16(e);
                 }
@@ -187,7 +189,7 @@ static void adp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
                 koff = 0;
             }
         }
-        s = sv->o0 + (((sv->o1 - sv->o0) * (int32_t)(ph >> 1)) >> 15);
+        s = clamp(hermite4_q15((int32_t)(ph >> 1), sv->o0, sv->o1, sv->o2, sv->o3), -32767, 32767);
         out[i] += voice_amp(s, m, i) << ADP_VOL_SH;     /* (the headroom, made up) */
     }
 }
@@ -197,7 +199,7 @@ static void adp_echo_clear(adp_part_t *a)
     adp_dsp_t *d = &a->d;
     memset(a->line, 0, sizeof a->line);
     memset(&d->ec, 0, sizeof d->ec);
-    d->e0 = d->e1 = 0;
+    d->e0 = d->e1 = d->e2 = d->e3 = 0;
     d->quiet = 0;
     d->edirty = 0;
 }
@@ -257,11 +259,13 @@ static uint32_t adp_post(track_t *t, int32_t *out, uint32_t n)
             ph -= ADP_ONE;
             if (k < ADP_TICKS) {
                 d->e0 = d->e1;
-                d->e1 = (int16_t)adp_echo_tick(&d->ec, a->line, d->ein[k++], evol, efb, fir, edl, 1);
+                d->e1 = d->e2;
+                d->e2 = d->e3;
+                d->e3 = (int16_t)adp_echo_tick(&d->ec, a->line, d->ein[k++], evol, efb, fir, edl, 1);
                 adp_echo_flat(d);
             }
         }
-        s = d->e0 + (((d->e1 - d->e0) * (int32_t)(ph >> 1)) >> 15);
+        s = clamp(hermite4_q15((int32_t)(ph >> 1), d->e0, d->e1, d->e2, d->e3), -32767, 32767);
         out[i] += mulq15(s, VOICE_FS) << ADP_VOL_SH;
     }
     /* flat for a whole line and the FIR's history: done. The echo rounds towards -inf, so with feedback

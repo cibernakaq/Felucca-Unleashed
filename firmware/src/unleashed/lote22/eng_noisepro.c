@@ -75,6 +75,9 @@ typedef struct {
     float    d3_lfo;
     float    ap_s1, ap_s2;
     float    dc_x, dc_y;
+    float    adaa_wdf_x1, adaa_wdf_F1;
+    float    adaa_sp_x1, adaa_sp_F1;
+    float    adaa_out_x1, adaa_out_F1;
     uint8_t  inited;
 } noisepro_vst_t;
 
@@ -375,7 +378,7 @@ static void noisepro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
             /* WDF RC diode nonlinear scattering junction */
             float drv = 0.85f + 2.6f * space01 + 0.8f * turb01;
             float a = col * drv + 0.42f * vs->wdf_c;
-            float nl = fm_tanhf(a) + 0.10f * fm_tanhf(a * a);
+            float nl = fm_tanh_adaa1(a, &vs->adaa_wdf_x1, &vs->adaa_wdf_F1) + 0.10f * fm_tanhf(a * a);
             vs->wdf_c = fm_clampf(0.72f * vs->wdf_c + 0.28f * (a - 1.35f * nl), -4.0f, 4.0f);
 
             float lp, bp;
@@ -507,15 +510,15 @@ static void noisepro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
             float ap2 = -g_ap * ap1 + vs->ap_s2;
             vs->ap_s2 = ap1 + g_ap * ap2;
             y = y * (1.0f - 0.35f * space01) + ap2 * (0.42f * space01);
-            y = fm_tanhf(y * (1.0f + 1.4f * space01));
+            y = fm_tanh_adaa1(y * (1.0f + 1.4f * space01), &vs->adaa_sp_x1, &vs->adaa_sp_F1);
         }
 
         /* DC Blocker & Soft Limiter */
         float dc = y - vs->dc_x + 0.9965f * vs->dc_y;
         vs->dc_x = y;
         vs->dc_y = dc;
-        float y_out = fm_tanhf(dc * 1.45f);
-        int32_t samp = (int32_t)(y_out * 24500.0f);
+        float y_out = fm_tanh_adaa1(dc * 1.45f, &vs->adaa_out_x1, &vs->adaa_out_F1);
+        int32_t samp = (int32_t)(y_out * 33000.0f);
         out[i] += voice_amp(samp, m, i);
     }
 

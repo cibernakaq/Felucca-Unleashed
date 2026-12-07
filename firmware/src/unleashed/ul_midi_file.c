@@ -9,6 +9,7 @@
 #define UNLEASHED_UL_MIDI_FILE_C
 
 #include "ul_midi_file.h"
+#include "ul_gm_bus.h"
 
 /* ------------------------ Static .pool Workspace ------------------------- */
 
@@ -298,11 +299,12 @@ static int ul_smf_parse(const uint8_t *buf, uint32_t len, ul_smf_info_t *info, u
     uint32_t ev_n = 0u, raw_trk_done = 0u;
     uint8_t  trunc = 0u;
 
-    /* Per-raw-track temporary storage when splitting Type 0 or parsing Type 1 */
-    uint8_t  raw_prog[UL_SMF_MAX_TRK][16];
-    char     raw_name[UL_SMF_MAX_TRK][UL_SMF_NAME_LEN];
-    uint16_t raw_ev0[UL_SMF_MAX_TRK];
-    uint16_t raw_ev1[UL_SMF_MAX_TRK];
+    /* Per-raw-track temporary storage (<=32 MTrk chunks so Track 0 meta + 16 channels = 17 MTrks fit cleanly) */
+    enum { UL_SMF_MAX_RAW_TRK = 32u };
+    uint8_t  raw_prog[UL_SMF_MAX_RAW_TRK][16];
+    char     raw_name[UL_SMF_MAX_RAW_TRK][UL_SMF_NAME_LEN];
+    uint16_t raw_ev0[UL_SMF_MAX_RAW_TRK];
+    uint16_t raw_ev1[UL_SMF_MAX_RAW_TRK];
 
     if (!buf || len < 14u)
         return -1;
@@ -358,7 +360,7 @@ static int ul_smf_parse(const uint8_t *buf, uint32_t len, ul_smf_info_t *info, u
 
         memset(ul_smf_act, 0, sizeof ul_smf_act);
         memset(cc64, 0, sizeof cc64);
-        if (ridx < UL_SMF_MAX_TRK)
+        if (ridx < UL_SMF_MAX_RAW_TRK)
             raw_ev0[ridx] = (uint16_t)ev_n;
 
         while (pos < trk_end) {
@@ -404,7 +406,7 @@ static int ul_smf_parse(const uint8_t *buf, uint32_t len, ul_smf_info_t *info, u
                 } else if (mtype == 0x58u && mlen >= 2u) {
                     ts_num = buf[pos] ? buf[pos] : 4u;
                     ts_den = (uint8_t)(buf[pos + 1u] < 6u ? (1u << buf[pos + 1u]) : 4u);
-                } else if (mtype == 0x03u && ridx < UL_SMF_MAX_TRK && !raw_name[ridx][0]) {
+                } else if (mtype == 0x03u && ridx < UL_SMF_MAX_RAW_TRK && !raw_name[ridx][0]) {
                     uint32_t cp = mlen < (UL_SMF_NAME_LEN - 1u) ? mlen : (UL_SMF_NAME_LEN - 1u), k;
                     for (k = 0u; k < cp; k++) {
                         uint8_t ch_b = buf[pos + k];
@@ -450,7 +452,7 @@ static int ul_smf_parse(const uint8_t *buf, uint32_t len, ul_smf_info_t *info, u
                         ul_smf_ev_t *e = &ul_smf_evs[ev_n];
                         e->start_tick = abs_tick;
                         e->dur_ticks  = ppqn / 4u;
-                        e->vtrk       = (uint8_t)(ridx < UL_SMF_MAX_TRK ? ridx : (UL_SMF_MAX_TRK - 1u));
+                        e->vtrk       = (uint8_t)(ridx < UL_SMF_MAX_RAW_TRK ? ridx : (UL_SMF_MAX_RAW_TRK - 1u));
                         e->ch         = ch;
                         e->note       = note;
                         e->vel        = vel;
@@ -501,7 +503,7 @@ static int ul_smf_parse(const uint8_t *buf, uint32_t len, ul_smf_info_t *info, u
             }
             case 0xC0u:
                 if (pos + 1u > trk_end) { pos = trk_end; break; }
-                if (ridx < UL_SMF_MAX_TRK)
+                if (ridx < UL_SMF_MAX_RAW_TRK)
                     raw_prog[ridx][ch] = (uint8_t)(buf[pos] & 0x7Fu);
                 pos++;
                 break;
@@ -527,7 +529,7 @@ static int ul_smf_parse(const uint8_t *buf, uint32_t len, ul_smf_info_t *info, u
                 }
             }
         }
-        if (ridx < UL_SMF_MAX_TRK)
+        if (ridx < UL_SMF_MAX_RAW_TRK)
             raw_ev1[ridx] = (uint16_t)ev_n;
         pos = trk_end;
         raw_trk_done++;
@@ -538,7 +540,7 @@ static int ul_smf_parse(const uint8_t *buf, uint32_t len, ul_smf_info_t *info, u
      * - Format 1 with multiple MTrks -> keep per-track (and split Ch 10 drums off if mixed with melodic notes) */
     uint32_t eff_n = 0u;
     uint32_t active_raw = 0u;
-    for (t = 0u; t < raw_trk_done && t < UL_SMF_MAX_TRK; t++)
+    for (t = 0u; t < raw_trk_done && t < UL_SMF_MAX_RAW_TRK; t++)
         if (raw_ev1[t] > raw_ev0[t]) active_raw++;
 
     if (fmt == 0u || active_raw <= 1u) {
@@ -552,7 +554,7 @@ static int ul_smf_parse(const uint8_t *buf, uint32_t len, ul_smf_info_t *info, u
                 ul_smf_vtrks[vt].used = 1u;
                 ul_smf_vtrks[vt].primary_ch = ch;
                 ul_smf_vtrks[vt].is_drum = (ch == 9u);
-                ul_smf_vtrks[vt].prog = raw_prog[ul_smf_evs[i].vtrk < UL_SMF_MAX_TRK ? ul_smf_evs[i].vtrk : 0u][ch];
+                ul_smf_vtrks[vt].prog = raw_prog[ul_smf_evs[i].vtrk < UL_SMF_MAX_RAW_TRK ? ul_smf_evs[i].vtrk : 0u][ch];
                 ul_smf_vtrks[vt].min_note = 127u;
                 str_cpy(ul_smf_vtrks[vt].name, raw_name[0], UL_SMF_NAME_LEN);
             }
@@ -581,12 +583,12 @@ static int ul_smf_parse(const uint8_t *buf, uint32_t len, ul_smf_info_t *info, u
             }
         }
     } else {
-        uint8_t raw_to_vt[UL_SMF_MAX_TRK];
-        uint8_t raw_drum_vt[UL_SMF_MAX_TRK];
+        uint8_t raw_to_vt[UL_SMF_MAX_RAW_TRK];
+        uint8_t raw_drum_vt[UL_SMF_MAX_RAW_TRK];
         memset(raw_to_vt, 0xFF, sizeof raw_to_vt);
         memset(raw_drum_vt, 0xFF, sizeof raw_drum_vt);
         for (uint32_t i = 0u; i < ev_n; i++) {
-            uint8_t rt = ul_smf_evs[i].vtrk < UL_SMF_MAX_TRK ? ul_smf_evs[i].vtrk : 0u;
+            uint8_t rt = ul_smf_evs[i].vtrk < UL_SMF_MAX_RAW_TRK ? ul_smf_evs[i].vtrk : 0u;
             uint8_t ch = ul_smf_evs[i].ch & 15u;
             if (ch == 9u) {
                 if (raw_drum_vt[rt] == 0xFFu && eff_n < UL_SMF_MAX_TRK) {
@@ -716,6 +718,87 @@ static void ul_smf_assign_mapping(uint32_t eff_n, const ul_smf_import_opts_t *op
         trk_is_drum[dst] = ul_smf_vtrks[0].is_drum;
         trk_prog[dst] = ul_smf_vtrks[0].prog;
         trk_role[dst] = ul_smf_vtrks[0].role;
+        return;
+    }
+
+    if (opts->strat == UL_SMF_STRAT_HYBRID_16CH) {
+        /* 4 Live Synth Hero Tracks (T1..T4) + leave all remaining tracks (5..16) unmapped for GM Bus */
+        int32_t best_drum = -1, best_bass = -1, best_lead = -1, best_chord = -1;
+        uint32_t drum_n = 0u, bass_n = 0u, lead_n = 0u, chord_n = 0u;
+
+        for (i = 0u; i < eff_n; i++) {
+            if (!ul_smf_vtrks[i].used || !ul_smf_vtrks[i].note_count) continue;
+            if ((ul_smf_vtrks[i].is_drum || ul_smf_vtrks[i].role == UL_SMF_ROLE_DRUM) &&
+                ul_smf_vtrks[i].note_count > drum_n) {
+                drum_n = ul_smf_vtrks[i].note_count;
+                best_drum = (int32_t)i;
+            }
+        }
+        if (best_drum >= 0) {
+            vtrk_to_trk[best_drum] = 3u;
+            trk_is_drum[3] = 1u;
+            trk_prog[3] = 0u;
+            trk_role[3] = UL_SMF_ROLE_DRUM;
+        }
+
+        for (i = 0u; i < eff_n; i++) {
+            if (!ul_smf_vtrks[i].used || !ul_smf_vtrks[i].note_count || vtrk_to_trk[i] != 0xFFu) continue;
+            if (ul_smf_vtrks[i].role == UL_SMF_ROLE_BASS && ul_smf_vtrks[i].note_count > bass_n) {
+                bass_n = ul_smf_vtrks[i].note_count;
+                best_bass = (int32_t)i;
+            }
+        }
+        if (best_bass >= 0) {
+            vtrk_to_trk[best_bass] = 0u;
+            trk_prog[0] = ul_smf_vtrks[best_bass].prog;
+            trk_role[0] = UL_SMF_ROLE_BASS;
+        }
+
+        for (i = 0u; i < eff_n; i++) {
+            if (!ul_smf_vtrks[i].used || !ul_smf_vtrks[i].note_count || vtrk_to_trk[i] != 0xFFu) continue;
+            if (ul_smf_vtrks[i].role == UL_SMF_ROLE_LEAD && ul_smf_vtrks[i].note_count > lead_n) {
+                lead_n = ul_smf_vtrks[i].note_count;
+                best_lead = (int32_t)i;
+            }
+        }
+        if (best_lead >= 0) {
+            vtrk_to_trk[best_lead] = 1u;
+            trk_prog[1] = ul_smf_vtrks[best_lead].prog;
+            trk_role[1] = UL_SMF_ROLE_LEAD;
+        }
+
+        for (i = 0u; i < eff_n; i++) {
+            if (!ul_smf_vtrks[i].used || !ul_smf_vtrks[i].note_count || vtrk_to_trk[i] != 0xFFu) continue;
+            if (ul_smf_vtrks[i].role == UL_SMF_ROLE_CHORD && ul_smf_vtrks[i].note_count > chord_n) {
+                chord_n = ul_smf_vtrks[i].note_count;
+                best_chord = (int32_t)i;
+            }
+        }
+        if (best_chord >= 0) {
+            vtrk_to_trk[best_chord] = 2u;
+            trk_prog[2] = ul_smf_vtrks[best_chord].prog;
+            trk_role[2] = UL_SMF_ROLE_CHORD;
+        }
+
+        /* Fill any remaining empty T1..T4 slots 1:1 with top active tracks */
+        for (uint32_t ti = 0u; ti < NTRK; ti++) {
+            int32_t best_rem = -1;
+            uint32_t rem_n = 0u;
+            if (trk_role[ti] != UL_SMF_ROLE_NONE) continue;
+            for (i = 0u; i < eff_n; i++) {
+                if (!ul_smf_vtrks[i].used || !ul_smf_vtrks[i].note_count || vtrk_to_trk[i] != 0xFFu) continue;
+                if (ul_smf_vtrks[i].note_count > rem_n) {
+                    rem_n = ul_smf_vtrks[i].note_count;
+                    best_rem = (int32_t)i;
+                }
+            }
+            if (best_rem >= 0) {
+                vtrk_to_trk[best_rem] = (uint8_t)ti;
+                trk_is_drum[ti] = ul_smf_vtrks[best_rem].is_drum;
+                trk_prog[ti] = ul_smf_vtrks[best_rem].prog;
+                trk_role[ti] = ul_smf_vtrks[best_rem].role;
+            }
+        }
         return;
     }
 
@@ -1176,6 +1259,72 @@ static int ul_smf_import(const uint8_t *buf, uint32_t len, const ul_smf_import_o
         info.chain_sections = (uint8_t)nslots;
     } else if (info.total_steps > NSTEP) {
         info.truncated = 1u;
+    }
+
+    ul_gm_bus_ensure_init();
+    if (opts.strat == UL_SMF_STRAT_HYBRID_16CH) {
+        uint32_t c, vt;
+        uint32_t max_ev_tick = 0u, loop_ticks = 0u, pat_max_steps = 16u;
+        ul_gm_bus_reset_router();
+        for (c = 0u; c < UL_GM_CH; c++)
+            ul_gm_bus.ch_mode[c] = UL_GM_MODE_MUTE;
+
+        for (vt = 0u; vt < eff_n; vt++) {
+            const ul_smf_vtrk_t *v = &ul_smf_vtrks[vt];
+            uint8_t mapped_ti = (vt < UL_SMF_MAX_TRK) ? vtrk_to_trk[vt] : 0xFFu;
+            if (!v->used || !v->note_count) continue;
+            for (c = 0u; c < UL_GM_CH; c++) {
+                if (!((v->ch_mask >> c) & 1u)) continue;
+                if (mapped_ti < NTRK) {
+                    if (ul_gm_bus.ch_mode[c] != UL_GM_MODE_BUS)
+                        ul_gm_bus.ch_mode[c] = (uint8_t)(UL_GM_MODE_T1 + mapped_ti);
+                } else {
+                    ul_gm_bus.ch_mode[c] = UL_GM_MODE_BUS;
+                    info.gm_ch_mask |= (uint16_t)(1u << c);
+                }
+                ul_gm_bus.ch_prog[c] = (c == 9u) ? 0u : (v->prog != 0xFFu ? v->prog : 0u);
+            }
+        }
+        for (c = 0u; c < UL_GM_CH; c++) {
+            if (ul_gm_bus.ch_mode[c] == UL_GM_MODE_BUS)
+                info.gm_channels++;
+        }
+
+        for (i = 0u; i < NTRK; i++) {
+            if (info.imported_steps[i] > pat_max_steps)
+                pat_max_steps = info.imported_steps[i];
+        }
+        for (i = 0u; i < ev_n; i++) {
+            uint32_t et = ul_smf_evs[i].start_tick + ul_smf_evs[i].dur_ticks;
+            if (et > max_ev_tick) max_ev_tick = et;
+        }
+        if (opts.split_long && info.chain_sections > 0u) {
+            uint32_t steps_aligned = ((info.total_steps + 15u) / 16u) * 16u;
+            loop_ticks = steps_aligned * tps;
+        } else {
+            uint32_t bar_ticks = 16u * tps;
+            loop_ticks = pat_max_steps * tps;
+            if (max_ev_tick > loop_ticks && max_ev_tick <= NSTEP * tps)
+                loop_ticks = ((max_ev_tick + bar_ticks - 1u) / bar_ticks) * bar_ticks;
+            if (loop_ticks == 0u) loop_ticks = bar_ticks;
+        }
+
+        ul_gm_bus.bus_enabled = 1u;
+        ul_gm_bus_arm_smf(ev_n, info.ppqn, loop_ticks);
+
+        ul_gm_bank_init();
+        for (c = 0u; c < UL_GM_CH; c++) {
+            if (ul_gm_bus.ch_mode[c] == UL_GM_MODE_BUS)
+                (void)ul_gm_bank_ensure_fallback_prog(ul_gm_bus.ch_prog[c], (uint8_t)(c == 9u));
+        }
+        ul_gm_bus.fs1_load_state = 1u;
+        ul_gm_bus.fs1_dp_idx     = 0u;
+        memset(ul_gm_bus.fs1_dp_tried, 0, sizeof(ul_gm_bus.fs1_dp_tried));
+    } else {
+        ul_gm_bus.bus_enabled    = 0u;
+        ul_gm_bus.seq_loaded     = 0u;
+        ul_gm_bus.fs1_load_state = 0u;
+        ul_gm_bus_all_notes_off();
     }
 
     cursor_fix();

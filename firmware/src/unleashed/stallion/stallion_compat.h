@@ -29,31 +29,10 @@ static inline uint32_t st_uni_turns(uint32_t r, int32_t p16, int32_t d16)
     return b ? (uint32_t)(((uint64_t)r * pitch_inc((uint32_t)clamp(p16 + d16, 0, 2047))) / b) : r;
 }
 
-/* PolyBLAMP band-limited triangle (Clipper / Stallion dsp.c) */
-static inline int32_t st_blamp_res(uint32_t dist, uint32_t d)
-{
-    int32_t c = 32768 - (int32_t)(dist / d);
-    c = (((c * c) >> 15) * c) >> 15;
-    return (c * 5461) >> 15;
-}
-
+/* PolyBLAMP band-limited triangle (now unified in dsp.c osc_tri) */
 static inline int32_t st_osc_tri_bl(uint32_t ph, uint32_t inc)
 {
-    int32_t s = osc_tri(ph), D = (int32_t)(inc >> 14);
-    uint32_t d = inc >> 15, q;
-    if (!d)
-        return s;
-    q = ph;
-    if (q < inc)
-        s += (D * st_blamp_res(q, d)) >> 15;
-    else if (~q < inc)
-        s += (D * st_blamp_res(~q, d)) >> 15;
-    q = ph - 0x80000000u;
-    if (q < inc)
-        s -= (D * st_blamp_res(q, d)) >> 15;
-    else if (~q < inc)
-        s -= (D * st_blamp_res(~q, d)) >> 15;
-    return s;
+    return osc_tri(ph, inc);
 }
 
 /* Zavalishin TPT 4-pole transistor ladder (Clipper / Stallion dsp.c) */

@@ -164,6 +164,11 @@ static inline int32_t lx_sine(uint32_t ph)
     int32_t a = SINE[i], b = SINE[(i + 1u) & 1023u];
     return a + (((b - a) * (int32_t)((p >> 7) & 0x7FFFu)) >> 15);
 }
+static inline float lx_blamp(float d, float idt, float dt)
+{
+    float c = 1.0f - d * idt;
+    return c > 0.0f ? (4.0f / 3.0f) * dt * c * c * c : 0.0f;
+}
 static inline float lx_blep(float x, float dt, float idt)  /* the polyBLEP residual of a step of +2 at x = 0 */
 {
     float t;
@@ -193,9 +198,18 @@ static inline int32_t lx_wave(uint32_t wave, uint32_t ph, float dt, float idt, f
     switch (wave) {
     case LW_SINE:
         return lx_sine(ph);
-    case LW_TRI:
+    case LW_TRI: {
+        float y, d;
         x = (float)(ph >> 8) * (1.0f / 16777216.0f);
-        return (int32_t)(32767.0f * (x < 0.5f ? 4.0f * x - 1.0f : 3.0f - 4.0f * x));
+        y = x < 0.5f ? 4.0f * x - 1.0f : 3.0f - 4.0f * x;
+        if (dt > 0.0f && dt < 0.5f) {
+            d = x < 0.5f ? x : 1.0f - x;
+            if (d < dt) y += lx_blamp(d, idt, dt);
+            d = x > 0.5f ? x - 0.5f : 0.5f - x;
+            if (d < dt) y -= lx_blamp(d, idt, dt);
+        }
+        return (int32_t)(32767.0f * y);
+    }
     case LW_SAW:
         return lx_saw(ph, dt, idt);
     case LW_REC: {

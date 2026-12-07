@@ -57,10 +57,9 @@ static inline void qdx_trigger(qdx_voice_t *v) { v->trig = 1; v->choke = 0; }
 static inline void qdx_choke(qdx_voice_t *v)   { if (v->live) v->choke = 1; }
 static uint32_t qdx_tau(uint32_t d)            { return ((qdx_exp2(d * 9u * 4096u / 127u) >> 8) * 3000u) >> 8; }
 
-static inline int32_t qdx_tri(uint32_t ph)
+static inline int32_t qdx_tri(uint32_t ph, uint32_t inc)
 {
-    int32_t s = (int32_t)(ph >> 15);
-    return s < 65536 ? s - 32768 : 98303 - s;
+    return osc_tri(ph, inc);
 }
 
 static __attribute__((noinline)) void qdx_layer(qdx_voice_t *v, int32_t *y, uint32_t n, uint32_t *php, uint32_t *ph2p,
@@ -72,21 +71,23 @@ static __attribute__((noinline)) void qdx_layer(qdx_voice_t *v, int32_t *y, uint
     if (ix || dix)
         for (i = 0; i < n; i++, inc += dinc, ga += dga, ix += dix) {
             int32_t o2;
+            uint32_t inc4 = ((uint32_t)inc >> 6) * 1448u;
             o = sine_i(ph + (uint32_t)(sine_i(ph2) * ix) * 512u + (uint32_t)(o * fbk));
-            o2 = qdx_tri(ph4 + (uint32_t)o * (uint32_t)lx);
+            o2 = qdx_tri(ph4 + (uint32_t)o * (uint32_t)lx, inc4);
             y[i] = mulq15(o + (((o2 - o) * lm) >> 6), ga >> 8);
             ph += (uint32_t)inc << 4;
             ph2 += ((uint32_t)inc >> 8) * ratio;
-            ph4 += ((uint32_t)inc >> 6) * 1448u;
+            ph4 += inc4;
         }
     else
         for (i = 0; i < n; i++, inc += dinc, ga += dga) {
             int32_t o2;
+            uint32_t inc4 = ((uint32_t)inc >> 6) * 1448u;
             o = sine_i(ph + (uint32_t)(o * fbk));
-            o2 = qdx_tri(ph4 + (uint32_t)o * (uint32_t)lx);
+            o2 = qdx_tri(ph4 + (uint32_t)o * (uint32_t)lx, inc4);
             y[i] = mulq15(o + (((o2 - o) * lm) >> 6), ga >> 8);
             ph += (uint32_t)inc << 4;
-            ph4 += ((uint32_t)inc >> 6) * 1448u;
+            ph4 += inc4;
         }
     *php = ph; *ph2p = ph2; *op = o; v->ph4 = ph4;
 }

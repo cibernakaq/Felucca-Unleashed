@@ -166,19 +166,23 @@ static void grn_ensure_bank(uint32_t b)
 
 static inline int32_t grn_hann_q15(uint32_t ph_q12, uint32_t t_step_q16)
 {
-    uint32_t t = ((ph_q12 >> 12) * t_step_q16) >> 16;
+    uint32_t pos = (ph_q12 >> 12) * t_step_q16;
+    uint32_t t = pos >> 16;
     if (t >= 256u) return 0;
-    return GR_HANN[t];
+    int32_t fr = (int32_t)(pos & 0xFFFFu);
+    int32_t a = GR_HANN[t], b = GR_HANN[t + 1u];
+    return a + (int32_t)(((int64_t)(b - a) * fr) >> 16);
 }
 
 static inline int32_t grn_read_pcm_nowrap(const int16_t *pcm, uint32_t len, uint32_t pos_q12)
 {
-    uint32_t i0 = pos_q12 >> 12;
-    uint32_t i1 = i0 + 1u;
+    uint32_t i1 = pos_q12 >> 12;
     if (i1 >= len) i1 = 0u;
-    int32_t f = (int32_t)(pos_q12 & 4095u);
-    int32_t a = pcm[i0];
-    return a + (((pcm[i1] - a) * f) >> 12);
+    uint32_t i0 = i1 > 0u ? (i1 - 1u) : (len - 1u);
+    uint32_t i2 = (i1 + 1u < len) ? (i1 + 1u) : 0u;
+    uint32_t i3 = (i2 + 1u < len) ? (i2 + 1u) : 0u;
+    int32_t f_q15 = (int32_t)((pos_q12 & 4095u) << 3);
+    return hermite4_q15(f_q15, pcm[i0], pcm[i1], pcm[i2], pcm[i3]);
 }
 
 static void grn_spawn(uint32_t ti, uint32_t vi, uint32_t len, uint32_t center_s,

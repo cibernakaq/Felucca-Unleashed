@@ -72,4 +72,11 @@ static inline int32_t va_drive(int32_t x, int32_t amount)
     return x + mulq15(wet - x, amount);
 }
 
+static inline int32_t va_drive_adaa(int32_t x, int32_t amount, adaa1_q15_t *st)
+{
+    int32_t a = amount >> 8, gain = 4096 + a * a * 2;
+    int32_t wet = softclip_adaa1(va_q12(clamp(x, -49152, 49152), gain), st);
+    return x + mulq15(wet - x, amount);
+}
+
 #endif /* UNLEASHED_CARAVEL_VA_BLOCKS_H */

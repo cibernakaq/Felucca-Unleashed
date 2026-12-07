@@ -268,6 +268,97 @@ static inline __attribute__((always_inline)) float fm_tdf3(const float *c, float
 static inline DSPF_FAST float fm_blep_after(float x) { return x + x - x * x - 1.0f; }
 static inline DSPF_FAST float fm_blep_before(float x) { return x * x + x + x + 1.0f; }
 
+/* C1 PolyBLAMP triangle in [-1, 1] for phase p in [0, 1) and phase increment dt in (0, 0.5) */
+static inline DSPF_FAST float fm_tri_blamp(float p, float dt)
+{
+    float y = (p < 0.5f) ? (4.0f * p - 1.0f) : (3.0f - 4.0f * p);
+    if (dt > 0.0f && dt < 0.5f) {
+        float idt = 1.0f / dt;
+        float k = (4.0f / 3.0f) * dt;
+        float d0 = p < 0.5f ? p : (1.0f - p);
+        float d1 = p > 0.5f ? (p - 0.5f) : (0.5f - p);
+        if (d0 < dt) { float c = 1.0f - d0 * idt; y += k * c * c * c; }
+        if (d1 < dt) { float c = 1.0f - d1 * idt; y -= k * c * c * c; }
+    }
+    return y;
+}
+
+/* 4-point Catmull-Rom Cubic Hermite interpolation between y1 (mu=0) and y2 (mu=1) */
+static inline DSPF_FAST float fm_hermite4(float mu, float y0, float y1, float y2, float y3)
+{
+    float c0 = y1;
+    float c1 = 0.5f * (y2 - y0);
+    float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+    float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+    return ((c3 * mu + c2) * mu + c1) * mu + c0;
+}
+
+/* overflow-safe antiderivative of tanh(x): ln(cosh(x)) = |x| + ln(1 + e^-2|x|) - ln 2 */
+static inline DSPF_FAST float fm_ln_cosh(float x)
+{
+    float ax = fm_fabsf(x);
+    if (ax < 0.05f) {
+        float x2 = x * x;
+        return x2 * (0.5f + x2 * (-0.083333333f + x2 * 0.022222222f));
+    }
+    if (ax > 16.0f)
+        return ax - FM_LN2;
+    return ax + fm_logf(1.0f + fm_expf(-2.0f * ax)) - FM_LN2;
+}
+
+/* 1st-order ADAA tanh saturator with Chowdhury/Parker ill-conditioning guard */
+static inline DSPF_FAST float fm_tanh_adaa1(float x, float *x1, float *F1)
+{
+    float Fx = fm_ln_cosh(x);
+    float dx = x - *x1;
+    float y = fm_fabsf(dx) < 1e-4f
+        ? fm_tanhf(0.5f * (x + *x1))
+        : (Fx - *F1) / dx;
+    *x1 = x;
+    *F1 = Fx;
+    return y;
+}
+
+/* Zero-DC, unit-small-signal-gain asymmetric ADAA1 tanh saturator */
+static inline DSPF_FAST float fm_asym_tanh_adaa1(float x, float bias, float *x1, float *F1)
+{
+    if (bias > -1e-4f && bias < 1e-4f)
+        return fm_tanh_adaa1(x, x1, F1);
+    float b = fm_clampf(bias, -0.55f, 0.55f);
+    float tb = fm_tanhf(b);
+    float d0 = 1.0f - tb * tb;
+    if (d0 < 0.25f) d0 = 0.25f;
+    float Fx = (fm_ln_cosh(x + b) - fm_ln_cosh(b) - tb * x) / d0;
+    float dx = x - *x1;
+    float y = fm_fabsf(dx) < 1e-4f
+        ? (fm_tanhf(0.5f * (x + *x1) + b) - tb) / d0
+        : (Fx - *F1) / dx;
+    *x1 = x;
+    *F1 = Fx;
+    return y;
+}
+
+/* 1st-order ADAA periodic triangle wavefolder (thresholds +-1, period 4) */
+static inline DSPF_FAST float fm_fold_adaa1(float x, float *x1, float *F1)
+{
+    float t = x - 4.0f * fm_floorf((x + 1.0f) * 0.25f);
+    float Fx = (t < 1.0f)
+        ? (0.5f * (t * t - 1.0f))
+        : (0.5f * (1.0f - (t - 2.0f) * (t - 2.0f)));
+    float dx = x - *x1;
+    float y;
+    if (fm_fabsf(dx) < 1e-4f) {
+        float xm = 0.5f * (x + *x1);
+        float tm = xm - 4.0f * fm_floorf((xm + 1.0f) * 0.25f);
+        y = (tm < 1.0f) ? tm : (2.0f - tm);
+    } else {
+        y = (Fx - *F1) / dx;
+    }
+    *x1 = x;
+    *F1 = Fx;
+    return y;
+}
+
 /* s clipped to +-lim (lim > 0), tested in this order (fm_clampf tests the other way round: 2 B more in each loop).
  * Was the output clip of ACID (acid/acid_dsp.c) and of the X0X kits (x0x/x0x_drums.c), to +-2^20 */
 static inline DSPF_FAST float fm_clip_sym(float s, float lim) { return s > lim ? lim : s < -lim ? -lim : s; }

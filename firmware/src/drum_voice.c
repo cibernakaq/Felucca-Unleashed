@@ -659,16 +659,19 @@ static void dv_metal_tune(dv_metal_t *b, const dv_coef_t *c)
 static __attribute__((noinline)) void dv_metal_run(dv_metal_t *b, int32_t *y, uint32_t n)
 {
     uint32_t i, p0 = b->ph[0], p1 = b->ph[1], p2 = b->ph[2], p3 = b->ph[3], p4 = b->ph[4], p5 = b->ph[5];
+    uint32_t i0 = b->inc[0], i1 = b->inc[1], i2 = b->inc[2], i3 = b->inc[3], i4 = b->inc[4], i5 = b->inc[5];
     for (i = 0; i < n; i++) {
         uint32_t s;
-        p0 += b->inc[0];
-        p1 += b->inc[1];
-        p2 += b->inc[2];
-        p3 += b->inc[3];
-        p4 += b->inc[4];
-        p5 += b->inc[5];
+        int32_t cor;
+        p0 += i0; p1 += i1; p2 += i2; p3 += i3; p4 += i4; p5 += i5;
         s = (p0 >> 31) + (p1 >> 31) + (p2 >> 31) + (p3 >> 31) + (p4 >> 31) + (p5 >> 31);
-        y[i] = (int32_t)s * 10922 - 32766;               /* six +-1 squares, Q15 */
+        cor = (blep(p0 + 0x80000000u, i0) - blep(p0, i0))
+            + (blep(p1 + 0x80000000u, i1) - blep(p1, i1))
+            + (blep(p2 + 0x80000000u, i2) - blep(p2, i2))
+            + (blep(p3 + 0x80000000u, i3) - blep(p3, i3))
+            + (blep(p4 + 0x80000000u, i4) - blep(p4, i4))
+            + (blep(p5 + 0x80000000u, i5) - blep(p5, i5));
+        y[i] = clamp((int32_t)s * 10922 - 32766 + ((cor * 5461) >> 15), -32767, 32767);
     }
     b->ph[0] = p0, b->ph[1] = p1, b->ph[2] = p2, b->ph[3] = p3, b->ph[4] = p4, b->ph[5] = p5;
 }

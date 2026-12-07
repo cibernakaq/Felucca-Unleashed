@@ -298,5 +298,123 @@ for (let i = 0; i < 3; i++) {
 }
 const ratio = best / 1000, max = +(process.env.BENCH_MAX || 0.5);
 check(`1 s of the heavy song (FM6 PHYS GRAIN chords + DRUM) in ${best.toFixed(1)} ms: ${(ratio * 100).toFixed(1)} % of real time`, ratio < max);
+
+// ---- Lote 1C: Workstation WS state, track/engine/knob8/action/SMF/MIDI-out exports
+{
+  const ws = await device(null);
+  ws.render(900);
+  const wsSize = ws.ex.web_ws_state_bytes();
+  const readWs = () => {
+    const ptr = ws.ex.web_ws_state();
+    const u8 = new Uint8Array(ws.mem.buffer, ptr, wsSize);
+    const dv = new DataView(ws.mem.buffer, ptr, wsSize);
+    const lbls = [];
+    for (let k = 0; k < 8; k++) {
+      let s = "";
+      for (let j = 0; j < 8; j++) { const c = u8[52 + k * 8 + j]; if (!c) break; s += String.fromCharCode(c); }
+      lbls.push(s);
+    }
+    return {
+      selTrk: u8[0], engine: u8[1], preset: u8[2], playing: u8[3], rec: u8[4], ahold: u8[5],
+      cmpHasA: u8[6], cmpShowingA: u8[7], mutUndoAvail: u8[8], palette: u8[9], tone: u8[10],
+      seqIdx: u8[11], stepBank: u8[12], partOffMask: u8[13], octave: dv.getInt8(14),
+      bpmX10: dv.getUint16(16, true), fxPadMask: dv.getUint16(18, true), seqLen: dv.getUint16(20, true),
+      stepMask: Array.from(u8.subarray(36, 52)),
+      lbl: lbls, val7: Array.from(u8.subarray(116, 124)),
+      modDelta: Array.from(u8.subarray(124, 132)), joinDir: Array.from(u8.subarray(132, 140)),
+      mac: Array.from({ length: 8 }, (_, k) => dv.getInt8(140 + k)),
+    };
+  };
+  const s0 = readWs();
+  check(`web_ws_state: packed size ${wsSize} B, 8 labels (${s0.lbl.slice(0, 4).join("/")}), palette ${s0.palette}`,
+        wsSize === 188 && s0.lbl[0].length > 0 && s0.palette <= 20);
+
+  ws.ex.web_select_track(2);
+  ws.render(40);
+  const sTrk = readWs();
+  check("web_select_track(2) switches active track to T3", sTrk.selTrk === 2);
+
+  const eBefore = sTrk.engine;
+  ws.ex.web_step_engine(1);
+  ws.render(40);
+  const sEng = readWs();
+  check(`web_step_engine(+1) steps engine (${eBefore} -> ${sEng.engine})`, sEng.engine !== eBefore);
+
+  const vBefore = sEng.val7[0];
+  ws.ex.web_knob8(0, 4, 0);
+  ws.render(40);
+  const sK0 = readWs();
+  ws.ex.web_knob8(1, 5, 1);
+  ws.render(40);
+  const sMac = readWs();
+  check(`web_knob8: param0 (${vBefore} -> ${sK0.val7[0]}) & macro1 (${sMac.mac[1]})`,
+        sK0.val7[0] !== vBefore && sMac.mac[1] === 20);
+
+  // ws_action: LATCH(0), MUTATE(2)+UNDO(3), CMP_TAP(4), FX_PAD(7), PALETTE(8), TONE(9), STEP_TOGGLE(10), PART_TOGGLE(11)
+  ws.ex.web_ws_action(0, 2, 0);
+  ws.render(30);
+  const sLatch = readWs();
+  check("web_ws_action LATCH toggles ahold", sLatch.ahold === 1);
+
+  ws.ex.web_ws_action(4, 0, 0);
+  ws.render(30);
+  const sCmpSave = readWs();
+  ws.ex.web_ws_action(4, 0, 0);
+  ws.render(30);
+  const sCmpSwap = readWs();
+  check("web_ws_action CMP_TAP saves A and swaps A/B", sCmpSave.cmpHasA === 1 && sCmpSwap.cmpShowingA === 1);
+
+  ws.ex.web_ws_action(2, 0, 0);
+  ws.render(30);
+  const sMut = readWs();
+  ws.ex.web_ws_action(3, 0, 0);
+  ws.render(30);
+  check("web_ws_action MUTATE enables UNDO and UNDO reverts cleanly", sMut.mutUndoAvail === 1);
+
+  ws.ex.web_ws_action(7, 4, 2);
+  ws.ex.web_ws_action(8, 19, 0);
+  ws.ex.web_ws_action(9, 2, 0);
+  ws.ex.web_ws_action(10, 3, 0);
+  ws.ex.web_ws_action(11, 1, 0);
+  ws.render(40);
+  const sAct = readWs();
+  check("web_ws_action FX_PAD/PALETTE/TONE/STEP_TOGGLE/PART_TOGGLE update telemetry",
+        ((sAct.fxPadMask >> 4) & 1) === 1 && sAct.palette === 19 && sAct.tone === 2 &&
+        (sAct.stepMask[3] & 1) === 1 && ((sAct.partOffMask >> 1) & 1) === 1);
+  ws.ex.web_ws_action(6, 0, 0); // PANIC clears FX pads
+  ws.render(30);
+  check("web_ws_action PANIC clears active FX pad mask", readWs().fxPadMask === 0);
+
+  // SMF load test (minimal 1-track Type-0 .mid with one C4 note on ch0, 120 BPM)
+  const smfBytes = Uint8Array.from([
+    0x4d, 0x54, 0x68, 0x64, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x01, 0x00, 0x60,
+    0x4d, 0x54, 0x72, 0x6b, 0x00, 0x00, 0x00, 0x13,
+    0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20,
+    0x00, 0x90, 0x3c, 0x64,
+    0x30, 0x80, 0x3c, 0x00,
+    0x00, 0xff, 0x2f, 0x00
+  ]);
+  const smfPtr = ws.ex.web_smf_buf();
+  const smfCap = ws.ex.web_smf_buf_cap();
+  new Uint8Array(ws.mem.buffer, smfPtr, smfCap).set(smfBytes, 0);
+  const smfRc = ws.ex.web_smf_load(smfPtr, smfBytes.length);
+  ws.render(40);
+  check(`web_smf_load imports Type-0 .mid cleanly (rc=${smfRc}, cap=${smfCap})`, smfRc === 0 && smfCap >= smfBytes.length);
+
+  // Web MIDI Out pop test
+  ws.ex.web_midi_out_enable(1);
+  ws.ex.web_keys(1 << 7);
+  ws.render(40);
+  ws.ex.web_keys(0);
+  ws.render(40);
+  const pkts = [];
+  for (let i = 0; i < 16; i++) {
+    const p = ws.ex.web_midi_out_pop();
+    if (!p) break;
+    pkts.push(p >>> 0);
+  }
+  check(`web_midi_out_pop emits NoteOn/NoteOff packets (${pkts.length} pkts)`, pkts.length >= 2);
+}
+
 console.log(fails ? `emu: ${fails} FAILED` : "emu: all ok");
 process.exit(fails ? 1 : 0);

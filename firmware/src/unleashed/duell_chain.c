@@ -243,7 +243,7 @@ static inline int32_t duell_sub_osc(uint32_t w, uint32_t p, uint32_t inc)
 {
     switch (w & 3u) {
     case 0:  return sine_i(p);
-    case 1:  return osc_tri(p + 0x40000000u);
+    case 1:  return osc_tri(p + 0x40000000u, inc);
     case 2:  return osc_pulse(p, inc, 0x80000000u);
     default: return (osc_pulse(p, inc, 0x40000000u) * 21845) >> 14;
     }

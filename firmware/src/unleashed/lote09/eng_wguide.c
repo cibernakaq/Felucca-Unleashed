@@ -388,12 +388,14 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     uint32_t wp = st->wp;
 
     for (i = 0; i < n; i++) {
-        /* Read main fractional delay tap with linear interpolation */
+        /* Read main fractional delay tap with 4-point Catmull-Rom Cubic Hermite interpolation */
         uint32_t rd_i = (d_q8 >> 8);
         uint32_t frac = d_q8 & 255u;
-        uint32_t p0 = (wp + WG_DLEN - rd_i) % WG_DLEN;
-        uint32_t p1 = (p0 + WG_DLEN - 1u) % WG_DLEN;
-        int32_t y_dl = ((int32_t)dl[p0] * (int32_t)(256u - frac) + (int32_t)dl[p1] * (int32_t)frac) >> 8;
+        uint32_t p1 = (wp + WG_DLEN - rd_i) % WG_DLEN;
+        uint32_t p0 = (p1 + 1u) % WG_DLEN;
+        uint32_t p2 = (p1 + WG_DLEN - 1u) % WG_DLEN;
+        uint32_t p3 = (p2 + WG_DLEN - 1u) % WG_DLEN;
+        int32_t y_dl = hermite4_q15((int32_t)(frac << 7), dl[p0], dl[p1], dl[p2], dl[p3]);
 
         /* Pickup comb tap at bridge position */
         uint32_t pc_i = (wp + WG_DLEN - (uint32_t)bridge_tap) % WG_DLEN;

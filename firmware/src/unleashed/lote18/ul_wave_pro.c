@@ -416,6 +416,8 @@ static void ul_wp_osc_pro(uint32_t ti, int32_t *acc, uint32_t n, uint32_t *php, 
 
         fi = pq >> 8;
         ph_w = ul_wp_warp_phase(ph, cfg->warp_mode, amt, &win_q15);
+        if (cfg->warp_mode == WP_WARP_SYNC && amt && inc)
+            win_q15 = 32767;
         if (win_q15 == 0)
             continue;
 
@@ -444,6 +446,23 @@ static void ul_wp_osc_pro(uint32_t ti, int32_t *acc, uint32_t n, uint32_t *php, 
             c3 = ((x3 - x0) >> 1) + ((3 * (x1 - x2)) >> 1);
             y = (int32_t)(((((int64_t)c3 * t >> 15) + c2) * t >> 15) + c1);
             y = x1 + (int32_t)(((int64_t)y * t) >> 15);
+        }
+        if (cfg->warp_mode == WP_WARP_SYNC && amt && inc && (ph < inc || ph > 0xFFFFFFFFu - inc)) {
+            uint32_t ratio_q12 = 4096u + amt * 205u;
+            uint32_t ph_end = (uint32_t)((ratio_q12 & 4095u) << 20);
+            int32_t y_0, y_end;
+            if (use_custom) {
+                y_0 = ul_wp_custom_sample(ti, 0u);
+                y_end = ul_wp_custom_sample(ti, ph_end);
+            } else {
+                const int16_t *a = &wt_mip[fi][off];
+                const int16_t *b = &wt_mip[fi < (int32_t)WT_NF - 1 ? fi + 1 : fi][off];
+                uint32_t ke = ph_end >> sh;
+                y_0 = a[0] + (((b[0] - a[0]) * fr) >> 8);
+                y_end = a[ke] + (((b[ke] - a[ke]) * fr) >> 8);
+            }
+            int32_t step = y_0 - y_end;
+            y = clamp(y + (int32_t)(((int64_t)(step >> 1) * blep(ph, inc)) >> 15), -32767, 32767);
         }
         y = ul_wp_warp_sample(y, ph, cfg->warp_mode, amt, win_q15);
 

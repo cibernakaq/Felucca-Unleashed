@@ -30,6 +30,8 @@ typedef struct {
     float    fb[4];      /* Inter-stage feedback / hysteresis / previous-input state */
     float    dc_x;       /* DC blocker input memory */
     float    dc_y;       /* DC blocker output memory */
+    float    adaa_x1[3]; /* ADAA1 previous input memory */
+    float    adaa_F1[3]; /* ADAA1 previous antiderivative memory */
     float    comb[256];  /* Safe bounded 256-sample COMB delay ring buffer */
     uint16_t comb_pos;   /* Ring buffer write cursor (0..255) */
 } ul_vapro_wdf_state_t;
@@ -129,6 +131,10 @@ static inline void ul_vapro_wdf_reset(ul_vapro_wdf_state_t *st)
     }
     st->dc_x = 0.0f;
     st->dc_y = 0.0f;
+    for (i = 0; i < 3u; i++) {
+        st->adaa_x1[i] = 0.0f;
+        st->adaa_F1[i] = 0.0f;
+    }
     st->comb_pos = 0u;
     for (i = 0; i < 256u; i++)
         st->comb[i] = 0.0f;
@@ -143,6 +149,10 @@ static inline void ul_vapro_wdf_flush(ul_vapro_wdf_state_t *st)
     }
     st->dc_x = vp_flushf(st->dc_x);
     st->dc_y = vp_flushf(st->dc_y);
+    for (i = 0; i < 3u; i++) {
+        st->adaa_x1[i] = vp_flushf(st->adaa_x1[i]);
+        st->adaa_F1[i] = vp_flushf(st->adaa_F1[i]);
+    }
 }
 
 static void ul_vapro_wdf_setup(ul_vapro_wdf_coef_t *c, uint8_t model, uint8_t ftype,
@@ -400,10 +410,10 @@ static inline float vp_tick_diode(ul_vapro_wdf_state_t *st, const ul_vapro_wdf_c
     float comp = (1.0f + c->bass * 0.055f * c->res_k) * in;
     float u_lin = (comp - c->res_k * sigma) / (c->res_k * c->dl_gamma + 1.0f);
 
-    /* Asymmetric diode soft-clipper in feedback junction (unit small-signal gain) */
+    /* Asymmetric diode soft-clipper in feedback junction (unit small-signal gain, ADAA1) */
     float d_scl = 0.50f + 0.42f * (c->drive - 1.0f);
     float d_bias = 0.14f + c->bias;
-    float u = vp_asym_tanh(u_lin * d_scl, d_bias) / d_scl;
+    float u = fm_asym_tanh_adaa1(u_lin * d_scl, d_bias, &st->adaa_x1[0], &st->adaa_F1[0]) / d_scl;
 
     float r1 = vp_diode_lpf(u,  c->G, c->dl_g1, c->dl_G2, 1.0f, fb1, fo1, &z[0]);
     float r2 = vp_diode_lpf(r1, c->G, c->dl_g2, c->dl_G3, 0.5f, fb2, fo2, &z[1]);
@@ -447,7 +457,7 @@ static inline float vp_tick_k35(ul_vapro_wdf_state_t *st, const ul_vapro_wdf_coe
         float s35 = c->k35_hb * (*z2) + c->k35_lb * (*lz);
         float u = c->k35_alpha * (y1 + s35);
         float y_clean = mk * u;
-        float y = vp_asym_tanh(y_clean * sat, 0.08f + c->bias) / sat;
+        float y = fm_asym_tanh_adaa1(y_clean * sat, 0.08f + c->bias, &st->adaa_x1[0], &st->adaa_F1[0]) / sat;
         float hp2 = y - vp_k35_lpf(G, y, z2);
         vp_k35_lpf(G, hp2, lz);
         return y / mk;
@@ -457,7 +467,7 @@ static inline float vp_tick_k35(ul_vapro_wdf_state_t *st, const ul_vapro_wdf_coe
     float y1 = vp_k35_lpf(G, in * (1.0f + c->bass * 0.25f * mk), lz);
     float s35 = c->k35_lb * (*z2) + c->k35_hb * (*hz);
     float u_clean = c->k35_alpha * (y1 + s35);
-    float u = vp_asym_tanh(u_clean * sat, 0.08f + c->bias) / sat;
+    float u = fm_asym_tanh_adaa1(u_clean * sat, 0.08f + c->bias, &st->adaa_x1[0], &st->adaa_F1[0]) / sat;
     float lp2 = vp_k35_lpf(G, u, z2);
     float y = mk * lp2;
     (void)(y - vp_k35_lpf(G, y, hz));
@@ -537,7 +547,7 @@ static inline float vp_tick_lp12(ul_vapro_wdf_state_t *st, const ul_vapro_wdf_co
     hyst += 0.16f * (in - hyst);
     st->fb[0] = hyst;
     float xf_drv = 0.65f + 0.55f * (c->drive - 1.0f);
-    float x_xfmr = vp_asym_tanh(in * xf_drv + 0.18f * hyst, c->bias) / xf_drv + 0.06f * (in - hyst);
+    float x_xfmr = fm_asym_tanh_adaa1(in * xf_drv + 0.18f * hyst, c->bias, &st->adaa_x1[0], &st->adaa_F1[0]) / xf_drv + 0.06f * (in - hyst);
 
     /* 2. Fettweis WDF Series Loop: V_in, R_d, L (R_L = 1/g), C (R_C = g) */
     float b_L = -st->s[0];
@@ -579,9 +589,12 @@ static inline float vp_tick_comb(ul_vapro_wdf_state_t *st, const ul_vapro_wdf_co
     st->s[0] = vp_flushf(lp);
 
     float drv = 0.72f + 0.38f * (c->drive - 1.0f);
-    float fb_sig = vp_asym_tanh(lp * drv, c->bias * 0.45f) / drv;
+    float fb_sig = fm_asym_tanh_adaa1(lp * drv, c->bias * 0.45f, &st->adaa_x1[0], &st->adaa_F1[0]) / drv;
+    /* Block DC accumulation in positive comb feedback so resonance stays AC */
+    st->s[1] = vp_flushf(st->s[1] + 0.002f * (fb_sig - st->s[1]));
+    fb_sig -= st->s[1];
     float next = in * 0.55f + c->comb_fb * fb_sig;
-    next = vp_flushf(vp_tanhf(next * 0.80f) * 1.25f);
+    next = vp_flushf(fm_tanh_adaa1(next * 0.80f, &st->adaa_x1[1], &st->adaa_F1[1]) * 1.25f);
     st->comb[wr] = next;
     st->comb_pos = (uint16_t)((wr + 1u) & 255u);
 
@@ -594,7 +607,7 @@ static inline float vp_tick_comb(ul_vapro_wdf_state_t *st, const ul_vapro_wdf_co
 static inline float vp_tick_formnt(ul_vapro_wdf_state_t *st, const ul_vapro_wdf_coef_t *c, float in)
 {
     float drv = 0.65f + 0.42f * (c->drive - 1.0f);
-    float x = vp_asym_tanh(in * drv, c->bias * 0.40f) / drv;
+    float x = fm_asym_tanh_adaa1(in * drv, c->bias * 0.40f, &st->adaa_x1[0], &st->adaa_F1[0]) / drv;
     float *ic1[3] = { &st->s[0], &st->s[2], &st->fb[0] };
     float *ic2[3] = { &st->s[1], &st->s[3], &st->fb[1] };
     float bp[3], lp0 = 0.0f;
@@ -629,7 +642,7 @@ static inline float vp_tick_state_mrph(ul_vapro_wdf_state_t *st, const ul_vapro_
     float r_norm = vp_clampf((1.41421356f - c->sm_k[0]) * (1.0f / 1.422f), 0.0f, 1.0f);
     float in_comp = in * (1.0f + c->bass * 0.25f * r_norm);
     float drv = 0.55f + 0.50f * (c->drive - 1.0f);
-    float x = vp_tanhf(in_comp * drv) / drv;
+    float x = (c->drive > 1.02f) ? (fm_tanh_adaa1(in_comp * drv, &st->adaa_x1[0], &st->adaa_F1[0]) / drv) : in_comp;
     float s_drv = 0.35f + 0.16f * (c->drive - 1.0f);
 
     /* Stage 1 (2-pole TPT SVF) */
@@ -644,7 +657,7 @@ static inline float vp_tick_state_mrph(ul_vapro_wdf_state_t *st, const ul_vapro_
     if (c->slope <= 0.002f) {
         s[2] = 0.0f;
         s[3] = 0.0f;
-        return y_1 * 0.72f;
+        return y_1 * 0.77f;
     }
 
     /* Stage 2 (cascaded 2-pole TPT SVF -> 4-pole response) */
@@ -657,7 +670,7 @@ static inline float vp_tick_state_mrph(ul_vapro_wdf_state_t *st, const ul_vapro_
     float y_2 = c->sm_wlp * v2_2 + c->sm_wbp * v1_2 + c->sm_whp * v0_2;
 
     float y = y_1 + c->slope * (y_2 - y_1);
-    return y * 0.72f;
+    return y * 0.77f;
 }
 
 /* Unified per-sample WDF filter tick + soft post-limiting + zero-DC blocker */
@@ -678,7 +691,7 @@ static inline float ul_vapro_wdf_tick(ul_vapro_wdf_state_t *st, const ul_vapro_w
     float dc = y - st->dc_x + 0.9985f * st->dc_y;
     st->dc_x = y;
     st->dc_y = vp_clampf(dc, -4.0f, 4.0f);
-    return vp_tanhf(st->dc_y * 0.75f) * 1.25f;
+    return fm_tanh_adaa1(st->dc_y * 0.75f, &st->adaa_x1[2], &st->adaa_F1[2]) * 1.25f;
 }
 
 /* Transfer curve evaluator for GR_VAPRO_PRO UI graph (x in [-1, 1]) */

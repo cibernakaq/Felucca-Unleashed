@@ -153,7 +153,7 @@ static FAST(acid) void acid_render_v(track_t *t, voice_t *v, int32_t *out, uint3
     acid_pots(acid_k(t), e);
     if (!v->gate)
         acid_off(acid_k(t));
-    acid_render(acid_k(t), out, (int)n, VOICE_FS * 2);
+    acid_render(acid_k(t), out, (int)n, (VOICE_FS * 29) / 10);
 }
 
 static const preset_t ACID_PRESETS[] = {

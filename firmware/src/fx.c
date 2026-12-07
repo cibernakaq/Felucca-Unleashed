@@ -1191,6 +1191,10 @@ static int32_t wet[CTL];                                 /* (the dry mix and the
 #else
 static int32_t send_c[CTL], send_d[CTL], send_r[CTL], wet[CTL], mix_l[CTL], mix_r[CTL];
 #endif
+#if FELUCCA_UNLEASHED
+static void (*fx_gm_sync_fn)(uint32_t nsamp);
+static void (*fx_gm_render_fn)(int32_t *out_l, int32_t *out_r, uint32_t nsamp);
+#endif
 
 /* SPREAD (#148): a POLY or UNISON part whose SPRD is above 0. Its voices start left and right of PAN in turn (voice.c
  * voice_start; UNISON's detuned voices alternate), at PAN -/+ SPRD / 2 (SPRD 127: hard left and right), with the pan
@@ -1201,18 +1205,33 @@ static int32_t send_c[CTL], send_d[CTL], send_r[CTL], wet[CTL], mix_l[CTL], mix_
  * perf_mute_sd) and passes DIST by (the spread of a distorted chord is its voices' clean difference). The sends
  * take b, mono, as before. SPRD 0, MONO or LEGATO: mix_part's own loop, bit for bit as before. The cost: a block's
  * clear and sum of spread_buf, the side and a wider mix loop, per part; per voice none (it picks its buffer) */
+#if FELUCCA_UNLEASHED
+/* Constant-power Q12 sin/cos stereo panning (-3 dB center) */
+static inline void ul_pan_q12(int32_t pan, int32_t *gl, int32_t *gr)
+{
+    uint32_t u = (uint32_t)clamp(pan + 64, 0, 128);
+    uint32_t ph = u << 23;
+    *gl = (sine_i(0x40000000u - ph) + 4) >> 3;
+    *gr = (sine_i(ph) + 4) >> 3;
+}
+#endif
+
 static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_t n SM_DECL)
 {
     int32_t *d = SPREAD_BUF(t);
     uint32_t i;
 #if FELUCCA_UNLEASHED
     int32_t lvl = ul_level_q12(t->p[P_LEVEL]), pan = t->p[P_PAN], s = (t->p[P_SPRD] + 1) >> 1;
+    int32_t pa = clamp(pan - s, -64, 63), pb = clamp(pan + s, -64, 63);
+    int32_t gla, gra, glb, grb;
+    ul_pan_q12(pa, &gla, &gra);
+    ul_pan_q12(pb, &glb, &grb);
 #else
     int32_t lvl = LEVEL_Q12[t->p[P_LEVEL] & 127], pan = t->p[P_PAN], s = (t->p[P_SPRD] + 1) >> 1;
-#endif
     int32_t pa = clamp(pan - s, -64, 63), pb = clamp(pan + s, -64, 63);
     int32_t gla = 4096 - (pa > 0 ? pa * 64 : 0), gra = 4096 + (pa < 0 ? pa * 64 : 0);
     int32_t glb = 4096 - (pb > 0 ? pb * 64 : 0), grb = 4096 + (pb < 0 ? pb * 64 : 0);
+#endif
     int32_t glm = (gla + glb) >> 1, grm = (gra + grb) >> 1, gld = (gla - glb) >> 1, grd = (gra - grb) >> 1;
 #if FELUCCA_UNLEASHED
     int32_t c = ul_send_q15(t->p[P_CHOR]), dl = ul_send_q15(t->p[P_DLY]), r = ul_send_q15(t->p[P_REV]), pk = t->peak;
@@ -1506,7 +1525,8 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
                                                          * them, no spill in the loop: the ISR's cost as before 1.5) */
 #if FELUCCA_UNLEASHED
         int32_t lvl = ul_level_q12(t->p[P_LEVEL]), pan = t->p[P_PAN];
-        int32_t gl = 4096 - (pan > 0 ? pan * 64 : 0), gr = 4096 + (pan < 0 ? pan * 64 : 0);
+        int32_t gl, gr;
+        ul_pan_q12(pan, &gl, &gr);
         int32_t c = ul_send_q15(t->p[P_CHOR]), d = ul_send_q15(t->p[P_DLY]), r = ul_send_q15(t->p[P_REV]), pk = t->peak;
         {
             uint32_t ti = (uint32_t)(t - trk) % NTRK;
@@ -1838,6 +1858,10 @@ static void mix_block(int32_t *out, uint32_t n)
 #endif
 #if FELUCCA_UNLEASHED
     qgp_end();
+    if (fx_gm_sync_fn)
+        fx_gm_sync_fn(n);
+    if (fx_gm_render_fn)
+        fx_gm_render_fn(mix_l, mix_r, n);
 #endif
     if (perf)
         perf_pre(mix_l, mix_r, send_d, send_r, n);

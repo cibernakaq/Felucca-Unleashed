@@ -121,7 +121,7 @@ static void lfo2_tick(uint32_t ti)
     if (c->p[L2_WAVE] == 5u && ((s->ph ^ old) >> 31))
         st_lfo_chao_step(&s->chao_y, &s->chao_cx);
     switch (c->p[L2_WAVE]) {
-    case 1u: v = osc_tri(s->ph); break;
+    case 1u: v = osc_tri(s->ph, 0u); break;
     case 2u: v = (int32_t)(s->ph >> 16) - 32768; break;
     case 3u: v = s->ph < 0x80000000u ? 32767 : -32767; break;
     case 4u: v = lfo2_sh_of(ti); break;

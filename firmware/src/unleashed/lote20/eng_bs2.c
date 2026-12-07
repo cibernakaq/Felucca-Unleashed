@@ -89,6 +89,10 @@ typedef struct {
     float    rms_sq;
     float    agc_g;
     float    agc_tgt;
+    float    sync_blep;
+    float    adaa_pre_x1, adaa_pre_F1;
+    float    adaa_out_x1, adaa_out_F1;
+    float    hb_z;
 } bs2_vst_t;
 
 typedef struct {
@@ -144,23 +148,7 @@ static inline float bs2_blep(float p, float dt)
 
 static inline float bs2_tri(float p, float dt)
 {
-    float raw = (p < 0.5f) ? (4.0f * p - 1.0f) : (3.0f - 4.0f * p);
-    if (dt > 1e-6f && dt < 0.25f) {
-        if (p < dt) {
-            float u = 1.0f - p / dt;
-            raw += 2.0f * dt * u * u;
-        } else if (p > 1.0f - dt) {
-            float u = 1.0f - (1.0f - p) / dt;
-            raw += 2.0f * dt * u * u;
-        }
-        float d5 = p - 0.5f;
-        if (d5 < 0.0f) d5 = -d5;
-        if (d5 < dt) {
-            float u = 1.0f - d5 / dt;
-            raw -= 2.0f * dt * u * u;
-        }
-    }
-    return raw;
+    return fm_tri_blamp(p, dt);
 }
 
 static inline float bs2_saw(float p, float dt)
@@ -320,98 +308,126 @@ static void bs2_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
     float dagc = (vs->agc_tgt - agc) * inv_n;
     float blk_sq = 0.0f;
     uint32_t i;
+    uint32_t os_n = 1u;
+#if !defined(__PI32V2__)
+    if (is_diode || flt_fm01 > 0.01f)
+        os_n = 2u;
+#endif
+    float os_inv = (os_n == 2u) ? 0.5f : 1.0f;
+    float dt1_s = dt1 * os_inv, dt2_s = dt2 * os_inv, dt_sub_s = dt_sub * os_inv, lfo_dt_s = lfo_dt * os_inv;
+    float fs_eff = (os_n == 2u) ? (2.0f * (float)FS) : (float)FS;
 
     for (i = 0; i < n; i++) {
-        float osc1, osc2, sub_s = 0.0f;
+        float sat_arr[2] = {0.0f, 0.0f};
+        uint32_t os;
+        for (os = 0u; os < os_n; os++) {
+            float osc1, osc2, sub_s = 0.0f;
 
-        if (sync_on) {
-            float p1_next = vs->ph1 + dt1;
-            osc1 = bs2_dco_wave(vs->ph1, dt1, shp01, pw);
-            osc2 = bs2_dco_wave(vs->ph2, dt2, shp01, pw);
-            if (p1_next >= 1.0f) {
-                float frac = (p1_next - 1.0f) / (dt1 > 1e-6f ? dt1 : 1e-6f);
-                vs->ph1 = bs2_wrap01(p1_next);
-                vs->ph2 = bs2_wrap01(frac * dt2);
+            if (sync_on) {
+                float p1_next = vs->ph1 + dt1_s;
+                osc1 = bs2_dco_wave(vs->ph1, dt1_s, shp01, pw);
+                osc2 = bs2_dco_wave(vs->ph2, dt2_s, shp01, pw) + vs->sync_blep;
+                vs->sync_blep = 0.0f;
+                if (p1_next >= 1.0f) {
+                    float frac = (p1_next - 1.0f) / (dt1_s > 1e-6f ? dt1_s : 1e-6f);
+                    if (frac < 0.0f) frac = 0.0f;
+                    if (frac > 1.0f) frac = 1.0f;
+                    float p2_at = bs2_wrap01(vs->ph2 + (1.0f - frac) * dt2_s);
+                    float step = bs2_dco_wave(0.0f, 0.0f, shp01, pw) - bs2_dco_wave(p2_at, 0.0f, shp01, pw);
+                    osc2 += (step * 0.5f) * fm_blep_before(-(1.0f - frac));
+                    vs->sync_blep = (step * 0.5f) * fm_blep_after(frac);
+                    vs->ph1 = bs2_wrap01(p1_next);
+                    vs->ph2 = bs2_wrap01(frac * dt2_s);
+                } else {
+                    vs->ph1 = p1_next;
+                    vs->ph2 = bs2_wrap01(vs->ph2 + dt2_s);
+                }
             } else {
-                vs->ph1 = p1_next;
-                vs->ph2 = bs2_wrap01(vs->ph2 + dt2);
+                vs->sync_blep = 0.0f;
+                osc1 = bs2_dco_wave(vs->ph1, dt1_s, shp01, pw);
+                osc2 = bs2_dco_wave(vs->ph2, dt2_s, shp01, pw);
+                vs->ph1 = bs2_wrap01(vs->ph1 + dt1_s);
+                vs->ph2 = bs2_wrap01(vs->ph2 + dt2_s);
             }
+
+            if (sub_md > BS2_SUB_OFF) {
+                sub_s = bs2_sub_wave(vs->sub_ph, dt_sub_s, sub_md);
+                vs->sub_ph = bs2_wrap01(vs->sub_ph + dt_sub_s);
+            }
+
+            /* Mix Dual DCO + Sub + analog overdrive pre-stage */
+            float mix = (0.52f * osc1 + 0.48f * osc2 + sub_lvl * sub_s) * 0.72f;
+            float xin = fm_tanh_adaa1(mix * pre_drv, &vs->adaa_pre_x1, &vs->adaa_pre_F1) * bass_comp;
+
+            /* LFO GRID tempo-synced wobble + Osc-to-Filter FM */
+            float wob_cut = 0.0f;
+            if (lfo_dt_s > 0.0f) {
+                float lfo = fm_sin_turns(vs->lfo_ph);
+                vs->lfo_ph = bs2_wrap01(vs->lfo_ph + lfo_dt_s);
+                wob_cut = lfo * 38.0f;
+            }
+            float fm_cut = (osc2 + 0.35f * sub_s) * (flt_fm01 * 70.0f);
+            float cut_c = bs2_clampf(cut_base + wob_cut + fm_cut, 0.0f, 127.0f);
+
+            float fc_hz = 28.0f * fm_exp2f(cut_c * (9.20f / 127.0f));
+            if (fc_hz > (float)FS * 0.40f) fc_hz = (float)FS * 0.40f;
+            float g = fm_tanf(FM_PI * fc_hz / fs_eff);
+            float G = g / (1.0f + g);
+
+            float fout;
+            if (is_12db) {
+                /* 2-pole (12 dB/oct) Zero-Delay Ladder (OTA symmetric or Diode asymmetric) */
+                float G2 = G * G;
+                float sig = (1.0f - G) * (s1 + G * s0);
+                float y2 = (G2 * xin + sig) / (1.0f + k_fb * G2);
+                float fb = xin - k_fb * y2;
+                float u = is_diode ? (bs2_tanhf(fb * 1.15f + 0.14f) - 0.139f) : bs2_tanhf(fb);
+
+                float y0 = G * u + (1.0f - G) * s0;
+                s0 = bs2_clampf(2.0f * y0 - s0, -4.0f, 4.0f);
+                float u1 = is_diode ? bs2_tanhf(y0 * 1.05f - 0.06f) + 0.059f : y0;
+                float y1 = G * u1 + (1.0f - G) * s1;
+                s1 = bs2_clampf(2.0f * y1 - s1, -4.0f, 4.0f);
+                fout = y1;
+            } else {
+                /* 4-pole (24 dB/oct) Zero-Delay Ladder (OTA or Diode) */
+                float G2 = G * G;
+                float G4 = G2 * G2;
+                float sig = (1.0f - G) * (s3 + G * (s2 + G * (s1 + G * s0)));
+                float y4 = (G4 * xin + sig) / (1.0f + k_fb * G4);
+                float fb = xin - k_fb * y4;
+                float u = is_diode ? (bs2_tanhf(fb * 1.20f + 0.16f) - 0.158f) : bs2_tanhf(fb);
+
+                float y0 = G * u + (1.0f - G) * s0;
+                s0 = bs2_clampf(2.0f * y0 - s0, -4.0f, 4.0f);
+                float u1 = is_diode ? (bs2_tanhf(y0 * 1.06f - 0.08f) + 0.079f) : y0;
+                float y1 = G * u1 + (1.0f - G) * s1;
+                s1 = bs2_clampf(2.0f * y1 - s1, -4.0f, 4.0f);
+                float y2 = G * y1 + (1.0f - G) * s2;
+                s2 = bs2_clampf(2.0f * y2 - s2, -4.0f, 4.0f);
+                float y3 = G * y2 + (1.0f - G) * s3;
+                s3 = bs2_clampf(2.0f * y3 - s3, -4.0f, 4.0f);
+                fout = y3;
+            }
+
+            /* Optional P_FTYPE HP/BP blend support if user flips filter type */
+            if (p[P_FTYPE] == 1)
+                fout = (s0 - fout) * 1.25f;
+            else if (p[P_FTYPE] == 2)
+                fout = xin - fout;
+
+            /* Post analog overdrive + causal RMS leveler + clean DC blocker */
+            blk_sq += (fout * fout) * os_inv;
+            sat_arr[os] = fm_tanh_adaa1(fout * (0.95f + 0.75f * drv01) * agc, &vs->adaa_out_x1, &vs->adaa_out_F1);
+        }
+
+        float sat;
+        if (os_n == 2u) {
+            sat = 0.25f * vs->hb_z + 0.50f * sat_arr[0] + 0.25f * sat_arr[1];
+            vs->hb_z = sat_arr[1];
         } else {
-            osc1 = bs2_dco_wave(vs->ph1, dt1, shp01, pw);
-            osc2 = bs2_dco_wave(vs->ph2, dt2, shp01, pw);
-            vs->ph1 = bs2_wrap01(vs->ph1 + dt1);
-            vs->ph2 = bs2_wrap01(vs->ph2 + dt2);
+            sat = sat_arr[0];
         }
-
-        if (sub_md > BS2_SUB_OFF) {
-            sub_s = bs2_sub_wave(vs->sub_ph, dt_sub, sub_md);
-            vs->sub_ph = bs2_wrap01(vs->sub_ph + dt_sub);
-        }
-
-        /* Mix Dual DCO + Sub + analog overdrive pre-stage */
-        float mix = (0.52f * osc1 + 0.48f * osc2 + sub_lvl * sub_s) * 0.72f;
-        float xin = bs2_tanhf(mix * pre_drv) * bass_comp;
-
-        /* LFO GRID tempo-synced wobble + Osc-to-Filter FM */
-        float wob_cut = 0.0f;
-        if (lfo_dt > 0.0f) {
-            float lfo = fm_sin_turns(vs->lfo_ph);
-            vs->lfo_ph = bs2_wrap01(vs->lfo_ph + lfo_dt);
-            wob_cut = lfo * 38.0f;
-        }
-        float fm_cut = (osc2 + 0.35f * sub_s) * (flt_fm01 * 70.0f);
-        float cut_c = bs2_clampf(cut_base + wob_cut + fm_cut, 0.0f, 127.0f);
-
-        float fc_hz = 28.0f * fm_exp2f(cut_c * (9.20f / 127.0f));
-        if (fc_hz > (float)FS * 0.40f) fc_hz = (float)FS * 0.40f;
-        float g = fm_tanf(FM_PI * fc_hz / (float)FS);
-        float G = g / (1.0f + g);
-
-        float fout;
-        if (is_12db) {
-            /* 2-pole (12 dB/oct) Zero-Delay Ladder (OTA symmetric or Diode asymmetric) */
-            float G2 = G * G;
-            float sig = (1.0f - G) * (s1 + G * s0);
-            float y2 = (G2 * xin + sig) / (1.0f + k_fb * G2);
-            float fb = xin - k_fb * y2;
-            float u = is_diode ? (bs2_tanhf(fb * 1.15f + 0.14f) - 0.139f) : bs2_tanhf(fb);
-
-            float y0 = G * u + (1.0f - G) * s0;
-            s0 = bs2_clampf(2.0f * y0 - s0, -4.0f, 4.0f);
-            float u1 = is_diode ? bs2_tanhf(y0 * 1.05f - 0.06f) + 0.059f : y0;
-            float y1 = G * u1 + (1.0f - G) * s1;
-            s1 = bs2_clampf(2.0f * y1 - s1, -4.0f, 4.0f);
-            fout = y1;
-        } else {
-            /* 4-pole (24 dB/oct) Zero-Delay Ladder (OTA or Diode) */
-            float G2 = G * G;
-            float G4 = G2 * G2;
-            float sig = (1.0f - G) * (s3 + G * (s2 + G * (s1 + G * s0)));
-            float y4 = (G4 * xin + sig) / (1.0f + k_fb * G4);
-            float fb = xin - k_fb * y4;
-            float u = is_diode ? (bs2_tanhf(fb * 1.20f + 0.16f) - 0.158f) : bs2_tanhf(fb);
-
-            float y0 = G * u + (1.0f - G) * s0;
-            s0 = bs2_clampf(2.0f * y0 - s0, -4.0f, 4.0f);
-            float u1 = is_diode ? (bs2_tanhf(y0 * 1.06f - 0.08f) + 0.079f) : y0;
-            float y1 = G * u1 + (1.0f - G) * s1;
-            s1 = bs2_clampf(2.0f * y1 - s1, -4.0f, 4.0f);
-            float y2 = G * y1 + (1.0f - G) * s2;
-            s2 = bs2_clampf(2.0f * y2 - s2, -4.0f, 4.0f);
-            float y3 = G * y2 + (1.0f - G) * s3;
-            s3 = bs2_clampf(2.0f * y3 - s3, -4.0f, 4.0f);
-            fout = y3;
-        }
-
-        /* Optional P_FTYPE HP/BP blend support if user flips filter type */
-        if (p[P_FTYPE] == 1)
-            fout = (s0 - fout) * 1.25f;
-        else if (p[P_FTYPE] == 2)
-            fout = xin - fout;
-
-        /* Post analog overdrive + causal RMS leveler + clean DC blocker */
-        blk_sq += fout * fout;
-        float sat = bs2_tanhf(fout * (0.95f + 0.75f * drv01) * agc);
         float dc = sat - dc_x + 0.9920f * dc_y;
         dc_x = sat;
         dc_y = dc;

@@ -138,7 +138,7 @@ static uint32_t mir_post(track_t *t, int32_t *out, uint32_t n)
             int32_t a = x < 0 ? -x : x;
             if (a > peak)
                 peak = a;
-            out[done + i] += mulq15(x, VOICE_FS);
+            out[done + i] += (mulq15(x, VOICE_FS) * 6) / 5;
         }
         done += k;
     }

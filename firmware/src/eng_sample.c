@@ -576,7 +576,11 @@ static void sample_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
             s = clamp((s * (int32_t)vx->gain_q7) >> 7, -45000, 45000);
 
         v->s[7] = s;
+#if FELUCCA_UNLEASHED
+        int32_t vs = (voice_amp(s, m, i) * 21) >> 3;
+#else
         int32_t vs = voice_amp(s, m, i) << 1;
+#endif
         out[i] += vs;
 
         if (wid > 0) {

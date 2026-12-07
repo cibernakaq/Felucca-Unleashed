@@ -42,6 +42,9 @@ typedef struct {
     float    lp1;
     float    dc_x;
     float    dc_y;
+    float    adaa_fold_x1, adaa_fold_F1;
+    float    adaa_drv_x1, adaa_drv_F1;
+    float    adaa_out_x1, adaa_out_F1;
     uint32_t rng;
     uint8_t  inited;
 } userdsp_vst_t;
@@ -168,9 +171,10 @@ static void userdsp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         switch (algo) {
         case UDSP_VA_FOLD: {
             float saw = 2.0f * ph - 1.0f - udsp_blep(ph, dt);
-            float tri = 1.0f - 4.0f * fm_fabsf(ph - 0.5f);
+            float tri = fm_tri_blamp(ph, dt);
             float raw = saw * (1.0f - 0.45f * mod01) + tri * (0.45f * mod01);
-            float folded = bypass ? raw : fm_fold3(raw * (1.0f + 2.5f * shape01 + hash_bias));
+            float folded = bypass ? raw : fm_fold_adaa1(raw * (1.0f + 2.5f * shape01 + hash_bias),
+                                                        &vs->adaa_fold_x1, &vs->adaa_fold_F1);
             src = folded * 0.72f + sub_sig * (0.35f * sub01);
             vs->ph = udsp_wrap01(ph + dt);
             break;
@@ -259,8 +263,8 @@ static void userdsp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
             svf_s2 = 2.0f * v2 - svf_s2;
 
             float fmode = (p[P_FTYPE] == 1) ? v1 : (p[P_FTYPE] == 2 ? (src - k_svf * v1 - v2) : v2);
-            /* Nonlinear Drive + Tone Tilt */
-            float driven = fm_tanhf(fmode * (1.0f + 2.8f * drv01));
+            /* Nonlinear ADAA1 Drive + Tone Tilt */
+            float driven = fm_tanh_adaa1(fmode * (1.0f + 2.8f * drv01), &vs->adaa_drv_x1, &vs->adaa_drv_F1);
             lp1 += lp_a * (driven - lp1);
             fout = lp1 * 0.85f;
         }
@@ -270,7 +274,7 @@ static void userdsp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         dc_x = fout;
         dc_y = dc;
 
-        float y_out = fm_tanhf(dc * 1.15f);
+        float y_out = fm_tanh_adaa1(dc * 1.15f, &vs->adaa_out_x1, &vs->adaa_out_F1);
         int32_t samp = (int32_t)(y_out * 36000.0f);
         out[i] += voice_amp(samp, m, i);
     }

@@ -7,6 +7,8 @@
 #ifndef UNLEASHED_ENG_HYPER8_C
 #define UNLEASHED_ENG_HYPER8_C
 
+#include "../stallion/fmx_mipmap.h"
+
 /* 32 clean 8-Op topologies: [dst 0..7] bitmask of sources (bit s = op s; self-bit = feedback), [8] carrier bitmask */
 static const uint16_t H8_ALGS[H8_NALG][9] = {
     /* 1: 8-Carrier Additive Drawbars */
@@ -298,6 +300,8 @@ typedef struct {
     uint16_t env_tmr[H8_NOP];
     uint8_t  st[H8_NOP];
     uint8_t  prev_msb[H8_NOP];
+    int16_t  m_prev[H8_NOP];
+    int16_t  hb_z;
     uint8_t  live;
     uint32_t rnd;
 } h8_voice_t;
@@ -659,48 +663,31 @@ static int h8_done(track_t *t, voice_t *v)
     return 1;
 }
 
-static inline int32_t h8_wave_eval(uint32_t w, uint32_t ph, int hi, uint32_t *rnd)
+static inline int32_t h8_wave_eval(uint32_t w, uint32_t ph, uint8_t band, uint32_t *rnd)
 {
     switch (w) {
     case H8W_SINE:   return sine_i(ph);
     case H8W_NOISE:
         *rnd = *rnd * 1664525u + 1013904223u;
         return (int32_t)(*rnd >> 16) - 32768;
-    case H8W_BENT: {
-        uint32_t warped = ph + (uint32_t)((sine_i(ph) * 28000) >> 0);
-        return sine_i(warped);
-    }
+    case H8W_BENT:
+        return fmx_mip_lookup(FMIP_BENT, band, ph);
     case H8W_HOLLOW:
-        return (sine_i(ph) * 3 + sine_i(ph * 3u)) >> 2;
-    case H8W_SUPERSW: {
-        const int16_t *T = FMX_WAVE[hi ? FXW_SAW8 : FXW_SAW];
-        uint32_t i0 = ph >> 22, i1 = ((ph + 0x20000000u) >> 22);
-        return (T[i0] + T[i1] / 2) * 2 / 3;
-    }
+        return band >= 5u ? sine_i(ph) : ((sine_i(ph) * 3 + sine_i(ph * 3u)) >> 2);
+    case H8W_SUPERSW:
+        return (fmx_mip_lookup(FMIP_SAW, band, ph) + fmx_mip_lookup(FMIP_SAW, band, ph + 0x20000000u) / 2) * 2 / 3;
 #if H8_WAVE_WT
-    case H8W_KFOLD: {
-        int32_t s1 = sine_i(ph);
-        int32_t fg = hi ? 16000 : 38000;
-        uint32_t wph = ph + (uint32_t)(s1 * fg);
-        int32_t f1 = sine_i(wph);
-        int32_t f2 = hi ? 0 : (sine_i(ph * 2u + (uint32_t)(s1 * 14000)) >> 2);
-        return softclip((f1 * 3 + s1 + f2) >> 1);
-    }
-    case H8W_KHYPR: {
-        int32_t s1 = sine_i(ph);
-        int32_t s2 = sine_i(ph * 2u + 0x20000000u);
-        int32_t s3 = hi ? 0 : sine_i(ph * 3u);
-        int32_t s5 = hi ? 0 : (sine_i(ph * 5u + 0x40000000u) >> 1);
-        int32_t asym = (s1 * 5 + s2 * 3 + s3 * 2 + s5 + (((s1 * s2) >> 15) * 2)) >> 3;
-        return softclip((asym * 5) >> 2);
-    }
+    case H8W_KFOLD:
+        return fmx_mip_lookup(FMIP_KFOLD, band, ph);
+    case H8W_KHYPR:
+        return fmx_mip_lookup(FMIP_KHYPR, band, ph);
 #endif
     default: {
-        uint32_t map = w;
-        if (w == H8W_SAW) map = hi ? FXW_SAW8 : FXW_SAW;
-        else if (w == H8W_SQR) map = hi ? FXW_SQR8 : FXW_SQR;
-        else if (w == H8W_PULSE) map = hi ? FXW_PULS8 : FXW_PULSE;
-        const int16_t *T = FMX_WAVE[map < FMX_WN ? map : FXW_SINE];
+        if (w >= FXW_TRI && w <= FXW_SIN8) {
+            if (band > 0u || w == FXW_HALF || w == FXW_ABS || w == FXW_QUART)
+                return fmx_mip_lookup(w - 1u, band, ph);
+        }
+        const int16_t *T = FMX_WAVE[w < FMX_WN ? w : FXW_SINE];
         uint32_t i = ph >> 22;
         int32_t a = T[i], b = T[(i + 1u) & (FMX_TN - 1u)];
         return a + (((b - a) * (int32_t)((ph >> 7) & 0x7FFFu)) >> 15);
@@ -750,10 +737,11 @@ static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     const h8_eff_t *f = &h8_eff[tr];
     const ul_h8_trk_t *cfg = &ul_h8_cfg[tr];
     if (!f->ok) return;
+    fmx_mip_ensure();
 
     uint32_t inc[H8_NOP];
     int32_t  g0[H8_NOP], dg[H8_NOP], vel = v->vel;
-    uint8_t  hi[H8_NOP];
+    uint8_t  band[H8_NOP];
     uint32_t act = 0u;
     int32_t  shp = clamp(((m->shape - (64 << 8)) >> 8) + (m->cutoff >> 8), -60, 63);
     int16_t  amt[H8_NOP][H8_NOP];
@@ -777,7 +765,7 @@ static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         x->g[k] = g;
         inc[k] = (uint32_t)(((uint64_t)m->inc * f->ratio[k]) >> 16);
         if (inc[k] > 0x7FFFFFFFu) inc[k] = 0x7FFFFFFFu;
-        hi[k] = inc[k] > 44700000u;
+        band[k] = fmx_mip_band(inc[k]);
         if (g0[k] | g) {
             act |= (1u << k);
         } else {
@@ -786,61 +774,100 @@ static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         }
     }
 
-    for (i = 0; i < n; i++) {
-        int32_t y[H8_NOP], acc, s = 0;
-        uint32_t j;
-        for (k = H8_NOP; k-- > 0;) {
-            uint32_t ph = x->ph[k];
-            uint32_t md = f->mode[k] & 7u;
-            int32_t w;
-            if (!((act >> k) & 1u)) { y[k] = 0; continue; }
-            acc = 0;
-            for (j = 0; j < f->n[k]; j++) {
-                uint32_t q = f->src[k][j];
-                int32_t in = q > k ? y[q] : (q == k ? ((x->y1[q] + x->y2[q]) >> 1) : x->y1[q]);
-                acc += in * amt[k][j];
-            }
+    uint32_t inc_s[H8_NOP];
+    uint8_t  band_s[H8_NOP];
+    uint32_t os_n = 1u;
+#if !defined(__PI32V2__)
 #if H8_KERNEL_EXT
-            if (f->kernel_fb) {
-                uint32_t cr = k ^ 1u;
-                int32_t self_s = (x->y1[k] + x->y2[k]) >> 1;
-                int32_t cross_s = (x->y1[cr] + x->y2[cr]) >> 1;
-                int32_t fb_raw = (self_s * 3 + cross_s) >> 2;
-                int32_t fb_sat = softclip((fb_raw * (64 + (int32_t)f->kernel_fb * 2)) >> 6);
-                int32_t k_scale = hi[k] ? ((int32_t)f->kernel_fb >> 1) : (int32_t)f->kernel_fb;
-                acc = clamp(acc + fb_sat * k_scale, -8388608, 8388608);
-            }
+    if (f->kernel_fb > 0) os_n = 2u;
 #endif
-            if (md == H8M_FM) {
-                x->ph[k] = ph + inc[k] + (uint32_t)(int32_t)(((int64_t)(int32_t)(inc[k] >> 1) * acc) >> 22);
-                w = h8_wave_eval(f->wave[k], ph, hi[k], &x->rnd);
-            } else if (md == H8M_SYNC) {
-                /* HTE Edge Sync driven by dominant modulator zero-crossing */
-                uint32_t m_q = f->n[k] ? f->src[k][0] : k;
-                int32_t m_sig = (m_q > k ? y[m_q] : x->y1[m_q]);
-                uint8_t cur_msb = m_sig >= 0 ? 1u : 0u;
-                if (f->n[k] && cur_msb && !x->prev_msb[k])
-                    ph = 0u;
-                x->prev_msb[k] = cur_msb;
-                w = h8_wave_eval(f->wave[k], ph, hi[k], &x->rnd);
-                x->ph[k] = ph + inc[k];
-            } else if (md >= H8M_PW && md <= H8M_PD3) {
-                uint32_t wph = h8_warp_phase(md, ph, acc, f->pw_bias);
-                w = h8_wave_eval(f->wave[k], wph, hi[k], &x->rnd);
-                x->ph[k] = ph + inc[k];
-            } else { /* H8M_PM */
-                w = h8_wave_eval(f->wave[k], ph + ((uint32_t)acc << 8), hi[k], &x->rnd);
-                x->ph[k] = ph + inc[k];
+    for (k = 0; k < H8_NOP; k++) {
+        if (((act >> k) & 1u) && (f->mode[k] & 7u) >= H8M_PD1)
+            os_n = 2u;
+    }
+#endif
+    for (k = 0; k < H8_NOP; k++) {
+        inc_s[k] = (os_n == 2u) ? (inc[k] >> 1) : inc[k];
+        band_s[k] = (os_n == 2u) ? fmx_mip_band(inc_s[k]) : band[k];
+    }
+
+    for (i = 0; i < n; i++) {
+        int32_t s_os[2] = {0, 0};
+        uint32_t os;
+        for (os = 0u; os < os_n; os++) {
+            int32_t y[H8_NOP], acc, s_acc = 0;
+            uint32_t j;
+            for (k = H8_NOP; k-- > 0;) {
+                uint32_t ph = x->ph[k];
+                uint32_t md = f->mode[k] & 7u;
+                int32_t w;
+                if (!((act >> k) & 1u)) { y[k] = 0; continue; }
+                acc = 0;
+                for (j = 0; j < f->n[k]; j++) {
+                    uint32_t q = f->src[k][j];
+                    int32_t in = q > k ? y[q] : (q == k ? ((x->y1[q] + x->y2[q]) >> 1) : x->y1[q]);
+                    acc += in * amt[k][j];
+                }
+#if H8_KERNEL_EXT
+                if (f->kernel_fb) {
+                    uint32_t cr = k ^ 1u;
+                    int32_t self_s = (x->y1[k] + x->y2[k]) >> 1;
+                    int32_t cross_s = (x->y1[cr] + x->y2[cr]) >> 1;
+                    int32_t fb_raw = (self_s * 3 + cross_s) >> 2;
+                    int32_t fb_sat = softclip((fb_raw * (64 + (int32_t)f->kernel_fb * 2)) >> 6);
+                    int32_t k_scale = (band_s[k] >= 2u) ? ((int32_t)f->kernel_fb >> 1) : (int32_t)f->kernel_fb;
+                    acc = clamp(acc + fb_sat * k_scale, -8388608, 8388608);
+                }
+#endif
+                if (md == H8M_FM) {
+                    x->ph[k] = ph + inc_s[k] + (uint32_t)(int32_t)(((int64_t)(int32_t)(inc_s[k] >> 1) * acc) >> 22);
+                    w = h8_wave_eval(f->wave[k], ph, band_s[k], &x->rnd);
+                } else if (md == H8M_SYNC) {
+                    /* HTE Edge Sync driven by dominant modulator zero-crossing with sub-sample PolyBLEP */
+                    uint32_t m_q = f->n[k] ? f->src[k][0] : k;
+                    int32_t m_sig = (m_q > k ? y[m_q] : x->y1[m_q]);
+                    uint8_t cur_msb = m_sig >= 0 ? 1u : 0u;
+                    int32_t sb = 0;
+                    if (f->n[k] && cur_msb && !x->prev_msb[k]) {
+                        int32_t denom = m_sig - (int32_t)x->m_prev[k];
+                        int32_t frac_q15 = denom > 0 ? clamp((m_sig << 15) / denom, 0, 32767) : 0;
+                        int32_t rem_q15 = 32768 - frac_q15;
+                        uint32_t ph_aft = (uint32_t)(((uint64_t)inc_s[k] * (uint32_t)frac_q15) >> 15);
+                        uint32_t ph_bef = ph - ph_aft;
+                        int32_t step = h8_wave_eval(f->wave[k], 0u, band_s[k], &x->rnd) - h8_wave_eval(f->wave[k], ph_bef, band_s[k], &x->rnd);
+                        sb = -(((step >> 1) * ((rem_q15 * rem_q15) >> 15)) >> 15);
+                        ph = ph_aft;
+                    }
+                    x->m_prev[k] = (int16_t)clamp(m_sig, -32767, 32767);
+                    x->prev_msb[k] = cur_msb;
+                    w = clamp(h8_wave_eval(f->wave[k], ph, band_s[k], &x->rnd) + sb, -32767, 32767);
+                    x->ph[k] = ph + inc_s[k];
+                } else if (md >= H8M_PW && md <= H8M_PD3) {
+                    uint32_t wph = h8_warp_phase(md, ph, acc, f->pw_bias);
+                    w = h8_wave_eval(f->wave[k], wph, band_s[k], &x->rnd);
+                    x->ph[k] = ph + inc_s[k];
+                } else { /* H8M_PM */
+                    w = h8_wave_eval(f->wave[k], ph + ((uint32_t)acc << 8), band_s[k], &x->rnd);
+                    x->ph[k] = ph + inc_s[k];
+                }
+                w = (w * (g0[k] + dg[k] * (int32_t)i)) >> 15;
+                y[k] = w;
+                if (f->outg[k]) s_acc += (w * f->outg[k]) >> 15;
             }
-            w = (w * (g0[k] + dg[k] * (int32_t)i)) >> 15;
-            y[k] = w;
-            if (f->outg[k]) s += (w * f->outg[k]) >> 15;
+            for (k = 0; k < H8_NOP; k++) {
+                if ((act >> k) & 1u) {
+                    x->y2[k] = x->y1[k];
+                    x->y1[k] = (int16_t)clamp(y[k], -32767, 32767);
+                }
+            }
+            s_os[os] = clamp(s_acc, -65535, 65535);
         }
-        for (k = 0; k < H8_NOP; k++) {
-            if ((act >> k) & 1u) {
-                x->y2[k] = x->y1[k];
-                x->y1[k] = (int16_t)clamp(y[k], -32767, 32767);
-            }
+        int32_t s;
+        if (os_n == 2u) {
+            s = ((int32_t)x->hb_z + 2 * s_os[0] + s_os[1] + 2) >> 2;
+            x->hb_z = (int16_t)clamp(s_os[1], -32767, 32767);
+        } else {
+            s = s_os[0];
         }
         s = (s * (int32_t)f->gain_q8) >> 8;
         if (s > 16000 || s < -16000) s = soft_knee(s, 16000);

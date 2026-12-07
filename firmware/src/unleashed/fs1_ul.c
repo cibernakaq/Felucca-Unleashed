@@ -560,6 +560,7 @@ static void fs1_on_auto_sf2_done(int rc, uint32_t bytes)
 #endif
 
 static void fs1_sync_tick(void);
+static void fs1_gm_sf2_pump_tick(void);
 
 #ifdef UNLEASHED_UL_MULTISAMPLE_H
 
@@ -673,6 +674,8 @@ static void fs1_poll_tick(void)
             }
             if (!fs1_busy() && fs1_sfz_pump_active)
                 fs1_sfz_pump_tick();
+            if (!fs1_busy())
+                fs1_gm_sf2_pump_tick();
 #endif
         }
         return;
@@ -924,6 +927,76 @@ static int fs1_unpack_song(const uint8_t *src, uint32_t len)
 }
 
 #include "ul_midi_file.c"
+#include "ul_gm_bus.c"
+
+#ifdef UNLEASHED_UL_MULTISAMPLE_H
+static uint8_t fs1_gm_cur_ch __attribute__((section(".pool")));
+
+static void fs1_on_gm_sf2_done(int rc, uint32_t bytes)
+{
+    if (ul_gm_bus.fs1_load_state == 1u) {
+        if (rc == FS1_OK && bytes > 0u) {
+            uint8_t progs[UL_GM_CH];
+            uint32_t np = 0u, c;
+            int need_drums = (ul_gm_bus.ch_mode[9] == UL_GM_MODE_BUS);
+            for (c = 0u; c < UL_GM_CH; c++) {
+                if (c == 9u || ul_gm_bus.ch_mode[c] != UL_GM_MODE_BUS) continue;
+                uint8_t p = ul_gm_bus.ch_prog[c] & 0x7Fu;
+                int dup = 0;
+                for (uint32_t k = 0u; k < np; k++)
+                    if (progs[k] == p) { dup = 1; break; }
+                if (!dup && np < UL_GM_CH) progs[np++] = p;
+            }
+            (void)ul_gm_bank_load_sf2_from_memory(fs1.buf, bytes, progs, np, need_drums, UL_GM_SRC_SF2_GM);
+        }
+        ul_gm_bus.fs1_load_state = 2u;
+        ul_gm_bus.fs1_dp_idx     = 0u;
+    } else if (ul_gm_bus.fs1_load_state == 2u) {
+        if (rc == FS1_OK && bytes > 0u && fs1_gm_cur_ch < UL_GM_CH) {
+            uint8_t p = ul_gm_bus.ch_prog[fs1_gm_cur_ch] & 0x7Fu;
+            (void)ul_gm_bank_load_sf2_single(fs1.buf, bytes, p, 0u, 0, UL_GM_SRC_DATAPACK2);
+        }
+        ul_gm_bus.fs1_dp_idx++;
+        if (ul_gm_bus.fs1_dp_idx >= UL_GM_CH)
+            ul_gm_bus.fs1_load_state = 3u;
+    }
+    fs1.ui_ver++;
+}
+
+static void fs1_gm_sf2_pump_tick(void)
+{
+    if (!ul_gm_bus.bus_enabled)
+        return;
+    if (ul_gm_bus.fs1_load_state == 1u) {
+        if (fs1_start_read(FS1_KIND_SMP, "gm_default.sf2", fs1_on_gm_sf2_done) <= 0)
+            ul_gm_bus.fs1_load_state = 2u;
+        return;
+    }
+    if (ul_gm_bus.fs1_load_state == 2u) {
+        while (ul_gm_bus.fs1_dp_idx < UL_GM_CH) {
+            uint32_t c = ul_gm_bus.fs1_dp_idx;
+            if (c != 9u && ul_gm_bus.ch_mode[c] == UL_GM_MODE_BUS && !ul_gm_bus.fs1_dp_tried[c]) {
+                uint8_t p = ul_gm_bus.ch_prog[c] & 0x7Fu;
+                uint8_t sl = ul_gm_bank.prog_to_slot[p];
+                int need = (sl >= UL_GM_MAX_PROGS ||
+                            ul_gm_bank.slots[sl].source_kind == UL_GM_SRC_NONE ||
+                            ul_gm_bank.slots[sl].source_kind == UL_GM_SRC_FALLBACK);
+                ul_gm_bus.fs1_dp_tried[c] = 1u;
+                if (need) {
+                    const char *fn = ul_gm_datapack_sf2_for_prog(p);
+                    fs1_gm_cur_ch = (uint8_t)c;
+                    if (fn && fs1_start_read(FS1_KIND_SMP, fn, fs1_on_gm_sf2_done) > 0)
+                        return;
+                }
+            }
+            ul_gm_bus.fs1_dp_idx++;
+        }
+        ul_gm_bus.fs1_load_state = 3u;
+    }
+}
+#else
+static void fs1_gm_sf2_pump_tick(void) {}
+#endif
 
 /* ----------------------- High-level UI / SysEx ops ----------------------- */
 static void fs1_on_write_done(int rc, uint32_t bytes)

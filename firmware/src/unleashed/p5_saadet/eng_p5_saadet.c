@@ -39,6 +39,7 @@ typedef struct {
 typedef struct {
     uint32_t phase[2];
     float z[4], triangle, sync_tail;
+    float adaa_x1, adaa_F1;
     int32_t noise;
     int32_t drift, filter_drift, amp_drift, env_drift;
     float filter_prev, amp_prev;
@@ -500,7 +501,7 @@ static void p5s_samples(p5s_voice_t *__restrict s, const uint8_t *__restrict p,
                 fc += fe * c->pf_env + bn * c->pf_b;
             if (p[P5S_WHEEL_FILTER])
                 fc += lfo * 112.0f;
-            sum += p5s_filter_core(s, p5s_softclip(x), fc, c->k, c->filter_gain, !!p[P5S_FILTER_REV]);
+            sum += p5s_filter_core(s, fm_tanh_adaa1(x, &s->adaa_x1, &s->adaa_F1), fc, c->k, c->filter_gain, !!p[P5S_FILTER_REV]);
         }
         sum *= (1.0f / (float)P5S_OVERSAMPLE);
         coupling += (sum - coupling) * P5S_COUPLE;

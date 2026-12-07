@@ -131,14 +131,14 @@ static void wheel_ul_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
         if (g0 == g1) {
             for (i = 0; i < n; i++) {
                 ph += inc;
-                acc[i] += (SINE[ph >> 22] * g1) >> 15;
+                acc[i] += (sine_i(ph) * g1) >> 15;
             }
         } else {
             int32_t gq = g0 << 5, dg = g1 - g0;
             for (i = 0; i < n; i++) {
                 ph += inc;
                 gq += dg;
-                acc[i] += (SINE[ph >> 22] * (gq >> 5)) >> 15;
+                acc[i] += (sine_i(ph) * (gq >> 5)) >> 15;
             }
         }
         V->ph[k] = ph;

@@ -11,7 +11,7 @@ AINL int32_t wseq_wave(uint32_t w, uint32_t ph, uint32_t inc, uint32_t *rnd)
     int32_t s;
     switch (w) {
     case FXW_TRI:
-        return osc_tri(ph - 0x40000000u);
+        return osc_tri(ph - 0x40000000u, inc);
     case FXW_SAW:
         return osc_saw(ph, inc);
     case FXW_SQR:

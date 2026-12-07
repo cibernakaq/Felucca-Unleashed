@@ -128,6 +128,8 @@ typedef struct {
     uint32_t tr_wp;
     float    tr_lp;
     float    dc_x, dc_y;
+    float    adaa_src_x1, adaa_src_F1;
+    float    adaa_out_x1, adaa_out_F1;
     float    nz_lp;
     uint32_t rng;
     uint8_t  species;
@@ -630,7 +632,7 @@ static void fauna_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
 
     /* Tracheal waveguide delay length */
     float tr_dly_smp = spec->trachea_len * ((float)FS * (1.0f / 44100.0f)) * (0.45f + 1.15f * trachea01);
-    tr_dly_smp = fauna_clampf(tr_dly_smp, 2.0f, (float)(FAUNA_TRACHEA_MAX - 2u));
+    tr_dly_smp = fauna_clampf(tr_dly_smp, 2.0f, (float)(FAUNA_TRACHEA_MAX - 3u));
     uint32_t tr_d0 = (uint32_t)tr_dly_smp;
     float tr_frac = tr_dly_smp - (float)tr_d0;
     float tr_refl = spec->trachea_refl * (0.25f + 0.75f * trachea01);
@@ -695,7 +697,8 @@ static void fauna_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
                 x = fauna_clampf(x_new, -3.5f, 3.5f);
             }
             float r2_out = x * x + y * y;
-            float p_s = fauna_tanhf((x + 0.30f * tension01 * (x * x - 0.5f * r2_out) + 0.38f * tension01 * x * x * x) * 0.78f);
+            float p_s = fm_tanh_adaa1((x + 0.30f * tension01 * (x * x - 0.5f * r2_out) + 0.38f * tension01 * x * x * x) * 0.78f,
+                                      &vs->adaa_src_x1, &vs->adaa_src_F1);
             if (spread01 > 0.02f) {
                 float omega2 = omega * det_ratio;
                 if (omega2 > 1.45f) omega2 = 1.45f;
@@ -907,7 +910,8 @@ static void fauna_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
             vs->ph  = fauna_wrap01(vs->ph + dt_c);
             vs->ph2 = fauna_wrap01(vs->ph2 + dt_c * det_ratio);
             float plos = (play == FNA_PLAY_BIOCALL) ? (click_env * wn * 0.48f) : ((vs->note_t < 0.06f) ? ((1.0f - vs->note_t / 0.06f) * wn * 0.42f) : 0.0f);
-            float bark = fauna_tanhf((glot * 1.25f + 0.36f * spread01 * snp) * (1.20f + 0.90f * tension01));
+            float bark = fm_tanh_adaa1((glot * 1.25f + 0.36f * spread01 * snp) * (1.20f + 0.90f * tension01),
+                                       &vs->adaa_src_x1, &vs->adaa_src_F1);
             src = (bark + plos) * env_g + breath * 0.26f;
             break;
         }
@@ -925,16 +929,19 @@ static void fauna_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
             vs->ph  = fauna_wrap01(vs->ph + dt_c);
             vs->ph2 = fauna_wrap01(vs->ph2 + dt_c * det_ratio);
             vs->ph3 = fauna_wrap01(vs->ph3 + dt_c / det_ratio);
-            float comb = fauna_tanhf((w1 + spread01 * 0.45f * (w2 + w3)) * (0.95f + 0.75f * tension01) / (1.0f + 0.65f * spread01));
+            float comb = fm_tanh_adaa1((w1 + spread01 * 0.45f * (w2 + w3)) * (0.95f + 0.75f * tension01) / (1.0f + 0.65f * spread01),
+                                       &vs->adaa_src_x1, &vs->adaa_src_F1);
             src = comb * am_dop * env_g + breath * 0.15f;
             break;
         }
         }
 
-        /* Tracheal acoustic waveguide reflection */
+        /* Tracheal acoustic waveguide reflection (4-point Catmull-Rom Cubic Hermite) */
         uint32_t r0 = (vs->tr_wp + FAUNA_TRACHEA_MAX - tr_d0) % FAUNA_TRACHEA_MAX;
+        uint32_t rm1 = (r0 + 1u) % FAUNA_TRACHEA_MAX;
         uint32_t r1 = (r0 + FAUNA_TRACHEA_MAX - 1u) % FAUNA_TRACHEA_MAX;
-        float d_rd = vs->tr_dl[r0] + tr_frac * (vs->tr_dl[r1] - vs->tr_dl[r0]);
+        uint32_t r2 = (r1 + FAUNA_TRACHEA_MAX - 1u) % FAUNA_TRACHEA_MAX;
+        float d_rd = fm_hermite4(tr_frac, vs->tr_dl[rm1], vs->tr_dl[r0], vs->tr_dl[r1], vs->tr_dl[r2]);
         tr_lp = fm_flush(tr_lp * 0.42f + d_rd * 0.58f);
         float tr_sig = fm_flush(fauna_tanhf(src + tr_refl * tr_lp));
         vs->tr_dl[vs->tr_wp] = tr_sig;
@@ -973,7 +980,7 @@ static void fauna_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         dc_x = fout;
         dc_y = dc;
 
-        float y_out = fauna_tanhf(dc * (spec->out_gain * 1.75f));
+        float y_out = fm_tanh_adaa1(dc * (spec->out_gain * 1.75f), &vs->adaa_out_x1, &vs->adaa_out_F1);
         int32_t samp = (int32_t)(y_out * 40500.0f);
         out[i] += voice_amp(samp, m, i);
     }

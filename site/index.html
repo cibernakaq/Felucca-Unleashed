@@ -38,15 +38,15 @@
       <div class="container hero-grid">
         <div class="hero-copy">
           <div class="pill-row">
-            <span class="pill pill-accent">v1.14 Flagship &bull; 64 Engines &bull; 1,989 Presets</span>
+            <span class="pill pill-accent">v1.15 Flagship &bull; 64 Engines &bull; 1,989 Presets</span>
             <span class="pill">GPL-3.0-only</span>
-            <span class="pill">Android 1.1.4 &bull; Win11 &bull; Linux &bull; RPi 5</span>
+            <span class="pill">Android 1.1.5 &bull; Win11 &bull; Linux &bull; RPi 5</span>
           </div>
           <h1>Flagship Multi-Engine Workstation.<br /><span>Zero Gatekeeping.</span></h1>
           <p class="lead">
             Open Source (<code>GPL-3.0-only</code>) <strong>64-engine</strong>, <strong>1,989-preset</strong>, <strong>32-voice</strong>, <strong>4-part</strong> synthesizer workstation.
-            Runs natively on Android Tablets via <strong>FrankenLucca Studio 1.1.4</strong> (<code>NATIVE MC</code> ARM64 + <code>.rfm1</code> + Bidirectional <code>.mid</code> Studio),
-            in any browser at <a href="demo/"><strong><code>/demo/</code></strong></a>, on Windows &amp; Linux DAWs (<code>VST3</code> / <code>CLAP</code> / <code>LV2</code>), and on ARM64 SBCs.
+            Runs natively on Android Tablets via <strong>FrankenLucca Studio 1.1.5</strong> (<code>NATIVE MC</code> ARM64 + <code>.rfm1</code> + <code>16</code>-Ch GM Bus &amp; <code>.mid</code> Studio),
+            in any browser with full Android-parity controls at <a href="demo/"><strong><code>/demo/</code></strong></a>, on Windows &amp; Linux DAWs (<code>VST3</code> / <code>CLAP</code> / <code>LV2</code>), and on ARM64 SBCs.
           </p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="demo/">
@@ -96,6 +96,10 @@
               data-title="VITALIS &bull; Spectral Wavetable Studio"
               data-sub="256-pt IFFT, Wave Lines, Harmonics &amp; Dual-Warp">VITALIS WT</button>
             <button class="stage-tab" role="tab" aria-selected="false"
+              data-img="assets/img/web_demo_ws_studio.png"
+              data-title="Live Browser Wasm Workstation (/demo/)"
+              data-sub="Android-Parity KEYS | 2ROW | PADS | SKIFF, KN1..K8 &amp; Themes">Browser /demo/</button>
+            <button class="stage-tab" role="tab" aria-selected="false"
               data-img="assets/img/tablet_ctrl_view.png"
               data-title="CTRL Faceplate &bull; External Rig Mode"
               data-sub="PARAM 8 Mod Rings &amp; 8 Auto-Mapped Controllers">CTRL Rig</button>
@@ -118,30 +122,30 @@
         <div class="pillars-grid">
           <article class="card">
             <div class="card-tag">Synthesis Core</div>
-            <h3>64 Engines, Helmholtz <code>OCARNA</code> &amp; <code>SAMPLE PRO</code> <code>.sf2</code></h3>
+            <h3>64 Engines, PolyBLAMP/ADAA &amp; <code>SAMPLE PRO</code> <code>.sf2</code></h3>
             <p>
-              Six complete families: <strong><code>#56 VA PRO</code> Tri-VCO</strong> (<code>3 VCO + Noise + FM/Ring X-Mod + 8 WDF Filters</code>),
-              <strong><code>#51 PHYS 2</code></strong> (incl. Helmholtz <strong><code>OCARNA</code></strong> + 6 Ocarina presets),
-              <strong><code>#12 SAMPLE</code> (<code>SAMPLE PRO</code>)</strong> (4-pt Cubic Hermite + TSVF + loop crossfade + native <code>.sf2</code> SoundFont 2.04 parser),
-              <strong><code>#19 DRONE</code></strong> (8-voice polyphonic coupled/<code>CELL</code> network),
-              <code>FAUNA</code> (16 bioacoustic species), <code>VITALIS</code> (256-pt IFFT + Dual-Warp), <code>NOISE PRO</code>, <code>FRODHES</code>, <code>BS-MONO</code>, <code>GRIMM</code>, <code>MI</code>, and <code>#63 USER DSP</code> <code>.wasm</code>.
+              Six complete families upgraded with <strong>PolyBLAMP</strong>, <strong><code>ADAA1</code> overdrive</strong>, <strong>4-pt Cubic Hermite</strong>, <strong>5-band FMX/HYPER8 mipmaps</strong>, <strong>2&times; OS</strong>, and <strong>Constant-Power Stereo Panning</strong>: <strong><code>#56 VA PRO</code> Tri-VCO</strong> (<code>8 WDF Filters</code>),
+              <strong><code>#51 PHYS 2</code></strong> (incl. Helmholtz <strong><code>OCARNA</code></strong>),
+              <strong><code>#12 SAMPLE</code></strong> (native <code>.sf2</code>),
+              <strong><code>#19 DRONE</code></strong> (8v),
+              <code>FAUNA</code>, <code>VITALIS</code> (256-pt IFFT + Dual-Warp + <code>PADsynth</code>), <code>NOISE PRO</code>, <code>FRODHES</code>, <code>BS-MONO</code>, <code>GRIMM</code>, <code>MI</code>, and <code>#63 USER DSP</code> <code>.wasm</code>.
             </p>
             <ul class="mini-list">
-              <li>1,989 audited preset slots (64 <code>SAMPLE</code>, 32 <code>PHYS 2</code>, 36 <code>VA PRO</code>) + 611 Surge XT <code>.u1p</code> banks</li>
-              <li>Data Pack 2: 19 <code>CC0 1.0</code> <code>.sf2</code> + 3 <code>.sfz</code> SoundFont banks + 177 <code>.wt</code> wavetables + Universal <code>INIT</code></li>
+              <li>1,989 audited slots (<code>grand_avg_rms = 0.1650</code>, 0 silent/NaN/clip) + 611 Surge XT <code>.u1p</code> banks</li>
+              <li>Data Pack 2: 19 <code>CC0 1.0</code> <code>.sf2</code> + 3 <code>.sfz</code> banks + 177 <code>.wt</code> wavetables + Universal <code>INIT</code></li>
             </ul>
           </article>
 
           <article class="card">
-            <div class="card-tag">Sequencing &amp; MIDI Files</div>
-            <h3><code>Skiff + Tessera</code> 512-Step &amp; Bidirectional <code>.mid</code> Studio</h3>
+            <div class="card-tag">Sequencing &amp; 16-Ch GM Bus</div>
+            <h3><code>Skiff + Tessera</code>, <code>4 Synth + 12 GM Bus</code> &amp; <code>.mid</code></h3>
             <p>
               4 independent multitimbral parts sharing 32 voices with 23 ms soft voice steal.
-              Combine 512-step <code>Skiff</code> recording with 13 <code>Tessera</code> generative algorithms, 26 ARP modes, quantized <code>SCENE MATRIX 4&times;4</code>, and <strong>Bidirectional Standard MIDI File (<code>.mid</code>) Import &amp; Export</strong> across <strong>1 / 4 / 7+ tracks</strong>.
+              Combine 512-step <code>Skiff</code> recording with 13 <code>Tessera</code> generators, 26 ARP modes, quantized <code>SCENE MATRIX 4&times;4</code>, and <strong>Bidirectional <code>.mid</code> Import &amp; Export</strong> backed by the <strong>16-Channel GM Backing Bus (<code>ul_gm_bus</code>)</strong>.
             </p>
             <ul class="mini-list">
-              <li><code>Smart 4-Track Fold</code>, <code>Merge Roles</code>, <code>Multi-Map</code> &amp; <code>Long Song (&gt;512)</code> &rarr; <code>SONG Chain</code></li>
-              <li>Export Pattern or <code>SONG Chain</code> to Type 1 / Type 0 <code>.mid</code> via <code>SAVE &gt; FILES &gt; MIDI</code> (<code>/data/midi/</code>) or <code>ED_CRV op 125</code></li>
+              <li><code>4 Synth + GM Bus</code> keeps <code>T1..T4</code> live while playing up to 16 GM channels (<code>/data/soundfonts/gm_default.sf2</code> + Data Pack 2)</li>
+              <li><code>Smart 4-Track Fold</code>, <code>Merge Roles</code>, <code>Long Song (&gt;512)</code> &amp; Type 1 / Type 0 <code>.mid</code> export (<code>ED_CRV op 125</code>)</li>
             </ul>
           </article>
 
@@ -162,16 +166,16 @@
 
           <article class="card">
             <div class="card-tag">Hybrid Multi-Core &amp; Host</div>
-            <h3><code>NATIVE MC</code>, <code>.mid</code> Studio &amp; Native DAWs</h3>
+            <h3><code>NATIVE MC</code>, Live Browser <code>/demo/</code> &amp; Native DAWs</h3>
             <p>
-              <strong>FrankenLucca Studio 1.1.4</strong> (Android) unlocks adaptive ARM64 <code>NATIVE MC</code> (up to 6
-              Big/Prime futex workers + ADPF), <code>MIDI Files (.mid)</code> Studio with <code>ACTION_VIEW</code> file opening, taller <strong><code>4&times;4 RGB Pads</code></strong> &amp; <strong><code>16-Step Skiff</code></strong> surfaces,
+              <strong>FrankenLucca Studio 1.1.5</strong> (Android) unlocks adaptive ARM64 <code>NATIVE MC</code> (up to 6
+              Big/Prime futex workers + ADPF), <code>MIDI Files (.mid)</code> + <code>4 Synth + 12 GM Bus</code>, taller <strong><code>4&times;4 RGB Pads</code></strong> &amp; <strong><code>16-Step Skiff</code></strong> surfaces,
               8 plug-and-play MIDI profiles (incl. Launchkey MK4 RGB/OLED sync), and Hexagon NPU AI. On desktop &amp; SBC, compile
               zero-SDK <code>VST3</code> / <code>CLAP</code> / <code>LV2</code> plugins.
             </p>
             <ul class="mini-list">
               <li>3 Studio &amp; Firmware hardware palettes: <code>Stellar Freak</code> (<code>FREAK</code> default), <code>Leviathan Teal</code> (<code>LEVIA</code>) &amp; <code>Titanium MK2</code> (<code>TITAN</code>)</li>
-              <li>Live <code>480&times;360</code> Browser Wasm <code>/demo/</code> + Bi-directional 14-bit NRPN, MPE &amp; Poly-AT</li>
+              <li>Android-Style Live Browser Wasm <code>/demo/</code> (<code>KEYS</code>/<code>2ROW</code>/<code>PADS</code>/<code>SKIFF</code>, <code>KN1..K8</code>, themes, <code>.mid</code> loader) + 14-bit NRPN, MPE &amp; Poly-AT</li>
               <li>100% open source: no subscriptions, no iLok, no cloud lock-in</li>
             </ul>
           </article>
@@ -196,6 +200,10 @@
         </div>
 
         <div class="gallery-grid" id="gallery-grid">
+          <figure class="shot" data-cat="studio">
+            <img src="assets/img/web_demo_ws_studio.png" alt="Android-parity Browser Wasm Workstation WS demo" loading="lazy" />
+            <figcaption><strong>Live Browser <code>/demo/</code></strong><span>Android-Parity WS, KN1..K8 &amp; KEYS/2ROW/PADS/SKIFF</span></figcaption>
+          </figure>
           <figure class="shot" data-cat="studio">
             <img src="assets/img/tablet_sound_lab.png" alt="Sound Lab surface on Android tablet" loading="lazy" />
             <figcaption><strong>Sound Lab</strong><span>MANUAL snapshot, Quick Recall 1–4 &amp; Voice Alloc</span></figcaption>
@@ -300,7 +308,7 @@
               <tr>
                 <td><strong>Modulation &amp; Seq</strong></td>
                 <td>64-step seq, 7–40 mod slots</td>
-                <td><strong>512-step <code>Skiff</code></strong> + <strong>13 <code>Tessera</code></strong> + <strong>Bidirectional <code>.mid</code> (1/4/7+ Tracks)</strong> + <strong><code>SMAT 40</code></strong> + <code>SCENE MATRIX</code></td>
+                <td><strong>512-step <code>Skiff</code></strong> + <strong>13 <code>Tessera</code></strong> + <strong>16-Ch GM Backing Bus (<code>4 Synth + 12 GM Bus</code>) &amp; Bidirectional <code>.mid</code></strong> + <strong><code>SMAT 40</code></strong> + <code>SCENE MATRIX</code></td>
               </tr>
               <tr>
                 <td><strong>Platform &amp; License</strong></td>
@@ -321,13 +329,13 @@
             <p class="eyebrow">Documentation &amp; Knowledge Base</p>
             <h2>Manuals, Tutorials &amp; Sound Design Cookbook</h2>
             <p class="section-sub">
-              Complete firmware &amp; Android workstation manuals, step-by-step tutorials (01–10), and 64-engine progressive sound design recipes.
+              Complete firmware &amp; Android workstation manuals, step-by-step tutorials (01–11), and 64-engine progressive sound design recipes.
             </p>
           </div>
           <div class="docs-filter-bar" role="group" aria-label="Filter documentation">
             <button type="button" class="docs-filter-btn is-active" data-docs-filter="all" aria-pressed="true">All</button>
             <button type="button" class="docs-filter-btn" data-docs-filter="manuals" aria-pressed="false">Core Manuals</button>
-            <button type="button" class="docs-filter-btn" data-docs-filter="tutorials" aria-pressed="false">Tutorials 01–10</button>
+            <button type="button" class="docs-filter-btn" data-docs-filter="tutorials" aria-pressed="false">Tutorials 01–11</button>
             <button type="button" class="docs-filter-btn" data-docs-filter="cookbook" aria-pressed="false">Cookbook (64 Engines)</button>
             <button type="button" class="docs-filter-btn" data-docs-filter="android-daw" aria-pressed="false">Android &amp; DAW</button>
           </div>
@@ -375,24 +383,24 @@
             <span class="doc-link-hint">RemoteFM1Android/README.md &nearr;</span>
           </a>
 
-          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/RELEASE-NOTES-v1.14.md" target="_blank" rel="noopener">
+          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/RELEASE-NOTES-v1.15.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--manual">Release Notes</span>
-              <span class="doc-meta">v1.14</span>
+              <span class="doc-meta">v1.15</span>
             </div>
-            <h3>Firmware Release Notes (v1.14)</h3>
-            <p>What&rsquo;s new in v1.14: Bidirectional Standard MIDI File (<code>.mid</code>) Import &amp; Export (1/4/7+ tracks), <code>SAVE &gt; FILES &gt; MIDI</code>, and <code>ED_CRV op 125</code>.</p>
-            <span class="doc-link-hint">docs/RELEASE-NOTES-v1.14.md &nearr;</span>
+            <h3>Firmware Release Notes (v1.15)</h3>
+            <p>What&rsquo;s new in v1.15: 64-Engine PolyBLAMP/ADAA/Mipmap DSP, Constant-Power Panning, 16-Ch GM Backing Bus (<code>ul_gm_bus</code>), and Android-parity <code>/demo/</code>.</p>
+            <span class="doc-link-hint">docs/RELEASE-NOTES-v1.15.md &nearr;</span>
           </a>
 
-          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/RemoteFM1Android/blob/main/docs/RELEASE-NOTES-v1.1.4.md" target="_blank" rel="noopener">
+          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/RemoteFM1Android/blob/main/docs/RELEASE-NOTES-v1.1.5.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--manual">Release Notes</span>
-              <span class="doc-meta">v1.1.4</span>
+              <span class="doc-meta">v1.1.5</span>
             </div>
-            <h3>Android Host Release Notes (v1.1.4)</h3>
-            <p>FrankenLucca Studio 1.1.4 updates: <code>MIDI Files (.mid)</code> Studio, <code>ACTION_VIEW</code> <code>.mid</code> opening, Pattern/Song export, and paired v1.14 core.</p>
-            <span class="doc-link-hint">RemoteFM1Android/docs/RELEASE-NOTES-v1.1.4.md &nearr;</span>
+            <h3>Android Host Release Notes (v1.1.5)</h3>
+            <p>FrankenLucca Studio 1.1.5 updates: Hybrid <code>4 Synth + 12 GM Bus</code> MIDI playback, <code>/data/soundfonts/gm_default.sf2</code>, and paired v1.15 core.</p>
+            <span class="doc-link-hint">RemoteFM1Android/docs/RELEASE-NOTES-v1.1.5.md &nearr;</span>
           </a>
 
           <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/DESIGN_GUIDELINES.md" target="_blank" rel="noopener">
@@ -522,8 +530,18 @@
               <span class="doc-meta">MIDI Files</span>
             </div>
             <h3>Bidirectional <code>.mid</code> Import &amp; Export</h3>
-            <p>Map 1-, 4-, and 7+-track Standard MIDI Files onto <code>T1..T4</code> + <code>SONG Chain</code>, and export Patterns/Songs via Android or <code>SAVE &gt; FILES &gt; MIDI</code>.</p>
+            <p>Map 1-, 4-, and 7+-track Standard MIDI Files onto <code>T1..T4</code> + <code>4 Synth + GM Bus</code> + <code>SONG Chain</code>, and export via Android or <code>SAVE &gt; FILES &gt; MIDI</code>.</p>
             <span class="doc-link-hint">10_midi_file_import_export_guide.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="tutorials android-daw" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/11_installation_setup_order_guide.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--tutorial">Tutorial 11</span>
+              <span class="doc-meta">Setup Order</span>
+            </div>
+            <h3>Ordered Installation &amp; Setup Guide</h3>
+            <p>Step-by-step setup order: APK &rarr; Data Folder &amp; <code>.rfm1</code> &rarr; Surge XT Pack &rarr; SoundFont <code>CC0</code> Pack + <code>gm_default.sf2</code> &rarr; 60s Checklist.</p>
+            <span class="doc-link-hint">11_installation_setup_order_guide.md &nearr;</span>
           </a>
 
           <!-- Sound Design Cookbook (64 Engines x 3 Progressive Examples) -->
@@ -641,8 +659,8 @@
         <div class="wasm-banner card">
           <div class="wasm-banner-copy">
             <span class="card-tag">Instant WebAudio + WebAssembly</span>
-            <h3>Audition the 64-Engine DSP Core Right in Your Browser</h3>
-            <p>No install required: launch the interactive 480&times;360 WebAssembly synthesizer powered by the exact C/C++ firmware + MI DSP engine.</p>
+            <h3>Audition the Android-Parity 64-Engine Workstation in Your Browser</h3>
+            <p>No install required: launch the interactive 480&times;360 Workstation WS emulator (<code>KEYS | 2ROW | PADS | SKIFF</code>, <code>KN1..K8</code>, themes, <code>.mid</code> loader) powered by the exact C/C++ firmware + MI DSP engine.</p>
           </div>
           <a class="btn btn-primary" href="demo/">
             Try Live Browser Synth (Wasm)
@@ -652,7 +670,7 @@
         <div class="deploy-grid">
           <div class="card deploy-card">
             <h3>1. Android Tablet Workstation</h3>
-            <p>Install <strong>FrankenLucca Studio 1.1.4</strong> on any modern Android tablet or phone, then load the <code>v1.14</code> firmware package, Surge Data Pack 1 &amp; SoundFont CC0 Data Pack 2.</p>
+            <p>Install <strong>FrankenLucca Studio 1.1.5</strong> on any modern Android tablet or phone, then follow <a href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/11_installation_setup_order_guide.md" target="_blank" rel="noopener">Tutorial 11</a> to mount your Data Folder and load the <code>v1.15</code> firmware, Surge Data Pack 1 &amp; SoundFont CC0 Data Pack 2.</p>
             <div class="link-stack">
               <a class="btn btn-primary" href="https://github.com/cibernakaq/RemoteFM1Android/releases" target="_blank" rel="noopener">
                 FrankenLucca Studio APK Releases
@@ -670,7 +688,7 @@
 cmake --build build/daw --config Release
 ctest --test-dir build/daw --output-on-failure</code></pre>
             <p class="note">
-              <strong>Browser Wasm Runtime Note:</strong> The C/C++ DSP core compiles to standalone WebAssembly (<code>~4.0%</code> real-time in V8 heavy 4-track benchmarks, <code>0.64 ms</code> max 128-frame quantum), while live stage/studio workflows use <code>NATIVE MC</code> Android or native DAW plugins for full multi-core &amp; <code>/data/</code> filesystem support.
+              <strong>Browser Wasm Runtime Note:</strong> The C/C++ DSP core compiles to standalone WebAssembly (<code>~7.2%</code> real-time PC benchmark load), while live stage/studio workflows use <code>NATIVE MC</code> Android or native DAW plugins for full multi-core &amp; <code>/data/</code> filesystem support.
             </p>
           </div>
 

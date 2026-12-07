@@ -94,12 +94,12 @@ static void vector_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
     da = (a1 - a0) / (int32_t)n, db = (b1 - b0) / (int32_t)n, dc = (c1 - c0) / (int32_t)n, dd = (d1 - d0) / (int32_t)n;
     tsvf_coef(&flt, (p[P_E7] << 8) + m->cutoff + ((v->pitch16 - 60 * 16) << 3), 24);
     for (i = 0; i < n; i++, ph += inc) {
-        uint32_t k = ph >> sh, k1 = (k + 1u) & mask;
+        uint32_t k = ph >> sh, k0 = (k - 1u) & mask, k2 = (k + 1u) & mask, k3 = (k + 2u) & mask;
         int32_t fr = (int32_t)((ph >> fsh) & 0x7FFFu), s, y;
-        s = (wa[k] + (((wa[k1] - wa[k]) * fr) >> 15)) * a0;
-        s += (wb[k] + (((wb[k1] - wb[k]) * fr) >> 15)) * b0;
-        s += (wc[k] + (((wc[k1] - wc[k]) * fr) >> 15)) * c0;
-        s += (wd[k] + (((wd[k1] - wd[k]) * fr) >> 15)) * d0;
+        s = hermite4_q15(fr, wa[k0], wa[k], wa[k2], wa[k3]) * a0;
+        s += hermite4_q15(fr, wb[k0], wb[k], wb[k2], wb[k3]) * b0;
+        s += hermite4_q15(fr, wc[k0], wc[k], wc[k2], wc[k3]) * c0;
+        s += hermite4_q15(fr, wd[k0], wd[k], wd[k2], wd[k3]) * d0;
         a0 += da, b0 += db, c0 += dc, d0 += dd;
         y = (s >> 14) * 3 >> 2;
         y = tsvf_lp(&flt, y, &st[0], &st[1]);

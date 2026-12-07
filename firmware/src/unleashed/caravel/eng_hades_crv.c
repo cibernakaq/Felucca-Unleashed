@@ -11,11 +11,16 @@
 #define UNLEASHED_CARAVEL_HADES_H
 
 static const char *const N_HADES_WAVE[] = {"OFF", "SAW", "PULSE"};
+static adaa1_q15_t hades_adaa[NPART][NVOICE] __attribute__((section(".pool")));
 
 static void hades_note_on(track_t *t, voice_t *v)
 {
+    uint32_t pi = (uint32_t)(t - trk) % NPART;
+    uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
     if (v->env_out)
         return;
+    hades_adaa[pi][vi].x1 = 0;
+    hades_adaa[pi][vi].F1 = 0;
     v->s[0] = v->s[1] = v->s[4] = v->s[5] = 0;
     v->s[2] = va_pair(t->p[P_E2] * 258, t->p[P_E3] * 258);
     v->s[3] = va_pair(t->p[P_E6] * 258, t->p[P_E5] * 258);
@@ -30,6 +35,7 @@ static void hades_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     int32_t a[8], b[8];
     va_lp3_t f;
     uint32_t phase, inc, reciprocal, j, i;
+    adaa1_q15_t *ad = &hades_adaa[(uint32_t)(t - trk) % NPART][(uint32_t)(v - t->v) % NVOICE];
 
     if (!n)
         return;
@@ -78,7 +84,7 @@ static void hades_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         /* 120 Hz one-pole shelf: BODY adds up to 75% low-band weight */
         low = va_pole(s, 35, &bass);
         s += mulq15(low, (va_ramp(a[5], b[5], i, reciprocal) * 3) / 4);
-        s = va_drive(s, va_ramp(a[2], b[2], i, reciprocal));
+        s = va_drive_adaa(s, va_ramp(a[2], b[2], i, reciprocal), ad);
         out[i] += voice_amp(soft_knee(s, 16000) * 2, m, i) * 2;
     }
 

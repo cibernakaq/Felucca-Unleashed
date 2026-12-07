@@ -249,7 +249,7 @@ static void graph_lfo2(uint16_t c)
         uint32_t p = ph + (uint32_t)x * (0xFFFFFFFFu / (PANEL_W / 2u));
         int32_t w, y;
         switch (cfg->p[L2_WAVE]) {
-        case 1u: w = osc_tri(p); break;
+        case 1u: w = osc_tri(p, 0u); break;
         case 2u: w = (int32_t)(p >> 16) - 32768; break;
         case 3u: w = p < 0x80000000u ? 32767 : -32767; break;
         case 4u: w = (int32_t)((x / 20 * 2654435761u) >> 16) - 32768; break;

@@ -44,6 +44,7 @@ typedef struct {
     int32_t  bx[MAR_MAX_V];          /* L/R cross-energy tracker */
     int32_t  ac[MAR_MAX_V][3];       /* AC coupling + 500 Hz all-pass state */
     int16_t  bg[MAR_MAX_V][3];       /* stereo balance gain/mix ramp state */
+    adaa1_q15_t adaa[MAR_MAX_V][2];  /* ADAA1 anti-aliased asymmetric saturation state */
     uint32_t clk;                    /* block clock for independent analog VCO drift */
     int32_t  pq[4];                  /* paraphonic per-VCO pitch (1/4096 st) */
     int32_t  gs[4];                  /* paraphonic TIME glide step */
@@ -139,6 +140,8 @@ static void mare_note_on(track_t *t, voice_t *v)
             A->ac[vi][0] = A->ac[vi][1] = A->ac[vi][2] = 0;
             A->bg[vi][0] = A->bg[vi][1] = 256;
             A->bg[vi][2] = 0;
+            A->adaa[vi][0].x1 = 0; A->adaa[vi][0].F1 = 0;
+            A->adaa[vi][1].x1 = 0; A->adaa[vi][1].F1 = 0;
         }
     }
 }
@@ -186,7 +189,7 @@ static inline int32_t mtw_naive(const mtw_t *w, uint32_t ph)
     switch (w->kind) {
     case MWK_TRI:
     case MWK_TS:
-        b = osc_tri(ph);
+        b = osc_tri(ph, 0u);
         return b + (((a - b) * w->f) >> 10);
     case MWK_SAW:
     case MWK_SS:
@@ -322,8 +325,14 @@ static inline int32_t mar_sat(int32_t z)
     return (softclip(clamp((z + MAR_SATB) >> 1, -65536, 65536)) - softclip(MAR_SATB >> 1)) << 1;
 }
 
+static inline int32_t mar_sat_adaa(int32_t z, adaa1_q15_t *st)
+{
+    if (!st) return mar_sat(z);
+    return (softclip_adaa1(clamp((z + MAR_SATB) >> 1, -65536, 65536), st) - softclip(MAR_SATB >> 1)) << 1;
+}
+
 static void mar_mix_spl(int32_t *xb, const int32_t *yb, int32_t *zb, uint32_t n,
-                        int nzon, uint32_t *nzp, int32_t dist)
+                        int nzon, uint32_t *nzp, int32_t dist, adaa1_q15_t *ad)
 {
     uint32_t i, nz = *nzp;
     for (i = 0; i < n; i++) {
@@ -342,8 +351,8 @@ static void mar_mix_spl(int32_t *xb, const int32_t *yb, int32_t *zb, uint32_t n,
     if (dist) {
         int32_t dg = 256 + dist * 12;
         for (i = 0; i < n; i++) {
-            xb[i] = mar_sat((xb[i] * dg) >> 8);
-            zb[i] = mar_sat((zb[i] * dg) >> 8);
+            xb[i] = mar_sat_adaa((xb[i] * dg) >> 8, ad ? &ad[0] : 0);
+            zb[i] = mar_sat_adaa((zb[i] * dg) >> 8, ad ? &ad[1] : 0);
         }
     }
     *nzp = nz;
@@ -462,15 +471,15 @@ static int32_t mar_drift(uint32_t clk, uint32_t vi, uint32_t k, int32_t dd)
     return (((a * 3 + b * 2) >> 7) * dd) >> 12;
 }
 
-static void mar_post(int32_t *yl, int32_t *yr, uint32_t nr, uint32_t nl, int32_t dist)
+static void mar_post(int32_t *yl, int32_t *yr, uint32_t nr, uint32_t nl, int32_t dist, adaa1_q15_t *ad)
 {
     int32_t dg = 256 + dist * 4;
     int32_t inv = (int32_t)((256u << 16) / (uint32_t)dg);
     uint32_t i;
     for (i = 0; i < nl; i++)
-        yl[i] = (int32_t)(((int64_t)mar_sat((yl[i] * dg) >> 8) * inv) >> 16);
+        yl[i] = (int32_t)(((int64_t)mar_sat_adaa((yl[i] * dg) >> 8, ad ? &ad[0] : 0) * inv) >> 16);
     for (i = 0; i < nr; i++)
-        yr[i] = (int32_t)(((int64_t)mar_sat((yr[i] * dg) >> 8) * inv) >> 16);
+        yr[i] = (int32_t)(((int64_t)mar_sat_adaa((yr[i] * dg) >> 8, ad ? &ad[1] : 0) * inv) >> 16);
 }
 
 static void mar_ac(int32_t *x, uint32_t n, int32_t *st)
@@ -585,7 +594,7 @@ static void mare_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     if (fil == MTF_SPL) {
         if (!sync)
             zb[0] = A ? A->fs[vi][1] : 0;
-        mar_mix_spl(xb, yb, zb, n, (int)nzon, &nz, dk);
+        mar_mix_spl(xb, yb, zb, n, (int)nzon, &nz, dk, A ? A->adaa[vi] : 0);
         if (A) {
             A->fs[vi][0] = xb[n];
             A->fs[vi][1] = zb[n];
@@ -606,8 +615,9 @@ static void mare_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         A->fs[vi][0] = xb[n];
     if (dk && fil != MTF_SPL) {
         int32_t dg = 256 + dk * 12;
+        adaa1_q15_t *ad = A ? &A->adaa[vi][0] : 0;
         for (i = 0; i < n; i++)
-            xb[i] = mar_sat((xb[i] * dg) >> 8);
+            xb[i] = mar_sat_adaa((xb[i] * dg) >> 8, ad);
     }
 
     mtl_coef(&cl, cut + 2 * sp, res);
@@ -625,7 +635,7 @@ static void mare_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         mar_lp(&cr, xb, xb, n, sr);
 
     if (dk && fil != MTF_SPL)
-        mar_post(yb, xb, (one || fil == MTF_SER) ? 0u : n, n, dk);
+        mar_post(yb, xb, (one || fil == MTF_SER) ? 0u : n, n, dk, A ? A->adaa[vi] : 0);
 
     for (i = 0; i < n; i++) {
         int32_t yl = soft_knee(fil == MTF_SER ? yb[i] : yb[i] >> 1, 16000);

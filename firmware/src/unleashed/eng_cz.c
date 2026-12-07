@@ -11,7 +11,7 @@ static const uint8_t CZ_ENV_END[2][3] = {{54,37,20},{111,94,77}};
 
 typedef struct { uint32_t rate[8]; int32_t level[8]; uint8_t sustain, end; } cz_env_def_t;
 typedef struct { int32_t level; uint8_t stage, gate; } cz_env_t;
-typedef struct { cz_env_t eg[2][3]; uint32_t vib_phase, vib_ticks, noise; } cz_voice_t;
+typedef struct { cz_env_t eg[2][3]; uint32_t vib_phase, vib_ticks, noise; int16_t hb_z[2]; } cz_voice_t;
 typedef struct { uint8_t line, mod, vib, tone; int32_t dcw, det16, detf, wtim, atim; } cz_ed_t;
 
 typedef struct {

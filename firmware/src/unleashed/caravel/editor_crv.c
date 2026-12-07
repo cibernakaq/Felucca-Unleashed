@@ -1523,8 +1523,8 @@ static int ed_crv_v100_op124(const uint8_t *a, uint32_t n)
     }
 }
 
-/* ED_CRV op 125: Bidirectional Standard MIDI File (.mid) Bridge (v1.14)
- *   sub 0 (import): [125, 0, src(0=rx_buf,1=fs1,2=reset_rx), strat(0..2), assign_eng(0/1), qdiv(0..3), split_long(0/1), target_trk(0..3|127), clear_unused(0/1)]
+/* ED_CRV op 125: Bidirectional Standard MIDI File (.mid) Bridge (v1.14) + 16-Ch GM Backing Bus (Lote 1D)
+ *   sub 0 (import): [125, 0, src(0=rx_buf,1=fs1,2=reset_rx), strat(0..3), assign_eng(0/1), qdiv(0..3), split_long(0/1), target_trk(0..3|127), clear_unused(0/1)]
  *     -> [125, 0, rc(0=ok,1=err,2=busy), eff_trks, bpm_lo7, bpm_hi7, max_steps_lo7, max_steps_hi7, chain_sec, trunc, n0..n3, role0..role3]
  *   sub 1 (export): [125, 1, scope(0=pat,1=song), format(0=type0,1=type1), write_fs1(0/1)]
  *     -> [125, 1, ok(1/0), totalBytesHi7, totalBytesMid7, totalBytesLo7, tracks, barsLo7, barsHi7, stepsLo7, stepsHi7, crc0..crc4]
@@ -1532,7 +1532,9 @@ static int ed_crv_v100_op124(const uint8_t *a, uint32_t n)
  *     dir=0 (read tx):  [125, 2, 0, offHi7, offMid7, offLo7, reqLenLo7, reqLenHi7]
  *       -> [125, 2, 0, rc, offHi7, offMid7, offLo7, actualLo7, actualHi7, pack7...]
  *     dir=1 (write rx): [125, 2, 1, seqLo7, seqHi7, rawLenLo7, rawLenHi7, pack7...]
- *       -> [125, 2, 1, rc, seqLo7, seqHi7, rxLenHi7, rxLenMid7, rxLenLo7] */
+ *       -> [125, 2, 1, rc, seqLo7, seqHi7, rxLenHi7, rxLenMid7, rxLenLo7]
+ *   sub 3 (gm_bus): [125, 3, act(0=query,1=set_bus,2=set_ch,3=set_mute_solo,4=all_notes_off), ...]
+ *     -> [125, 3, rc, bus_en, master_vol, active_voices, mute(3x7b), solo(3x7b), mode[16], prog[16], vol[16], pan_p64[16]] */
 static int ed_crv_v114_op125(const uint8_t *a, uint32_t n)
 {
     uint32_t sub = n >= 2u ? a[1] : 127u;
@@ -1545,7 +1547,7 @@ static int ed_crv_v114_op125(const uint8_t *a, uint32_t n)
         ul_smf_info_t minfo;
         memset(&minfo, 0, sizeof minfo);
         ul_smf_import_defaults(&mopts);
-        if (n >= 4u && a[3] <= 2u) mopts.strat = a[3];
+        if (n >= 4u && a[3] <= 3u) mopts.strat = a[3];
         if (n >= 5u) mopts.assign_engines = a[4] ? 1u : 0u;
         if (n >= 6u && a[5] <= 3u) mopts.quant_div = a[5];
         if (n >= 7u) mopts.split_long = a[6] ? 1u : 0u;
@@ -1698,6 +1700,88 @@ static int ed_crv_v114_op125(const uint8_t *a, uint32_t n)
             ed_b(ul_smf_rx_len & 0x7Fu);
             return 1;
         }
+    }
+
+    if (sub == 3u) {
+        uint32_t act = n >= 3u ? a[2] : 0u;
+        uint32_t rc = 0u;
+        ul_gm_bus_ensure_init();
+        autosave_hold();
+
+        if (act == 0u) {
+            /* Query only */
+        } else if (act == 1u) {
+            if (n < 4u) {
+                rc = 1u;
+            } else {
+                ul_gm_bus.bus_enabled = a[3] ? 1u : 0u;
+                if (n >= 5u)
+                    ul_gm_bus.master_vol = (uint8_t)clamp(a[4], 0, 127);
+                if (!ul_gm_bus.bus_enabled)
+                    ul_gm_bus_all_notes_off();
+            }
+        } else if (act == 2u) {
+            if (n < 5u || a[3] >= UL_GM_CH || a[4] > UL_GM_MODE_MUTE) {
+                rc = 1u;
+            } else {
+                uint8_t ch = a[3];
+                uint8_t mode = a[4];
+                ul_gm_bus.ch_mode[ch] = mode;
+                if (n >= 6u) ul_gm_bus.ch_prog[ch] = (uint8_t)(a[5] & 0x7Fu);
+                if (n >= 7u) ul_gm_bus.ch_vol[ch]  = (uint8_t)clamp(a[6], 0, 127);
+                if (n >= 8u) ul_gm_bus.ch_pan[ch]  = (int8_t)clamp((int32_t)a[7] - 64, -64, 63);
+                if (mode == UL_GM_MODE_BUS) {
+                    (void)ul_gm_bank_ensure_fallback_prog(ul_gm_bus.ch_prog[ch], (uint8_t)(ch == 9u));
+                } else {
+                    for (k = 0u; k < UL_GM_VOICES; k++) {
+                        if (ul_gm_bus.voices[k].stage != UL_GM_ST_OFF && ul_gm_bus.voices[k].ch == ch) {
+                            ul_gm_bus.voices[k].gate  = 0u;
+                            ul_gm_bus.voices[k].stage = UL_GM_ST_REL;
+                        }
+                    }
+                }
+            }
+        } else if (act == 3u) {
+            if (n < 9u) {
+                rc = 1u;
+            } else {
+                ul_gm_bus.mute_mask = (uint16_t)((uint32_t)(a[3] & 0x7Fu) |
+                                                 ((uint32_t)(a[4] & 0x7Fu) << 7) |
+                                                 ((uint32_t)(a[5] & 0x03u) << 14));
+                ul_gm_bus.solo_mask = (uint16_t)((uint32_t)(a[6] & 0x7Fu) |
+                                                 ((uint32_t)(a[7] & 0x7Fu) << 7) |
+                                                 ((uint32_t)(a[8] & 0x03u) << 14));
+                for (k = 0u; k < UL_GM_VOICES; k++) {
+                    if (ul_gm_bus.voices[k].stage != UL_GM_ST_OFF &&
+                        !ul_gm_bus_ch_audible(ul_gm_bus.voices[k].ch)) {
+                        ul_gm_bus.voices[k].gate  = 0u;
+                        ul_gm_bus.voices[k].stage = UL_GM_ST_REL;
+                    }
+                }
+            }
+        } else if (act == 4u) {
+            ul_gm_bus_all_notes_off();
+        } else {
+            rc = 1u;
+        }
+
+        ed_b(125u);
+        ed_b(3u);
+        ed_b(rc & 0x7Fu);
+        ed_b(ul_gm_bus.bus_enabled ? 1u : 0u);
+        ed_b(ul_gm_bus.master_vol & 0x7Fu);
+        ed_b(ul_gm_bus_active_voices() & 0x7Fu);
+        ed_b(ul_gm_bus.mute_mask & 0x7Fu);
+        ed_b((ul_gm_bus.mute_mask >> 7) & 0x7Fu);
+        ed_b((ul_gm_bus.mute_mask >> 14) & 0x03u);
+        ed_b(ul_gm_bus.solo_mask & 0x7Fu);
+        ed_b((ul_gm_bus.solo_mask >> 7) & 0x7Fu);
+        ed_b((ul_gm_bus.solo_mask >> 14) & 0x03u);
+        for (k = 0u; k < UL_GM_CH; k++) ed_b(ul_gm_bus.ch_mode[k] & 0x7Fu);
+        for (k = 0u; k < UL_GM_CH; k++) ed_b(ul_gm_bus.ch_prog[k] & 0x7Fu);
+        for (k = 0u; k < UL_GM_CH; k++) ed_b(ul_gm_bus.ch_vol[k] & 0x7Fu);
+        for (k = 0u; k < UL_GM_CH; k++) ed_b((uint32_t)clamp((int32_t)ul_gm_bus.ch_pan[k] + 64, 0, 127));
+        return 1;
     }
 
     ed_b(125u);

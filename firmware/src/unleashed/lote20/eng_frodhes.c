@@ -78,6 +78,9 @@ typedef struct {
     float    ham_click;
     float    svf_s1, svf_s2;
     float    dc_x, dc_y;
+    float    adaa_pk_x1, adaa_pk_F1;
+    float    adaa_out_x1, adaa_out_F1;
+    float    sum_prev, hb_z;
     uint32_t rng;
     uint8_t  model;
     uint8_t  inited;
@@ -308,8 +311,19 @@ static void frodhes_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         }
 
         /* 3. Asymmetric tine displacement & magnetic/electrostatic pickup nonlinearity */
+#if !defined(__PI32V2__)
+        float sum_mid = 0.5f * (vs->sum_prev + sum);
+        vs->sum_prev = sum;
+        float asym0 = sum_mid + asym_bias * (sum_mid * sum_mid);
+        float asym1 = sum     + asym_bias * (sum     * sum);
+        float p0 = fm_tanh_adaa1(asym0 * pickup_drv, &vs->adaa_pk_x1, &vs->adaa_pk_F1) * drv_comp;
+        float p1 = fm_tanh_adaa1(asym1 * pickup_drv, &vs->adaa_pk_x1, &vs->adaa_pk_F1) * drv_comp;
+        float picked = 0.25f * vs->hb_z + 0.50f * p0 + 0.25f * p1;
+        vs->hb_z = p1;
+#else
         float asym_sig = sum + asym_bias * (sum * sum);
-        float picked = frodhes_tanhf(asym_sig * pickup_drv) * drv_comp;
+        float picked = fm_tanh_adaa1(asym_sig * pickup_drv, &vs->adaa_pk_x1, &vs->adaa_pk_F1) * drv_comp;
+#endif
 
         /* 4. Tone SVF (lowpass + gentle midrange presence on Wurli/Dyno) */
         float v3 = picked - svf_s2;
@@ -323,8 +337,8 @@ static void frodhes_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         float dc = filtered - dc_x + 0.9965f * dc_y;
         dc_x = filtered;
         dc_y = dc;
-        float y = frodhes_tanhf(dc * sp->out_gain);
-        int32_t samp = (int32_t)(y * 23800.0f);
+        float y = fm_tanh_adaa1(dc * sp->out_gain, &vs->adaa_out_x1, &vs->adaa_out_F1);
+        int32_t samp = (int32_t)(y * 32100.0f);
         out[i] += voice_amp(samp, m, i);
     }
 

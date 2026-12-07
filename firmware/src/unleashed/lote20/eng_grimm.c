@@ -141,7 +141,7 @@ static inline float grimm_blep(float p, float dt)
 static inline float grimm_dark_wave(float p, float dt, float dark01, uint32_t mode)
 {
     float s_sin = fm_sin_turns(p);
-    float s_tri = (p < 0.5f) ? (4.0f * p - 1.0f) : (3.0f - 4.0f * p);
+    float s_tri = fm_tri_blamp(p, dt);
     float s_saw = (2.0f * p - 1.0f) - grimm_blep(p, dt);
     float warm_saw = 0.62f * s_saw + 0.38f * s_sin;
 
@@ -391,9 +391,12 @@ static uint32_t grimm_post(track_t *t, int32_t *out, uint32_t n)
         float d_smp = 16.0f + wow01 * (34.0f * (0.5f + 0.5f * wow) + 6.5f * flt);
         int32_t d_i = (int32_t)d_smp;
         float d_f = d_smp - (float)d_i;
-        float t0 = gm->tape_buf[(gm->tape_w - (uint32_t)d_i) & (GRIMM_TAPE_LEN - 1u)];
-        float t1 = gm->tape_buf[(gm->tape_w - (uint32_t)d_i - 1u) & (GRIMM_TAPE_LEN - 1u)];
-        float xt = t0 + d_f * (t1 - t0);
+        uint32_t mask = GRIMM_TAPE_LEN - 1u;
+        float tm1 = gm->tape_buf[(gm->tape_w - (uint32_t)d_i + 1u) & mask];
+        float t0  = gm->tape_buf[(gm->tape_w - (uint32_t)d_i) & mask];
+        float t1  = gm->tape_buf[(gm->tape_w - (uint32_t)d_i - 1u) & mask];
+        float t2  = gm->tape_buf[(gm->tape_w - (uint32_t)d_i - 2u) & mask];
+        float xt = fm_hermite4(d_f, tm1, t0, t1, t2);
         gm->tape_w++;
 
         float tape_sat = grimm_tanhf((xt + 0.10f * wow01 * xt * xt) * tape_drv) / (1.0f + 0.35f * wow01);

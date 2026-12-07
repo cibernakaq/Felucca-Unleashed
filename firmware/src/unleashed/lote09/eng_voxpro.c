@@ -203,7 +203,7 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
 
     for (i = 0; i < n; i++) {
         st->vib_ph += vib_inc;
-        int32_t vsin = SINE[st->vib_ph >> 22];
+        int32_t vsin = sine_i(st->vib_ph);
         int32_t vmod_d = (vsin * choir) >> 12;
         uint32_t inc = (uint32_t)clamp((int32_t)m->inc + ((int32_t)(m->inc >> 8) * vmod_d >> 6), 1024, 1 << 30);
 
@@ -293,8 +293,8 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         }
 
         /* Add pure FOF wavelets for F1 + F2 clarity (scaled by voicing gv) */
-        int32_t fof1 = (SINE[st->fof_p1 >> 22] * st->fof_e1) >> 17;
-        int32_t fof2 = (SINE[st->fof_p2 >> 22] * st->fof_e2) >> 18;
+        int32_t fof1 = (sine_i(st->fof_p1) * st->fof_e1) >> 17;
+        int32_t fof2 = (sine_i(st->fof_p2) * st->fof_e2) >> 18;
         int32_t fof_mix = (((fof1 + fof2) >> 1) * gv) >> 15;
         if (tract == VXT_BARITN)
             fof_mix += (fof1 * gv) >> 17;
@@ -302,7 +302,7 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
             fof_mix += (fof1 * gv) >> 18;
         else if (tract == VXT_SPECTR) {
             int32_t shim = (sine_i(rob_ph) + 32768) >> 1;
-            int32_t fof_hi = (SINE[(st->fof_p2 * 2u) >> 22] * st->fof_e2) >> 18;
+            int32_t fof_hi = (sine_i(st->fof_p2 * 2u) * st->fof_e2) >> 18;
             fof_mix += (((fof_hi * shim) >> 15) * gv) >> 15;
         }
         int32_t out_v = form_sum + fof_mix;

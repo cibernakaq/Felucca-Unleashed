@@ -664,12 +664,15 @@ static int ul_fx_run_hook_rev(int32_t rt, const int32_t *rev_in, float *rm_f, fl
     if ((rt == 2 || rt == 3 || rt == 4) && ul_w3_hooks.fdn_rev_f32) {
         float sz01 = (float)clamp(song.g[G_RSIZE], 0, 127) * (1.0f / 127.0f);
         float dp01 = (float)clamp(song.g[G_RDAMP], 0, 127) * (1.0f / 127.0f);
+        uint32_t fdn_mode = (rt == 3) ? 1u : 0u; /* 2 HALL & 4 FDN8 -> 0u (clean Hall), 3 PLATE -> 1u (clean Plate); SHIMR (6) -> 2u & CLOUD (8) -> 3u stay in rev_qg */
+        float mod = (rt == 3) ? 0.35f : (0.50f + (song.g[G_RSIZE] > 90 ? (float)(song.g[G_RSIZE] - 90) * (0.30f / 37.0f) : 0.0f));
+        float pre_ms = (rt == 4 && song.g[G_RSIZE] > 90) ? ((float)(song.g[G_RSIZE] - 90) * (10.0f / 37.0f)) : 0.0f;
         for (i = 0u; i < n; i++) {
             in_f[i] = ul_send_f_v_on ? ul_send_f_v[i] : ((float)rev_in[i] * (1.0f / 32768.0f));
             rm_f[i] = 0.0f;
             rs_f[i] = 0.0f;
         }
-        ul_w3_hooks.fdn_rev_f32((uint32_t)rt, in_f, rm_f, rs_f, n, sz01, dp01, 0.5f, sz01, 0.0f);
+        ul_w3_hooks.fdn_rev_f32(fdn_mode, in_f, rm_f, rs_f, n, sz01, dp01, mod, sz01, pre_ms);
         return 1;
     }
     if (rt >= 9 && rt <= 12 && ul_w3_hooks.cld_f32) {

@@ -4,6 +4,7 @@
  * Ported to Felucca Unleashed: DRUM-X Microtonic-style A/B morphable drum voice engine. */
 #ifndef UNLEASHED_QG_DRUMX_VOICE_H
 #define UNLEASHED_QG_DRUMX_VOICE_H
+#include "../dsp_float.h"
 
 enum { QDXW_SINE, QDXW_FM, QDXW_METAL, QDXW_BELL };
 enum { QDXF_LP, QDXF_BP, QDXF_HP };
@@ -30,6 +31,7 @@ typedef struct {
     uint8_t live, trig, choke;
     int32_t ck, chp, t1, t2, dc, xo, es;
     uint8_t age, gap;
+    fm_adaa2_t adaa_fold, adaa_drv;
 } qdx_voice_t;
 
 static const uint16_t QDX_RATIO[4] = {4096, 4096, 6021, 11305};
@@ -202,20 +204,20 @@ static __attribute__((noinline)) void qdx_run_sn(const qdx_lane_t *L, qdx_voice_
     }
 }
 
-/* Classic Microtonic-inspired half-rate A/B morphable drum voice */
+/* Classic Microtonic-inspired full 44.1 kHz A/B morphable drum voice */
 static __attribute__((noinline)) void qdx_run(const qdx_lane_t *L, qdx_voice_t *v, int32_t morph, int32_t tune16,
                                               int32_t dofs, int32_t cofs, int32_t nofs, int32_t fold_in, int32_t fm_in,
                                               uint8_t lay_byte, int32_t *y, uint32_t n)
 {
     int32_t q[QDXP_N], p16, depth, ea1, en1, ep1, og, ng, ga, dga, gn, dgn, kd, inc, dinc;
-    uint32_t i, k, wave = L->mode & 3u, flt = (L->mode >> 2) & 3u, ta, tn, tp, kb, inc1, nf = n;
+    uint32_t i, k, wave = L->mode & 3u, flt = (L->mode >> 2) & 3u, ta, tn, tp, kb, inc1;
     int32_t lay = (int32_t)(lay_byte & 15u), lfb = (int32_t)(lay_byte >> 4);
     tsvf_t c;
     if (!v->live && !v->trig) {
         for (i = 0; i < n; i++) y[i] = 0;
         return;
     }
-    n >>= 1;
+    if (n == 0u) return;
     morph = clamp(morph, 0, 127);
     for (k = 0; k < QDXP_N; k++)
         q[k] = L->a[k] + ((L->b[k] - L->a[k]) * morph) / 127;
@@ -234,6 +236,8 @@ static __attribute__((noinline)) void qdx_run(const qdx_lane_t *L, qdx_voice_t *
         v->ep = 32767;
         v->ph = v->ph2 = v->ph4 = 0;
         v->ic1 = v->ic2 = v->b1 = v->b2 = v->mo = 0;
+        fm_adaa2_init(&v->adaa_fold);
+        fm_adaa2_init(&v->adaa_drv);
         if (!v->rng) v->rng = 0x2545F491;
         v->inc = pitch_inc((uint32_t)clamp(p16 + depth, 0, 2047));
     }
@@ -261,8 +265,8 @@ static __attribute__((noinline)) void qdx_run(const qdx_lane_t *L, qdx_voice_t *
     dga = ((mulq15(og, ea1 >> 15) << 8) - ga) / (int32_t)n;
     gn = mulq15(ng, v->en >> 15) << 8;
     dgn = ((mulq15(ng, en1 >> 15) << 8) - gn) / (int32_t)n;
-    inc = (int32_t)(v->inc >> 4) * 2;
-    dinc = ((int32_t)(inc1 >> 4) * 2 - inc) / (int32_t)n;
+    inc = (int32_t)(v->inc >> 4);
+    dinc = ((int32_t)(inc1 >> 4) - inc) / (int32_t)n;
     if (og) {
         uint32_t ph = v->ph;
         int32_t fold = clamp(fold_in, 0, 127), fm = clamp(fm_in, 0, 127);
@@ -307,17 +311,14 @@ static __attribute__((noinline)) void qdx_run(const qdx_lane_t *L, qdx_voice_t *
             v->mo = o;
         }
         v->ph = ph;
-        if (L->mode & QDX_DRIVE)
+        if (L->mode & QDX_DRIVE) {
             for (i = 0; i < n; i++)
-                y[i] = (softclip(y[i] * 3) * 22000) >> 15;
+                y[i] = (int32_t)(fm_tanh_adaa2((float)y[i] * (3.0f / 32768.0f), &v->adaa_drv) * 22000.0f);
+        }
         if (fold) {
-            int32_t g = 16 + ((fold * 5) >> 3);
-            for (i = 0; i < n; i++) {
-                int32_t vv = clamp((y[i] * g) >> 4, -5 * 16384, 5 * 16384), a;
-                for (a = 0; a < 3; a++)
-                    vv = vv > 16384 ? 32768 - vv : vv < -16384 ? -32768 - vv : vv;
-                y[i] = (vv * 3) >> 1;
-            }
+            float fg = (16.0f + (float)((fold * 5) >> 3)) * (1.0f / (16.0f * 16384.0f));
+            for (i = 0; i < n; i++)
+                y[i] = (int32_t)(fm_fold_adaa2((float)y[i] * fg, &v->adaa_fold) * 24576.0f);
         }
     } else {
         for (i = 0; i < n; i++) y[i] = 0;
@@ -341,22 +342,6 @@ static __attribute__((noinline)) void qdx_run(const qdx_lane_t *L, qdx_voice_t *
 #undef QDX_NZ
         v->ic1 = ic1; v->ic2 = ic2; v->rng = rng;
     }
-    {
-        int32_t lp = v->lp;
-        for (i = 0; i < n; i++) {
-            lp += ((y[i] - lp) * 29400) >> 15;
-            y[i] = lp;
-        }
-        v->lp = lp;
-    }
-    for (i = n; i-- > 0;) {
-        int32_t a = y[i], b = i ? y[i - 1] : v->hl;
-        y[2u * i + 1u] = a;
-        y[2u * i] = (a + b) >> 1;
-    }
-    if (nf & 1u)
-        y[nf - 1u] = y[nf - 2u];
-    v->hl = y[nf - 1u];
     v->ea = ea1; v->en = en1; v->ep = ep1; v->inc = inc1;
     if (v->ea < (1 << 19) && v->en < (1 << 19)) {
         v->live = 0; v->hl = 0;

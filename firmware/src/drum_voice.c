@@ -851,10 +851,12 @@ static __attribute__((noinline)) void dv_bell_run(const dv_coef_t *c, dv_voice_t
     int32_t a, d;
     dv_slow(&v->q[0], c->kb[0], &a, &d);
     for (i = 0; i < n; i++) {
-        int32_t x;
+        int32_t x, cor;
         p0 += c->inc[0];
         p1 += c->inc[1];
-        x = (int32_t)((p0 >> 31) + (p1 >> 31)) * 16384 - 16384;   /* two squares, +-16384 each */
+        cor = (blep(p0 + 0x80000000u, c->inc[0]) - blep(p0, c->inc[0]))
+            + (blep(p1 + 0x80000000u, c->inc[1]) - blep(p1, c->inc[1]));
+        x = (int32_t)((p0 >> 31) + (p1 >> 31)) * 16384 - 16384 + ((cor * 8192) >> 15);   /* two PolyBLEP squares */
         x = dv_bp(&c->f[0], x, v->s) + ((x * c->g[1]) >> 15);
         a += d;
         y[i] = (x * (((a >> 5) + (((int32_t)(e >> 1) * c->g[0]) >> 15)) >> 2)) >> 13;

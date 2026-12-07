@@ -457,7 +457,7 @@ static HOT int ds_layers(dsv_t *s, int32_t *__restrict out, uint32_t n)
      * so the floor is 2.6's to the bit). The pitch keeps its step (a frequency, no jump) */
     int32_t ra = s->amp_to - s->amp, rn = s->nz_to - s->nz, rc = s->ck_to - s->ck;   /* (|r| < 2^17: no overflow) */
     int32_t sa = s->amp << CTL_LOG2, sz = s->nz << CTL_LOG2, sc = s->ck << CTL_LOG2;
-    int32_t di = (int32_t)(s->inc_to - s->inc) >> CTL_LOG2;
+    int64_t ri = (int64_t)(s->inc_to - s->inc), si = (int64_t)s->inc << CTL_LOG2;
     int32_t a = s->amp, z = s->nz, c = s->ck, inc = (int32_t)s->inc;
     int32_t drive = 16 + d->drive, bits = s->crush & 15, hold = (s->crush >> 4) + 1;
     int32_t t2l = (int32_t)d->t2lev * 258;
@@ -488,15 +488,22 @@ static HOT int ds_layers(dsv_t *s, int32_t *__restrict out, uint32_t n)
                 switch (wave) {
                 case DW_SINE: tone = sine_i(p); break;
                 case DW_TRI: tone = ul_osc_tri_blamp(p, (uint32_t)inc); break;
-                case DW_SQUARE: tone = (int32_t)p < 0 ? -24000 : 24000; break;
+                case DW_SQUARE:
+                    tone = ((int32_t)p < 0 ? -24000 : 24000) +
+                           (((blep(p, (uint32_t)inc) - blep(p + 0x80000000u, (uint32_t)inc)) * 24000) >> 15);
+                    break;
                 case DW_FM:                             /* ratio 1.41: metallic, index follows the tone */
                     tone = sine_i(p + ((uint32_t)(sine_i(ph2) * a) << 1));
                     ph2 += (uint32_t)inc + ((uint32_t)inc >> 2) + ((uint32_t)inc >> 3) + ((uint32_t)inc >> 5);
                     break;
-                default:                                /* BELL: two squares */
-                    tone = ((int32_t)p < 0 ? -12000 : 12000) + ((int32_t)ph2 < 0 ? -12000 : 12000);
-                    ph2 += (uint32_t)inc + ((uint32_t)inc >> 1) - ((uint32_t)inc >> 6);
+                default: {                              /* BELL: two PolyBLEP squares */
+                    uint32_t inc2 = (uint32_t)inc + ((uint32_t)inc >> 1) - ((uint32_t)inc >> 6);
+                    int32_t cor = ((blep(p, (uint32_t)inc) - blep(p + 0x80000000u, (uint32_t)inc)) +
+                                   (blep(ph2, inc2) - blep(ph2 + 0x80000000u, inc2))) * 12000;
+                    tone = ((int32_t)p < 0 ? -12000 : 12000) + ((int32_t)ph2 < 0 ? -12000 : 12000) + (cor >> 15);
+                    ph2 += inc2;
                     break;
+                }
                 }
                 ph += (uint32_t)inc;
                 tone = mulq15(tone, a);
@@ -516,15 +523,23 @@ static HOT int ds_layers(dsv_t *s, int32_t *__restrict out, uint32_t n)
                     if (cacc < cinc)                    /* wrapped: clock the LFSR (dsp_common.h) */
                         lfsr = lfsr15(lfsr);
                     nz = (lfsr & 1u) ? 20000 : -20000;
-                } else {                                /* METAL / CYM: six squares (+ white) */
-                    s->mph[0] += s->minc[0];            /* unrolled: one sign bit each */
+                } else {                                /* METAL / CYM: six PolyBLEP squares (+ white) */
+                    int32_t cor;
+                    s->mph[0] += s->minc[0];            /* unrolled: one sign bit each + PolyBLEP edges */
                     s->mph[1] += s->minc[1];
                     s->mph[2] += s->minc[2];
                     s->mph[3] += s->minc[3];
                     s->mph[4] += s->minc[4];
                     s->mph[5] += s->minc[5];
+                    cor = (blep(s->mph[0] + 0x80000000u, s->minc[0]) - blep(s->mph[0], s->minc[0]))
+                        + (blep(s->mph[1] + 0x80000000u, s->minc[1]) - blep(s->mph[1], s->minc[1]))
+                        + (blep(s->mph[2] + 0x80000000u, s->minc[2]) - blep(s->mph[2], s->minc[2]))
+                        + (blep(s->mph[3] + 0x80000000u, s->minc[3]) - blep(s->mph[3], s->minc[3]))
+                        + (blep(s->mph[4] + 0x80000000u, s->minc[4]) - blep(s->mph[4], s->minc[4]))
+                        + (blep(s->mph[5] + 0x80000000u, s->minc[5]) - blep(s->mph[5], s->minc[5]));
                     nz = (int32_t)(((s->mph[0] >> 31) + (s->mph[1] >> 31) + (s->mph[2] >> 31) +
-                                    (s->mph[3] >> 31) + (s->mph[4] >> 31) + (s->mph[5] >> 31)) * 9600u) - 28800;
+                                    (s->mph[3] >> 31) + (s->mph[4] >> 31) + (s->mph[5] >> 31)) * 9600u) - 28800
+                         + ((cor * 4800) >> 15);
                     if (src == DN_CYM)
                         nz += (int32_t)noise32(&rnd) >> 18;
                 }
@@ -564,7 +579,7 @@ static HOT int ds_layers(dsv_t *s, int32_t *__restrict out, uint32_t n)
             a = (sa += ra) >> CTL_LOG2;
             z = (sz += rn) >> CTL_LOG2;
             c = (sc += rc) >> CTL_LOG2;
-            inc += di;
+            inc = (int32_t)((si += ri) >> CTL_LOG2);
 #if FELUCCA_DS_KAWA
             if (rise) {                                 /* RISE: the tone and the noise swell in */
                 rr = (sr += dr) >> CTL_LOG2;

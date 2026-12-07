@@ -359,10 +359,10 @@ def gather_host_capabilities(repo_root: Path, cap: RepoCapabilities, host_dir: P
 def build_firmware_about_description(cap: RepoCapabilities) -> str:
     desc = (
         f"FrankenLucca Unleashed v{cap.version}: Open-source {cap.voices}-voice, "
-        f"{cap.parts}-part synth CFW (NATIVE MC/.rfm1) & VST3/CLAP/LV2 DAW plugins for FrankenLucca Studio "
+        f"{cap.parts}-part native float32 synth bundle & VST3/CLAP/LV2 plugins for FrankenLucca Studio "
         f"(Android), Win11 & {cap.sbc_target}. {cap.selectable_engines} engines (VITALIS/FAUNA/VA PRO/USER DSP), "
         f"{cap.vapro_filters} WDF filters, {cap.inserts} FX, {cap.arp_modes} ARP, "
-        f"{cap.steps}-step seq & {cap.width}x{cap.height} UI."
+        f"{cap.steps}-step & {cap.width}x{cap.height}."
     )
     if len(desc) > GITHUB_ABOUT_MAX_LEN:
         raise CapabilityParseError(
@@ -386,7 +386,7 @@ def build_host_about_description(cap: RepoCapabilities, host_cap: HostCapabiliti
         extras.append("User DSP .wasm")
     extra_str = ", ".join(extras[:-1]) + (" & " + extras[-1] if len(extras) > 1 else (extras[0] if extras else ""))
 
-    core_str = "adaptive ARM64 NATIVE MC & .rfm1 cores" if host_cap.has_native_mc else ".rfm1 synthesizer cores"
+    core_str = "adaptive ARM64 float32 NATIVE MC core" if host_cap.has_native_mc else "native float32 synth core"
     desc = (
         f"{host_cap.app_name} v{host_cap.version_name}: Tablet-first Android synth workstation with "
         f"{core_str} ({cap.voices}v/{cap.parts}p, {cap.selectable_engines} engines). "
@@ -416,7 +416,7 @@ def generate_about_meta_h(
     )
     credits_text = "\n".join([
         f"FrankenLucca Unleashed v{cap.version} ({cap_summary})",
-        "Fantasy Open-Source Workstation CFW & Native DAW/ARM64 Core",
+        "Fantasy Open-Source Synth Workstation & Native DAW/ARM64 Core",
         f"Source: https://github.com/{DEFAULT_FIRMWARE_REPO}",
         f"Android Host: {host_cap.app_name} v{host_cap.version_name} (https://github.com/{DEFAULT_HOST_REPO})",
         "License: GPL-3.0-only (Upstream: Felucca 1.8.4 by Leo Kuroshita / Hugelton Instruments)",
@@ -440,14 +440,14 @@ def generate_about_meta_h(
         '#define FL_ABOUT_BRAND_LEFT        "FRANKENLUCCA"',
         '#define FL_ABOUT_BRAND_RIGHT       "Unleashed"',
         '#define FL_ABOUT_BRAND_FULL        "FRANKENLUCCA UNLEASHED"',
-        '#define FL_ABOUT_SUBTITLE          "Fantasy Open-Source Workstation CFW"',
+        '#define FL_ABOUT_SUBTITLE          "Fantasy Open-Source Synth Workstation"',
         '#define FL_ABOUT_TAGLINE           "Standing on the shoulders of giants"',
         '#define FL_ABOUT_LICENSE           "GPL-3.0-only"',
         '#define FL_ABOUT_UPSTREAM          "Upstream: Felucca 1.8.4"',
         '#define FL_ABOUT_COPYRIGHT         "(C) 2026 Leo Kuroshita"',
         '#define FL_ABOUT_VENDOR_UI         "H\\xFCgelton Instruments"',
         '#define FL_ABOUT_REPO_LINE1        "cibernakaq/Felucca"',
-        '#define FL_ABOUT_REPO_LINE2        "  -Unleashed (RFM1)"',
+        '#define FL_ABOUT_REPO_LINE2        "  -Unleashed Native"',
         f'#define FL_ABOUT_REPO_URL          "https://github.com/{DEFAULT_FIRMWARE_REPO}"',
         f'#define FL_ABOUT_HOST_REPO_URL     "https://github.com/{DEFAULT_HOST_REPO}"',
         "",

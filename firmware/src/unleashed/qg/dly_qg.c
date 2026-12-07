@@ -78,12 +78,16 @@ static uint32_t qgd_rand(void)
 static int32_t qgd_rd_lin(uint32_t d_q8)
 {
     uint32_t di = d_q8 >> 8;
-    int32_t f = (int32_t)(d_q8 & 255u), a, b;
-    if (di > DLY_LEN - 2u)
-        di = DLY_LEN - 2u;
-    a = dly_buf[(fx.dly_w - di) & (DLY_LEN - 1u)];
-    b = dly_buf[(fx.dly_w - di - 1u) & (DLY_LEN - 1u)];
-    return a + (((b - a) * f) >> 8);
+    int32_t f = (int32_t)(d_q8 & 255u);
+    if (di < 2u)
+        di = 2u;
+    if (di > DLY_LEN - 4u)
+        di = DLY_LEN - 4u;
+    return hermite4_q15(f << 7,
+                        dly_buf[(fx.dly_w - di + 1u) & (DLY_LEN - 1u)],
+                        dly_buf[(fx.dly_w - di) & (DLY_LEN - 1u)],
+                        dly_buf[(fx.dly_w - di - 1u) & (DLY_LEN - 1u)],
+                        dly_buf[(fx.dly_w - di - 2u) & (DLY_LEN - 1u)]);
 }
 
 static int32_t qgd_grain_sample(uint32_t dl, int32_t pitch, int32_t spray)

@@ -11,6 +11,106 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef FL_DAW_CORE_DIRECT_TEST
+#include "fl_daw_core.h"
+
+static int check_cond(const char *tag, int cond)
+{
+    printf("  [%s] %s\n", cond ? "PASS" : "FAIL", tag);
+    return cond ? 0 : 1;
+}
+
+static int test_daw_core_direct(void)
+{
+    int fails = 0;
+    float out_l[512], out_r[512];
+    uint16_t *fb;
+    uint32_t nw, i;
+    double sum_l = 0.0, sum_r = 0.0;
+    float pk = 0.0f;
+    int nans = 0;
+
+    printf("=== Testing fl_daw_core direct (MC_WORKERS + 48kHz/96kHz Lagrange4 + lazy fb) ===\n");
+    fl_daw_t *ctx = fl_daw_create(48000.0);
+    fails += check_cond("fl_daw_create(48000.0)", ctx != NULL);
+    if (!ctx) return fails;
+
+    nw = fl_daw_mc_workers();
+    printf("  fl_daw_mc_workers() = %u\n", (unsigned)nw);
+    fails += check_cond("fl_daw_mc_workers() initialized", nw >= 1u);
+
+    fl_daw_activate(ctx, 48000.0);
+    /* Trigger polyphonic voices across Track 0 and Track 1 to exercise MC_WORKERS part & voice split */
+    fl_daw_set_param(ctx, FL_DAW_PARAM_TRACK, 1.0);
+    fl_daw_midi_msg(ctx, 0x90, 48, 100);
+    fl_daw_midi_msg(ctx, 0x90, 55, 100);
+    fl_daw_set_param(ctx, FL_DAW_PARAM_TRACK, 0.0);
+    fl_daw_midi_msg(ctx, 0x90, 60, 108);
+    fl_daw_midi_msg(ctx, 0x90, 64, 108);
+    fl_daw_midi_msg(ctx, 0x90, 67, 108);
+    fl_daw_midi_msg(ctx, 0x90, 71, 108);
+
+    for (int blk = 0; blk < 12; blk++) {
+        fl_daw_process(ctx, out_l, out_r, 512);
+        for (i = 0; i < 512; i++) {
+            float vl = out_l[i], vr = out_r[i];
+            if (!isfinite(vl) || !isfinite(vr)) { nans++; continue; }
+            if (fabsf(vl) > pk) pk = fabsf(vl);
+            if (fabsf(vr) > pk) pk = fabsf(vr);
+            sum_l += (double)vl * (double)vl;
+            sum_r += (double)vr * (double)vr;
+        }
+    }
+    double rms48 = sqrt((sum_l + sum_r) / (2.0 * 12.0 * 512.0));
+    printf("  Direct 48kHz Lagrange4 (2-part MC): rms=%.5f peak=%.5f nans=%d\n", rms48, pk, nans);
+    fails += check_cond("Direct 48kHz Lagrange4 non-zero clean output", rms48 > 1e-4 && pk < 1.0f && nans == 0);
+
+    fb = (uint16_t *)calloc(480u * 360u, sizeof(uint16_t));
+    fails += check_cond("Alloc 480x360 fb buffer", fb != NULL);
+    if (fb) {
+        int fb_ok = fl_daw_render_fb(ctx, 480, 360, fb);
+        uint32_t nz = 0u;
+        for (i = 0; i < 480u * 360u; i++) {
+            if (fb[i] != 0u) nz++;
+        }
+        fails += check_cond("Lazy fl_daw_render_fb(480x360) renders non-zero pixels", fb_ok == 1 && nz > 100u);
+        free(fb);
+    }
+
+    fl_daw_deactivate(ctx);
+    fl_daw_destroy(ctx);
+    fails += check_cond("fl_daw_mc_workers() == 0 after destroy", fl_daw_mc_workers() == 0u);
+
+    /* Verify idempotent re-create at 96000 Hz */
+    ctx = fl_daw_create(96000.0);
+    fails += check_cond("fl_daw_create(96000.0) after destroy", ctx != NULL && fl_daw_mc_workers() >= 1u);
+    if (ctx) {
+        fl_daw_activate(ctx, 96000.0);
+        fl_daw_midi_msg(ctx, 0x90, 60, 108);
+        fl_daw_midi_msg(ctx, 0x90, 67, 108);
+        sum_l = 0.0; pk = 0.0f; nans = 0;
+        for (int blk = 0; blk < 12; blk++) {
+            fl_daw_process(ctx, out_l, out_r, 512);
+            for (i = 0; i < 512; i++) {
+                if (!isfinite(out_l[i]) || !isfinite(out_r[i])) { nans++; continue; }
+                if (fabsf(out_l[i]) > pk) pk = fabsf(out_l[i]);
+                sum_l += (double)out_l[i] * (double)out_l[i];
+            }
+        }
+        double rms96 = sqrt(sum_l / (12.0 * 512.0));
+        printf("  Direct 96kHz Lagrange4: rms=%.5f peak=%.5f nans=%d\n", rms96, pk, nans);
+        fails += check_cond("Direct 96kHz Lagrange4 non-zero clean output", rms96 > 1e-4 && pk < 1.0f && nans == 0);
+        fl_daw_deactivate(ctx);
+        fl_daw_destroy(ctx);
+    }
+    printf("\nDirect DAW core validator total failures: %d\n", fails);
+    return fails == 0 ? 0 : 1;
+}
+
+int main(void) { return test_daw_core_direct(); }
+
+#else /* Dynamic-Library Plugin Host Validator */
+
 #ifdef _WIN32
 #  ifndef WIN32_LEAN_AND_MEAN
 #    define WIN32_LEAN_AND_MEAN
@@ -253,17 +353,54 @@ static int test_clap(const char *path)
     pm->get_value(plug, 0, &v_rest);
     fails += check_cond("CLAP macro restored after load", v_rest > 5.0);
 
-    /* Verify 48 kHz resampler path */
+    /* Verify 48 kHz & 96 kHz Lagrange4 resampler paths with active notes */
     plug->stop_processing(plug);
     plug->deactivate(plug);
     fails += check_cond("CLAP reactivate at 48000 Hz", plug->activate(plug, 48000.0, 64, 512));
     plug->start_processing(plug);
-    in_ctx.count = 0;
-    plug->process(plug, &proc);
-    audio_stats_t st48;
-    analyze_audio(out_l, out_r, 512, &st48);
-    fails += check_cond("CLAP 48kHz resampled output clean (< 1.0 peak, 0 NaNs)",
-                        st48.peak < 1.0f && st48.nans == 0);
+    for (int i = 0; i < 4; i++)
+        in_ctx.ptrs[i] = &notes[i].header;
+    in_ctx.count = 4;
+    double max_rms48 = 0.0;
+    float max_pk48 = 0.0f;
+    int nans48 = 0;
+    for (int blk = 0; blk < 8; blk++) {
+        if (blk == 1) in_ctx.count = 0;
+        plug->process(plug, &proc);
+        audio_stats_t st48;
+        analyze_audio(out_l, out_r, 512, &st48);
+        if (st48.rms_l > max_rms48) max_rms48 = st48.rms_l;
+        if (st48.rms_r > max_rms48) max_rms48 = st48.rms_r;
+        if (st48.peak > max_pk48) max_pk48 = st48.peak;
+        nans48 += st48.nans;
+    }
+    printf("  CLAP 48.0kHz: max_rms=%.5f peak=%.5f nans=%d\n", max_rms48, max_pk48, nans48);
+    fails += check_cond("CLAP 48kHz Lagrange4 output non-zero & clean",
+                        max_rms48 > 1e-4 && max_pk48 < 1.0f && nans48 == 0);
+
+    plug->stop_processing(plug);
+    plug->deactivate(plug);
+    fails += check_cond("CLAP reactivate at 96000 Hz", plug->activate(plug, 96000.0, 64, 512));
+    plug->start_processing(plug);
+    for (int i = 0; i < 4; i++)
+        in_ctx.ptrs[i] = &notes[i].header;
+    in_ctx.count = 4;
+    double max_rms96 = 0.0;
+    float max_pk96 = 0.0f;
+    int nans96 = 0;
+    for (int blk = 0; blk < 8; blk++) {
+        if (blk == 1) in_ctx.count = 0;
+        plug->process(plug, &proc);
+        audio_stats_t st96;
+        analyze_audio(out_l, out_r, 512, &st96);
+        if (st96.rms_l > max_rms96) max_rms96 = st96.rms_l;
+        if (st96.rms_r > max_rms96) max_rms96 = st96.rms_r;
+        if (st96.peak > max_pk96) max_pk96 = st96.peak;
+        nans96 += st96.nans;
+    }
+    printf("  CLAP 96.0kHz: max_rms=%.5f peak=%.5f nans=%d\n", max_rms96, max_pk96, nans96);
+    fails += check_cond("CLAP 96kHz Lagrange4 output non-zero & clean",
+                        max_rms96 > 1e-4 && max_pk96 < 1.0f && nans96 == 0);
 
     plug->stop_processing(plug);
     plug->deactivate(plug);
@@ -590,6 +727,28 @@ static int test_vst3(const char *path)
     fails += check_cond("VST3 setState restore", comp->vt->setState(comp, &stream) == 0);
     fails += check_cond("VST3 macro restored after setState", edit->vt->getParamNormalized(edit, 0) > 0.5);
 
+    /* Verify 48 kHz & 96 kHz Lagrange4 resampler paths in VST3 */
+    proc->vt->setProcessing(proc, 0);
+    comp->vt->setActive(comp, 0);
+    c_vst3_setup_t setup48 = { 0, 0, 512, 48000.0 };
+    fails += check_cond("VST3 setupProcessing 48000 Hz",
+                        proc->vt->setupProcessing(proc, &setup48) == 0 && comp->vt->setActive(comp, 1) == 0 && proc->vt->setProcessing(proc, 1) == 0);
+    in_evs.count = 4; /* 4-note chord */
+    max_rms = 0.0; max_pk = 0.0f; total_nans = 0;
+    for (int blk = 0; blk < 8; blk++) {
+        if (blk == 1) in_evs.count = 0;
+        proc->vt->process(proc, &pd);
+        audio_stats_t st;
+        analyze_audio(out_l, out_r, 512, &st);
+        if (st.rms_l > max_rms) max_rms = st.rms_l;
+        if (st.rms_r > max_rms) max_rms = st.rms_r;
+        if (st.peak > max_pk) max_pk = st.peak;
+        total_nans += st.nans;
+    }
+    printf("  VST3 48.0kHz: max_rms=%.5f peak=%.5f nans=%d\n", max_rms, max_pk, total_nans);
+    fails += check_cond("VST3 48kHz Lagrange4 non-zero & clean",
+                        max_rms > 1e-4 && max_pk < 1.0f && total_nans == 0);
+
     proc->vt->setProcessing(proc, 0);
     comp->vt->setActive(comp, 0);
     mmap->vt->release(mmap);
@@ -746,6 +905,43 @@ static int test_lv2(const char *path)
 
     desc->deactivate(h);
     desc->cleanup(h);
+
+    /* Verify 48 kHz Lagrange4 instantiation + MC lifecycle re-init in LV2 */
+    LV2_Handle h48 = desc->instantiate(desc, 48000.0, ".", features);
+    fails += check_cond("LV2 instantiate at 48000 Hz", h48 != NULL);
+    if (h48) {
+        in_seq->atom.size = sizeof(LV2_Atom_Sequence_Body);
+        for (int i = 0; i < 4; i++) {
+            uint8_t m[3] = { 0x90, keys[i], 108 };
+            lv2_seq_append(in_seq_buf, 1, m, 3);
+        }
+        desc->connect_port(h48, 0, out_l);
+        desc->connect_port(h48, 1, out_r);
+        desc->connect_port(h48, 2, in_seq_buf);
+        desc->connect_port(h48, 3, out_seq_buf);
+        for (uint32_t p = 0; p < 11u; p++)
+            desc->connect_port(h48, 4u + p, &ctrls[p]);
+        desc->activate(h48);
+        max_rms = 0.0; max_pk = 0.0f; total_nans = 0;
+        for (int blk = 0; blk < 8; blk++) {
+            if (blk == 1) in_seq->atom.size = sizeof(LV2_Atom_Sequence_Body);
+            LV2_Atom_Sequence *out_seq = (LV2_Atom_Sequence *)out_seq_buf;
+            out_seq->atom.size = sizeof(out_seq_buf) - sizeof(LV2_Atom);
+            out_seq->atom.type = 2;
+            desc->run(h48, 512);
+            audio_stats_t st;
+            analyze_audio(out_l, out_r, 512, &st);
+            if (st.rms_l > max_rms) max_rms = st.rms_l;
+            if (st.rms_r > max_rms) max_rms = st.rms_r;
+            if (st.peak > max_pk) max_pk = st.peak;
+            total_nans += st.nans;
+        }
+        printf("  LV2  48.0kHz: max_rms=%.5f peak=%.5f nans=%d\n", max_rms, max_pk, total_nans);
+        fails += check_cond("LV2 48kHz Lagrange4 non-zero & clean",
+                            max_rms > 1e-4 && max_pk < 1.0f && total_nans == 0);
+        desc->deactivate(h48);
+        desc->cleanup(h48);
+    }
     dyn_close(lib);
     return fails;
 }
@@ -763,3 +959,5 @@ int main(int argc, char **argv)
     printf("\nDAW host validator total failures: %d\n", fails);
     return fails == 0 ? 0 : 1;
 }
+
+#endif /* FL_DAW_CORE_DIRECT_TEST */

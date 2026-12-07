@@ -24,7 +24,9 @@ static const uint16_t SING_VF[SV_N][5] = {
 
 typedef struct {
     int32_t  s1[5], s2[5];
+    int32_t  prev_a1[5], prev_a2[5], prev_a3[5], prev_kq[5];
     int32_t  nas_s1, nas_s2;
+    int32_t  choir_s1, choir_s2, choir_lp;
     int32_t  fric_lp, fric_bp, fric_z;
     int32_t  fof_e1, fof_e2;
     uint32_t fof_p1, fof_p2;
@@ -35,6 +37,7 @@ typedef struct {
     uint32_t auto_smp;    /* per-voice counter for WORD/AUTO advancement */
     uint8_t  unit_idx;
     uint8_t  coda_fired;
+    uint8_t  svf_primed;
     uint32_t rng;
 } sing_vst_t;
 
@@ -112,6 +115,8 @@ static void sing_note_on(track_t *t, voice_t *v)
 
     for (k = 0; k < 5u; k++) st->s1[k] = st->s2[k] = 0;
     st->nas_s1 = st->nas_s2 = 0;
+    st->choir_s1 = st->choir_s2 = st->choir_lp = 0;
+    st->svf_primed = 0u;
     st->fric_lp = st->fric_bp = st->fric_z = 0;
     st->fof_e1 = st->fof_e2 = 32767;
     st->fof_p1 = st->fof_p2 = 0u;
@@ -241,8 +246,17 @@ static void sing_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     int32_t c_decay = (act_cons >= SC_F && act_cons <= SC_H) ? (16180 + (127 - spd)) : 15800;
     int32_t unvoiced_cons = (act_cons >= SC_P && act_cons <= SC_K) || (act_cons >= SC_F && act_cons <= SC_H);
 
-    int32_t oq = clamp((int32_t)VXP_TRACT_OQ[tract] - growl * 60, 18000, 52000);
+    int32_t effort_q8 = ((int32_t)v->vel * 160 + ((m->envq15 * 96) >> 15)) >> 7;
+    int32_t oq = clamp((int32_t)VXP_TRACT_OQ[tract] - growl * 55 - ((effort_q8 - 128) * 28), 18000, 52000);
+    int32_t ta_q16 = clamp(6200 - effort_q8 * 22 + breath * 32 - growl * 16, 256, 11000);
+    if (tract == VXT_ROBT || tract == VXT_CYBG)
+        ta_q16 = 256;
+    else if (tract == VXT_SPECTR)
+        ta_q16 = clamp(ta_q16 + 2400, 1200, 12000);
     uint32_t te = (uint32_t)oq << 16;
+    uint32_t ta = (uint32_t)ta_q16 << 16;
+    if (te + ta > 0xFA000000u)
+        ta = 0xFA000000u - te;
     uint32_t tp = (te >> 8) * 166u;
     int32_t rp = (int32_t)((1u << 30) / ((tp >> 16) | 1u));
     int32_t rn = (int32_t)((1u << 30) / (((te - tp) >> 16) | 1u));
@@ -259,7 +273,21 @@ static void sing_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
                      : (uint32_t)(((uint64_t)210u << 32) / FS);
 
     int has_rob = (tract == VXT_ROBT || tract == VXT_CYBG || tract == VXT_MONSTR || tract == VXT_SPECTR);
+    int32_t *vside = ul_voice_side_ptr();
+    uint32_t inv_n_q15 = n ? (32768u / n) : 32768u;
+    if (!st->svf_primed) {
+        for (k = 0; k < 5u; k++) {
+            st->prev_a1[k] = fa1[k];
+            st->prev_a2[k] = fa2[k];
+            st->prev_a3[k] = fa3[k];
+            st->prev_kq[k] = fkq[k];
+        }
+        st->svf_primed = 1u;
+    }
+
     for (i = 0; i < n; i++) {
+        int32_t t_sm = (int32_t)((i + 1u) * inv_n_q15);
+        if (t_sm > 32768) t_sm = 32768;
         uint32_t inc = m->inc;
         if (choir > 0) {
             st->vib_ph += vib_inc;
@@ -290,15 +318,18 @@ static void sing_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         st->fof_e1 = (st->fof_e1 * 16260) >> 14;
         st->fof_e2 = (st->fof_e2 * 16140) >> 14;
 
-        /* Zero-DC Rosenberg glottal source (VOT-attenuated during unvoiced consonant bursts) */
-        int32_t e0 = vxp_glottal_pulse(v->ph[0], inc, te, tp, rp, rn);
+        /* Zero-DC Fant LF glottal source (VOT-attenuated during unvoiced consonant bursts) */
+        int32_t e0 = vxp_glottal_pulse(v->ph[0], inc, te, tp, ta, rp, rn);
         lp += ((e0 - lp) * tilt) >> 14;
         int32_t glot = lp;
+        int32_t e_side = 0;
         if (choir > 0) {
-            int32_t e1 = vxp_glottal_pulse(v->ph[1], inc, te, tp, rp, rn);
-            int32_t e2 = vxp_glottal_pulse(v->ph[2], inc, te, tp, rp, rn);
+            int32_t e1 = vxp_glottal_pulse(v->ph[1], inc, te, tp, ta, rp, rn);
+            int32_t e2 = vxp_glottal_pulse(v->ph[2], inc, te, tp, ta, rp, rn);
             glot = ((glot * (256 - choir)) + (((e1 + e2) >> 1) * choir)) >> 8;
+            e_side = ((e1 - e2) * choir) >> 8;
         }
+        st->choir_lp += ((e_side - st->choir_lp) * tilt) >> 14;
         if (tract == VXT_ROBT) {
             int32_t buzz = osc_pulse(v->ph[0], inc, 0x48000000u);
             int32_t rmod = (buzz * sine_i(rob_ph)) >> 15;
@@ -349,20 +380,28 @@ static void sing_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
             }
         }
 
-        /* 5-Formant Simper SVF Resonator Bank */
-        int32_t form_sum = 0;
+        /* 5-Formant Simper SVF Resonator Bank with per-sample smoothing */
+        int32_t form_sum = 0, form_side = 0;
         static const int32_t F_WT[5] = { 16, 11, 5, 2, 1 };
         int32_t x_in = glot >> 2;
         for (k = 0; k < 5u; k++) {
+            int32_t a1 = st->prev_a1[k] + (((fa1[k] - st->prev_a1[k]) * t_sm) >> 15);
+            int32_t a2 = st->prev_a2[k] + (((fa2[k] - st->prev_a2[k]) * t_sm) >> 15);
+            int32_t a3 = st->prev_a3[k] + (((fa3[k] - st->prev_a3[k]) * t_sm) >> 15);
+            int32_t kq = st->prev_kq[k] + (((fkq[k] - st->prev_kq[k]) * t_sm) >> 15);
             int32_t v3 = x_in - st->s2[k];
-            int32_t v1 = (fa1[k] * st->s1[k] + fa2[k] * v3) >> 13;
-            int32_t v2 = st->s2[k] + ((fa2[k] * st->s1[k] + fa3[k] * v3) >> 13);
+            int32_t v1 = (a1 * st->s1[k] + a2 * v3) >> 13;
+            int32_t v2 = st->s2[k] + ((a2 * st->s1[k] + a3 * v3) >> 13);
             st->s1[k] = clamp(2 * v1 - st->s1[k], -160000, 160000);
             st->s2[k] = clamp(2 * v2 - st->s2[k], -160000, 160000);
-            int32_t bp = (v1 * fkq[k]) >> 12;
+            int32_t bp = (v1 * kq) >> 12;
             if (k == 0u && is_nasal > 0)
                 bp = (bp * (256 - ((is_nasal * 96) >> 7))) >> 8;
-            form_sum += (bp * F_WT[k]) >> 4;
+            int32_t fw = (bp * F_WT[k]) >> 4;
+            form_sum += fw;
+            if (k == 1u) form_side -= fw >> 2;
+            else if (k == 2u) form_side += fw >> 2;
+            else if (k == 3u) form_side -= fw >> 1;
         }
 
         int32_t fof1 = (sine_i(st->fof_p1) * st->fof_e1) >> 17;
@@ -379,6 +418,17 @@ static void sing_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         }
         int32_t out_v = form_sum + fof_mix + (cons_nz >> 3);
 
+        int32_t side_v = ((vi & 1u) ? -form_side : form_side);
+        if (choir > 0) {
+            int32_t cx = (st->choir_lp * gv) >> 17;
+            int32_t cv3 = cx - st->choir_s2;
+            int32_t cv1 = (fa1[1] * st->choir_s1 + fa2[1] * cv3) >> 13;
+            int32_t cv2 = st->choir_s2 + ((fa2[1] * st->choir_s1 + fa3[1] * cv3) >> 13);
+            st->choir_s1 = clamp(2 * cv1 - st->choir_s1, -160000, 160000);
+            st->choir_s2 = clamp(2 * cv2 - st->choir_s2, -160000, 160000);
+            side_v += ((cv1 * fkq[1]) >> 12);
+        }
+
         if (is_nasal > 0) {
             int32_t nv3 = x_in - st->nas_s2;
             int32_t nv1 = (na1 * st->nas_s1 + na2 * nv3) >> 13;
@@ -389,8 +439,17 @@ static void sing_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         }
 
         out_v = soft_knee((out_v * 11) >> 2, 19000);
+        side_v = soft_knee((side_v * (6 + (choir >> 4))) >> 2, 19000);
         out[i] += voice_amp(out_v, m, i) << 1;
+        vside[i] = voice_amp(side_v, m, i) << 1;
     }
+    for (k = 0; k < 5u; k++) {
+        st->prev_a1[k] = fa1[k];
+        st->prev_a2[k] = fa2[k];
+        st->prev_a3[k] = fa3[k];
+        st->prev_kq[k] = fkq[k];
+    }
+    ul_voice_side_commit();
     v->s[0] = lp;
     v->s[1] = (int32_t)rob_ph;
 }

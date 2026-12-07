@@ -180,17 +180,13 @@ def write_checksums(
 
     fw_assets: list[pathlib.Path] = []
     if target in ("firmware", "all"):
-        rfm1 = fw_dir / "build" / f"frankenlucca_unleashed-{fw_ver}.rfm1"
+        bundle = fw_dir / "build" / f"FrankenLucca-Unleashed-v{fw_ver}-native-daw-bundle.zip"
         pack = fw_dir / "build" / "felucca_unleashed-surge_data_pack.zip"
         sf_pack = fw_dir / "build" / "felucca_unleashed-soundfont_pack.zip"
         wasm = fw_dir / "build" / "demo_sine.wasm"
         sums = fw_dir / "build" / "SHA256SUMS.txt"
-        req_list = [rfm1, pack, wasm, fw_notes]
-        pkg_list = [rfm1, pack]
-        if sf_pack.is_file():
-            req_list.append(sf_pack)
-            pkg_list.append(sf_pack)
-        pkg_list.append(wasm)
+        req_list = [bundle, pack, sf_pack, wasm, fw_notes]
+        pkg_list = [bundle, pack, sf_pack, wasm]
         for req in req_list:
             if not req.is_file():
                 raise FileNotFoundError(f"Missing firmware release artifact: {req}")

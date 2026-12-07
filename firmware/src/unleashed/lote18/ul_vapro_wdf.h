@@ -571,19 +571,19 @@ static inline float vp_tick_lp12(ul_vapro_wdf_state_t *st, const ul_vapro_wdf_co
     return v_C * 0.92f;
 }
 
-/* Model 5: Odin 2 Damped Interpolated Resonator Comb Filter */
+/* Model 5: Odin 2 Damped Interpolated Resonator Comb Filter (Cubic Hermite4 fractional delay) */
 static inline float vp_tick_comb(ul_vapro_wdf_state_t *st, const ul_vapro_wdf_coef_t *c, float in)
 {
     uint32_t wr = (uint32_t)st->comb_pos & 255u;
     float rpos = (float)wr - c->comb_delay;
     if (rpos < 0.0f) rpos += 256.0f;
     if (rpos < 0.0f) rpos = 0.0f;
-    uint32_t i0 = (uint32_t)rpos & 255u;
-    uint32_t i1 = (i0 + 1u) & 255u;
+    uint32_t i1 = (uint32_t)rpos & 255u;
+    uint32_t i0 = (i1 - 1u) & 255u;
+    uint32_t i2 = (i1 + 1u) & 255u;
+    uint32_t i3 = (i1 + 2u) & 255u;
     float frac = rpos - (float)(uint32_t)rpos;
-    float d0 = st->comb[i0];
-    float d1 = st->comb[i1];
-    float del = d0 + frac * (d1 - d0);
+    float del = fm_hermite4(frac, st->comb[i0], st->comb[i1], st->comb[i2], st->comb[i3]);
 
     float lp = st->s[0] + c->comb_damp * (del - st->s[0]);
     st->s[0] = vp_flushf(lp);
@@ -591,7 +591,7 @@ static inline float vp_tick_comb(ul_vapro_wdf_state_t *st, const ul_vapro_wdf_co
     float drv = 0.72f + 0.38f * (c->drive - 1.0f);
     float fb_sig = fm_asym_tanh_adaa1(lp * drv, c->bias * 0.45f, &st->adaa_x1[0], &st->adaa_F1[0]) / drv;
     /* Block DC accumulation in positive comb feedback so resonance stays AC */
-    st->s[1] = vp_flushf(st->s[1] + 0.002f * (fb_sig - st->s[1]));
+    st->s[1] = vp_flushf(st->s[1] + 0.0004f * (fb_sig - st->s[1]));
     fb_sig -= st->s[1];
     float next = in * 0.55f + c->comb_fb * fb_sig;
     next = vp_flushf(fm_tanh_adaa1(next * 0.80f, &st->adaa_x1[1], &st->adaa_F1[1]) * 1.25f);

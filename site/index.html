@@ -38,22 +38,22 @@
       <div class="container hero-grid">
         <div class="hero-copy">
           <div class="pill-row">
-            <span class="pill pill-accent">v1.15 Flagship &bull; 64 Engines &bull; 1,989 Presets</span>
+            <span class="pill pill-accent">v2.00 Flagship &bull; 64 Engines &bull; 1,989 Presets</span>
             <span class="pill">GPL-3.0-only</span>
-            <span class="pill">Android 1.1.5 &bull; Win11 &bull; Linux &bull; RPi 5</span>
+            <span class="pill">Android 2.0.0 &bull; Win11 &bull; Linux &bull; ARM64 SBC</span>
           </div>
           <h1>Flagship Multi-Engine Workstation.<br /><span>Zero Gatekeeping.</span></h1>
           <p class="lead">
             Open Source (<code>GPL-3.0-only</code>) <strong>64-engine</strong>, <strong>1,989-preset</strong>, <strong>32-voice</strong>, <strong>4-part</strong> synthesizer workstation.
-            Runs natively on Android Tablets via <strong>FrankenLucca Studio 1.1.5</strong> (<code>NATIVE MC</code> ARM64 + <code>.rfm1</code> + <code>16</code>-Ch GM Bus &amp; <code>.mid</code> Studio),
-            in any browser with full Android-parity controls at <a href="demo/"><strong><code>/demo/</code></strong></a>, on Windows &amp; Linux DAWs (<code>VST3</code> / <code>CLAP</code> / <code>LV2</code>), and on ARM64 SBCs.
+            Runs natively on Android Tablets via <strong>FrankenLucca Studio 2.0.0</strong> (<code>NATIVE MC</code> ARM64 <code>float32</code> &bull; Wave 2 DSP &bull; <code>16</code>-Ch GM Bus &amp; <code>.mid</code> Studio),
+            in any browser with Turbo Wasm, Mic-In &amp; drag-and-drop at <a href="demo/"><strong><code>/demo/</code></strong></a>, on Windows &amp; Linux DAWs (<code>VST3</code> / <code>CLAP</code> / <code>LV2</code>), and targets 2027+ ARM64 SBCs.
           </p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="demo/">
               Try Live Browser Synth (Wasm)
             </a>
             <a class="btn btn-secondary" href="https://github.com/cibernakaq/Felucca-Unleashed/releases" target="_blank" rel="noopener">
-              Download Firmware &amp; Data Packs
+              Download Native Bundle &amp; Data Packs
             </a>
             <a class="btn btn-ghost" href="https://github.com/cibernakaq/RemoteFM1Android/releases" target="_blank" rel="noopener">
               Get Android Studio APK
@@ -165,17 +165,17 @@
           </article>
 
           <article class="card">
-            <div class="card-tag">Hybrid Multi-Core &amp; Host</div>
-            <h3><code>NATIVE MC</code>, Live Browser <code>/demo/</code> &amp; Native DAWs</h3>
+            <div class="card-tag">Native Multi-Core &amp; Host</div>
+            <h3><code>NATIVE MC</code>, Turbo Browser <code>/demo/</code> &amp; Native DAWs</h3>
             <p>
-              <strong>FrankenLucca Studio 1.1.5</strong> (Android) unlocks adaptive ARM64 <code>NATIVE MC</code> (up to 6
-              Big/Prime futex workers + ADPF), <code>MIDI Files (.mid)</code> + <code>4 Synth + 12 GM Bus</code>, taller <strong><code>4&times;4 RGB Pads</code></strong> &amp; <strong><code>16-Step Skiff</code></strong> surfaces,
-              8 plug-and-play MIDI profiles (incl. Launchkey MK4 RGB/OLED sync), and Hexagon NPU AI. On desktop &amp; SBC, compile
+              <strong>FrankenLucca Studio 2.0.0</strong> (Android) embeds the <code>NATIVE MC</code> ARM64 <code>float32</code> core (up to 6
+              Big/Prime futex workers + ADPF), Wave 2 DSP (<code>HIIR 2&times; OS</code>, <code>ADAA2</code>, <code>Windowed Sinc 8-tap</code>), <code>MIDI Files (.mid)</code> + <code>4 Synth + 12 GM Bus</code>, taller <strong><code>4&times;4 RGB Pads</code></strong> &amp; <strong><code>16-Step Skiff</code></strong> surfaces,
+              8 plug-and-play MIDI profiles (incl. Launchkey MK4 RGB/OLED sync), and Hexagon NPU AI. On desktop &amp; 2027+ ARM64 SBCs, compile
               zero-SDK <code>VST3</code> / <code>CLAP</code> / <code>LV2</code> plugins.
             </p>
             <ul class="mini-list">
               <li>3 Studio &amp; Firmware hardware palettes: <code>Stellar Freak</code> (<code>FREAK</code> default), <code>Leviathan Teal</code> (<code>LEVIA</code>) &amp; <code>Titanium MK2</code> (<code>TITAN</code>)</li>
-              <li>Android-Style Live Browser Wasm <code>/demo/</code> (<code>KEYS</code>/<code>2ROW</code>/<code>PADS</code>/<code>SKIFF</code>, <code>KN1..K8</code>, themes, <code>.mid</code> loader) + 14-bit NRPN, MPE &amp; Poly-AT</li>
+              <li>Turbo Live Browser Wasm <code>/demo/</code> (<code>-O3 -msimd128</code>, Mic-In, drag-and-drop <code>.mid/.sf2/.wav/.wt</code>, <code>KN1..K8</code>) + 14-bit NRPN, MPE &amp; Poly-AT</li>
               <li>100% open source: no subscriptions, no iLok, no cloud lock-in</li>
             </ul>
           </article>
@@ -368,8 +368,8 @@
               <span class="doc-badge doc-badge--manual">Core Manual</span>
               <span class="doc-meta">Architecture</span>
             </div>
-            <h3>Firmware README &amp; Architecture</h3>
-            <p>Project overview, dual-runtime <code>NATIVE MC</code> &amp; <code>.rfm1</code> architecture, visual tour, and cross-platform build guide.</p>
+            <h3>Core README &amp; Architecture</h3>
+            <p>Project overview, native <code>NATIVE MC</code> &amp; SBC architecture, visual tour, and cross-platform build guide.</p>
             <span class="doc-link-hint">Felucca-Unleashed/README.md &nearr;</span>
           </a>
 
@@ -383,24 +383,24 @@
             <span class="doc-link-hint">RemoteFM1Android/README.md &nearr;</span>
           </a>
 
-          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/RELEASE-NOTES-v1.15.md" target="_blank" rel="noopener">
+          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/RELEASE-NOTES-v2.00.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--manual">Release Notes</span>
-              <span class="doc-meta">v1.15</span>
+              <span class="doc-meta">v2.00</span>
             </div>
-            <h3>Firmware Release Notes (v1.15)</h3>
-            <p>What&rsquo;s new in v1.15: 64-Engine PolyBLAMP/ADAA/Mipmap DSP, Constant-Power Panning, 16-Ch GM Backing Bus (<code>ul_gm_bus</code>), and Android-parity <code>/demo/</code>.</p>
-            <span class="doc-link-hint">docs/RELEASE-NOTES-v1.15.md &nearr;</span>
+            <h3>Core Bundle Release Notes (v2.00)</h3>
+            <p>What&rsquo;s new in v2.00: Native Bundle architecture (retiring .rfm1), Wave 2 Frontier DSP (HIIR 2&times;, ADAA2, Sinc8, 44.1 kHz Reverbs/Drums), float32 ABI, Turbo <code>/demo/</code> &amp; 2027+ ARM64 SBC prep.</p>
+            <span class="doc-link-hint">docs/RELEASE-NOTES-v2.00.md &nearr;</span>
           </a>
 
-          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/RemoteFM1Android/blob/main/docs/RELEASE-NOTES-v1.1.5.md" target="_blank" rel="noopener">
+          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/RemoteFM1Android/blob/main/docs/RELEASE-NOTES-v2.0.0.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--manual">Release Notes</span>
-              <span class="doc-meta">v1.1.5</span>
+              <span class="doc-meta">2.0.0</span>
             </div>
-            <h3>Android Host Release Notes (v1.1.5)</h3>
-            <p>FrankenLucca Studio 1.1.5 updates: Hybrid <code>4 Synth + 12 GM Bus</code> MIDI playback, <code>/data/soundfonts/gm_default.sf2</code>, and paired v1.15 core.</p>
-            <span class="doc-link-hint">RemoteFM1Android/docs/RELEASE-NOTES-v1.1.5.md &nearr;</span>
+            <h3>Android Host Release Notes (2.0.0)</h3>
+            <p>FrankenLucca Studio 2.0.0 updates: pure native ARM64 <code>float32</code> host (zero <code>.rfm1</code>), paired <code>v2.00</code> Wave 2 DSP core, and full device test parity.</p>
+            <span class="doc-link-hint">RemoteFM1Android/docs/RELEASE-NOTES-v2.0.0.md &nearr;</span>
           </a>
 
           <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/DESIGN_GUIDELINES.md" target="_blank" rel="noopener">
@@ -540,7 +540,7 @@
               <span class="doc-meta">Setup Order</span>
             </div>
             <h3>Ordered Installation &amp; Setup Guide</h3>
-            <p>Step-by-step setup order: APK &rarr; Data Folder &amp; <code>.rfm1</code> &rarr; Surge XT Pack &rarr; SoundFont <code>CC0</code> Pack + <code>gm_default.sf2</code> &rarr; 60s Checklist.</p>
+            <p>Step-by-step setup order: APK &rarr; Data Folder &rarr; Surge XT Pack &rarr; SoundFont <code>CC0</code> Pack + <code>gm_default.sf2</code> &rarr; 60s Checklist.</p>
             <span class="doc-link-hint">11_installation_setup_order_guide.md &nearr;</span>
           </a>
 
@@ -670,25 +670,25 @@
         <div class="deploy-grid">
           <div class="card deploy-card">
             <h3>1. Android Tablet Workstation</h3>
-            <p>Install <strong>FrankenLucca Studio 1.1.5</strong> on any modern Android tablet or phone, then follow <a href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/11_installation_setup_order_guide.md" target="_blank" rel="noopener">Tutorial 11</a> to mount your Data Folder and load the <code>v1.15</code> firmware, Surge Data Pack 1 &amp; SoundFont CC0 Data Pack 2.</p>
+            <p>Install <strong>FrankenLucca Studio 2.0.0</strong> (which embeds the <code>v2.00</code> native ARM64 core directly — zero <code>.rfm1</code> needed), then follow <a href="https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/11_installation_setup_order_guide.md" target="_blank" rel="noopener">Tutorial 11</a> to mount your Data Folder and add Surge Data Pack 1 &amp; SoundFont CC0 Data Pack 2.</p>
             <div class="link-stack">
               <a class="btn btn-primary" href="https://github.com/cibernakaq/RemoteFM1Android/releases" target="_blank" rel="noopener">
                 FrankenLucca Studio APK Releases
               </a>
               <a class="btn btn-secondary" href="https://github.com/cibernakaq/Felucca-Unleashed/releases" target="_blank" rel="noopener">
-                Firmware (.rfm1) &amp; Data Packs
+                Native DAW Bundle &amp; Data Packs
               </a>
             </div>
           </div>
 
           <div class="card deploy-card">
-            <h3>2. Windows / Linux / Pi 5 DAW Plugins</h3>
+            <h3>2. Windows / Linux / ARM64 SBC DAW Plugins</h3>
             <p>Zero-SDK C/C++ builds produce native <code>FrankenLucca.vst3</code>, <code>FrankenLucca.clap</code>, and <code>frankenlucca.lv2</code>.</p>
             <pre><code>cmake -S daw -B build/daw
 cmake --build build/daw --config Release
 ctest --test-dir build/daw --output-on-failure</code></pre>
             <p class="note">
-              <strong>Browser Wasm Runtime Note:</strong> The C/C++ DSP core compiles to standalone WebAssembly (<code>~7.2%</code> real-time PC benchmark load), while live stage/studio workflows use <code>NATIVE MC</code> Android or native DAW plugins for full multi-core &amp; <code>/data/</code> filesystem support.
+              <strong>Turbo Browser Wasm Note:</strong> The C/C++ DSP core compiles to standalone SIMD WebAssembly (<code>~5.2%</code> real-time PC benchmark load, <code>128 MiB</code> heap), while live stage/studio workflows use <code>NATIVE MC</code> Android or native DAW/SBC builds for full multi-core &amp; <code>/data/</code> filesystem support.
             </p>
           </div>
 

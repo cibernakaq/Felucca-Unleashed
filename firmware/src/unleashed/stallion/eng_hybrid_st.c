@@ -11,6 +11,8 @@
 #ifndef UNLEASHED_STALLION_HYBRID_C
 #define UNLEASHED_STALLION_HYBRID_C
 
+#include "../dsp_float.h"
+
 #define HY_MAX_V 16u
 #define HY_NOSC  3u
 #define HY_NSLOT 16u
@@ -81,6 +83,11 @@ typedef struct {
     int32_t drift, dtgt;
     uint32_t rs;
     int32_t nz;
+    fm_adaa2_t fold_adaa[HY_NOSC];
+    fm_adaa2_t drv_adaa[2];
+#if !defined(__PI32V2__)
+    dsp_hiir_2x_t osc_hiir[HY_NOSC];
+#endif
 } hy_voice_t;
 
 typedef struct {
@@ -271,12 +278,25 @@ static void hy_osc_run(const hy_osc_t *o, hy_voice_t *hv, uint32_t k, uint32_t i
         int32_t fb = hv->fb[k], last = hv->nlp[k], g = sh >> 3;
         if (inc >= 65536u)
             g = clamp(g, 0, hy_index_max(inc, HY_FB_K));
+#if !defined(__PI32V2__)
+        {
+            uint32_t inc2 = inc >> 1;
+            for (i = 0; i < n; i++) {
+                int32_t s0 = osc_sine(ph + ((uint32_t)(((fb + last) >> 1) * g) << 4));
+                last = fb; fb = s0; ph += inc2;
+                int32_t s1 = osc_sine(ph + ((uint32_t)(((fb + last) >> 1) * g) << 4));
+                last = fb; fb = s1; ph += inc2;
+                y[i] = (int32_t)dsp_hiir_2x_down(&hv->osc_hiir[k], (float)s0, (float)s1);
+            }
+        }
+#else
         for (i = 0; i < n; i++, ph += inc) {
             int32_t s = osc_sine(ph + ((uint32_t)(((fb + last) >> 1) * g) << 4));
             last = fb;
             fb = s;
             y[i] = s;
         }
+#endif
         hv->fb[k] = fb;
         hv->nlp[k] = last;
         break;
@@ -325,8 +345,26 @@ static void hy_osc_run(const hy_osc_t *o, hy_voice_t *hv, uint32_t k, uint32_t i
         int32_t g = sh >> 8;
         if (inc >= 65536u)
             g = clamp(g, 0, hy_index_max(inc, HY_FM_K));
+#if !defined(__PI32V2__)
+        {
+            uint32_t inc2 = inc >> 1;
+            int32_t p_last = hv->nlp[k];
+            for (i = 0; i < n; i++) {
+                int32_t p_cur = prev[i];
+                int32_t m0 = (p_last + p_cur) >> 1;
+                int32_t s0 = osc_sine(ph + ((uint32_t)(m0 * g) << 11));
+                ph += inc2;
+                int32_t s1 = osc_sine(ph + ((uint32_t)(p_cur * g) << 11));
+                ph += inc2;
+                p_last = p_cur;
+                y[i] = (int32_t)dsp_hiir_2x_down(&hv->osc_hiir[k], (float)s0, (float)s1);
+            }
+            hv->nlp[k] = p_last;
+        }
+#else
         for (i = 0; i < n; i++, ph += inc)
             y[i] = osc_sine(ph + ((uint32_t)(prev[i] * g) << 11));
+#endif
         break;
     }
     case HO_SYNC:
@@ -358,8 +396,24 @@ static void hy_osc_run(const hy_osc_t *o, hy_voice_t *hv, uint32_t k, uint32_t i
             int32_t gl = (b * 163) >> 8;
             g = clamp(g, 256, gl > 256 ? gl : 256);
         }
-        for (i = 0; i < n; i++, ph += inc)
-            y[i] = osc_sine((uint32_t)((osc_sine(ph) * g) >> 8) << 15);
+        {
+            float gf = (float)g * (1.0f / (256.0f * 32768.0f));
+#if !defined(__PI32V2__)
+            uint32_t inc2 = inc >> 1;
+            for (i = 0; i < n; i++) {
+                float f0 = fm_fold_adaa2((float)osc_sine(ph) * gf, &hv->fold_adaa[k]);
+                ph += inc2;
+                float f1 = fm_fold_adaa2((float)osc_sine(ph) * gf, &hv->fold_adaa[k]);
+                ph += inc2;
+                y[i] = (int32_t)(dsp_hiir_2x_down(&hv->osc_hiir[k], f0, f1) * 32767.0f);
+            }
+#else
+            for (i = 0; i < n; i++, ph += inc) {
+                float fy = fm_fold_adaa2((float)osc_sine(ph) * gf, &hv->fold_adaa[k]);
+                y[i] = (int32_t)(fy * 32767.0f);
+            }
+#endif
+        }
         break;
     }
     case HO_NOISE: {
@@ -445,7 +499,13 @@ static void hybrid_note_on(track_t *t, voice_t *v)
             for (j = 0; j < HY_SUPER - 1u; j++)
                 hv->sph[k][j] = hy_vr(hv);
             hv->fb[k] = hv->nlp[k] = 0;
+            fm_adaa2_init(&hv->fold_adaa[k]);
+#if !defined(__PI32V2__)
+            dsp_hiir_2x_init(&hv->osc_hiir[k]);
+#endif
         }
+        fm_adaa2_init(&hv->drv_adaa[0]);
+        fm_adaa2_init(&hv->drv_adaa[1]);
         hv->drift = hv->dtgt = 0;
     }
     for (k = 0; k < HY_NOSC; k++)
@@ -610,11 +670,16 @@ static void hybrid_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
 
     if (drive) {
         int32_t dg = 32768 + drive * 1536;
-        for (i = 0; i < n; i++)
-            a[i] += mulq15((softclip(((a[i] >> 2) * (dg >> 2)) >> 10) >> 1) - a[i], dw);
+        float dg_f = (float)dg * (1.0f / (32768.0f * 16384.0f));
+        for (i = 0; i < n; i++) {
+            int32_t sat = (int32_t)(fm_tanh_adaa2((float)a[i] * dg_f, &hv->drv_adaa[0]) * 16384.0f);
+            a[i] += mulq15(sat - a[i], dw);
+        }
         if (P->route == HR_SPLIT)
-            for (i = 0; i < n; i++)
-                b[i] += mulq15((softclip(((b[i] >> 2) * (dg >> 2)) >> 10) >> 1) - b[i], dw);
+            for (i = 0; i < n; i++) {
+                int32_t sat = (int32_t)(fm_tanh_adaa2((float)b[i] * dg_f, &hv->drv_adaa[1]) * 16384.0f);
+                b[i] += mulq15(sat - b[i], dw);
+            }
     }
 
     for (k = 0; k < 2u; k++) {

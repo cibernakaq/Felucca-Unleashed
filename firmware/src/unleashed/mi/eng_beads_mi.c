@@ -41,8 +41,10 @@ static void bsv_note_on(track_t *t, voice_t *v)
     uint32_t p = (uint32_t)(t - trk), vi = (uint32_t)(v - t->v);
     if (p < NPART && vi < BSV_POLY)
         (void)bsv_slot(p, vi);
-    v->s[0] = 0; /* SVF ic1 */
-    v->s[1] = 0; /* SVF ic2 */
+    v->s[0] = 0; /* SVF ic1 (mono) */
+    v->s[1] = 0; /* SVF ic2 (mono) */
+    v->s[2] = 0; /* SVF ic1 (side) */
+    v->s[3] = 0; /* SVF ic2 (side) */
 }
 
 static void bsv_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
@@ -55,7 +57,8 @@ static void bsv_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
     int32_t bank = clamp(p[P_E0], 0, 11);
     int32_t qual = clamp(p[P_E5], 0, 3);
     int32_t cut_q8 = clamp((p[P_E6] << 8) + m->cutoff, 0, 127 << 8);
-    int32_t ic1 = v->s[0], ic2 = v->s[1];
+    int32_t ic1 = v->s[0], ic2 = v->s[1], ic1_s = v->s[2], ic2_s = v->s[3];
+    int32_t *vside = ul_voice_side_ptr();
     tsvf_t flt;
     int use_flt = (cut_q8 < (126 << 8));
 
@@ -81,13 +84,21 @@ static void bsv_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
 
     for (i = 0; i < n; i++) {
         float mono = (fl[i] + fr[i]) * 0.5f;
+        float side = (fr[i] - fl[i]) * 0.5f;
         int32_t x = clamp((int32_t)(mono * 28000.0f), -32767, 32767);
-        if (use_flt)
+        int32_t sx = clamp((int32_t)(side * 28000.0f), -32767, 32767);
+        if (use_flt) {
             x = soft_knee(tsvf_lp(&flt, x >> 1, &ic1, &ic2), 16000) * 2;
+            sx = soft_knee(tsvf_lp(&flt, sx >> 1, &ic1_s, &ic2_s), 16000) * 2;
+        }
         out[i] += voice_amp(x, m, i);
+        vside[i] = voice_amp(sx, m, i);
     }
+    ul_voice_side_commit();
     v->s[0] = ic1;
     v->s[1] = ic2;
+    v->s[2] = ic1_s;
+    v->s[3] = ic2_s;
 }
 
 static uint32_t bsv_post(track_t *t, int32_t *out, uint32_t n)
@@ -100,19 +111,24 @@ static uint32_t bsv_post(track_t *t, int32_t *out, uint32_t n)
     if (n > CTL)
         n = CTL;
     for (i = 0; i < n; i++) {
-        float s = (float)out[i] * (1.0f / 32768.0f);
-        fl[i] = s;
-        fr[i] = s;
+        float mid = (float)out[i] * (1.0f / 32768.0f);
+        float sd  = sk_dpan_on[pi] ? (float)sk_dpan_side[pi][i] * (1.0f / 32768.0f) : 0.0f;
+        fl[i] = mid - sd;
+        fr[i] = mid + sd;
     }
     mi_bsv_rev_process(pi, (float)rv * (1.0f / 127.0f), fl, fr, n);
     for (i = 0; i < n; i++) {
         float m = (fl[i] + fr[i]) * 0.5f;
+        float sd = (fr[i] - fl[i]) * 0.5f;
         int32_t y = clamp((int32_t)(m * 32768.0f), -262144, 262143);
+        int32_t ys = clamp((int32_t)(sd * 32768.0f), -262144, 262143);
         int32_t a = y < 0 ? -y : y;
         if (a > pk)
             pk = a;
         out[i] = y;
+        sk_dpan_side[pi][i] = ys;
     }
+    sk_dpan_on[pi] = 1u;
     return pk > 8 ? 1u : 0u;
 }
 

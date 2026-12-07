@@ -11,6 +11,7 @@
 #ifndef UNLEASHED_STALLION_FMX_C
 #define UNLEASHED_STALLION_FMX_C
 
+#include "../dsp_float.h"
 #include "fmx_tables.h"
 #include "fmx_mipmap.h"
 
@@ -195,6 +196,10 @@ typedef struct {
     uint8_t live;
     int32_t peg;
     uint32_t rnd;
+    adaa1_q15_t fb_adaa[FMX_NOP];
+#if !defined(__PI32V2__)
+    dsp_hiir_2x_t hiir;
+#endif
 } fmx_voice_t;
 
 typedef struct {
@@ -308,6 +313,9 @@ static void fmx_note_on(track_t *t, voice_t *v)
     if (!x->live || (!v->env && !v->env_out)) {
         memset(x, 0, sizeof *x);
         x->rnd = 0x9E3779B9u * ((uint32_t)v->note + 1u);
+#if !defined(__PI32V2__)
+        dsp_hiir_2x_init(&x->hiir);
+#endif
     }
     x->live = 1;
     for (k = 0; k < FMX_NOP; k++)
@@ -416,53 +424,82 @@ static void fmx_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         }
     }
 
+    uint32_t inc_s[FMX_NOP];
+    uint8_t band_s[FMX_NOP];
+    uint32_t os_n = 1u;
+#if !defined(__PI32V2__)
+    for (k = 0; k < FMX_NOP; k++) {
+        if (((act >> k) & 1u) && (f->n[k] > 0u || (f->mode[k] & 3u) == FXM_FM || (f->mode[k] & 3u) == FXM_RING)) {
+            os_n = 2u;
+            break;
+        }
+    }
+#endif
+    for (k = 0; k < FMX_NOP; k++) {
+        inc_s[k] = (os_n == 2u) ? (inc[k] >> 1) : inc[k];
+        band_s[k] = (os_n == 2u) ? fmx_mip_band(inc_s[k]) : band[k];
+    }
+
     for (i = 0; i < n; i++) {
-        int32_t y[FMX_NOP], acc, s = 0;
-        uint32_t j;
-        for (k = FMX_NOP; k-- > 0;) {
-            uint32_t ph = x->ph[k];
-            int32_t w;
-            if (!((act >> k) & 1u)) {
-                y[k] = 0;
-                continue;
+        int32_t s_os[2] = {0, 0};
+        uint32_t os;
+        for (os = 0u; os < os_n; os++) {
+            int32_t y[FMX_NOP], acc, s = 0;
+            uint32_t j;
+            for (k = FMX_NOP; k-- > 0;) {
+                uint32_t ph = x->ph[k];
+                int32_t w;
+                if (!((act >> k) & 1u)) {
+                    y[k] = 0;
+                    continue;
+                }
+                acc = 0;
+                for (j = 0; j < f->n[k]; j++) {
+                    uint32_t q = f->src[k][j];
+                    int32_t in = q > k ? y[q] : q == k ? softclip_adaa1((x->y1[q] + x->y2[q]) >> 1, &x->fb_adaa[k]) : x->y1[q];
+                    acc += in * amt[k][j];
+                }
+                switch (f->mode[k] & 3u) {
+                case FXM_FM:
+                    x->ph[k] = ph + inc_s[k] + (uint32_t)(int32_t)(((int64_t)(int32_t)(inc_s[k] >> 1) * acc) >> 22);
+                    w = fmx_wave(f->wave[k], ph, band_s[k], &x->rnd);
+                    break;
+                case FXM_RING:
+                    w = fmx_wave(f->wave[k], ph, band_s[k], &x->rnd);
+                    if (f->n[k])
+                        w = (w * clamp(acc >> 10, -32767, 32767)) >> 15;
+                    x->ph[k] = ph + inc_s[k];
+                    break;
+                default:
+                    w = fmx_wave(f->wave[k], ph + ((uint32_t)acc << 8), band_s[k], &x->rnd);
+                    x->ph[k] = ph + inc_s[k];
+                    break;
+                }
+                w = (w * (g0[k] + dg[k] * (int32_t)i)) >> 15;
+                y[k] = w;
+                if (f->outg[k])
+                    s += (w * f->outg[k]) >> 15;
             }
-            acc = 0;
-            for (j = 0; j < f->n[k]; j++) {
-                uint32_t q = f->src[k][j];
-                int32_t in = q > k ? y[q] : q == k ? (x->y1[q] + x->y2[q]) >> 1 : x->y1[q];
-                acc += in * amt[k][j];
+            for (k = 0; k < FMX_NOP; k++) {
+                if ((act >> k) & 1u) {
+                    x->y2[k] = x->y1[k];
+                    x->y1[k] = (int16_t)clamp(y[k], -32767, 32767);
+                }
             }
-            switch (f->mode[k] & 3u) {
-            case FXM_FM:
-                x->ph[k] = ph + inc[k] + (uint32_t)(int32_t)(((int64_t)(int32_t)(inc[k] >> 1) * acc) >> 22);
-                w = fmx_wave(f->wave[k], ph, band[k], &x->rnd);
-                break;
-            case FXM_RING:
-                w = fmx_wave(f->wave[k], ph, band[k], &x->rnd);
-                if (f->n[k])
-                    w = (w * clamp(acc >> 10, -32767, 32767)) >> 15;
-                x->ph[k] = ph + inc[k];
-                break;
-            default:
-                w = fmx_wave(f->wave[k], ph + ((uint32_t)acc << 8), band[k], &x->rnd);
-                x->ph[k] = ph + inc[k];
-                break;
-            }
-            w = (w * (g0[k] + dg[k] * (int32_t)i)) >> 15;
-            y[k] = w;
-            if (f->outg[k])
-                s += (w * f->outg[k]) >> 15;
+            s_os[os] = clamp(s, -65535, 65535);
         }
-        for (k = 0; k < FMX_NOP; k++) {
-            if ((act >> k) & 1u) {
-                x->y2[k] = x->y1[k];
-                x->y1[k] = (int16_t)clamp(y[k], -32767, 32767);
-            }
+        {
+            int32_t s;
+#if !defined(__PI32V2__)
+            s = (os_n == 2u) ? (int32_t)dsp_hiir_2x_down(&x->hiir, (float)s_os[0], (float)s_os[1]) : s_os[0];
+#else
+            s = s_os[0];
+#endif
+            s = (s * pt->level) >> 8;
+            if (s > 20000 || s < -20000)
+                s = soft_knee(s, 20000);
+            out[i] += mulq15(mulq15(s << 1, amp_at(m, i)), VOICE_FS) << 1;
         }
-        s = (s * pt->level) >> 8;
-        if (s > 20000 || s < -20000)
-            s = soft_knee(s, 20000);
-        out[i] += mulq15(mulq15(s << 1, amp_at(m, i)), VOICE_FS) << 1;
     }
 }
 

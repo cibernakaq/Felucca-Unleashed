@@ -92,7 +92,9 @@ typedef struct {
     float    sync_blep;
     float    adaa_pre_x1, adaa_pre_F1;
     float    adaa_out_x1, adaa_out_F1;
-    float    hb_z;
+#if !defined(__PI32V2__)
+    dsp_hiir_2x_t hiir;
+#endif
 } bs2_vst_t;
 
 typedef struct {
@@ -213,6 +215,9 @@ static void bs2_note_on(track_t *t, voice_t *v)
         vs->ph2 = bs2_wrap01(vs->ph1 + 0.27f);
         vs->sub_ph = bs2_wrap01(vs->ph1 * 0.5f);
         vs->lfo_ph = 0.0f;
+#if !defined(__PI32V2__)
+        dsp_hiir_2x_init(&vs->hiir);
+#endif
     } else {
         vs->lfo_ph = 0.0f;
     }
@@ -422,12 +427,15 @@ static void bs2_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         }
 
         float sat;
+#if !defined(__PI32V2__)
         if (os_n == 2u) {
-            sat = 0.25f * vs->hb_z + 0.50f * sat_arr[0] + 0.25f * sat_arr[1];
-            vs->hb_z = sat_arr[1];
+            sat = dsp_hiir_2x_down(&vs->hiir, sat_arr[0], sat_arr[1]);
         } else {
             sat = sat_arr[0];
         }
+#else
+        sat = sat_arr[0];
+#endif
         float dc = sat - dc_x + 0.9920f * dc_y;
         dc_x = sat;
         dc_y = dc;

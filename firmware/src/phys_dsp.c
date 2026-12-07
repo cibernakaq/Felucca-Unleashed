@@ -454,6 +454,53 @@ static void px_modal_run(const px_modal_blk_t *B, px_modal_t *M, int32_t *out, i
 }
 
 /* ------------------------------------------------------------ String --- */
+#ifndef UNLEASHED_UL_DSP_COMPAT_H
+typedef struct {
+    int32_t x1;
+    int64_t F1;
+} adaa1_q15_t;
+
+static inline int32_t hermite4_q15(int32_t f, int32_t y0, int32_t y1, int32_t y2, int32_t y3)
+{
+    int32_t c1 = (y2 - y0) >> 1;
+    int32_t c2 = y0 - ((5 * y1) >> 1) + 2 * y2 - (y3 >> 1);
+    int32_t c3 = ((y3 - y0) >> 1) + ((3 * (y1 - y2)) >> 1);
+    int32_t r = (int32_t)((((int64_t)c3 * f >> 15) + c2) * f >> 15) + c1;
+    return y1 + (int32_t)(((int64_t)r * f) >> 15);
+}
+
+static inline int32_t softclip_adaa1(int32_t x, adaa1_q15_t *st)
+{
+    int32_t ax = x < 0 ? -x : x;
+    int64_t Fx;
+    int32_t dx = x - st->x1;
+    int32_t y;
+    if (ax < 49152) {
+        int64_t x2 = (int64_t)x * x;
+        int64_t x2_15 = x2 >> 15;
+        Fx = (x2 >> 1) - (x2_15 * x2_15) / 27;
+    } else {
+        Fx = ((int64_t)(ax - 18432)) << 15;
+    }
+    if (dx > -16 && dx < 16) {
+        int32_t m = (x + st->x1) >> 1;
+        int32_t am = m < 0 ? -m : m;
+        if (am >= 49152) {
+            y = m < 0 ? -32767 : 32767;
+        } else {
+            int64_t m2_15 = ((int64_t)m * m) >> 15;
+            int32_t m3 = (int32_t)((m2_15 * m) >> 15);
+            y = m - ((m3 * 4) / 27);
+        }
+    } else {
+        y = (int32_t)((Fx - st->F1) / dx);
+    }
+    st->x1 = x;
+    st->F1 = Fx;
+    return y > 32767 ? 32767 : y < -32767 ? -32767 : y;
+}
+#endif
+
 typedef struct {
     int32_t line[PX_LINE];                               /* DelayLine<1024> (here 512), Q20 */
     int32_t sline[PX_SLINE];                             /* the dispersion all-pass line */
@@ -464,6 +511,8 @@ typedef struct {
     int32_t ein;                                         /* excitation since the last string step */
     uint32_t src;                                        /* resampler phase, Q30 (up to 2.0) */
     int32_t out0, out1;                                  /* the last two outputs */
+    int32_t ap3_x[3], ap3_y[3];                          /* 3-stage cascaded 1st-order string dispersion allpasses */
+    adaa1_q15_t adaa;                                    /* 1st-order ADAA softclipper in waveguide loop */
     px_csvf_st_t ex;                                     /* exciter Svf */
     px_csvf_t exc;
     uint32_t bk, bn, bd;                                 /* burst: sample, length (a period), comb delay */
@@ -479,6 +528,8 @@ typedef struct {                                         /* per block */
     int32_t G;                                           /* OnePole: g / (1 + g), Q30 */
     int32_t m_ap, m_main;                                /* ap / main delay out of the delay, Q30 */
     int32_t ap_gain;                                     /* Q30 */
+    int32_t ap3_a;                                       /* 3-stage dispersion allpass coef, Q30 */
+    uint32_t ap3_comp_q16;                               /* 3-stage DC group delay compensation, Q16 */
     int32_t noise_amt, noise_flt;                        /* Q30 */
     int32_t curving;                                     /* bridge curving, Q30 */
     uint8_t curved;                                      /* non-linearity < 0: curved bridge */
@@ -581,18 +632,31 @@ static __attribute__((noinline)) void px_string_block(px_string_blk_t *B, px_str
         B->noise_flt = (64424509 + px_m(px_m(b, b, 16), 1009317315, 16));   /* 0.06 + 0.94 b^2 */
         B->curving = px_m(px_m(nl, nl, 16), 10737418, 16);     /* nl^2 0.01 */
         B->ap_gain = -(int32_t)(((int64_t)663568203 * nl) / (9830 + nl));   /* -0.618 nl / (0.15 + nl) */
+        if (!B->curved && nl > 0) {
+            int32_t a_q16 = -(int32_t)(((int64_t)nl * 22938) >> 16);        /* -0.35 * nl (Abel-Valimaki) */
+            B->ap3_a = a_q16 << 14;
+            B->ap3_comp_q16 = (uint32_t)(((int64_t)(3 * (65536 - a_q16)) << 16) / (65536 + a_q16));
+        } else {
+            B->ap3_a = 0;
+            B->ap3_comp_q16 = 0u;
+        }
     }
 }
 
-static inline int32_t px_hermite(const int32_t *l, uint32_t wp, uint32_t delay)   /* DelayLine::ReadHermite */
+static inline int32_t px_hermite_m(const int32_t *l, uint32_t wp, uint32_t delay, uint32_t mask)
 {
     uint32_t t = wp + (delay >> 16);
-    int32_t xm1 = l[(t - 1u) & PX_LMASK], x0 = l[t & PX_LMASK], x1 = l[(t + 1u) & PX_LMASK], x2 = l[(t + 2u) & PX_LMASK];
+    int32_t xm1 = l[(t - 1u) & mask], x0 = l[t & mask], x1 = l[(t + 1u) & mask], x2 = l[(t + 2u) & mask];
     int64_t f = (int64_t)(delay & 0xFFFF);
     int32_t c = (x1 - xm1) >> 1, v = x0 - x1, w = c + v, a = w + v + ((x2 - x0) >> 1), bn = w + a;
     int64_t y = ((a * f) >> 16) - bn;
     y = ((y * f) >> 16) + c;
     return (int32_t)((y * f) >> 16) + x0;
+}
+
+static inline int32_t px_hermite(const int32_t *l, uint32_t wp, uint32_t delay)   /* DelayLine::ReadHermite */
+{
+    return px_hermite_m(l, wp, delay, PX_LMASK);
 }
 
 /* the exciter of n samples into aux (Q20): Dust, or the burst through the Svf low-pass */
@@ -647,22 +711,35 @@ static void px_string_run(const px_string_blk_t *B, px_string_t *S, const int32_
             src -= 1u << 30;
             if (!B->curved) {
                 int32_t nz = (int32_t)(px_rand(&rs) >> 12) - (1 << 19);   /* rand - 0.5 */
+                int do_ap3 = (B->ap3_a != 0 && dl > B->ap3_comp_q16 + (4u << 16));
                 disp += px_m(B->noise_flt, nz - disp, 30);
                 dl = (uint32_t)(((uint64_t)dl * (uint32_t)((1 << 30) + px_m(disp, B->noise_amt, 20))) >> 30);
+                if (do_ap3)
+                    dl -= B->ap3_comp_q16;
                 {
                     uint32_t ap = (uint32_t)(((uint64_t)dl * (uint32_t)B->m_ap) >> 30);
                     uint32_t mn = (uint32_t)(((uint64_t)dl * (uint32_t)B->m_main) >> 30);
                     if (ap >= 4u << 16 && mn >= 4u << 16) {
-                        uint32_t t = wp + (mn >> 16);
-                        int32_t a = S->line[t & PX_LMASK], bb = S->line[(t + 1u) & PX_LMASK], rd, w;
-                        s = a + px_m(bb - a, (int32_t)(mn & 0xFFFF), 16);
-                        rd = S->sline[(swp + (ap >> 16)) & PX_SMASK];   /* DelayLine::Allpass */
+                        int32_t rd, w;
+                        if (ap > (uint32_t)(PX_SLINE - 4) << 16)
+                            ap = (uint32_t)(PX_SLINE - 4) << 16;
+                        s = px_hermite(S->line, wp, mn);
+                        rd = px_hermite_m(S->sline, swp, ap, PX_SMASK);   /* 4-pt Hermite allpass line */
                         w = s + px_m(B->ap_gain, rd, 30);
                         S->sline[swp] = w;
                         swp = (swp - 1u) & PX_SMASK;
                         s = rd - px_m(w, B->ap_gain, 30);
                     } else {
                         s = px_hermite(S->line, wp, dl);
+                    }
+                }
+                if (do_ap3) {
+                    int st;
+                    for (st = 0; st < 3; st++) {
+                        int32_t yn = px_m(B->ap3_a, s - S->ap3_y[st], 30) + S->ap3_x[st];
+                        S->ap3_x[st] = s;
+                        S->ap3_y[st] = yn;
+                        s = yn;
                     }
                 }
             } else {
@@ -673,7 +750,14 @@ static void px_string_run(const px_string_blk_t *B, px_string_t *S, const int32_
                 val = as - 26214;                        /* |s| - 0.025 */
                 bridge = val > 0 ? (s > 0 ? 2 * val : -3 * val) : 0;
             }
-            s = px_clamp(s + ein, -20 * PX_ONE, 20 * PX_ONE);
+            {
+                int32_t s_sum = s + ein;
+                int32_t s_q15 = px_clamp(s_sum >> 9, -262144, 262144);
+                int32_t sc = softclip_adaa1(s_q15, &S->adaa);
+                int32_t abs_q15 = s_q15 < 0 ? -s_q15 : s_q15;
+                s = (abs_q15 < 4096) ? s_sum : ((sc << 9) + (abs_q15 < 16384 ? (s_sum - (s_q15 << 9)) : 0));
+                s = px_clamp(s, -20 * PX_ONE, 20 * PX_ONE);
+            }
             ein = 0;
             {   /* DcBlock (with the rounding error fed back) */
                 int64_t acc = (int64_t)1073498345 * dcy + dce;

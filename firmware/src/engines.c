@@ -4,6 +4,9 @@
  * factory patterns (SAVE > PHRASES) and the parts' sounds at power-on. */
 #include "../engines/src/dsp.c"   /* Felucca-Engines (MIT): the shared DSP blocks */
 #include "unleashed/ul_dsp_compat.h"
+#if FELUCCA_UNLEASHED
+#include "unleashed/dsp_float.h"
+#endif
 
 /* The parts' engine memory (1.5): a part plays one engine at a time, so the engines with large per-part state
  * (engine_t.mem: PHYS's slots, GRAIN's grains and index, DRUM's lanes, FM6's notes, SLICE's reverse windows)
@@ -40,6 +43,201 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #include "eng_sample.c"
 #include "eng_formant.c"
 #include "../engines/src/eng_trio.c"
+#if FELUCCA_UNLEASHED
+typedef struct {
+    dsp_hiir_2x_t hiir_up, hiir_dn;
+    fm_adaa2_t adaa;
+    float dc_x1, dc_y1;
+} ul_mi_voice_t;
+
+typedef struct {
+    ul_mi_voice_t v[NVOICE];
+} ul_mi_part_t;
+
+ENG_MEM_FITS("MI_WRAP", sizeof(ul_mi_part_t));
+
+static inline ul_mi_voice_t *ul_mi_claim_voice(track_t *t, const voice_t *v, uint32_t eng_id, int reset)
+{
+    uint32_t p = (uint32_t)(t - trk);
+    uint32_t vi = (uint32_t)(v - t->v);
+    ul_mi_part_t *mp;
+    if (t < trk || p >= NPART || v < t->v || vi >= NVOICE)
+        return 0;
+    mp = (ul_mi_part_t *)ENG_MEM(p);
+    if (eng_mem_owner[p] != (uint8_t)(eng_id + 1u)) {
+        memset(mp, 0, sizeof(*mp));
+        eng_mem_owner[p] = (uint8_t)(eng_id + 1u);
+    } else if (reset) {
+        dsp_hiir_2x_init(&mp->v[vi].hiir_up);
+        dsp_hiir_2x_init(&mp->v[vi].hiir_dn);
+        fm_adaa2_init(&mp->v[vi].adaa);
+        mp->v[vi].dc_x1 = 0.0f;
+        mp->v[vi].dc_y1 = 0.0f;
+    }
+    return &mp->v[vi];
+}
+
+static inline ul_mi_voice_t *ul_mi_get_voice(const track_t *t, const voice_t *v, uint32_t eng_id)
+{
+    uint32_t p = (uint32_t)(t - trk);
+    uint32_t vi = (uint32_t)(v - t->v);
+    if (t < trk || p >= NPART || v < t->v || vi >= NVOICE)
+        return 0;
+    if (eng_mem_owner[p] != (uint8_t)(eng_id + 1u))
+        return 0;
+    return &((ul_mi_part_t *)ENG_MEM(p))->v[vi];
+}
+
+static void ul_mi_post_add(ul_mi_voice_t *st, const int32_t *tmp, int32_t *out, uint32_t n, float drv, float makeup)
+{
+    uint32_t i;
+    const float sc = drv * (1.0f / 32768.0f);
+    const float out_sc = 32768.0f * makeup;
+    for (i = 0; i < n; i++) {
+        float x = (float)tmp[i] * sc;
+        float u0, u1, y0, y1, s, d;
+        dsp_hiir_2x_up(&st->hiir_up, x, &u0, &u1);
+        y0 = fm_tanh_adaa2(u0, &st->adaa);
+        y1 = fm_tanh_adaa2(u1, &st->adaa);
+        s = dsp_hiir_2x_down(&st->hiir_dn, y0, y1);
+        d = s - st->dc_x1 + 0.9993f * st->dc_y1;
+        st->dc_x1 = s;
+        st->dc_y1 = d;
+        out[i] += (int32_t)(d * out_sc);
+    }
+}
+
+static void analog_ul_note_on(track_t *t, voice_t *v)
+{
+    ul_mi_claim_voice(t, v, 0u, !v->active);
+    analog_note_on(t, v);
+}
+
+static void analog_ul_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+{
+    ul_mi_voice_t *st = ul_mi_get_voice(t, v, 0u);
+    int32_t tmp[CTL];
+    float dn;
+    if (!st) {
+        analog_render(t, v, out, n, m);
+        return;
+    }
+    if (n > CTL) n = CTL;
+    memset(tmp, 0, n * sizeof(tmp[0]));
+    analog_render(t, v, tmp, n, m);
+    dn = (float)clamp(t->p[P_E6], 0, 127) * (1.0f / 127.0f);
+    ul_mi_post_add(st, tmp, out, n, 1.0f + 0.40f * dn, 1.0f / (1.0f + 0.25f * dn));
+}
+
+static const engine_t ENG_ANALOG_W2 = {
+    .name = "ANALOG",
+    .page_title = {"OSC", "FLT"},
+    .edit = {
+        {"WAVE", F_ENUM, 0, 6, 0, N_ANALOG_WAVE, 0},
+        {"DTN", F_INT, 0, 127, 10, 0, "ct"},
+        {"MIX", F_PCT, 0, 127, 64, 0, 0},
+        {"NOIS", F_PCT, 0, 127, 0, 0, 0},
+        {"CUT", F_CUTOFF, 0, 127, 90, 0, 0},
+        {"RES", F_PCT, 0, 127, 30, 0, 0},
+        {"DRV", F_PCT, 0, 127, 0, 0, 0},
+        {"KTR", F_PCT, 0, 127, 64, 0, 0},
+    },
+    .presets = UL_ANALOG_PRESETS,
+    .npresets = NELEM(UL_ANALOG_PRESETS),
+    .note_on = analog_ul_note_on,
+    .render = analog_ul_render,
+    .desc = analog_desc,
+    .knob = {P_E4, P_E5, P_ATK, P_REL},
+    .keep = 0x03,
+    .mem = sizeof(ul_mi_part_t),
+};
+
+static void phase_ul_note_on(track_t *t, voice_t *v)
+{
+    ul_mi_claim_voice(t, v, 2u, !v->active);
+    phase_note_on(t, v);
+}
+
+static void phase_ul_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+{
+    ul_mi_voice_t *st = ul_mi_get_voice(t, v, 2u);
+    int32_t tmp[CTL];
+    float fn;
+    if (!st) {
+        phase_render(t, v, out, n, m);
+        return;
+    }
+    if (n > CTL) n = CTL;
+    memset(tmp, 0, n * sizeof(tmp[0]));
+    phase_render(t, v, tmp, n, m);
+    fn = (float)clamp(t->p[P_E7], 0, 127) * (1.0f / 127.0f);
+    ul_mi_post_add(st, tmp, out, n, 1.0f + 0.35f * fn, 1.0f / (1.0f + 0.20f * fn));
+}
+
+static const engine_t ENG_PHASE_UL = {
+    .name = "PHASE",
+    .page_title = {"PHS", "LINE"},
+    .edit = {
+        {"WAVE", F_ENUM, 0, 7, 0, N_PD_WAVE, 0},
+        {"WAVE2", F_ENUM, 0, 8, 0, N_PD_WAVE2, 0},
+        {"DCW", F_PCT, 0, 127, 60, 0, 0},
+        {"ENV", F_PCT, 0, 127, 64, 0, 0},
+        {"DTN", F_INT, 0, 127, 0, 0, "ct"},
+        {"LINE", F_ENUM, 0, 1, 0, N_PD_LINE, 0},
+        {"SUB", F_PCT, 0, 127, 0, 0, 0},
+        {"FOLD", F_PCT, 0, 127, 0, 0, 0},
+    },
+    .presets = PHASE_PRESETS,
+    .npresets = NELEM(PHASE_PRESETS),
+    .note_on = phase_ul_note_on,
+    .render = phase_ul_render,
+    .keep = 0x30,
+    .knob = {P_E2, P_E3, P_E4, P_REL},
+    .mem = sizeof(ul_mi_part_t),
+};
+
+static void trio_ul_note_on(track_t *t, voice_t *v)
+{
+    ul_mi_claim_voice(t, v, 6u, !v->active);
+    trio_note_on(t, v);
+}
+
+static void trio_ul_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+{
+    ul_mi_voice_t *st = ul_mi_get_voice(t, v, 6u);
+    int32_t tmp[CTL];
+    if (!st) {
+        trio_render(t, v, out, n, m);
+        return;
+    }
+    if (n > CTL) n = CTL;
+    memset(tmp, 0, n * sizeof(tmp[0]));
+    trio_render(t, v, tmp, n, m);
+    ul_mi_post_add(st, tmp, out, n, 1.0f, 1.0f);
+}
+
+static const engine_t ENG_TRIO_UL = {
+    .name = "TRIO",
+    .page_title = {"OSC", "TONE"},
+    .edit = {
+        {"WAVE", F_ENUM, 0, 15, 0, N_TRIO_WAVE, 0},
+        {"INT2", F_SEMI, -24, 24, 0, 0, 0},
+        {"INT3", F_SEMI, -24, 24, -12, 0, 0},
+        {"DTN", F_INT, 0, 50, 6, 0, "ct"},
+        {"MODE", F_ENUM, 0, 3, 0, N_TRIO_MODE, 0},
+        {"CUT", F_CUTOFF, 0, 127, 80, 0, 0},
+        {"RES", F_PCT, 0, 127, 40, 0, 0},
+        {"PW", F_PCT, 0, 127, 64, 0, 0},
+    },
+    .presets = TRIO_PRESETS,
+    .npresets = NELEM(TRIO_PRESETS),
+    .keep = 0x03,
+    .note_on = trio_ul_note_on,
+    .render = trio_ul_render,
+    .knob = {P_E5, P_E6, P_E7, P_E1},
+    .mem = sizeof(ul_mi_part_t),
+};
+#endif
 #include "../engines/src/eng_wheel.c"
 #if FELUCCA_UNLEASHED
 #include "unleashed/lote20/ul_wheel_b3.c"
@@ -124,7 +322,7 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
 static const engine_t *const ENGINES[NENGINES] = {
 #if FELUCCA_UNLEASHED
-    &ENG_ANALOG_UL,              /* 0 */
+    &ENG_ANALOG_W2,              /* 0 */
 #else
     &ENG_ANALOG,                 /* 0 */
 #endif
@@ -133,11 +331,19 @@ static const engine_t *const ENGINES[NENGINES] = {
 #else
     &ENG_FM4_GONE,               /* 1: reserved (DIGITAL, retired: its sounds convert to FM6, fm4_convert.c) */
 #endif
+#if FELUCCA_UNLEASHED
+    &ENG_PHASE_UL,               /* 2 */
+#else
     &ENG_PHASE,                  /* 2 */
+#endif
     &ENG_LOFI,                   /* 3 */
     &ENG_SAMPLE,                 /* 4 */
     &ENG_FORMANT,                /* 5 VOICE (eng_formant.c: "voice" is a sounding note in voice.c) */
+#if FELUCCA_UNLEASHED
+    &ENG_TRIO_UL,                /* 6 */
+#else
     &ENG_TRIO,                   /* 6 */
+#endif
 #if FELUCCA_UNLEASHED
     &ENG_WHEEL_UL,               /* 7 (OrganVave B3 32 presets/drawbars/click/C-V/Leslie) */
 #else

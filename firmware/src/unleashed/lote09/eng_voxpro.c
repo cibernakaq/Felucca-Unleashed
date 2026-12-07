@@ -62,22 +62,33 @@ static inline void vxp_svf_coef(int32_t hz, int32_t bw_hz, int32_t *a1, int32_t 
     *a3 = (*a2 * g) >> 12;
 }
 
-/* Zero-DC Rosenberg/LF glottal derivative pulse + anti-aliased closure step */
-static inline int32_t vxp_glottal_pulse(uint32_t ph, uint32_t inc, uint32_t te, uint32_t tp, int32_t rp, int32_t rn)
+/* Zero-DC Fant LF glottal derivative pulse with dynamic return phase ta (Q32) & anti-aliased closure */
+static inline int32_t vxp_glottal_pulse(uint32_t ph, uint32_t inc, uint32_t te, uint32_t tp,
+                                        uint32_t ta, int32_t rp, int32_t rn)
 {
     int32_t e;
-    if (ph < tp)
+    int32_t abrupt_q15 = (ta <= inc) ? 32767
+                       : (ta < (inc << 2) ? (int32_t)(((uint64_t)((inc << 2) - ta) * 32767u) / (3u * (inc ? inc : 1u))) : 0);
+    if (ph < tp) {
         e = (sine_i(((ph >> 16) * (uint32_t)rp) << 1) * 17644) >> 15;
-    else if (ph < te)
+    } else if (ph < te) {
         e = -sine_i(((ph - tp) >> 16) * (uint32_t)rn);
-    else
+    } else if (ta > 0u && ph - te < ta) {
+        uint32_t rem = ta - (ph - te);
+        uint32_t u = (uint32_t)(((uint64_t)rem << 15) / ta);
+        e = -(int32_t)(((uint64_t)u * u) >> 15);
+    } else {
         e = 0;
-    return e + (blep(ph - te, inc) >> 1);
+    }
+    return e + ((blep(ph - te, inc) * abrupt_q15) >> 16);
 }
 
 typedef struct {
     int32_t  s1[5], s2[5];       /* 5 parallel Simper SVF formant resonators */
+    int32_t  prev_a1[5], prev_a2[5], prev_a3[5], prev_kq[5];
     int32_t  nas_s1, nas_s2;     /* nasal pole resonance */
+    int32_t  choir_s1, choir_s2; /* stereo choir formant side resonator */
+    int32_t  choir_lp;           /* stereo choir glottal tilt state */
     int32_t  fof_e1, fof_e2;     /* FOF damped sine envelopes */
     uint32_t fof_p1, fof_p2;     /* FOF carrier phases */
     uint32_t sub_ph, vib_ph;
@@ -85,6 +96,7 @@ typedef struct {
     int32_t  cons_env;           /* consonant burst decay envelope */
     int32_t  br_lp;              /* pink-tilted aspiration 1-pole state */
     uint32_t rng;
+    uint8_t  svf_primed;
 } vxp_vst_t;
 
 static vxp_vst_t vxp_vst[NTRK][VXP_POLY] __attribute__((section(".pool")));
@@ -106,6 +118,8 @@ static void vxp_note_on(track_t *t, voice_t *v)
     uint32_t k;
     for (k = 0; k < 5u; k++) st->s1[k] = st->s2[k] = 0;
     st->nas_s1 = st->nas_s2 = 0;
+    st->choir_s1 = st->choir_s2 = st->choir_lp = 0;
+    st->svf_primed = 0u;
     st->fof_e1 = st->fof_e2 = 32767;
     st->fof_p1 = st->fof_p2 = 0u;
     st->dip_q12 = t->p[P_E2] ? 4096 : 0;
@@ -177,10 +191,19 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
     uint32_t fof_inc1 = (uint32_t)(((uint64_t)(uint32_t)f_hz_tab[0] << 32) / FS);
     uint32_t fof_inc2 = (uint32_t)(((uint64_t)(uint32_t)f_hz_tab[1] << 32) / FS);
 
-    /* Glottal Rosenberg pulse parameters & breath/whisper voicing crossfade */
-    int32_t oq = (int32_t)VXP_TRACT_OQ[tract] - growl * 60;
+    /* Fant LF glottal source parameters (oq & return-phase ta driven by velocity & effort) */
+    int32_t effort_q8 = ((int32_t)v->vel * 160 + ((m->envq15 * 96) >> 15)) >> 7;
+    int32_t oq = (int32_t)VXP_TRACT_OQ[tract] - growl * 55 - ((effort_q8 - 128) * 28);
     oq = clamp(oq, 18000, 52000);
+    int32_t ta_q16 = clamp(6200 - effort_q8 * 22 + cons_p * 34 - growl * 16, 256, 11000);
+    if (tract == VXT_ROBT || tract == VXT_CYBG)
+        ta_q16 = 256;
+    else if (tract == VXT_SPECTR)
+        ta_q16 = clamp(ta_q16 + 2400, 1200, 12000);
     uint32_t te = (uint32_t)oq << 16;
+    uint32_t ta = (uint32_t)ta_q16 << 16;
+    if (te + ta > 0xFA000000u)
+        ta = 0xFA000000u - te;
     uint32_t tp = (te >> 8) * 166u;
     int32_t rp = (int32_t)((1u << 30) / ((tp >> 16) | 1u));
     int32_t rn = (int32_t)((1u << 30) / (((te - tp) >> 16) | 1u));
@@ -200,8 +223,21 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
     /* Pitch + built-in vocal vibrato from CHOIR */
     uint32_t vib_inc = (uint32_t)(520000 + choir * 2400);
     int32_t det1 = 2 + ((choir * 28) >> 7);
+    int32_t *vside = ul_voice_side_ptr();
+    uint32_t inv_n_q15 = n ? (32768u / n) : 32768u;
+    if (!st->svf_primed) {
+        for (k = 0; k < 5u; k++) {
+            st->prev_a1[k] = fa1[k];
+            st->prev_a2[k] = fa2[k];
+            st->prev_a3[k] = fa3[k];
+            st->prev_kq[k] = fkq[k];
+        }
+        st->svf_primed = 1u;
+    }
 
     for (i = 0; i < n; i++) {
+        int32_t t_sm = (int32_t)(((i + 1u) * inv_n_q15));
+        if (t_sm > 32768) t_sm = 32768;
         st->vib_ph += vib_inc;
         int32_t vsin = sine_i(st->vib_ph);
         int32_t vmod_d = (vsin * choir) >> 12;
@@ -226,15 +262,18 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         st->fof_e1 = (st->fof_e1 * 16260) >> 14;
         st->fof_e2 = (st->fof_e2 * 16140) >> 14;
 
-        /* Zero-DC Rosenberg glottal source (+ detuned choir pair, all tilted via lp) */
-        int32_t e0 = vxp_glottal_pulse(v->ph[0], inc, te, tp, rp, rn);
+        /* Zero-DC Fant LF glottal source (+ detuned choir pair, stereo side diff) */
+        int32_t e0 = vxp_glottal_pulse(v->ph[0], inc, te, tp, ta, rp, rn);
+        int32_t e_side = 0;
         if (choir > 0) {
-            int32_t e1 = vxp_glottal_pulse(v->ph[1], inc, te, tp, rp, rn);
-            int32_t e2 = vxp_glottal_pulse(v->ph[2], inc, te, tp, rp, rn);
+            int32_t e1 = vxp_glottal_pulse(v->ph[1], inc, te, tp, ta, rp, rn);
+            int32_t e2 = vxp_glottal_pulse(v->ph[2], inc, te, tp, ta, rp, rn);
             int32_t ch_mix = (e1 + e2) >> 1;
             e0 = ((e0 * (256 - choir)) + (ch_mix * choir)) >> 8;
+            e_side = ((e1 - e2) * choir) >> 8;
         }
         lp += ((e0 - lp) * tilt) >> 14;
+        st->choir_lp += ((e_side - st->choir_lp) * tilt) >> 14;
         int32_t glot = lp;
         if (tract == VXT_ROBT) {
             int32_t buzz = osc_pulse(v->ph[0], inc, 0x48000000u);
@@ -276,23 +315,30 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
             glot += (air_nz * (24 + (cons_p >> 1))) >> 9;
         }
 
-        /* Parallel 5-formant Simper SVF vocal tract bank (unity peak gain per formant) */
-        int32_t form_sum = 0;
+        /* Parallel 5-formant Simper SVF vocal tract bank with per-sample smoothing */
+        int32_t form_sum = 0, form_side = 0;
         static const int32_t F_WT[5] = { 13, 10, 7, 3, 1 };
         int32_t x_in = glot >> 2;
         for (k = 0; k < 5u; k++) {
+            int32_t a1 = st->prev_a1[k] + (((fa1[k] - st->prev_a1[k]) * t_sm) >> 15);
+            int32_t a2 = st->prev_a2[k] + (((fa2[k] - st->prev_a2[k]) * t_sm) >> 15);
+            int32_t a3 = st->prev_a3[k] + (((fa3[k] - st->prev_a3[k]) * t_sm) >> 15);
+            int32_t kq = st->prev_kq[k] + (((fkq[k] - st->prev_kq[k]) * t_sm) >> 15);
             int32_t v3 = x_in - st->s2[k];
-            int32_t v1 = (fa1[k] * st->s1[k] + fa2[k] * v3) >> 13;
-            int32_t v2 = st->s2[k] + ((fa2[k] * st->s1[k] + fa3[k] * v3) >> 13);
+            int32_t v1 = (a1 * st->s1[k] + a2 * v3) >> 13;
+            int32_t v2 = st->s2[k] + ((a2 * st->s1[k] + a3 * v3) >> 13);
             st->s1[k] = clamp(2 * v1 - st->s1[k], -160000, 160000);
             st->s2[k] = clamp(2 * v2 - st->s2[k], -160000, 160000);
-            int32_t bp = (v1 * fkq[k]) >> 12;
+            int32_t bp = (v1 * kq) >> 12;
             if (k == 0u && eff_nasal > 0)
                 bp = (bp * (256 - ((eff_nasal * 96) >> 7))) >> 8; /* nasal antiresonant F1 dip */
-            form_sum += (bp * F_WT[k]) >> 4;
+            int32_t fw = (bp * F_WT[k]) >> 4;
+            form_sum += fw;
+            if (k == 1u) form_side -= fw >> 2;
+            else if (k == 2u) form_side += fw >> 2;
+            else if (k == 3u) form_side -= fw >> 1;
         }
 
-        /* Add pure FOF wavelets for F1 + F2 clarity (scaled by voicing gv) */
         int32_t fof1 = (sine_i(st->fof_p1) * st->fof_e1) >> 17;
         int32_t fof2 = (sine_i(st->fof_p2) * st->fof_e2) >> 18;
         int32_t fof_mix = (((fof1 + fof2) >> 1) * gv) >> 15;
@@ -307,6 +353,17 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         }
         int32_t out_v = form_sum + fof_mix;
 
+        int32_t side_v = ((vi & 1u) ? -form_side : form_side);
+        if (choir > 0) {
+            int32_t cx = (st->choir_lp * gv) >> 17;
+            int32_t cv3 = cx - st->choir_s2;
+            int32_t cv1 = (fa1[1] * st->choir_s1 + fa2[1] * cv3) >> 13;
+            int32_t cv2 = st->choir_s2 + ((fa2[1] * st->choir_s1 + fa3[1] * cv3) >> 13);
+            st->choir_s1 = clamp(2 * cv1 - st->choir_s1, -160000, 160000);
+            st->choir_s2 = clamp(2 * cv2 - st->choir_s2, -160000, 160000);
+            side_v += ((cv1 * fkq[1]) >> 12);
+        }
+
         /* Nasal / pharyngeal pole */
         if (eff_nasal > 0) {
             int32_t nv3 = x_in - st->nas_s2;
@@ -317,8 +374,17 @@ static void vxp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
             out_v += (((nv1 * nkq) >> 12) * eff_nasal) >> 7;
         }
         out_v = soft_knee((out_v * 11) >> 2, 19000);
+        side_v = soft_knee((side_v * (6 + (choir >> 4))) >> 2, 19000);
         out[i] += voice_amp(out_v, m, i) << 1;
+        vside[i] = voice_amp(side_v, m, i) << 1;
     }
+    for (k = 0; k < 5u; k++) {
+        st->prev_a1[k] = fa1[k];
+        st->prev_a2[k] = fa2[k];
+        st->prev_a3[k] = fa3[k];
+        st->prev_kq[k] = fkq[k];
+    }
+    ul_voice_side_commit();
     v->s[0] = lp;
     v->s[1] = (int32_t)rob_ph;
 }

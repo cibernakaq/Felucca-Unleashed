@@ -135,6 +135,10 @@ button, select, input { font: inherit; color: inherit; }
   font-size: 11.5px; font-weight: 600; color: var(--label); cursor: pointer;
 }
 .tb-ctrl:hover, .tb-select:hover { border-color: var(--teal); color: #fff; }
+.mic-btn { display: inline-flex; align-items: center; gap: 6px; }
+.mic-btn .mic-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); transition: background .15s, box-shadow .15s; }
+.mic-btn.on { border-color: var(--rec); color: #ffd7d7; background: color-mix(in srgb, var(--rec) 16%, var(--part)); }
+.mic-btn.on .mic-dot { background: var(--rec); box-shadow: 0 0 8px rgba(255, 73, 74, .85); }
 .info-btn {
   width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--edge); background: var(--part);
   color: var(--label); font: 600 italic 14px/26px Georgia, serif; cursor: pointer; padding: 0;
@@ -143,11 +147,21 @@ button, select, input { font: inherit; color: inherit; }
 
 /* ---- Console Frame ---- */
 .ws-console {
+  position: relative;
   background: var(--body); border: 1px solid var(--edge); border-radius: 22px; padding: 14px;
   box-shadow: 0 22px 54px rgba(0, 0, 0, .58);
   display: flex; flex-direction: column; gap: 12px;
   user-select: none; -webkit-user-select: none;
 }
+.drop-overlay {
+  position: absolute; inset: 0; z-index: 20; border-radius: 22px;
+  display: grid; place-content: center; text-align: center; gap: 6px; padding: 24px;
+  background: rgba(9, 12, 18, .84); backdrop-filter: blur(4px);
+  border: 2px dashed var(--teal); pointer-events: none; opacity: 0; transition: opacity .12s;
+}
+.drop-overlay.show { opacity: 1; }
+.drop-overlay strong { font-size: 16px; color: var(--teal); letter-spacing: .04em; }
+.drop-overlay span { font-size: 12px; color: var(--label); }
 
 /* ---- Main Upper Bay: Left Controls + Center LCD/8-Knobs ---- */
 .ws-upper {
@@ -464,8 +478,9 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--edg
         <option value="levia">Leviathan Teal</option>
         <option value="titan">Titanium MK2</option>
       </select>
-      <button class="tb-ctrl" id="loadMidBtn" type="button">Load .mid</button>
-      <input type="file" id="midFileIn" accept=".mid,.midi,audio/midi" hidden>
+      <button class="tb-ctrl" id="loadMidBtn" type="button" title="Load .mid, .sf2, .wav, or .wt (or drag &amp; drop anywhere)">Load File</button>
+      <input type="file" id="midFileIn" accept=".mid,.midi,.sf2,.wav,.wt,audio/midi,audio/wav" hidden>
+      <button class="tb-ctrl mic-btn" id="micInBtn" type="button" title="Toggle live Mic / Line In for Vocoder &amp; GRNSM LIVE IN"><span class="mic-dot"></span><span id="micInLbl">Mic In: Off</span></button>
       <select class="tb-select" id="midiInSel" aria-label="Web MIDI Input" title="Web MIDI Input"><option value="all">MIDI In: All</option></select>
       <select class="tb-select" id="midiOutSel" aria-label="Web MIDI Output" title="Web MIDI Output"><option value="">MIDI Out: Off</option></select>
       <button class="info-btn" id="info" type="button" aria-label="About FrankenLucca Studio WS" aria-haspopup="dialog">i</button>
@@ -473,6 +488,10 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--edg
   </header>
 
   <section class="ws-console" id="device">
+    <div class="drop-overlay" id="dropOverlay" aria-hidden="true">
+      <strong>Drop Audio or MIDI File</strong>
+      <span>Supports .mid / .midi · .sf2 SoundFont · .wav Sample · .wt Wavetable</span>
+    </div>
     <div class="ws-upper">
       <!-- Left Control Column -->
       <aside class="ws-left">
@@ -646,7 +665,7 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--edg
         <option value="sign">relative sign bit</option>
       </select>
     </span>
-    <span id="smfStatus">Wasm Emulator · AudioWorklet 44.1 kHz</span>
+    <span id="smfStatus">Wasm Emulator · AudioWorklet · Drop .mid / .sf2 / .wav / .wt</span>
   </footer>
 
   <dialog id="about" aria-labelledby="about-h">
@@ -713,7 +732,8 @@ const SCALE_CHORDS = [
 ];
 const PAD_COLORS = ["#53e38a", "#2dd4bf", "#7b8cff", "#a855f7", "#38bdf8", "#818cf8", "#c084fc", "#f472b6", "#22d3ee", "#60a5fa", "#a78bfa", "#fb7185", "#34d399", "#38bdf8", "#c084fc", "#fb923c"];
 
-let node = null, btnMask = 0, keyMask = 0, latched = 0, masterValue = 700, screenW = 480, screenH = 360, pendingEngine = null;
+let node = null, audioCtx = null, micStream = null, micSource = null, micActive = false;
+let btnMask = 0, keyMask = 0, latched = 0, masterValue = 700, screenW = 480, screenH = 360, pendingEngine = null;
 let macroMode = false, activeSurf = "keys", padMode = "scale", padOct = 4, fxLatchMode = true, ribbonMode = "pitch";
 let stepNumsOn = false, skiffPg = 0, skiffAccMode = false, showStrip = true;
 let currentState = null, midiAccess = null, selectedMidiIn = "all", selectedMidiOut = "";
@@ -1299,17 +1319,108 @@ function selectDemoEngine(eng) {
 }
 qdButtons.forEach((b) => b.addEventListener("click", () => selectDemoEngine(Number(b.dataset.eng))));
 
-// Load .mid file
+// Load .mid / .sf2 / .wav / .wt file (picker + Drag & Drop)
 const midFileIn = document.getElementById("midFileIn"), smfStatus = document.getElementById("smfStatus");
+const dropOverlay = document.getElementById("dropOverlay");
+async function loadAssetFile(f) {
+  if (!f) return;
+  if (!node) { smfStatus.textContent = "Switch on the synth before loading a file."; return; }
+  const lower = (f.name || "").toLowerCase();
+  const ext = lower.includes(".") ? lower.slice(lower.lastIndexOf(".")) : "";
+  const buf = new Uint8Array(await f.arrayBuffer());
+  if (ext === ".mid" || ext === ".midi") {
+    smfStatus.textContent = `Importing ${f.name} (${buf.length} B)…`;
+    send({ type: "smf_load", bytes: buf });
+  } else if (ext === ".sf2" || ext === ".wav" || ext === ".wt") {
+    const kind = ext.slice(1);
+    smfStatus.textContent = `Loading ${f.name} (${(buf.length / 1024).toFixed(1)} KiB)…`;
+    send({ type: "asset_load", kind, name: f.name, bytes: buf });
+  } else {
+    smfStatus.textContent = `Unsupported file "${f.name}". Use .mid, .sf2, .wav, or .wt.`;
+  }
+}
 document.getElementById("loadMidBtn").addEventListener("click", () => midFileIn.click());
 midFileIn.addEventListener("change", async () => {
   const f = midFileIn.files && midFileIn.files[0];
   midFileIn.value = "";
-  if (!f) return;
-  if (!node) { smfStatus.textContent = "Switch on the synth before loading a .mid file."; return; }
-  const buf = new Uint8Array(await f.arrayBuffer());
-  smfStatus.textContent = `Importing ${f.name} (${buf.length} B)…`;
-  send({ type: "smf_load", bytes: buf });
+  await loadAssetFile(f);
+});
+{
+  let dragDepth = 0;
+  const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
+  document.addEventListener("dragenter", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth++;
+    dropOverlay.classList.add("show");
+  });
+  document.addEventListener("dragover", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  });
+  document.addEventListener("dragleave", (e) => {
+    if (!hasFiles(e)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) dropOverlay.classList.remove("show");
+  });
+  document.addEventListener("drop", async (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    dropOverlay.classList.remove("show");
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    await loadAssetFile(f);
+  });
+}
+
+// Live Mic / Line In (opt-in getUserMedia -> AudioWorklet input[0])
+const micInBtn = document.getElementById("micInBtn"), micInLbl = document.getElementById("micInLbl");
+function stopMicIn() {
+  micActive = false;
+  send({ type: "mic_enable", on: false });
+  if (micSource) { try { micSource.disconnect(); } catch {} micSource = null; }
+  if (micStream) { for (const t of micStream.getTracks()) t.stop(); micStream = null; }
+  micInBtn.classList.remove("on");
+  micInLbl.textContent = "Mic In: Off";
+}
+micInBtn.addEventListener("click", async () => {
+  if (!node || !audioCtx) {
+    smfStatus.textContent = "Switch on the synth before enabling Mic / Line In.";
+    return;
+  }
+  if (micActive) {
+    stopMicIn();
+    smfStatus.textContent = "Mic / Line In stopped.";
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    smfStatus.textContent = "Mic / Line In is not supported in this browser context.";
+    return;
+  }
+  try {
+    micInBtn.disabled = true;
+    micInLbl.textContent = "Mic In: …";
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    });
+    if (audioCtx.state === "suspended") await audioCtx.resume();
+    micSource = audioCtx.createMediaStreamSource(micStream);
+    micSource.connect(node);
+    for (const t of micStream.getTracks()) {
+      t.addEventListener("ended", () => { if (micActive) stopMicIn(); });
+    }
+    micActive = true;
+    send({ type: "mic_enable", on: true });
+    micInBtn.classList.add("on");
+    micInLbl.textContent = "Mic In: Live";
+    smfStatus.textContent = "Live Audio In active (Vocoder EXT / GRNSM LIVE IN).";
+  } catch (err) {
+    stopMicIn();
+    smfStatus.textContent = "Mic / Line In error: " + (err && err.message || err);
+  } finally {
+    micInBtn.disabled = false;
+  }
 });
 
 // ---- Telemetry State Decoder (matches web_ws_state_t in felucca_web.c)
@@ -1615,7 +1726,7 @@ async function switchOn() {
       }),
       ac.audioWorklet.addModule("worklet.js"),
     ]);
-    const workletNode = new AudioWorkletNode(ac, "felucca", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+    const workletNode = new AudioWorkletNode(ac, "felucca", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
     workletNode.connect(ac.destination);
     let settled = false;
     await new Promise((res, rej) => {
@@ -1633,6 +1744,12 @@ async function switchOn() {
           else say("Audio engine error: " + (m.message || "unknown error"));
         } else if (m.type === "smf_loaded") {
           smfStatus.textContent = m.rc === 0 ? "MIDI imported cleanly into tracks." : `MIDI import failed (code ${m.rc}).`;
+        } else if (m.type === "asset_loaded") {
+          const nm = m.name ? `"${m.name}" ` : "";
+          if (m.kind === "sf2") smfStatus.textContent = m.rc > 0 ? `SoundFont ${nm}loaded (${m.rc} zones).` : `SoundFont ${nm}failed (code ${m.rc}).`;
+          else if (m.kind === "wav") smfStatus.textContent = m.rc >= 0 ? `WAV ${nm}loaded into slot ${m.rc + 1}.` : `WAV ${nm}failed (code ${m.rc}).`;
+          else if (m.kind === "wt") smfStatus.textContent = m.rc >= 0 ? `Wavetable ${nm}loaded into USR${m.rc + 1}.` : `Wavetable ${nm}failed (code ${m.rc}).`;
+          else if (m.kind === "mid") smfStatus.textContent = m.rc === 0 ? `MIDI ${nm}imported cleanly.` : `MIDI ${nm}failed (code ${m.rc}).`;
         } else if (m.type === "frame") {
           if (m.fb) drawScreen(m.fb, m.w || screenW, m.h || screenH);
           if (m.leds) drawLights(m.leds, m.anim);
@@ -1645,10 +1762,12 @@ async function switchOn() {
     });
     await resumeP;
     if (ac.state === "suspended") await ac.resume();
+    audioCtx = ac;
     node = workletNode;
     document.getElementById("start").hidden = true;
     powerPill.classList.add("on");
     powerLabel.textContent = `LIVE · ${(ac.sampleRate / 1000).toFixed(1)}k`;
+    smfStatus.textContent = `Wasm Emulator · AudioWorklet ${(ac.sampleRate / 1000).toFixed(1)} kHz · Drop .mid / .sf2 / .wav / .wt`;
     go.textContent = "On";
     syncButtons(); syncKeys();
     send({ type: "visible", on: !document.hidden });
@@ -1661,6 +1780,7 @@ async function switchOn() {
     midiOn();
   } catch (err) {
     node = null;
+    audioCtx = null;
     if (ac) { try { await ac.close(); } catch {} }
     go.disabled = false; go.textContent = "Switch on";
     const hint = location.protocol === "file:" ? " (serve over http://localhost instead of file://)" : "";

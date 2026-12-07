@@ -64,6 +64,8 @@ if (typeof registerProcessor === "function") {
       this.period = 1 / 30;
       this.busy = 0;
       this.frames = 0;
+      this.rate = 44100;
+      this.micEnabled = false;
       this.queue = [];                                // button / key changes, each held >= HOLD_MS of device time
       this.nextOk = 0;
       this.port.onmessage = (e) => this.onMessage(e.data);
@@ -79,9 +81,12 @@ if (typeof registerProcessor === "function") {
           restoreSectors(new Uint8Array(ex.memory.buffer, ex.web_nor(), ex.web_nor_size()), m.sectors);
           ex.web_master(m.master ?? 700);
           ex.web_boot();
+          const sr = typeof sampleRate === "number" && sampleRate > 0 ? (sampleRate | 0) : 44100;
+          ex.web_set_sample_rate?.(sr);
+          this.rate = ex.web_sample_rate();
           this.ex = ex;
           this.sentWrites = ex.web_flash_writes_count();
-          this.port.postMessage({ type: "ready", rate: ex.web_sample_rate(), w: ex.web_screen_w(), h: ex.web_screen_h() });
+          this.port.postMessage({ type: "ready", rate: this.rate, w: ex.web_screen_w(), h: ex.web_screen_h() });
         } catch (err) {
           this.port.postMessage({ type: "error", message: String(err && err.message || err) });
         }
@@ -100,6 +105,7 @@ if (typeof registerProcessor === "function") {
       else if (m.type === "knob8") ex.web_knob8?.(m.k | 0, m.delta | 0, m.macro ? 1 : 0);
       else if (m.type === "ws_action") ex.web_ws_action?.(m.op | 0, m.a0 | 0, m.a1 | 0);
       else if (m.type === "midi_out_enable") ex.web_midi_out_enable?.(m.on ? 1 : 0);
+      else if (m.type === "mic_enable") this.micEnabled = !!m.on;
       else if (m.type === "smf_load") {
         let rc = -1;
         if (ex.web_smf_buf && ex.web_smf_buf_cap && ex.web_smf_load && m.bytes) {
@@ -113,11 +119,29 @@ if (typeof registerProcessor === "function") {
         }
         this.port.postMessage({ type: "smf_loaded", rc });
       }
+      else if (m.type === "asset_load") {
+        let rc = -1;
+        const kind = m.kind || "";
+        if (ex.web_file_buf && ex.web_file_buf_cap && m.bytes) {
+          const bytes = m.bytes instanceof Uint8Array ? m.bytes : new Uint8Array(m.bytes);
+          const cap = ex.web_file_buf_cap();
+          if (bytes.length > 0 && bytes.length <= cap) {
+            const ptr = ex.web_file_buf();
+            new Uint8Array(ex.memory.buffer, ptr, cap).set(bytes, 0);
+            if (kind === "mid" && ex.web_smf_load) rc = ex.web_smf_load(ptr, bytes.length);
+            else if (kind === "sf2" && ex.web_sf2_load) rc = ex.web_sf2_load(ptr, bytes.length, m.preset ?? -1);
+            else if ((kind === "wav" || kind === "wt") && ex.web_wav_load) rc = ex.web_wav_load(ptr, bytes.length);
+          }
+        }
+        this.port.postMessage({ type: "asset_loaded", kind, rc, name: m.name || "" });
+      }
       else if (m.type === "visible") this.period = m.on ? 1 / 30 : 1 / 4;
     }
 
     publish() {
-      const ex = this.ex, mem = ex.memory.buffer;
+      const ex = this.ex;
+      ex.web_ui_step?.();
+      const mem = ex.memory.buffer;
       const msg = { type: "frame" };
       const leds = [ex.web_lit_buttons(), ex.web_lit_keys(), ex.web_dim_buttons(), ex.web_dim_keys(), ex.web_dim_level(),
                     ex.web_breath_buttons(), ex.web_breath_keys(), ex.web_mid_keys ? ex.web_mid_keys() : 0];
@@ -129,8 +153,9 @@ if (typeof registerProcessor === "function") {
         msg.leds = leds;
         msg.anim = anim;
       }
-      if (this.frames >= 44100) {                     // the share of real time spent running the device
-        msg.load = this.busy / (this.frames / 44.1);
+      const sr = this.rate || 44100;
+      if (this.frames >= sr) {                         // the share of real time spent running the device
+        msg.load = this.busy / (this.frames * 1000 / sr);
         this.busy = this.frames = 0;
       }
       const transfer = [];
@@ -197,9 +222,25 @@ if (typeof registerProcessor === "function") {
       const out = outputs[0];
       if (!out || !out[0]) return true;
       if (this.queue.length) this.input();
+      if (this.micEnabled && ex.web_ain_buf && ex.web_ain_push) {
+        const inp = inputs && inputs[0];
+        if (inp && inp.length > 0 && inp[0] && inp[0].length > 0) {
+          const ch0 = inp[0], ch1 = inp.length > 1 ? inp[1] : null;
+          const cap = ex.web_ain_buf_cap ? ex.web_ain_buf_cap() : 1024;
+          const m = Math.min(ch0.length, cap);
+          const dst = new Float32Array(ex.memory.buffer, ex.web_ain_buf(), m);
+          if (ch1 && ch1.length >= m) {
+            for (let i = 0; i < m; i++) dst[i] = 0.5 * (ch0[i] + ch1[i]);
+          } else {
+            dst.set(ch0.subarray(0, m));
+          }
+          ex.web_ain_push(m);
+        }
+      }
       const n = out[0].length;
       const t0 = clock();
-      ex.web_render(n);
+      if (ex.web_render_audio) ex.web_render_audio(n);
+      else ex.web_render(n);
       this.busy += clock() - t0;
       this.frames += n;
       out[0].set(new Float32Array(ex.memory.buffer, ex.web_out_l(), n));

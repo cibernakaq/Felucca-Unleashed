@@ -276,13 +276,16 @@ def compile_mi_sources(
     extra_cflags: List[str],
 ) -> List[Path]:
     obj_dir.mkdir(parents=True, exist_ok=True)
+    flags_stamp = obj_dir / ".flags"
+    flags_sig = f"{opt}|{' '.join(extra_cflags)}"
+    force_rebuild = not flags_stamp.is_file() or flags_stamp.read_text(encoding="utf-8") != flags_sig
     jobs: List[Tuple[Path, Path]] = []
     objs: List[Path] = []
     for rel in MI_SOURCES:
         src = mi_dir / rel
         obj = obj_dir / (rel.replace("/", "_") + ".o")
         objs.append(obj)
-        if not obj.is_file() or obj.stat().st_mtime < src.stat().st_mtime:
+        if force_rebuild or not obj.is_file() or obj.stat().st_mtime < src.stat().st_mtime:
             jobs.append((src, obj))
 
     if jobs:
@@ -311,6 +314,9 @@ def compile_mi_sources(
         with ThreadPoolExecutor(max_workers=workers) as pool:
             list(pool.map(_build_one, jobs))
 
+    if force_rebuild:
+        flags_stamp.write_text(flags_sig, encoding="utf-8")
+
     return objs
 
 
@@ -335,7 +341,7 @@ def generate_headers(root: Path) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Build & test Felucca Unleashed Wasm browser emulator")
-    ap.add_argument("--opt", default=os.environ.get("EMU_OPT", "-O2"), help="Optimization flag (default: -O2)")
+    ap.add_argument("--opt", default=os.environ.get("EMU_OPT", "-O3"), help="Optimization flag (default: -O3)")
     ap.add_argument("--no-simd", action="store_true", help="Disable -msimd128")
     ap.add_argument("--preview", default=os.environ.get("EMU_PREVIEW", "1"), choices=["0", "1"],
                     help="Show (preview) badge in index.html (default: 1)")
@@ -364,6 +370,8 @@ def main() -> int:
     extra_cflags = [f for f in os.environ.get("EMU_CFLAGS", "").split() if f]
     if not args.no_simd and "-msimd128" not in extra_cflags:
         extra_cflags.append("-msimd128")
+    if "-fno-math-errno" not in extra_cflags:
+        extra_cflags.append("-fno-math-errno")
 
     mi_objs = compile_mi_sources(
         emxx, env, root / "firmware" / "src" / "unleashed" / "mi", obj_dir, args.opt, extra_cflags
@@ -398,7 +406,7 @@ def main() -> int:
         "--no-entry",
         "-sSTANDALONE_WASM",
         "-sSTACK_SIZE=1048576",
-        "-sINITIAL_MEMORY=67108864",
+        "-sINITIAL_MEMORY=134217728",
         "-sFILESYSTEM=0",
         str(web_obj),
         *(str(o) for o in mi_objs),

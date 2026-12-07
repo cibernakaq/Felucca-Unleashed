@@ -2,14 +2,14 @@
 
 Prev: [10 — Bidirectional Standard MIDI File (`.mid`) Import & Export](10_midi_file_import_export_guide.md) | [Manual Hub](../MANUAL.md) | Next: —
 
-*Follow these five steps in exact order to set up **FrankenLucca Studio** and **FrankenLucca Unleashed** on Android cleanly on the first pass.*
+*Follow these five steps in exact order to set up **FrankenLucca Studio `2.0.0`** and **FrankenLucca Unleashed `v2.00`** on Android cleanly on the first pass.*
 
 ---
 
 ## Why the Order Matters
 
 Installing in sequence avoids permission prompts, missing-directory errors, and unindexed sound packs:
-1. **APK first** registers Android permissions and boots the bundled **`NATIVE MC`** ARM64 core (`libfm1core_frankenlucca.so`).
+1. **APK first** installs **FrankenLucca Studio `2.0.0`**, which directly embeds the **`v2.00` `NATIVE MC`** ARM64 `float32` engine (`libfm1core_frankenlucca.so` — no external `.rfm1` file needed).
 2. **Mounting the Data Folder second** lets the core initialize all 10 Virtual Cart `/data/` folders cleanly on storage.
 3. **Data Pack 1 & Data Pack 2 third and fourth** drop `.u1p`, `.wt`, `.scl`, `.txt`, `.sf2`, and `.sfz` libraries straight into initialized paths so `fs1_sync` indexes everything on first scan.
 
@@ -26,9 +26,9 @@ Installing in sequence avoids permission prompts, missing-directory errors, and 
 
 ---
 
-## Step 2 — Mount Your Data Folder & Optional `.rfm1` Firmware
+## Step 2 — Mount Your Data Folder (`RemoteFM1/data/frankenlucca_unleashed/`)
 
-1. Pull down the top sheet handle and open **Controls / Settings › Your data › Folder for backups…** (or **Firmware › Data folder (RemoteFM1/) › Pick your data folder (RemoteFM1/)…**).
+1. Pull down the top sheet handle and open **Controls / Settings › Your data › Folder for backups…** (or **Core › Data folder (RemoteFM1/) › Pick your data folder (RemoteFM1/)…**).
 2. Create or select a shared folder such as **`/Documents/felucca_unleashed/`**. FrankenLucca Studio initializes **`RemoteFM1/data/frankenlucca_unleashed/`** with its 10 Virtual Cart subdirectories:
    ```text
    <Selected_Folder>/RemoteFM1/data/frankenlucca_unleashed/
@@ -41,7 +41,7 @@ Installing in sequence avoids permission prompts, missing-directory errors, and 
      ├── midi/         <-- Standard MIDI Files (.mid / .midi)
      └── projects/  patterns/  songs/  p600/
    ```
-3. *(Optional)* To run or test portable WebAssembly cores alongside `NATIVE MC`, download **`frankenlucca_unleashed-<ver>.rfm1`** from [Felucca-Unleashed Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases) and import it via **Firmware › Add firmware file…** or **Get more firmware**.
+3. *(Optional DAW / 2027+ SBC Users)* Desktop (`VST3` / `CLAP` / `LV2`) and Linux `aarch64` SBC builds live in **`FrankenLucca-Unleashed-v<ver>-native-daw-bundle.zip`** on [Felucca-Unleashed Releases](https://github.com/cibernakaq/Felucca-Unleashed/releases).
 
 ---
 

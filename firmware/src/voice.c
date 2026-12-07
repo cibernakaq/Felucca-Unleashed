@@ -1471,6 +1471,7 @@ static inline uint32_t track_render_voice(track_t *t, const engine_t *e, uint32_
         int ar_fm = (ar->fm_src != AR_FMS_OFF && ar->fm_amt != 0) || (dual_on && du->topo == DTOPO_FLTFM);
         int ar_ring = (ar->fm_src != AR_FMS_OFF && ar->ring_amt > 0);
         memset(vtmp, 0, sizeof(int32_t) * n);
+        ul_vside_on = 0u;
         e->render(t, v, vtmp, n, &m);
         if (dual_on || (d->sub_lvl > 0 && !e->oneshot) || d->f2_type != F2_OFF || ar->fold_amt > 0 || ar->bit_crush > 0 || ar_ring || (d->f2_type != F2_OFF && ar_fm)) {
             if (dual_on)
@@ -1495,8 +1496,10 @@ static inline uint32_t track_render_voice(track_t *t, const engine_t *e, uint32_
             vdst[ci] += vtmp[ci];
             if (vpan && !T_SPREAD(t))
                 dpan_dst[ci] += (vtmp[ci] * vpan) >> 6;
+            if (ul_vside_on && !T_SPREAD(t))
+                dpan_dst[ci] += ul_vside[ci];
         }
-        if (vpan && !T_SPREAD(t))
+        if ((vpan || ul_vside_on) && !T_SPREAD(t))
             *dpan_on = 1u;
     }
 #else

@@ -13,7 +13,7 @@
 #define ST_OUT_SH 8
 _Static_assert(ST_HOP % CTL == 0 && ST_BLK > 8u, "a frame is whole blocks");
 
-enum { SP_IDLE, SP_DEC, SP_BREV_A, SP_FFT_A, SP_SPLIT, SP_MAP, SP_ISPLIT, SP_BREV_B, SP_FFT_B, SP_OLA, SP_DONE };
+enum { SP_IDLE, SP_DEC, SP_BREV_A, SP_FFT_A, SP_SPLIT, SP_MAP, SP_ISPLIT, SP_ISPLIT_S, SP_BREV_B, SP_BREV_BS, SP_FFT_B, SP_FFT_BS, SP_OLA, SP_OLA_S, SP_DONE };
 typedef struct {
     uint32_t ratio;
     int32_t amp;
@@ -31,19 +31,23 @@ typedef struct {
     uint32_t work, total, blk, pp;
     int32_t rng, nyq;
     int32_t cut;
+    uint32_t frm_eng, prev_eng;
     uint32_t beat, seen[NPART], miss[NPART];
     uint32_t age;
     uint32_t last;
     int32_t gt;
     int16_t *play, *next, *tail;
+    int16_t *play_side, *next_side, *tail_side;
     uint8_t owner;
-    uint8_t phase, ready, zl, src;
+    uint8_t phase, ready, zl, src, transient;
     pst_voice_t sv[ST_POLY];
 } pst_state_t;
 
 static int32_t pst_a[2u * ST_M] __attribute__((section(".pool")));
 static int32_t pst_b[2u * ST_M + 2u] __attribute__((section(".pool")));
+static int32_t pst_b_side[2u * ST_M + 2u] __attribute__((section(".pool")));
 static int16_t pst_buf[3][ST_HOP] __attribute__((section(".pool")));
+static int16_t pst_buf_side[3][ST_HOP] __attribute__((section(".pool")));
 static pst_state_t pstx;
 
 AINL int32_t pst_ima_nibble(uint32_t code, int32_t step, int32_t *pred, int32_t *idx)
@@ -124,6 +128,7 @@ static uint32_t sp_dec(uint32_t budget, uint32_t adv)
         return done;
     if (pstx.dp == 0) {
         pstx.dpos = pstx.scan, pstx.dpred = pstx.pred, pstx.didx = pstx.idx;
+        pstx.frm_eng = 0u;
     }
     while (pstx.dp < ST_N && done < budget) {
         uint32_t i = pstx.dp;
@@ -133,8 +138,14 @@ static uint32_t sp_dec(uint32_t budget, uint32_t adv)
         }
         s = pst_dec(z, pstx.dpos++, &pstx.dpred, &pstx.didx);
         pst_wrap(z, &pstx.dpos, &pstx.dpred, &pstx.didx);
+        pstx.frm_eng += (uint32_t)((s * s) >> 12);
         pst_a[i] = (int32_t)(((int64_t)(s << ST_IN_SH) * pst_win(i)) >> 15);
         pstx.dp++, done++;
+    }
+    if (pstx.dp >= ST_N) {
+        uint32_t avg = pstx.frm_eng >> 10;
+        pstx.transient = (avg > (pstx.prev_eng + (pstx.prev_eng >> 1) + 512u)) ? 1u : 0u;
+        pstx.prev_eng = avg;
     }
     return done;
 }
@@ -208,7 +219,7 @@ AINL void pst_split1(int32_t ar, int32_t ai, int32_t br, int32_t bi, uint32_t k,
     *xr = er + pst_mul14(orr, wr) - pst_mul14(oi, wi);
     *xi = ei + pst_mul14(orr, wi) + pst_mul14(oi, wr);
 }
-static uint32_t sp_split(uint32_t budget, uint32_t smear)
+static uint32_t sp_split(uint32_t budget)
 {
     uint32_t done = 0;
     if (pstx.cur == 0) {
@@ -222,12 +233,8 @@ static uint32_t sp_split(uint32_t budget, uint32_t smear)
         int32_t ar = pst_a[2u * k], ai = pst_a[2u * k + 1u], br = pst_a[2u * mk], bi = pst_a[2u * mk + 1u], xr, xi, yr, yi;
         pst_split1(ar, ai, br, bi, k, &xr, &xi);
         pst_split1(br, bi, ar, ai, mk, &yr, &yi);
-        if (smear)
-            pst_turn(&xr, &xi, smear);
         pst_a[2u * k] = xr, pst_a[2u * k + 1u] = xi;
         if (mk != k) {
-            if (smear)
-                pst_turn(&yr, &yi, smear);
             pst_a[2u * mk] = yr, pst_a[2u * mk + 1u] = yi;
         }
         pstx.cur++, done += U_SPLIT;
@@ -235,51 +242,133 @@ static uint32_t sp_split(uint32_t budget, uint32_t smear)
     return done;
 }
 
+AINL void pst_a_bin(int32_t b, int32_t *re, int32_t *im)
+{
+    if (b < 0) {
+        int32_t ab = -b;
+        if (ab >= (int32_t)ST_M) { *re = 0; *im = 0; }
+        else { *re = pst_a[2 * ab]; *im = -pst_a[2 * ab + 1]; }
+    } else if (b == 0) {
+        *re = pst_a[0]; *im = 0;
+    } else if (b < (int32_t)ST_M) {
+        *re = pst_a[2 * b]; *im = pst_a[2 * b + 1];
+    } else if (b == (int32_t)ST_M) {
+        *re = pstx.nyq; *im = 0;
+    } else {
+        *re = 0; *im = 0;
+    }
+}
+
+#if !defined(__PI32V2__) && defined(UNLEASHED_UL_DSP_COMPAT_H)
+static inline int32_t pst_sinc8_i32(const int32_t *t, uint32_t frac_q15)
+{
+    uint32_t p = (frac_q15 >> 9) & 63u, k;
+    int32_t sub = (int32_t)(frac_q15 & 511u);
+    const int16_t *c0 = UL_SINC8_TAB[p];
+    static const int16_t LAST[8] = {0, 0, 0, 0, 16384, 0, 0, 0};
+    const int16_t *c1 = (p < 63u) ? UL_SINC8_TAB[p + 1u] : LAST;
+    int64_t acc = 0;
+    for (k = 0u; k < 8u; k++) {
+        int32_t w = (int32_t)c0[k] + ((((int32_t)c1[k] - (int32_t)c0[k]) * sub) >> 9);
+        acc += (int64_t)t[k] * w;
+    }
+    return (int32_t)((acc + 8192) >> 14);
+}
+#endif
+
 static uint32_t pst_passes(void) { return ST_POLY * 3u; }
 static uint32_t sp_map(uint32_t budget, const int16_t *p, int32_t mcut)
 {
     uint32_t done = 0;
     int32_t tone = clamp((p[P_E4] << 8) + mcut, 0, 127 << 8), ecut = (tone * 11) >> 15;
     uint32_t kc = 1u << ecut, blur = (uint32_t)clamp(p[P_E7], 0, 127);
+    uint32_t smear = (uint32_t)clamp(p[P_E3], 0, 127);
+    uint32_t smear_eff = pstx.transient ? (smear >> 2) : smear;
     int32_t dec = clamp(32767 - ((32767 * 8) >> ecut), 0, 32767);
     if (pstx.cur == 0 && pstx.pass == 0) {
         memset(pst_b, 0, sizeof(pst_b));
-        done += ST_M / 4u;
+        memset(pst_b_side, 0, sizeof(pst_b_side));
+        done += ST_M / 2u;
     }
     while (pstx.pass < pst_passes() && done < budget) {
         const pst_voice_t *w = &pstx.sv[pstx.pass / 3u];
         uint32_t kind = pstx.pass % 3u, ratio = kind == 0u ? w->ratio : kind == 1u ? w->ratio >> 1 : w->ratio << 1;
         int32_t g = kind == 0u ? w->amp : mulq15(w->amp, (kind == 1u ? p[P_E5] : p[P_E6]) * 258);
-        uint32_t k, last = pstx.cur ? pstx.last : 0u, kk = 0;
+        uint32_t m;
         int32_t gt = pstx.cur ? pstx.gt : 32767;
-        if (!w->ratio || !g || ratio > (64u << 16)) {
+        if (!w->ratio || !g || ratio > (64u << 16) || ratio < 2048u) {
             pstx.pass++, pstx.cur = 0;
             continue;
         }
-        for (k = pstx.cur ? pstx.cur : 1u; k < ST_M && done < budget; k++, done += U_MAP) {
-            uint32_t q = k * (ratio >> 4), f;
-            int32_t xr = pst_a[2u * k], xi = pst_a[2u * k + 1u], gg;
-            if (blur)
-                q += ((noise32(&pstx.rng) >> 24) * blur) >> 2;
-            kk = q >> 12, f = (q & 4095u) << 3;
-            if (kk + 1u > ST_M)
-                break;
-            while (last < kk) {
-                if (last >= kc)
-                    gt = mulq15(gt, dec);
-                last++;
-            }
-            gg = mulq15(g, gt);
+        uint32_t inv_ratio_q16 = (uint32_t)(((uint64_t)1u << 32) / ratio);
+#if !defined(__PI32V2__) && defined(UNLEASHED_UL_DSP_COMPAT_H)
+        int use_sinc8 = (ratio > 98304u || inv_ratio_q16 > 98304u);
+#else
+        int use_sinc8 = 0;
+#endif
+        for (m = pstx.cur ? pstx.cur : 1u; m < ST_M && done < budget; m++, done += U_MAP) {
+            if (m >= kc)
+                gt = mulq15(gt, dec);
+            int32_t gg = mulq15(g, gt);
             if (!gg)
                 break;
-            xr = mulq15(xr, gg), xi = mulq15(xi, gg);
-            pst_b[2u * kk] += mulq15(xr, 32767 - (int32_t)f), pst_b[2u * kk + 1u] += mulq15(xi, 32767 - (int32_t)f);
-            pst_b[2u * kk + 2u] += mulq15(xr, (int32_t)f), pst_b[2u * kk + 3u] += mulq15(xi, (int32_t)f);
+            uint32_t q_q12 = (uint32_t)(((uint64_t)m * inv_ratio_q16) >> 4);
+            if (blur)
+                q_q12 += ((noise32(&pstx.rng) >> 24) * blur) >> 2;
+            uint32_t k = q_q12 >> 12;
+            if (k >= ST_M)
+                break;
+            uint32_t f_q15 = (q_q12 & 4095u) << 3;
+            int32_t xr = 0, xi = 0;
+            if (use_sinc8) {
+#if !defined(__PI32V2__) && defined(UNLEASHED_UL_DSP_COMPAT_H)
+                int32_t tr[8], ti[8], idx;
+                for (idx = 0; idx < 8; idx++)
+                    pst_a_bin((int32_t)k + idx - 3, &tr[idx], &ti[idx]);
+                xr = pst_sinc8_i32(tr, f_q15);
+                xi = pst_sinc8_i32(ti, f_q15);
+#endif
+            } else {
+                int32_t r0, i0, r1, i1, r2, i2, r3, i3;
+                pst_a_bin((int32_t)k - 1, &r0, &i0);
+                pst_a_bin((int32_t)k,     &r1, &i1);
+                pst_a_bin((int32_t)k + 1, &r2, &i2);
+                pst_a_bin((int32_t)k + 2, &r3, &i3);
+                xr = hermite4_q15((int32_t)f_q15, r0, r1, r2, r3);
+                xi = hermite4_q15((int32_t)f_q15, i0, i1, i2, i3);
+            }
+            xr = mulq15(xr, gg);
+            xi = mulq15(xi, gg);
+            int32_t sr, si;
+            if (smear_eff) {
+                uint32_t ph = (noise32(&pstx.rng) >> 7) * smear_eff;
+                uint32_t si_m = ph >> 22;
+                int32_t cm = SINE[(si_m + 256u) & 1023u] >> 1, sm = SINE[si_m] >> 1;
+                uint32_t ph_s = ph + 0x40000000u + (m * 0x01234567u);
+                uint32_t si_s = ph_s >> 22;
+                int32_t cs = SINE[(si_s + 256u) & 1023u] >> 1, ss = SINE[si_s] >> 1;
+                int32_t mr = pst_mul14(xr, cm) - pst_mul14(xi, sm);
+                int32_t mi = pst_mul14(xr, sm) + pst_mul14(xi, cm);
+                sr = pst_mul14(xr, cs) - pst_mul14(xi, ss);
+                si = pst_mul14(xr, ss) + pst_mul14(xi, cs);
+                sr = mulq15(sr, 20480);
+                si = mulq15(si, 20480);
+                xr = mr;
+                xi = mi;
+            } else {
+                int32_t sgn = (m & 1u) ? 9000 : -9000;
+                sr = mulq15(-xi, sgn);
+                si = mulq15(xr, sgn);
+            }
+            pst_b[2u * m]      += xr;
+            pst_b[2u * m + 1u] += xi;
+            pst_b_side[2u * m]      += sr;
+            pst_b_side[2u * m + 1u] += si;
         }
-        if (k >= ST_M || kk + 1u > ST_M || done < budget)
+        if (m >= ST_M || (done < budget))
             pstx.pass++, pstx.cur = 0;
         else
-            pstx.cur = k, pstx.last = last, pstx.gt = gt;
+            pstx.cur = m, pstx.gt = gt;
     }
     return done;
 }
@@ -293,37 +382,37 @@ AINL void pst_isplit1(int32_t ar, int32_t ai, int32_t br, int32_t bi, uint32_t k
     *zr = er - oi;
     *zi = ei + orr;
 }
-static uint32_t sp_isplit(uint32_t budget)
+static uint32_t sp_isplit(int32_t *xb, uint32_t budget)
 {
     uint32_t done = 0;
     if (pstx.cur == 0) {
-        int32_t y0 = pst_b[0], ym = pst_b[2u * ST_M];
-        pst_b[0] = (y0 + ym) >> 1, pst_b[1] = (y0 - ym) >> 1;
+        int32_t y0 = xb[0], ym = xb[2u * ST_M];
+        xb[0] = (y0 + ym) >> 1, xb[1] = (y0 - ym) >> 1;
         pstx.cur = 1;
     }
     while (pstx.cur <= ST_M / 2u && done < budget) {
         uint32_t k = pstx.cur, mk = ST_M - k;
-        int32_t ar = pst_b[2u * k], ai = pst_b[2u * k + 1u], br = pst_b[2u * mk], bi = pst_b[2u * mk + 1u], zr, zi, yr, yi;
+        int32_t ar = xb[2u * k], ai = xb[2u * k + 1u], br = xb[2u * mk], bi = xb[2u * mk + 1u], zr, zi, yr, yi;
         pst_isplit1(ar, ai, br, bi, k, &zr, &zi);
         pst_isplit1(br, bi, ar, ai, mk, &yr, &yi);
-        pst_b[2u * k] = zr, pst_b[2u * k + 1u] = zi;
-        pst_b[2u * mk] = yr, pst_b[2u * mk + 1u] = yi;
+        xb[2u * k] = zr, xb[2u * k + 1u] = zi;
+        xb[2u * mk] = yr, xb[2u * mk + 1u] = yi;
         pstx.cur++, done += U_ISPLIT;
     }
     return done;
 }
 
 AINL int16_t pst_sat(int32_t x) { return (int16_t)clamp(x, -32767, 32767); }
-static uint32_t sp_ola(uint32_t budget)
+static uint32_t sp_ola(const int32_t *xb, int16_t *next_buf, int16_t *tail_buf, uint32_t budget)
 {
     uint32_t done = 0;
     while (pstx.cur < ST_HOP && done < budget) {
         uint32_t i = pstx.cur, j = i + ST_HOP;
-        int32_t lo = pst_b[i] >> ST_OUT_SH, hi = pst_b[j] >> ST_OUT_SH;
+        int32_t lo = xb[i] >> ST_OUT_SH, hi = xb[j] >> ST_OUT_SH;
         lo = mulq15(clamp(lo, -65535, 65535), pst_win(i));
         hi = mulq15(clamp(hi, -65535, 65535), pst_win(j));
-        pstx.next[i] = pst_sat(pstx.tail[i] + lo);
-        pstx.tail[i] = pst_sat(hi);
+        next_buf[i] = pst_sat(tail_buf[i] + lo);
+        tail_buf[i] = pst_sat(hi);
         pstx.cur++, done += U_OLA;
     }
     return done;
@@ -335,8 +424,8 @@ static uint32_t pst_units(const int16_t *p)
     for (v = 0; v < ST_POLY; v++)
         if (pstx.sv[v].ratio)
             passes += 1u + (p[P_E5] ? 1u : 0u) + (p[P_E6] ? 1u : 0u);
-    return ST_N * U_DEC + ST_M * U_BREV + 2u * ST_LOG * (ST_M / 2u) * U_BFLY + (ST_M / 2u) * (U_SPLIT + U_ISPLIT) +
-           ST_M / 4u + passes * ST_M * U_MAP + ST_HOP * U_OLA;
+    return ST_N * U_DEC + ST_M * U_BREV * 3u + 3u * ST_LOG * (ST_M / 2u) * U_BFLY + (ST_M / 2u) * (U_SPLIT + 2u * U_ISPLIT) +
+           ST_M / 2u + passes * ST_M * U_MAP + 2u * ST_HOP * U_OLA;
 }
 
 static uint32_t pst_adv_q16(int32_t v)
@@ -350,7 +439,7 @@ static void pst_work(const track_t *t)
 {
     const int16_t *p = t->p;
     uint32_t want = (uint32_t)((uint64_t)pstx.total * (pstx.blk + 1u) / (ST_BLK - 4u)), budget, cap = pstx.total / (ST_BLK / 2u);
-    uint32_t smear = (uint32_t)clamp(p[P_E3], 0, 127), adv = pstx.advq >> 16;
+    uint32_t adv = pstx.advq >> 16;
     budget = want > pstx.work ? want - pstx.work : 0;
     if (budget > cap)
         budget = cap;
@@ -373,7 +462,7 @@ static void pst_work(const track_t *t)
                 pstx.phase = SP_SPLIT, pstx.cur = 0;
             break;
         case SP_SPLIT:
-            d = sp_split(budget, smear);
+            d = sp_split(budget);
             if (pstx.cur > ST_M / 2u)
                 pstx.phase = SP_MAP, pstx.cur = 0, pstx.pass = 0;
             break;
@@ -383,22 +472,42 @@ static void pst_work(const track_t *t)
                 pstx.phase = SP_ISPLIT, pstx.cur = 0;
             break;
         case SP_ISPLIT:
-            d = sp_isplit(budget);
+            d = sp_isplit(pst_b, budget);
+            if (pstx.cur > ST_M / 2u)
+                pstx.phase = SP_ISPLIT_S, pstx.cur = 0;
+            break;
+        case SP_ISPLIT_S:
+            d = sp_isplit(pst_b_side, budget);
             if (pstx.cur > ST_M / 2u)
                 pstx.phase = SP_BREV_B, pstx.cur = 0;
             break;
         case SP_BREV_B:
             d = sp_brev(pst_b, budget);
             if (pstx.cur >= ST_M)
+                pstx.phase = SP_BREV_BS, pstx.cur = 0;
+            break;
+        case SP_BREV_BS:
+            d = sp_brev(pst_b_side, budget);
+            if (pstx.cur >= ST_M)
                 pstx.phase = SP_FFT_B, pstx.cur = 0, pstx.stage = 0;
             break;
         case SP_FFT_B:
             d = sp_fft(pst_b, 1, budget);
             if (pstx.stage >= ST_LOG)
+                pstx.phase = SP_FFT_BS, pstx.cur = 0, pstx.stage = 0;
+            break;
+        case SP_FFT_BS:
+            d = sp_fft(pst_b_side, 1, budget);
+            if (pstx.stage >= ST_LOG)
                 pstx.phase = SP_OLA, pstx.cur = 0;
             break;
         case SP_OLA:
-            d = sp_ola(budget);
+            d = sp_ola(pst_b, pstx.next, pstx.tail, budget);
+            if (pstx.cur >= ST_HOP)
+                pstx.phase = SP_OLA_S, pstx.cur = 0;
+            break;
+        case SP_OLA_S:
+            d = sp_ola(pst_b_side, pstx.next_side, pstx.tail_side, budget);
             if (pstx.cur >= ST_HOP)
                 pstx.phase = SP_DONE;
             break;
@@ -427,9 +536,15 @@ static void pst_start(const track_t *t, uint32_t src, uint32_t zl)
     pstx.scan = 0, pstx.pred = 0, pstx.idx = 0;
     pstx.skip = z->n > ST_N ? (uint32_t)(((uint64_t)(z->n - ST_N) * (uint32_t)clamp(t->p[P_E1], 0, 127)) >> 7) : 0u;
     pstx.advq = 0;
-    for (i = 0; i < ST_HOP; i++)
+    pstx.frm_eng = 0u;
+    pstx.prev_eng = 0u;
+    pstx.transient = 0u;
+    for (i = 0; i < ST_HOP; i++) {
         pst_buf[0][i] = pst_buf[1][i] = pst_buf[2][i] = 0;
+        pst_buf_side[0][i] = pst_buf_side[1][i] = pst_buf_side[2][i] = 0;
+    }
     pstx.play = pst_buf[0], pstx.next = pst_buf[1], pstx.tail = pst_buf[2];
+    pstx.play_side = pst_buf_side[0], pstx.next_side = pst_buf_side[1], pstx.tail_side = pst_buf_side[2];
     pstx.ready = 0, pstx.pp = 0;
     pst_frame(t);
 }
@@ -480,12 +595,16 @@ static void stretch_block(track_t *t)
     }
     if (pstx.blk >= ST_BLK) {
         if (pstx.phase == SP_DONE) {
-            int16_t *q = pstx.play;
-            pstx.play = pstx.next, pstx.next = q, pstx.ready = 1;
+            int16_t *q = pstx.play, *qs = pstx.play_side;
+            pstx.play = pstx.next, pstx.next = q;
+            pstx.play_side = pstx.next_side, pstx.next_side = qs;
+            pstx.ready = 1;
             pst_frame(t);
         } else {
-            for (i = 0; i < ST_HOP; i++)
+            for (i = 0; i < ST_HOP; i++) {
                 pstx.play[i] = 0;
+                pstx.play_side[i] = 0;
+            }
             pstx.ready = 0;
             pstx.blk = 0;
             pstx.total += pst_units(t->p);
@@ -512,14 +631,27 @@ static void stretch_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
 
 static uint32_t stretch_post(track_t *t, int32_t *out, uint32_t n)
 {
-    uint32_t i, vi;
+    uint32_t i, vi, pi = pst_part(t);
     for (vi = 0; vi < ST_POLY; vi++)
         if (!t->v[vi].active)
             pstx.sv[vi].ratio = 0;
-    if (pstx.owner != pst_part(t) + 1u || pstx.phase == SP_IDLE || !pstx.ready)
+    if (pstx.owner != pi + 1u || pstx.phase == SP_IDLE || !pstx.ready)
         return 0u;
-    for (i = 0; i < n && pstx.pp + i < ST_HOP; i++)
-        out[i] += mulq15(pstx.play[pstx.pp + i], VOICE_FS) << 3;
+    for (i = 0; i < n && pstx.pp + i < ST_HOP; i++) {
+        int32_t m_s = mulq15(pstx.play[pstx.pp + i], VOICE_FS) << 3;
+        int32_t s_s = mulq15(pstx.play_side[pstx.pp + i], VOICE_FS) << 3;
+        out[i] += m_s;
+        if (sk_dpan_on[pi])
+            sk_dpan_side[pi][i] += clamp(s_s, -24000, 24000);
+        else
+            sk_dpan_side[pi][i] = clamp(s_s, -24000, 24000);
+    }
+    if (!sk_dpan_on[pi]) {
+        uint32_t j;
+        for (j = i; j < n; j++)
+            sk_dpan_side[pi][j] = 0;
+        sk_dpan_on[pi] = 1u;
+    }
     pstx.pp += n;
     return 0u;
 }

@@ -7,17 +7,23 @@ enum { CS_SAW, CS_PULSE, CS_BOTH, CS_SSIN, CS_NOISE, CS_NWAVE };
 static const char *const N_CS80_W[CS_NWAVE] = {"SAW", "PULSE", "BOTH", "SAW+SIN", "NOISE"};
 static const char *const N_CS80_FT[6] = {"16'", "8'", "5.3'", "4'", "2.7'", "2'"};
 static const int8_t CS80_FT[6] = {-12, 0, 7, 12, 19, 24};
+static adaa1_q15_t cs80_adaa[NPART][CS80_POLY][3];
 
 static void cs80_note_on(track_t *t, voice_t *v)
 {
     uint32_t i;
-    (void)t;
+    uint32_t part = (uint32_t)(t - trk) % NPART;
+    uint32_t vi = (uint32_t)(v - t->v) % CS80_POLY;
     if (!v->env && !v->env_out) {
         v->ph[0] = 0;
         v->ph[1] = 0x55555555u;
         v->ph[2] = 0;
         for (i = 0; i < 8u; i++)
             v->s[i] = 0;
+        for (i = 0; i < 3u; i++) {
+            cs80_adaa[part][vi][i].x1 = 0;
+            cs80_adaa[part][vi][i].F1 = 0;
+        }
     }
 }
 
@@ -47,7 +53,7 @@ AINL int32_t cs80_vco(uint32_t w, uint32_t ph, uint32_t inc, uint32_t pw)
 }
 
 AINL void cs80_chan(voice_t *v, uint32_t c, uint32_t w, uint32_t inc, uint32_t pw, int32_t gain, const tsvf_t *hp,
-                    const tsvf_t *lp, int32_t k, int32_t *acc, uint32_t n)
+                    const tsvf_t *lp, int32_t k, int32_t *acc, adaa1_q15_t *adaa, uint32_t n)
 {
     int32_t h1 = v->s[4u * c], h2 = v->s[4u * c + 1u], l1 = v->s[4u * c + 2u], l2 = v->s[4u * c + 3u];
     uint32_t ph = v->ph[c], i;
@@ -56,7 +62,7 @@ AINL void cs80_chan(voice_t *v, uint32_t c, uint32_t w, uint32_t inc, uint32_t p
         lo = tsvf_tick(hp, x, &h1, &h2, &bp);
         hi = x - ((k * bp) >> 12) - lo;
         y = tsvf_tick(lp, clamp(hi, -65535, 65535), &l1, &l2, &bp);
-        y = soft_knee(y, 24000);
+        y = softclip_adaa1(y, adaa);
         if (w == CS_SSIN)
             y -= osc_sine(ph) >> 1;
         acc[i] += mulq15(clamp(y, -65535, 65535), gain);
@@ -71,35 +77,54 @@ AINL void cs80_chan(voice_t *v, uint32_t c, uint32_t w, uint32_t inc, uint32_t p
 static void cs80_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
     const int16_t *p = t->p;
+    uint32_t part = (uint32_t)(t - trk) % NPART, vi = (uint32_t)(v - t->v) % CS80_POLY;
     uint32_t w1 = (uint32_t)clamp(p[P_E0], 0, CS_NWAVE - 1), w2 = (uint32_t)clamp(p[P_E1], 0, CS_NWAVE - 1);
     int32_t mix = clamp(p[P_E3], -64, 63), ring = clamp(p[P_E7], 0, 127), k = cs80_k(p[P_E6]);
     int32_t g1 = mix <= 0 ? 32767 : (63 - mix) * 520, g2 = mix >= 0 ? 32767 : (64 + mix) * 512;
     int32_t pwq = clamp(16384 - ((m->shape - (64 << 8)) >> 1), 1638, 16384);
     int32_t mod = m->cutoff + ((m->pitch16 - 60 * 16) << 4) + (((int32_t)v->vel - 100) * 24);
-    int32_t acc[CTL];
+    int32_t acc1[CTL], acc2[CTL], side[CTL];
     uint32_t pw = (uint32_t)pwq << 17, i;
     tsvf_t hp, lp;
     if (n == 0 || n > CTL)
         return;
-    for (i = 0; i < n; i++)
-        acc[i] = 0;
+    for (i = 0; i < n; i++) {
+        acc1[i] = 0;
+        acc2[i] = 0;
+    }
     tsvf_coef_k(&hp, (p[P_E4] << 8) + mod, k);
     tsvf_coef_k(&lp, (p[P_E5] << 8) + mod, k);
     if (g1)
-        cs80_chan(v, 0, w1, m->inc, pw, g1, &hp, &lp, k, acc, n);
+        cs80_chan(v, 0, w1, m->inc, pw, g1, &hp, &lp, k, acc1, &cs80_adaa[part][vi][0], n);
     if (g2) {
         int32_t det = (int32_t)t->p[P_DETUNE] * 20 / 127;
         uint32_t inc2 = det_inc(m->pitch16 + CS80_FT[clamp(p[P_E2], 0, 5)] * 16, det, m->fine);
-        cs80_chan(v, 1, w2, inc2, pw, g2, &hp, &lp, k, acc, n);
+        cs80_chan(v, 1, w2, inc2, pw, g2, &hp, &lp, k, acc2, &cs80_adaa[part][vi][1], n);
+    }
+    for (i = 0; i < n; i++) {
+        int32_t c1 = acc1[i], c2 = acc2[i];
+        acc1[i] = c1 + c2;
+        side[i] = (c2 - c1) >> 2; /* subtle analog stereo spread: Ch I slightly L, Ch II slightly R */
     }
     if (ring) {
         uint32_t rinc = pitch_inc((uint32_t)((ring - 1) * 1600 / 126)), rph = v->ph[2];
-        for (i = 0; i < n; i++, rph += rinc)
-            acc[i] = mulq15(acc[i], 8192) + mulq15(mulq15(acc[i], osc_sine(rph)), 24576);
+        for (i = 0; i < n; i++, rph += rinc) {
+            int32_t rs = osc_sine(rph);
+            acc1[i] = mulq15(acc1[i], 8192) + mulq15(mulq15(acc1[i], rs), 24576);
+            side[i] = mulq15(side[i], 8192) + mulq15(mulq15(side[i], rs), 24576);
+        }
         v->ph[2] = rph;
     }
-    for (i = 0; i < n; i++)
-        out[i] += VOICE_OUT(soft_knee(acc[i] >> 1, 24000), amp_at(m, i), 1);
+    {
+        int32_t *vside = ul_voice_side_ptr();
+        adaa1_q15_t *out_adaa = &cs80_adaa[part][vi][2];
+        for (i = 0; i < n; i++) {
+            int32_t amp = amp_at(m, i);
+            out[i] += VOICE_OUT(softclip_adaa1(acc1[i] >> 1, out_adaa), amp, 1);
+            vside[i] = VOICE_OUT(clamp(side[i] >> 1, -32767, 32767), amp, 1);
+        }
+        ul_voice_side_commit();
+    }
 }
 
 static const preset_t CS80_PRESETS[] = {

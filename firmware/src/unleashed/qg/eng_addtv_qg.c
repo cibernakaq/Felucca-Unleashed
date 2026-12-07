@@ -22,6 +22,9 @@ typedef struct {
     uint16_t dk[QGAD_NP];
     int16_t gp[QGAD_NP];
     uint32_t sub;
+    adaa1_q15_t adaa_drv;
+    adaa1_q15_t adaa_out;
+    int32_t side_ic1, side_ic2, side_dcx, side_dcy;
 } qgad_vc_t;
 
 typedef struct {
@@ -76,6 +79,9 @@ static void qgad_note_on(track_t *t, voice_t *v)
         V->gp[k] = 0;
     }
     V->sub = 0;
+    V->adaa_drv.x1 = 0; V->adaa_drv.F1 = 0;
+    V->adaa_out.x1 = 0; V->adaa_out.F1 = 0;
+    V->side_ic1 = V->side_ic2 = V->side_dcx = V->side_dcy = 0;
     /* Reset filter & DC blocker state on note_on; voice_start() restores s[0..1] on retrigger via .keep */
     v->s[0] = v->s[1] = v->s[2] = v->s[3] = 0;
 }
@@ -87,7 +93,8 @@ static __attribute__((noinline)) void qgad_render(track_t *t, voice_t *v, int32_
     uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
     qgad_vc_t *V = &P->vc[vi];
     const int16_t *p = t->p;
-    int32_t acc[CTL], ic1 = v->s[0], ic2 = v->s[1], dcx = v->s[2], dcy = v->s[3];
+    int32_t acc[CTL], side_acc[CTL], ic1 = v->s[0], ic2 = v->s[1], dcx = v->s[2], dcy = v->s[3];
+    int32_t sic1 = V->side_ic1, sic2 = V->side_ic2, sdcx = V->side_dcx, sdcy = V->side_dcy;
     int32_t cut = (p[P_E4] << 8) + m->cutoff + ((v->pitch16 - 60 * 16) * 4);
     int32_t res = clamp(p[P_E5], 0, 127);
     int32_t drv = clamp(p[P_E6], 0, 127), drive = 32768 + drv * 512;
@@ -98,13 +105,16 @@ static __attribute__((noinline)) void qgad_render(track_t *t, voice_t *v, int32_
     tsvf_t flt;
     if (n > CTL)
         n = CTL;
-    for (i = 0; i < n; i++)
+    for (i = 0; i < n; i++) {
         acc[i] = 0;
+        side_acc[i] = 0;
+    }
     tsvf_coef(&flt, cut, res);
     for (k = 0; k < QGAD_NP; k++) {
         int32_t pg = P->g[k], g0 = V->gp[k], g1;
         uint32_t d = V->dk[k], ph = V->ph[k], inc;
         uint64_t inc64;
+        int32_t side_sgn = (k == 0u) ? 0 : ((k & 1u) ? -1 : 1);
         if (dec && k) {
             d -= (d * (uint32_t)((dec * (int32_t)k) >> 2)) >> 15;
             V->dk[k] = (uint16_t)d;
@@ -134,15 +144,23 @@ static __attribute__((noinline)) void qgad_render(track_t *t, voice_t *v, int32_
         }
         if (g0 == g1) {
             for (i = 0; i < n; i++) {
+                int32_t ps;
                 ph += inc;
-                acc[i] += (sine_i(ph) * g1) >> 15;
+                ps = (sine_i(ph) * g1) >> 15;
+                acc[i] += ps;
+                if (side_sgn)
+                    side_acc[i] += (side_sgn > 0) ? (ps >> 2) : -(ps >> 2);
             }
         } else {
             int32_t gq = g0 << 5, dg = g1 - g0;
             for (i = 0; i < n; i++) {
+                int32_t ps;
                 ph += inc;
                 gq += dg;
-                acc[i] += (sine_i(ph) * (gq >> 5)) >> 15;
+                ps = (sine_i(ph) * (gq >> 5)) >> 15;
+                acc[i] += ps;
+                if (side_sgn)
+                    side_acc[i] += (side_sgn > 0) ? (ps >> 2) : -(ps >> 2);
             }
         }
         V->ph[k] = ph;
@@ -155,23 +173,40 @@ static __attribute__((noinline)) void qgad_render(track_t *t, voice_t *v, int32_
         }
     }
     V->sub = sph;
-    for (i = 0; i < n; i++) {
-        int32_t s = acc[i];
-        if (drv)
-            s = softclip(((s >> 2) * (drive >> 2)) >> 11);
-        s = soft_knee(tsvf_lp(&flt, s >> 1, &ic1, &ic2), 16000) * 2;
-        {
-            int32_t y = s - dcx + qgad_dc_pole(dcy);
-            dcx = s;
-            dcy = y;
-            s = y;
+    {
+        int32_t *vside = ul_voice_side_ptr();
+        for (i = 0; i < n; i++) {
+            int32_t s = acc[i];
+            int32_t ss = side_acc[i];
+            if (drv) {
+                s = softclip_adaa1(((s >> 2) * (drive >> 2)) >> 11, &V->adaa_drv);
+                ss = clamp(((ss >> 2) * (drive >> 2)) >> 11, -32767, 32767);
+            }
+            s = softclip_adaa1(tsvf_lp(&flt, s >> 1, &ic1, &ic2) << 1, &V->adaa_out);
+            ss = clamp(tsvf_lp(&flt, ss >> 1, &sic1, &sic2) << 1, -32767, 32767);
+            {
+                int32_t y = s - dcx + qgad_dc_pole(dcy);
+                int32_t ys = ss - sdcx + qgad_dc_pole(sdcy);
+                dcx = s;
+                dcy = y;
+                s = y;
+                sdcx = ss;
+                sdcy = ys;
+                ss = ys;
+            }
+            out[i] += voice_amp(s, m, i);
+            vside[i] = voice_amp(ss, m, i);
         }
-        out[i] += voice_amp(s, m, i);
+        ul_voice_side_commit();
     }
     v->s[0] = ic1;
     v->s[1] = ic2;
     v->s[2] = dcx;
     v->s[3] = dcy;
+    V->side_ic1 = sic1;
+    V->side_ic2 = sic2;
+    V->side_dcx = sdcx;
+    V->side_dcy = sdcy;
 }
 
 static const preset_t QGAD_PRESETS[] = {

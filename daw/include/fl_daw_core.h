@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Shared native C core interface for FrankenLucca Unleashed DAW plugins
  * (CLAP / LV2 / VST3). Compiles Felucca Unleashed firmware natively at 44.1 kHz
- * with linear host-rate resampling, MIDI + 8 Macro CCs (56..63), SysEx ED_CRV 112-115,
- * .f11 / .u1p state serialization, and 240x180 / 480x360 framebuffer render hook. */
+ * with 4-point Lagrange host-rate resampling, multi-core worker pool, MIDI + 8 Macro CCs (56..63),
+ * SysEx ED_CRV 112-115, .f11 / .u1p state serialization, and 240x180 / 480x360 framebuffer render hook. */
 #pragma once
 
 #include <stddef.h>
@@ -66,6 +66,7 @@ uint32_t  fl_daw_active_engine(const fl_daw_t *ctx);
 uint32_t  fl_daw_active_track(const fl_daw_t *ctx);
 uint32_t  fl_daw_engine_count(void);
 double    fl_daw_sample_rate(const fl_daw_t *ctx);
+uint32_t  fl_daw_mc_workers(void);
 
 #ifdef __cplusplus
 }

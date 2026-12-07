@@ -48,6 +48,9 @@ typedef struct {
     int32_t vel_amp;
     float coeff_cut, coeff_k, coeff_g[4], coeff_inv;
     uint32_t coeff_valid;
+#if !defined(__PI32V2__)
+    dsp_hiir_2x_t hiir;
+#endif
     p5s_env_t filter, amp;
 } p5s_voice_t;
 
@@ -196,6 +199,9 @@ static void p5s_note_on(track_t *t, voice_t *v)
         s->phase[0] = v->ph[0];
         s->phase[1] = v->ph[1];
         s->triangle = 1.0f;
+#if !defined(__PI32V2__)
+        dsp_hiir_2x_init(&s->hiir);
+#endif
         /* Thermal excitation seeds filter self-oscillation when mixer is shut */
         if (p[P5S_RESONANCE] >= 110u && !p[P5S_LEVEL_A] && !p[P5S_LEVEL_B] && !p[P5S_NOISE]) {
             s->z[0] = 0.5f;
@@ -463,6 +469,7 @@ static void p5s_samples(p5s_voice_t *__restrict s, const uint8_t *__restrict p,
         float fe = c->f0 + (c->f1 - c->f0) * time;
         float ae = c->a0 + (c->a1 - c->a0) * time;
         float sum = 0.0f, gain, amp;
+        float os_buf[P5S_OVERSAMPLE];
         for (os = 0; os < P5S_OVERSAMPLE; os++) {
             float noise = (float)(int32_t)(noise32(&s->noise) >> 8) * (1.0f / 16777216.0f) - 0.5f;
             float lfo = c->wheel[i * P5S_OVERSAMPLE + os];
@@ -501,9 +508,21 @@ static void p5s_samples(p5s_voice_t *__restrict s, const uint8_t *__restrict p,
                 fc += fe * c->pf_env + bn * c->pf_b;
             if (p[P5S_WHEEL_FILTER])
                 fc += lfo * 112.0f;
-            sum += p5s_filter_core(s, fm_tanh_adaa1(x, &s->adaa_x1, &s->adaa_F1), fc, c->k, c->filter_gain, !!p[P5S_FILTER_REV]);
+            os_buf[os] = p5s_filter_core(s, fm_tanh_adaa1(x, &s->adaa_x1, &s->adaa_F1), fc, c->k, c->filter_gain, !!p[P5S_FILTER_REV]);
         }
+#if !defined(__PI32V2__)
+        if (P5S_OVERSAMPLE == 2u) {
+            sum = dsp_hiir_2x_down(&s->hiir, os_buf[0], os_buf[1]);
+        } else {
+            for (os = 0; os < P5S_OVERSAMPLE; os++)
+                sum += os_buf[os];
+            sum *= (1.0f / (float)P5S_OVERSAMPLE);
+        }
+#else
+        for (os = 0; os < P5S_OVERSAMPLE; os++)
+            sum += os_buf[os];
         sum *= (1.0f / (float)P5S_OVERSAMPLE);
+#endif
         coupling += (sum - coupling) * P5S_COUPLE;
         sum -= coupling;
         gain = ae * c->amp_velocity * (1.0f + (float)s->amp_drift / 32768.0f);

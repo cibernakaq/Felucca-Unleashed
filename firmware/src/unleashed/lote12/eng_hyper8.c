@@ -7,6 +7,7 @@
 #ifndef UNLEASHED_ENG_HYPER8_C
 #define UNLEASHED_ENG_HYPER8_C
 
+#include "../dsp_float.h"
 #include "../stallion/fmx_mipmap.h"
 
 /* 32 clean 8-Op topologies: [dst 0..7] bitmask of sources (bit s = op s; self-bit = feedback), [8] carrier bitmask */
@@ -301,7 +302,10 @@ typedef struct {
     uint8_t  st[H8_NOP];
     uint8_t  prev_msb[H8_NOP];
     int16_t  m_prev[H8_NOP];
-    int16_t  hb_z;
+    adaa1_q15_t kfb_adaa[H8_NOP];
+#if !defined(__PI32V2__)
+    dsp_hiir_2x_t hiir;
+#endif
     uint8_t  live;
     uint32_t rnd;
 } h8_voice_t;
@@ -637,6 +641,9 @@ static void h8_note_on(track_t *t, voice_t *v)
     if (!x->live || (!v->env && !v->env_out)) {
         memset(x, 0, sizeof *x);
         x->rnd = 0x5F3759DFu * ((uint32_t)v->note + 1u);
+#if !defined(__PI32V2__)
+        dsp_hiir_2x_init(&x->hiir);
+#endif
     }
     x->live = 1u;
     for (k = 0; k < H8_NOP; k++) {
@@ -695,8 +702,22 @@ static inline int32_t h8_wave_eval(uint32_t w, uint32_t ph, uint8_t band, uint32
     }
 }
 
-/* Pulse-Width & Phase Distortion nonlinear phase remapper */
-static inline uint32_t h8_warp_phase(uint32_t mode, uint32_t ph, int32_t mod_acc, int32_t pw_bias)
+static inline int32_t h8_blamp_ph(uint32_t ph, uint32_t corner_ph, uint32_t inc, float slope_jump)
+{
+    if (inc < 4096u || inc >= 0x70000000u)
+        return 0;
+    uint32_t d = ph - corner_ph;
+    uint32_t ad = (d <= 0x80000000u) ? d : (0u - d);
+    if (ad < inc) {
+        float c = 1.0f - (float)ad / (float)inc;
+        float dt = (float)inc * (1.0f / 4294967296.0f);
+        return (int32_t)(4294967296.0f * (1.0f / 6.0f) * slope_jump * dt * (c * c * c));
+    }
+    return 0;
+}
+
+/* Pulse-Width & Phase Distortion nonlinear phase remapper with PolyBLAMP corner smoothing */
+static inline uint32_t h8_warp_phase(uint32_t mode, uint32_t ph, int32_t mod_acc, int32_t pw_bias, uint32_t inc)
 {
     uint32_t m = mode & 7u;
     int32_t amt = clamp((pw_bias - 64) * 5 + (mod_acc >> 9), -460, 460); /* Q9 +/-90% */
@@ -704,23 +725,40 @@ static inline uint32_t h8_warp_phase(uint32_t mode, uint32_t ph, int32_t mod_acc
         /* Duty = 512 + amt (range ~52..972 out of 1024) */
         uint32_t duty = (uint32_t)(512 + amt);
         uint32_t p10 = ph >> 22;
-        if (p10 < duty)
-            return (uint32_t)(((uint64_t)ph * 512u) / duty);
-        return 0x80000000u + (uint32_t)(((uint64_t)(ph - (duty << 22)) * 512u) / (1024u - duty));
+        uint32_t wph = (p10 < duty)
+                     ? (uint32_t)(((uint64_t)ph * 512u) / duty)
+                     : (0x80000000u + (uint32_t)(((uint64_t)(ph - (duty << 22)) * 512u) / (1024u - duty)));
+        float m1 = 512.0f / (float)duty;
+        float m2 = 512.0f / (float)(1024u - duty);
+        int32_t bl = h8_blamp_ph(ph, duty << 22, inc, m2 - m1) + h8_blamp_ph(ph, 0u, inc, m1 - m2);
+        return wph + (uint32_t)bl;
     }
     if (m == H8M_PD1) { /* Resonant Square knee */
         uint32_t knee = (uint32_t)clamp(256 - (amt >> 1), 32, 480);
         uint32_t p10 = ph >> 22;
-        if (p10 < knee) return (uint32_t)(((uint64_t)ph * 256u) / knee);
-        if (p10 < 512u) return 0x40000000u;
-        if (p10 < 512u + knee) return 0x40000000u + (uint32_t)(((uint64_t)(ph - 0x80000000u) * 512u) / knee);
-        return 0xC0000000u;
+        uint32_t wph;
+        if (p10 < knee) wph = (uint32_t)(((uint64_t)ph * 256u) / knee);
+        else if (p10 < 512u) wph = 0x40000000u;
+        else if (p10 < 512u + knee) wph = 0x40000000u + (uint32_t)(((uint64_t)(ph - 0x80000000u) * 512u) / knee);
+        else wph = 0xC0000000u;
+        float s1 = 256.0f / (float)knee;
+        float s2 = 512.0f / (float)knee;
+        int32_t bl = h8_blamp_ph(ph, knee << 22, inc, -s1)
+                   + h8_blamp_ph(ph, 0x80000000u, inc, s2)
+                   + h8_blamp_ph(ph, (512u + knee) << 22, inc, -s2)
+                   + h8_blamp_ph(ph, 0u, inc, s1);
+        return wph + (uint32_t)bl;
     }
     if (m == H8M_PD2) { /* Sawtooth knee */
         uint32_t knee = (uint32_t)clamp(512 + amt, 64, 960);
         uint32_t p10 = ph >> 22;
-        if (p10 < knee) return (uint32_t)(((uint64_t)ph * 512u) / knee);
-        return 0x80000000u + (uint32_t)(((uint64_t)(ph - (knee << 22)) * 512u) / (1024u - knee));
+        uint32_t wph = (p10 < knee)
+                     ? (uint32_t)(((uint64_t)ph * 512u) / knee)
+                     : (0x80000000u + (uint32_t)(((uint64_t)(ph - (knee << 22)) * 512u) / (1024u - knee)));
+        float m1 = 512.0f / (float)knee;
+        float m2 = 512.0f / (float)(1024u - knee);
+        int32_t bl = h8_blamp_ph(ph, knee << 22, inc, m2 - m1) + h8_blamp_ph(ph, 0u, inc, m1 - m2);
+        return wph + (uint32_t)bl;
     }
     if (m == H8M_PD3) { /* Double-pulse / formant fold */
         int32_t mul = 1024 + (amt < 0 ? -amt * 3 : amt * 3);
@@ -782,8 +820,11 @@ static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     if (f->kernel_fb > 0) os_n = 2u;
 #endif
     for (k = 0; k < H8_NOP; k++) {
-        if (((act >> k) & 1u) && (f->mode[k] & 7u) >= H8M_PD1)
-            os_n = 2u;
+        if (((act >> k) & 1u)) {
+            uint32_t md = f->mode[k] & 7u;
+            if (md == H8M_FM || (md == H8M_PM && f->n[k] > 0u) || md >= H8M_PW)
+                os_n = 2u;
+        }
     }
 #endif
     for (k = 0; k < H8_NOP; k++) {
@@ -814,7 +855,7 @@ static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                     int32_t self_s = (x->y1[k] + x->y2[k]) >> 1;
                     int32_t cross_s = (x->y1[cr] + x->y2[cr]) >> 1;
                     int32_t fb_raw = (self_s * 3 + cross_s) >> 2;
-                    int32_t fb_sat = softclip((fb_raw * (64 + (int32_t)f->kernel_fb * 2)) >> 6);
+                    int32_t fb_sat = softclip_adaa1((fb_raw * (64 + (int32_t)f->kernel_fb * 2)) >> 6, &x->kfb_adaa[k]);
                     int32_t k_scale = (band_s[k] >= 2u) ? ((int32_t)f->kernel_fb >> 1) : (int32_t)f->kernel_fb;
                     acc = clamp(acc + fb_sat * k_scale, -8388608, 8388608);
                 }
@@ -843,7 +884,7 @@ static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                     w = clamp(h8_wave_eval(f->wave[k], ph, band_s[k], &x->rnd) + sb, -32767, 32767);
                     x->ph[k] = ph + inc_s[k];
                 } else if (md >= H8M_PW && md <= H8M_PD3) {
-                    uint32_t wph = h8_warp_phase(md, ph, acc, f->pw_bias);
+                    uint32_t wph = h8_warp_phase(md, ph, acc, f->pw_bias, inc_s[k]);
                     w = h8_wave_eval(f->wave[k], wph, band_s[k], &x->rnd);
                     x->ph[k] = ph + inc_s[k];
                 } else { /* H8M_PM */
@@ -863,12 +904,15 @@ static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
             s_os[os] = clamp(s_acc, -65535, 65535);
         }
         int32_t s;
+#if !defined(__PI32V2__)
         if (os_n == 2u) {
-            s = ((int32_t)x->hb_z + 2 * s_os[0] + s_os[1] + 2) >> 2;
-            x->hb_z = (int16_t)clamp(s_os[1], -32767, 32767);
+            s = (int32_t)dsp_hiir_2x_down(&x->hiir, (float)s_os[0], (float)s_os[1]);
         } else {
             s = s_os[0];
         }
+#else
+        s = s_os[0];
+#endif
         s = (s * (int32_t)f->gain_q8) >> 8;
         if (s > 16000 || s < -16000) s = soft_knee(s, 16000);
         out[i] += voice_amp(s, m, i) << 1;

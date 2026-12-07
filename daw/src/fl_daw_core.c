@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Shared native C core for FrankenLucca Unleashed DAW plugins (CLAP / LV2 / VST3).
  * Compiles Felucca Unleashed firmware natively in C/C++ with zero Emscripten
- * dependency: 44.1 kHz DSP, linear host-rate resampler, MIDI IN, 8 Macro CCs (56..63),
- * SysEx ED_CRV 112-115 dispatch, .f11/.u1p serialization, and 240x180 / 480x360
- * RGB565 framebuffer hook. */
+ * dependency: 44.1 kHz DSP, 4-point Lagrange host-rate resampler, multi-core worker pool,
+ * MIDI IN, 8 Macro CCs (56..63), SysEx ED_CRV 112-115 dispatch, .f11/.u1p serialization,
+ * and lazy 240x180 / 480x360 RGB565 framebuffer hook. */
 
 #include <math.h>
 #include <stddef.h>
@@ -19,6 +19,37 @@
 #endif
 
 #include "fl_daw_core.h"
+
+/* Reusable multi-core worker pool (hooks MC_WORKERS / MC_SUBMIT / MC_WAIT_ALL / C1_* before core.h) */
+#ifdef _WIN32
+#  ifndef NOGDI
+#    define NOGDI
+#  endif
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#endif
+#include "../../platform/fl_mc_posix.c"
+#ifdef _WIN32
+#  ifdef near
+#    undef near
+#  endif
+#  ifdef far
+#    undef far
+#  endif
+#  ifdef NEAR
+#    undef NEAR
+#  endif
+#  ifdef FAR
+#    undef FAR
+#  endif
+#  ifdef IN
+#    undef IN
+#  endif
+#  ifdef OUT
+#    undef OUT
+#  endif
+#endif
 
 /* Strip GCC/JieLi section/packed attributes inside firmware C sources as hostsim.c does */
 #ifndef __attribute__
@@ -334,13 +365,13 @@ struct fl_daw_ctx {
     uint32_t ring_r_idx;
     uint32_t samples_due;
     uint32_t last_ui_ms;
-    /* Linear resampler state (bypassed when host_sr == 44100 Hz) */
+    /* 4-point Lagrange resampler state (bypassed when host_sr == 44100 Hz) */
     double   resamp_phase;
-    float    prev_l;
-    float    prev_r;
-    float    curr_l;
-    float    curr_r;
+    float    hist_l[4];
+    float    hist_r[4];
     int      resamp_primed;
+    uint8_t  fb_requested;
+    uint8_t  fb_dirty;
     /* Outgoing SysEx message queue */
     uint8_t  sx_msgs[DAW_SYSEX_SLOTS][DAW_SYSEX_MAX];
     uint32_t sx_lens[DAW_SYSEX_SLOTS];
@@ -353,6 +384,7 @@ struct fl_daw_ctx {
 
 static struct fl_daw_ctx g_daw_singleton;
 static int g_daw_in_use = 0;
+static int g_daw_mc_refs = 0;
 
 static void daw_drain_sysex_tx(fl_daw_t *ctx)
 {
@@ -414,7 +446,7 @@ static void daw_step_ms(fl_daw_t *ctx)
         fs1_poll_tick();
         master_poll();
         settings_poll();
-        ui_draw();
+        ctx->fb_dirty = 1u;
     }
     ed_service();
     daw_drain_sysex_tx(ctx);
@@ -481,7 +513,8 @@ static void daw_boot_firmware(fl_daw_t *ctx)
      * let's set ROUTE_SEL (1) so channel 0..15 plays active track immediately in any DAW,
      * while SysEx ED_CRV 112/3 can switch tracks freely. */
     song.g[G_ROUTE] = 1;
-    ui_draw();
+    ui.force = 1;
+    ctx->fb_dirty = 1u;
 
     /* Prime one audio half so the ring buffer is ready immediately */
     daw_step_ms(ctx);
@@ -492,6 +525,8 @@ fl_daw_t *fl_daw_create(double host_sample_rate)
     if (g_daw_in_use)
         return NULL;
     g_daw_in_use = 1;
+    if (g_daw_mc_refs++ == 0)
+        fl_mc_init();
     memset(&g_daw_singleton, 0, sizeof g_daw_singleton);
     g_daw_singleton.host_sr = (host_sample_rate > 1000.0) ? host_sample_rate : (double)FS;
     daw_boot_firmware(&g_daw_singleton);
@@ -500,9 +535,11 @@ fl_daw_t *fl_daw_create(double host_sample_rate)
 
 void fl_daw_destroy(fl_daw_t *ctx)
 {
-    if (!ctx || ctx != &g_daw_singleton)
+    if (!ctx || ctx != &g_daw_singleton || !g_daw_in_use)
         return;
     g_daw_in_use = 0;
+    if (g_daw_mc_refs > 0 && --g_daw_mc_refs == 0)
+        fl_mc_shutdown();
 }
 
 void fl_daw_activate(fl_daw_t *ctx, double host_sample_rate)
@@ -536,6 +573,18 @@ void fl_daw_reset(fl_daw_t *ctx)
     ctx->resamp_primed = 0;
 }
 
+static inline float daw_lagrange4(float y0, float y1, float y2, float y3, float t)
+{
+    const float tm1 = t - 1.0f;
+    const float tm2 = t - 2.0f;
+    const float tp1 = t + 1.0f;
+    const float c0 = (-t * tm1 * tm2) * (1.0f / 6.0f);
+    const float c1 = (tp1 * tm1 * tm2) * 0.5f;
+    const float c2 = (-tp1 * t * tm2) * 0.5f;
+    const float c3 = (tp1 * t * tm1) * (1.0f / 6.0f);
+    return c0 * y0 + c1 * y1 + c2 * y2 + c3 * y3;
+}
+
 void fl_daw_process(fl_daw_t *ctx, float *out_l, float *out_r, uint32_t frames)
 {
     uint32_t i;
@@ -552,24 +601,31 @@ void fl_daw_process(fl_daw_t *ctx, float *out_l, float *out_r, uint32_t frames)
             daw_pop_44k(ctx, &out_l[i], &out_r[i]);
         return;
     }
-    /* Lightweight linear resampler for non-44100 Hz DAW hosts */
+    /* 4-point Lagrange resampler for non-44100 Hz DAW hosts */
     const double step = (double)FS / ctx->host_sr;
     if (!ctx->resamp_primed) {
-        daw_pop_44k(ctx, &ctx->prev_l, &ctx->prev_r);
-        daw_pop_44k(ctx, &ctx->curr_l, &ctx->curr_r);
+        ctx->hist_l[0] = 0.0f;
+        ctx->hist_r[0] = 0.0f;
+        daw_pop_44k(ctx, &ctx->hist_l[1], &ctx->hist_r[1]);
+        daw_pop_44k(ctx, &ctx->hist_l[2], &ctx->hist_r[2]);
+        daw_pop_44k(ctx, &ctx->hist_l[3], &ctx->hist_r[3]);
         ctx->resamp_phase = 0.0;
         ctx->resamp_primed = 1;
     }
     for (i = 0; i < frames; i++) {
         while (ctx->resamp_phase >= 1.0) {
-            ctx->prev_l = ctx->curr_l;
-            ctx->prev_r = ctx->curr_r;
-            daw_pop_44k(ctx, &ctx->curr_l, &ctx->curr_r);
+            ctx->hist_l[0] = ctx->hist_l[1];
+            ctx->hist_l[1] = ctx->hist_l[2];
+            ctx->hist_l[2] = ctx->hist_l[3];
+            ctx->hist_r[0] = ctx->hist_r[1];
+            ctx->hist_r[1] = ctx->hist_r[2];
+            ctx->hist_r[2] = ctx->hist_r[3];
+            daw_pop_44k(ctx, &ctx->hist_l[3], &ctx->hist_r[3]);
             ctx->resamp_phase -= 1.0;
         }
         float t = (float)ctx->resamp_phase;
-        out_l[i] = ctx->prev_l + t * (ctx->curr_l - ctx->prev_l);
-        out_r[i] = ctx->prev_r + t * (ctx->curr_r - ctx->prev_r);
+        out_l[i] = daw_lagrange4(ctx->hist_l[0], ctx->hist_l[1], ctx->hist_l[2], ctx->hist_l[3], t);
+        out_r[i] = daw_lagrange4(ctx->hist_r[0], ctx->hist_r[1], ctx->hist_r[2], ctx->hist_r[3], t);
         ctx->resamp_phase += step;
     }
 }
@@ -793,8 +849,12 @@ int fl_daw_render_fb(fl_daw_t *ctx, int width, int height, uint16_t *out_rgb565)
 {
     if (!ctx || !out_rgb565)
         return 0;
-    ui.force = 1;
-    ui_draw();
+    ctx->fb_requested = 1u;
+    if (ctx->fb_dirty || ui.force || daw_draws == 0u) {
+        ui.force = 1;
+        ui_draw();
+        ctx->fb_dirty = 0u;
+    }
     if (width == 480 && height == 360) {
         memcpy(out_rgb565, daw_fb, 480u * 360u * sizeof(uint16_t));
         return 1;
@@ -826,3 +886,4 @@ uint32_t fl_daw_active_track(const fl_daw_t *ctx)
 
 uint32_t fl_daw_engine_count(void) { return NENGINES; }
 double fl_daw_sample_rate(const fl_daw_t *ctx) { return ctx ? ctx->host_sr : (double)FS; }
+uint32_t fl_daw_mc_workers(void) { return fl_mc_workers(); }

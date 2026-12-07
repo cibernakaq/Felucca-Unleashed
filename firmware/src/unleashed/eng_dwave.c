@@ -10,6 +10,8 @@
 #ifndef UNLEASHED_ENG_DWAVE_C
 #define UNLEASHED_ENG_DWAVE_C
 
+#include "dsp_float.h"
+
 #define DWV_NU     3u
 #define DWV_NX     192u
 #define DWV_NTF    26u
@@ -71,6 +73,9 @@ static int32_t dwv_build_a[DWV_H + 1u];
 static int32_t dwv_build_oe[2u * DWV_NPT];
 static int32_t dwv_ic1[NTRK][NVOICE], dwv_ic2[NTRK][NVOICE];
 static uint8_t dwv_stk[NTRK][NVOICE], dwv_stn[NTRK][NVOICE];
+static dsp_hiir_2x_t dwv_hiir_up[NTRK][NVOICE] __attribute__((section(".pool")));
+static dsp_hiir_2x_t dwv_hiir_dn[NTRK][NVOICE] __attribute__((section(".pool")));
+static fm_adaa2_t    dwv_adaa[NTRK][NVOICE] __attribute__((section(".pool")));
 
 static const uint32_t DWV_AMP[16] = {
     65536, 62757, 60097, 57549, 55109, 52773, 50535, 48393,
@@ -734,19 +739,29 @@ static void dwave_note_on(track_t *t, voice_t *v)
     v->s[5] = (int32_t)v->ph[1];
     dwv_stn[ti][vi] = 0;
     dwv_ic1[ti][vi] = dwv_ic2[ti][vi] = 0;
+    dsp_hiir_2x_init(&dwv_hiir_up[ti][vi]);
+    dsp_hiir_2x_init(&dwv_hiir_dn[ti][vi]);
+    fm_adaa2_init(&dwv_adaa[ti][vi]);
 }
 
 static void dwv_read(const int8_t *tab, uint32_t lo, uint32_t sh, const uint32_t *rp,
                      int32_t fp, int32_t dfp, int32_t *dst, uint32_t n)
 {
-    uint32_t i;
+    uint32_t i, mask = (1u << (32u - sh)) - 1u;
     for (i = 0; i < n; i++) {
         uint32_t ph = rp[i], wq = ((uint32_t)fp >> 4) & 0xFFFu;
-        const int8_t *a = tab + ((uint32_t)fp >> 16) * DWV_FS + lo + (ph >> sh);
-        int32_t fr = (int32_t)((ph >> (sh - 12u)) & 0xFFFu);
-        int32_t x0 = a[0], x1 = a[1], y0 = a[DWV_FS], y1 = a[DWV_FS + 1u];
-        int32_t l = (x0 << 12) + (x1 - x0) * fr, h = (y0 << 12) + (y1 - y0) * fr;
-        dst[i] = (l + ((((h - l) >> 6) * (int32_t)wq) >> 6)) >> 4;
+        const int8_t *f0 = tab + ((uint32_t)fp >> 16) * DWV_FS + lo;
+        const int8_t *f1 = f0 + DWV_FS;
+        uint32_t k1 = (ph >> sh) & mask;
+        uint32_t k0 = (k1 - 1u) & mask;
+        uint32_t k2 = (k1 + 1u) & mask;
+        uint32_t k3 = (k1 + 2u) & mask;
+        int32_t fr15 = (int32_t)((ph >> (sh - 15u)) & 0x7FFFu);
+        int32_t l = hermite4_q15(fr15, (int32_t)f0[k0] << 8, (int32_t)f0[k1] << 8,
+                                 (int32_t)f0[k2] << 8, (int32_t)f0[k3] << 8);
+        int32_t h = hermite4_q15(fr15, (int32_t)f1[k0] << 8, (int32_t)f1[k1] << 8,
+                                 (int32_t)f1[k2] << 8, (int32_t)f1[k3] << 8);
+        dst[i] = l + (((h - l) * (int32_t)wq) >> 12);
         fp += dfp;
     }
 }
@@ -966,14 +981,24 @@ static void dwave_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         v->s[6] = !bend && !sync && dc > -1024 && dc < 1024 ? 0 : dc;
     }
     tsvf_coef_k(&fc, clamp(cut_q8, 0, 127 << 8), res_k);
-    for (i = 0; i < n; i++) {
-        int32_t smp = voice_amp(s1[i], &lm, i);
-        int32_t v3 = smp - ic2;
-        int32_t v1 = (int32_t)(((int64_t)fc.a1 * ic1 + (int64_t)fc.a2 * v3) >> 14);
-        int32_t v2 = ic2 + (int32_t)(((int64_t)fc.a2 * ic1 + (int64_t)fc.a3 * v3) >> 14);
-        ic1 = clamp(v1 + v1 - ic1, -131072, 131072);
-        ic2 = clamp(v2 + v2 - ic2, -131072, 131072);
-        out[i] += clamp(v2, -65535, 65535);
+    {
+        dsp_hiir_2x_t *hup = &dwv_hiir_up[ti][vi];
+        dsp_hiir_2x_t *hdn = &dwv_hiir_dn[ti][vi];
+        fm_adaa2_t *adaa = &dwv_adaa[ti][vi];
+        for (i = 0; i < n; i++) {
+            int32_t smp = voice_amp(s1[i], &lm, i);
+            int32_t v3 = smp - ic2;
+            int32_t v1 = (int32_t)(((int64_t)fc.a1 * ic1 + (int64_t)fc.a2 * v3) >> 14);
+            int32_t v2 = ic2 + (int32_t)(((int64_t)fc.a2 * ic1 + (int64_t)fc.a3 * v3) >> 14);
+            ic1 = clamp(v1 + v1 - ic1, -131072, 131072);
+            ic2 = clamp(v2 + v2 - ic2, -131072, 131072);
+            float u0, u1;
+            dsp_hiir_2x_up(hup, (float)v2 * (0.5f / 32768.0f), &u0, &u1);
+            u0 = fm_tanh_adaa2(u0, adaa);
+            u1 = fm_tanh_adaa2(u1, adaa);
+            float yd = dsp_hiir_2x_down(hdn, u0, u1);
+            out[i] += clamp((int32_t)(yd * 65536.0f), -65535, 65535);
+        }
     }
     dwv_ic1[ti][vi] = ic1;
     dwv_ic2[ti][vi] = ic2;

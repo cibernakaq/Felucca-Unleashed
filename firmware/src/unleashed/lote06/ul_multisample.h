@@ -42,6 +42,7 @@ enum {
 
 typedef struct {
     uint32_t pcm_off;
+    uint32_t pcm_off_r;
     uint32_t len;
     uint32_t loop_start;
     uint32_t loop_end;
@@ -57,6 +58,7 @@ typedef struct {
     uint8_t  loop_mode;
     uint8_t  has_loop_end;
     uint8_t  loaded;
+    uint8_t  is_stereo;
     uint8_t  seq_length;
     uint8_t  seq_position;
     uint8_t  exclusive_class;

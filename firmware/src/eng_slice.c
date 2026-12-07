@@ -61,8 +61,11 @@ typedef struct {
 static const slc_src_t SLC_BREAK = SLC_BREAK_INIT;
 static const slc_src_t SLC_PIANO = SLC_PIANO_INIT;
 static slc_src_t slc_usr[SMP_USER_SLOTS];
-typedef int16_t slc_rbuf_t[NVOICE][SLC_RB];           /* reverse windows, one per part voice (the part's eng_mem) */
-ENG_MEM_FITS("SLICE", sizeof(slc_rbuf_t));
+typedef struct {
+    int16_t rb[NVOICE][SLC_RB];      /* reverse windows, one per part voice (the part's eng_mem) */
+    int16_t ring[NVOICE][8];         /* 8-tap windowed sinc / 4-pt Hermite sample history */
+} slc_mem_t;
+ENG_MEM_FITS("SLICE", sizeof(slc_mem_t));
 /* append-only: stored sounds keep their SRC numbers (1.0.4 added PIANO) */
 static const char *const N_SLC_SRC[] = {"BREAK", "USR1", "USR2", "USR3", "PIANO"};
 #define SLC_SRC_PIANO 4u
@@ -430,10 +433,24 @@ static int slc_man_restore(uint32_t k, uint32_t n, uint32_t end, const uint32_t 
 }
 
 /* ---- voices */
+static slc_mem_t *slc_mem(track_t *t)
+{
+    uint32_t p = (uint32_t)(t - trk);
+    return p < NPART ? (slc_mem_t *)ENG_MEM(p) : 0;
+}
+
 static int16_t *slc_rb(track_t *t, voice_t *v)
 {
-    uint32_t p = (uint32_t)(t - trk), i = (uint32_t)(v - t->v);
-    return p < NPART && i < NVOICE ? (*(slc_rbuf_t *)ENG_MEM(p))[i] : 0;
+    uint32_t i = (uint32_t)(v - t->v);
+    slc_mem_t *sm = slc_mem(t);
+    return (sm && i < NVOICE) ? sm->rb[i] : 0;
+}
+
+static int16_t *slc_ring_buf(track_t *t, voice_t *v)
+{
+    uint32_t i = (uint32_t)(v - t->v);
+    slc_mem_t *sm = slc_mem(t);
+    return (sm && i < NVOICE) ? sm->ring[i] : 0;
 }
 
 static void slice_note_on(track_t *t, voice_t *v)
@@ -556,12 +573,13 @@ static void slice_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     int loop = p[P_E4] == SLC_LOOP && v->gate;
     const slc_src_t *s = v->s[6] == 2 || (pk & 7u) == SLC_SINE ? 0 : slc_get(pk & 7u);
     int16_t *rb = slc_rb(t, v);
+    int16_t *ring = slc_ring_buf(t, v);
     slc_dec_t d;
     if ((pk & 7u) == SLC_SINE && v->s[6] != 2) {        /* no material: the sine at the key's pitch + PTCH */
         smp_sine(out, n, m, p[P_E3] * 16, lp, &v->ph[0], &v->s[7]);
         return;
     }
-    if (!s) {                                           /* ended, or its slot was erased */
+    if (!s || !ring) {                                  /* ended, or its slot was erased */
         v->active = 0;
         return;
     }
@@ -570,12 +588,27 @@ static void slice_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     d.pred = v->s[0];
     d.idx = v->s[1];
     d.seg = (pk >> 3) & 15u;
-    if (!v->s[6]) {                                     /* prime the interpolator */
+    if (!v->s[6]) {                                     /* prime the 8-tap interpolator ring */
+        uint32_t k;
         if (!(rev ? slc_rev(s, v, rb, 0, &x) : slc_fwd(s, v, &d, 0, &x))) {
             v->active = 0;
             return;
         }
-        v->s[3] = x;
+        ring[0] = ring[1] = ring[2] = ring[3] = (int16_t)x;
+        v->s[2] = 0;
+        for (k = 4u; k < 8u; k++) {
+            if (v->s[2] == 0) {
+                if (!(rev ? slc_rev(s, v, rb, loop, &x) : slc_fwd(s, v, &d, loop, &x))) {
+                    x = 0;
+                    v->s[2] = 1;
+                }
+            } else {
+                x = 0;
+                v->s[2]++;
+            }
+            ring[k] = (int16_t)x;
+        }
+        v->s[3] = ring[3];
         v->s[6] = 1;
     }
     rem = rev ? v->ph[0] - v->ph[2] : v->ph[2] - d.pos;
@@ -585,16 +618,33 @@ static void slice_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         int32_t y;
         frac += stepq;
         while (frac >= 65536u) {
+            uint32_t k;
             frac -= 65536u;
-            v->s[2] = v->s[3];
-            if (!(rev ? slc_rev(s, v, rb, loop, &x) : slc_fwd(s, v, &d, loop, &x))) {
-                v->s[6] = 2;                            /* the slice ended */
-                v->s[3] = 0;
-                break;
+            for (k = 0u; k < 7u; k++)
+                ring[k] = ring[k + 1u];
+            if (v->s[2] == 0) {
+                if (!(rev ? slc_rev(s, v, rb, loop, &x) : slc_fwd(s, v, &d, loop, &x))) {
+                    ring[7] = 0;
+                    v->s[2] = 1;
+                } else {
+                    ring[7] = (int16_t)x;
+                }
+            } else {
+                ring[7] = 0;
+                v->s[2]++;
+                if (v->s[2] >= 5) {
+                    v->s[6] = 2;                        /* the slice ended */
+                    frac &= 65535u;
+                    break;
+                }
             }
-            v->s[3] = x;
         }
-        y = v->s[2] + (((v->s[3] - v->s[2]) * (int32_t)(frac >> 1)) >> 15);
+#if !defined(__PI32V2__)
+        if (stepq > 98304u)
+            y = ul_sinc8_dot(ring, frac >> 1);
+        else
+#endif
+            y = clamp(hermite4_q15((int32_t)(frac >> 1), ring[2], ring[3], ring[4], ring[5]), -32768, 32767);
         v->s[7] += mulq15(y - v->s[7], lp);             /* TONE */
         out[i] += voice_amp(v->s[7], m, i) << 1;
         if (v->s[6] == 2)
@@ -661,5 +711,5 @@ static const engine_t ENG_SLICE = {
     .sampled = 1,
     .keys = slice_keys,
     .amp = slice_amp,
-    .mem = sizeof(slc_rbuf_t),
+    .mem = sizeof(slc_mem_t),
 };

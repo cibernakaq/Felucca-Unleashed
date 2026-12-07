@@ -5,6 +5,7 @@
  * MacroOscillator at 2x oversampling (88.2 kHz -> 44.1 kHz) with exact concert-pitch
  * compensation (+188) and 12-voice polyphony per part. */
 #include "mi_synth.h"
+#include "../dsp_float.h"
 
 static const char *const N_MIB_SHAPE[MI_BRX_NSHAPES] = {
     "CSAW", "MRPH", "SW2S", "SNTR", "BUZZ",
@@ -25,6 +26,12 @@ static const char *const N_MIB_SHAPE[MI_BRX_NSHAPES] = {
 static struct {
     uint8_t mem[NPART][MIB_POLY][MIB_STRIDE] __attribute__((aligned(8)));
     uint8_t ready[NPART][MIB_POLY];
+#if !defined(__PI32V2__)
+    dsp_hiir_2x_t hiir_up[NPART][MIB_POLY];
+    dsp_hiir_2x_t hiir_dn[NPART][MIB_POLY];
+#endif
+    adaa1_q15_t adaa_drv[NPART][MIB_POLY];
+    adaa1_q15_t adaa_out[NPART][MIB_POLY];
 } mib;
 
 static void *mib_slot(uint32_t p, uint32_t vi)
@@ -53,6 +60,14 @@ static void mib_note_on(track_t *t, voice_t *v)
     v->s[5] = 0;  /* Sample-rate reducer held sample */
     v->s[6] = 0;  /* Previous LFO sign for STRK+ */
     v->ph[2] = 0; /* Sub phase */
+    if (p < NPART && vi < MIB_POLY) {
+#if !defined(__PI32V2__)
+        dsp_hiir_2x_init(&mib.hiir_up[p][vi]);
+        dsp_hiir_2x_init(&mib.hiir_dn[p][vi]);
+#endif
+        mib.adaa_drv[p][vi].x1 = 0; mib.adaa_drv[p][vi].F1 = 0;
+        mib.adaa_out[p][vi].x1 = 0; mib.adaa_out[p][vi].F1 = 0;
+    }
 }
 
 static void mib_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
@@ -138,19 +153,30 @@ static void mib_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
             sph += sub_inc;
             x += mulq15(osc_sine(sph), sub);
         }
-        if (drv)
-            x = softclip(((x >> 2) * (drive >> 2)) >> 11);
+        if (drv) {
+#if !defined(__PI32V2__)
+            float u0, u1;
+            dsp_hiir_2x_up(&mib.hiir_up[pi][vi], (float)x, &u0, &u1);
+            {
+                int32_t d0 = softclip_adaa1((int32_t)((((int32_t)u0) >> 2) * (drive >> 2)) >> 11, &mib.adaa_drv[pi][vi]);
+                int32_t d1 = softclip_adaa1((int32_t)((((int32_t)u1) >> 2) * (drive >> 2)) >> 11, &mib.adaa_drv[pi][vi]);
+                x = (int32_t)dsp_hiir_2x_down(&mib.hiir_dn[pi][vi], (float)d0, (float)d1);
+            }
+#else
+            x = softclip_adaa1(((x >> 2) * (drive >> 2)) >> 11, &mib.adaa_drv[pi][vi]);
+#endif
+        }
         if (flt_on) {
             if (flt_mode == MI_BR_FLT_BP) {
                 int32_t bp = 0;
                 (void)tsvf_tick(&flt, x >> 1, &ic1, &ic2, &bp);
-                x = soft_knee(bp, 16000) * 2;
+                x = softclip_adaa1(bp << 1, &mib.adaa_out[pi][vi]);
             } else if (flt_mode == MI_BR_FLT_HP) {
                 int32_t bp = 0, lp_v = tsvf_tick(&flt, x >> 1, &ic1, &ic2, &bp);
                 int32_t hp = (x >> 1) - lp_v - ((k_q12 * bp) >> 12);
-                x = soft_knee(hp, 16000) * 2;
+                x = softclip_adaa1(hp << 1, &mib.adaa_out[pi][vi]);
             } else {
-                x = soft_knee(tsvf_lp(&flt, x >> 1, &ic1, &ic2), 16000) * 2;
+                x = softclip_adaa1(tsvf_lp(&flt, x >> 1, &ic1, &ic2) << 1, &mib.adaa_out[pi][vi]);
             }
         }
         out[i] += voice_amp(x, m, i);

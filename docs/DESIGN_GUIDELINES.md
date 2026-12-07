@@ -1,6 +1,6 @@
 # FrankenLucca Unleashed & FrankenLucca Studio — Golden Engineering & UX Design Guidelines
 
-This document is the authoritative architectural and user-experience specification for **FrankenLucca Unleashed** (`.rfm1` / native C/C++ DSP & UI firmware, `daw/` plugins, SBC targets) and **FrankenLucca Studio** (`org.frankenlucca.studio` Android workstation host). Every rule below is normative for new features, refactors, presets, host UI changes, and release packaging.
+This document is the authoritative architectural and user-experience specification for **FrankenLucca Unleashed** (native C/C++ `float32` DSP & UI engine, `daw/` plugins, ARM64 SBC targets, and Browser Wasm `/demo/`) and **FrankenLucca Studio** (`org.frankenlucca.studio` Android workstation host). Every rule below is normative for new features, refactors, presets, host UI changes, and release packaging.
 
 ---
 
@@ -82,14 +82,14 @@ Every firmware, DSP, UI, and Android host change MUST pass a two-stage verificat
 
 1. **PC-First Verification (Mandatory Before Device Runs):**
    - Run firmware host C/audio/UI/layout tests (`tests/`).
-   - Run `rfm1_run.exe` WebAssembly verification suites (audio RMS/peak/tail checks, `ED_CRV` protocol checks, and `fb1` framebuffer rect/pixel checks).
+   - Verify the Turbo Browser Wasm `/demo/` build (`python tools/build_web_emu.py`, `node web/emu/emu_test.mjs`, and headless Chrome CDP `0` errors).
    - Build and test native DAW plugins (`cmake -S daw -B build/daw && cmake --build build/daw && ctest --test-dir build/daw --output-on-failure`).
 2. **Physical Tablet Instrumentation Verification (`OPD2514` / `1b0f0788`):**
    - Run `connectedDebugAndroidTest` on the connected physical test tablet.
 3. **Mandatory Post-Test Release-Only Tablet Policy (per `AGENTS.md`):**
    - **Uninstall all `debug` and `.test` packages** (`org.frankenlucca.studio.test` and any `debug`-signed `org.frankenlucca.studio`) so no `DEBUGGABLE` build remains on the tablet.
-   - **Install the signed Release APK** (`.\gradlew.bat releaseApk` → `build/release/FrankenLuccaStudio-<versionName>.apk`) and verify via `dumpsys package org.frankenlucca.studio` that the target `versionName` / `versionCode` is installed without `DEBUGGABLE`.
-   - **Deploy the latest Release `.rfm1` firmware AND all companion packages** (such as `frankenlucca_unleashed-<version>.rfm1`, `felucca_unleashed-surge_data_pack.zip`, and any expansion/sample packs) to **both** `/sdcard/Documents/felucca_unleashed/` and `/sdcard/Download/` on the tablet.
+   - **Install the signed Release APK** (`.\gradlew.bat releaseApk` → `build/release/FrankenLuccaStudio-<versionName>.apk` — which embeds the native `arm64-v8a` `fm1core_frankenlucca` float32 engine directly) and verify via `dumpsys package org.frankenlucca.studio` that the target `versionName` / `versionCode` is installed without `DEBUGGABLE`.
+   - **Deploy all companion Data Packs shipped with the bundle** (`felucca_unleashed-surge_data_pack.zip`, `felucca_unleashed-soundfont_pack.zip`, and any expansion/sample packs — zero `.rfm1` cartridges) to **both** `/sdcard/Documents/felucca_unleashed/` and `/sdcard/Download/` on the tablet.
    - **Preserve User State:** Never delete user state folders (`States/`, `RemoteFM1/`) during deployment.
 
 ---

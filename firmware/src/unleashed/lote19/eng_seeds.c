@@ -75,6 +75,9 @@ typedef struct {
     float    rms_sq;
     float    agc_g;
     float    agc_tgt;
+    dsp_hiir_2x_t hiir;
+    fm_adaa2_t    adaa_out;
+    fm_adaa2_t    adaa_fold;
 } seeds_vst_t;
 
 typedef struct {
@@ -309,8 +312,8 @@ static void seeds_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     float d_col = (wp1.color - wp0.color) * inv_n;
 
     uint32_t base_inc = m->inc ? m->inc : 1u;
-    float dt_base = (float)base_inc * (1.0f / 4294967296.0f);
-    if (dt_base > 0.42f) dt_base = 0.42f;
+    float dt_base = (float)base_inc * (0.5f / 4294967296.0f);
+    if (dt_base > 0.22f) dt_base = 0.22f;
 
     /* Per-seed scatter frequency multiplier */
     float scat_mul[SEEDS_OSC_N];
@@ -320,26 +323,26 @@ static void seeds_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         scat_mul[k] = det * (1.0f + SCAT_RATIO[k] * scat01);
     }
 
-    /* Key-tracked ZDF SVF coefficients */
+    /* Key-tracked ZDF SVF coefficients (2x OS: 88.2 kHz) */
     int32_t cut_q8 = (p[P_E4] << 8) + m->cutoff + ((v->pitch16 - 60 * 16) << 2);
     float cut_c = seeds_clampf((float)cut_q8 * (1.0f / 256.0f), 0.0f, 127.0f);
     float fc_hz = 38.0f * fm_exp2f(cut_c * (9.00f / 127.0f));
     if (fc_hz > (float)FS * 0.42f) fc_hz = (float)FS * 0.42f;
-    float g_svf = fm_tanf(FM_PI * fc_hz / (float)FS);
+    float g_svf = fm_tanf(FM_PI * fc_hz / (2.0f * (float)FS));
     float k_svf = 2.0f - res01 * 1.88f;
     float a1_svf = 1.0f / (1.0f + g_svf * (g_svf + k_svf));
     float a2_svf = g_svf * a1_svf;
     float a3_svf = g_svf * a2_svf;
 
-    /* Dust sparkle resonator coefficients */
-    float dust_fc = dt_base * (float)FS * (2.8f + 4.2f * morph_t);
+    /* Dust sparkle resonator coefficients (2x OS) */
+    float dust_fc = (dt_base * 2.0f) * (float)FS * (2.8f + 4.2f * morph_t);
     dust_fc = seeds_clampf(dust_fc, 380.0f, (float)FS * 0.36f);
-    float dg = fm_tanf(FM_PI * dust_fc / (float)FS);
+    float dg = fm_tanf(FM_PI * dust_fc / (2.0f * (float)FS));
     float dk = 0.16f;
     float da1 = 1.0f / (1.0f + dg * (dg + dk));
     float da2 = dg * da1;
     float da3 = dg * da2;
-    float dust_prob = 0.002f + 0.045f * dust01 * dust01;
+    float dust_prob = 0.5f * (0.002f + 0.045f * dust01 * dust01);
     float dust_gain = 0.42f * dust01;
 
     float svf_s1 = vs->svf_s1, svf_s2 = vs->svf_s2;
@@ -354,112 +357,120 @@ static void seeds_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         float dt[SEEDS_OSC_N];
         for (k = 0; k < SEEDS_OSC_N; k++) {
             float dti = dt_base * ratio[k] * scat_mul[k];
-            if (dti > 0.44f) dti = 0.44f;
+            if (dti > 0.24f) dti = 0.24f;
             if (dti < 1e-6f) dti = 1e-6f;
             dt[k] = dti;
         }
 
-        float fb_sig = fb_z * feedb01;
-        float sig = 0.0f;
+        float os2x[2];
+        uint32_t sub;
+        for (sub = 0; sub < 2u; sub++) {
+            float fb_sig = fb_z * feedb01;
+            float sig = 0.0f;
 
-        if (topo == SEEDS_TOPO_ADD) {
-            float s0 = seeds_wave(vs->ph[0], dt[0], wave);
-            float s1 = seeds_wave(vs->ph[1] + fb_sig * 0.12f, dt[1], wave);
-            float s2 = seeds_wave(vs->ph[2] - fb_sig * 0.08f, dt[2], wave);
-            float s3 = seeds_wave(vs->ph[3] + fb_sig * 0.16f, dt[3], wave);
-            float wsum = amp[0] + amp[1] + amp[2] + amp[3];
-            float inv_w = (wsum > 0.1f) ? (1.0f / wsum) : 1.0f;
-            sig = (amp[0] * s0 + amp[1] * s1 + amp[2] * s2 + amp[3] * s3) * inv_w;
-            if (feedb01 > 0.01f)
-                sig = sig + feedb01 * 0.18f * fm_sin_turns(sig * 0.75f);
-            for (k = 0; k < SEEDS_OSC_N; k++)
-                vs->ph[k] = seeds_wrap01(vs->ph[k] + dt[k]);
-        } else if (topo == SEEDS_TOPO_RM) {
-            float s0 = seeds_wave(vs->ph[0], dt[0], wave);
-            float s1 = seeds_wave(vs->ph[1] + fb_sig * 0.14f, dt[1], wave);
-            float s2 = seeds_wave(vs->ph[2], dt[2], wave);
-            float s3 = seeds_wave(vs->ph[3] - fb_sig * 0.14f, dt[3], wave);
-            float rm1 = s0 * s1;
-            float rm2 = s2 * s3;
-            float dry = amp[0] * s0 + 0.38f * amp[2] * s2;
-            float ring = (amp[1] * rm1 + amp[3] * rm2) * 1.45f;
-            sig = ((1.0f - 0.55f * mod_d) * dry + mod_d * ring) * 0.88f;
-            for (k = 0; k < SEEDS_OSC_N; k++)
-                vs->ph[k] = seeds_wrap01(vs->ph[k] + dt[k]);
-        } else if (topo == SEEDS_TOPO_FM) {
-            float s3 = seeds_wave(vs->ph[3] + fb_sig * 0.28f, dt[3], wave);
-            float s2 = seeds_wave(vs->ph[2] + mod_d * 0.15f * amp[3] * s3, dt[2], wave);
-            float s1 = seeds_wave(vs->ph[1] + mod_d * 0.19f * amp[2] * s2, dt[1], wave);
-            float s0 = seeds_wave(vs->ph[0] + mod_d * 0.23f * amp[1] * s1 + fb_sig * 0.14f, dt[0], wave);
-            sig = (amp[0] * s0 + 0.24f * amp[1] * s1 + 0.14f * amp[2] * s2) * 0.85f;
-            for (k = 0; k < SEEDS_OSC_N; k++)
-                vs->ph[k] = seeds_wrap01(vs->ph[k] + dt[k]);
-        } else {
-            /* SEEDS_TOPO_HYBRD: S0 sync master -> S1, S2 FM -> S0/S1, S3 RM with S1 */
-            float p0_next = vs->ph[0] + dt[0];
-            float p1_next = vs->ph[1] + dt[1];
-            float s3 = seeds_wave(vs->ph[3] + fb_sig * 0.20f, dt[3], wave);
-            float s2 = seeds_wave(vs->ph[2] - fb_sig * 0.16f, dt[2], wave);
-            float s1 = seeds_wave(vs->ph[1] + mod_d * 0.18f * s2, dt[1], wave);
-            if (vs->ph[0] > 0.88f)
-                s1 *= (1.0f - vs->ph[0]) * (1.0f / 0.12f);
-            float s0 = seeds_wave(vs->ph[0] + mod_d * 0.14f * s2 + fb_sig * 0.14f, dt[0], wave);
-            if (p0_next >= 1.0f) {
-                float frac = (p0_next - 1.0f) / (dt[0] > 1e-6f ? dt[0] : 1e-6f);
-                p0_next -= 1.0f;
-                p1_next = seeds_wrap01(frac * dt[1]);
+            if (topo == SEEDS_TOPO_ADD) {
+                float s0 = seeds_wave(vs->ph[0], dt[0], wave);
+                float s1 = seeds_wave(vs->ph[1] + fb_sig * 0.12f, dt[1], wave);
+                float s2 = seeds_wave(vs->ph[2] - fb_sig * 0.08f, dt[2], wave);
+                float s3 = seeds_wave(vs->ph[3] + fb_sig * 0.16f, dt[3], wave);
+                float wsum = amp[0] + amp[1] + amp[2] + amp[3];
+                float inv_w = (wsum > 0.1f) ? (1.0f / wsum) : 1.0f;
+                sig = (amp[0] * s0 + amp[1] * s1 + amp[2] * s2 + amp[3] * s3) * inv_w;
+                if (feedb01 > 0.01f)
+                    sig = sig + feedb01 * 0.18f * fm_fold_adaa2(sig * 1.25f, &vs->adaa_fold);
+                for (k = 0; k < SEEDS_OSC_N; k++)
+                    vs->ph[k] = seeds_wrap01(vs->ph[k] + dt[k]);
+            } else if (topo == SEEDS_TOPO_RM) {
+                float s0 = seeds_wave(vs->ph[0], dt[0], wave);
+                float s1 = seeds_wave(vs->ph[1] + fb_sig * 0.14f, dt[1], wave);
+                float s2 = seeds_wave(vs->ph[2], dt[2], wave);
+                float s3 = seeds_wave(vs->ph[3] - fb_sig * 0.14f, dt[3], wave);
+                float rm1 = s0 * s1;
+                float rm2 = s2 * s3;
+                float dry = amp[0] * s0 + 0.38f * amp[2] * s2;
+                float ring = (amp[1] * rm1 + amp[3] * rm2) * 1.45f;
+                sig = ((1.0f - 0.55f * mod_d) * dry + mod_d * ring) * 0.88f;
+                for (k = 0; k < SEEDS_OSC_N; k++)
+                    vs->ph[k] = seeds_wrap01(vs->ph[k] + dt[k]);
+            } else if (topo == SEEDS_TOPO_FM) {
+                float s3 = seeds_wave(vs->ph[3] + fb_sig * 0.28f, dt[3], wave);
+                float s2 = seeds_wave(vs->ph[2] + mod_d * 0.15f * amp[3] * s3, dt[2], wave);
+                float s1 = seeds_wave(vs->ph[1] + mod_d * 0.19f * amp[2] * s2, dt[1], wave);
+                float s0 = seeds_wave(vs->ph[0] + mod_d * 0.23f * amp[1] * s1 + fb_sig * 0.14f, dt[0], wave);
+                sig = (amp[0] * s0 + 0.24f * amp[1] * s1 + 0.14f * amp[2] * s2) * 0.85f;
+                for (k = 0; k < SEEDS_OSC_N; k++)
+                    vs->ph[k] = seeds_wrap01(vs->ph[k] + dt[k]);
             } else {
-                p1_next = seeds_wrap01(p1_next);
+                /* SEEDS_TOPO_HYBRD: S0 sync master -> S1, S2 FM -> S0/S1, S3 RM with S1 */
+                float p0_next = vs->ph[0] + dt[0];
+                float p1_next = vs->ph[1] + dt[1];
+                float s3 = seeds_wave(vs->ph[3] + fb_sig * 0.20f, dt[3], wave);
+                float s2 = seeds_wave(vs->ph[2] - fb_sig * 0.16f, dt[2], wave);
+                float s1 = seeds_wave(vs->ph[1] + mod_d * 0.18f * s2, dt[1], wave);
+                if (vs->ph[0] > 0.88f)
+                    s1 *= (1.0f - vs->ph[0]) * (1.0f / 0.12f);
+                float s0 = seeds_wave(vs->ph[0] + mod_d * 0.14f * s2 + fb_sig * 0.14f, dt[0], wave);
+                if (p0_next >= 1.0f) {
+                    float frac = (p0_next - 1.0f) / (dt[0] > 1e-6f ? dt[0] : 1e-6f);
+                    p0_next -= 1.0f;
+                    p1_next = seeds_wrap01(frac * dt[1]);
+                } else {
+                    p1_next = seeds_wrap01(p1_next);
+                }
+                vs->ph[0] = seeds_wrap01(p0_next);
+                vs->ph[1] = p1_next;
+                vs->ph[2] = seeds_wrap01(vs->ph[2] + dt[2]);
+                vs->ph[3] = seeds_wrap01(vs->ph[3] + dt[3]);
+                float rm_hyb = s1 * s3;
+                sig = (amp[0] * s0 + 0.64f * amp[1] * s1 + 0.60f * amp[3] * rm_hyb) * 0.82f;
             }
-            vs->ph[0] = seeds_wrap01(p0_next);
-            vs->ph[1] = p1_next;
-            vs->ph[2] = seeds_wrap01(vs->ph[2] + dt[2]);
-            vs->ph[3] = seeds_wrap01(vs->ph[3] + dt[3]);
-            float rm_hyb = s1 * s3;
-            sig = (amp[0] * s0 + 0.64f * amp[1] * s1 + 0.60f * amp[3] * rm_hyb) * 0.82f;
+
+            /* Micro-impulse / noise sparkle DUST excitation */
+            if (dust01 > 0.002f) {
+                uint32_t r = seeds_rng(&vs->rng);
+                float ur = (float)(r & 0xFFFFu) * (1.0f / 65536.0f);
+                float wn = ((int32_t)(r >> 16) - 32768) * (1.0f / 32768.0f);
+                float imp = (ur < dust_prob) ? (((r & 0x10000u) ? 1.0f : -1.0f) * (0.45f + 0.55f * dust01)) : 0.0f;
+                float din = imp + wn * 0.05f;
+                float dv3 = din - dust_s2;
+                float dv1 = da1 * dust_s1 + da2 * dv3;
+                float dv2 = dust_s2 + da2 * dust_s1 + da3 * dv3;
+                dust_s1 = seeds_tanhf((2.0f * dv1 - dust_s1) * 0.85f) * 1.15f;
+                dust_s2 = 2.0f * dv2 - dust_s2;
+                sig += (dv1 + din * 0.14f) * dust_gain;
+            }
+
+            /* Cross-seed feedback memory (DC-blocked & softly saturated) */
+            {
+                float fb_hp = sig - fb_dc_x + 0.9925f * fb_dc_y;
+                fb_dc_x = sig;
+                fb_dc_y = fb_hp;
+                fb_z = seeds_tanhf(fb_hp * 1.25f);
+            }
+
+            /* Nonlinear-damped ZDF SVF at 2x OS (lowpass + gentle color presence) */
+            {
+                float xin = sig * (1.0f + 0.35f * feedb01 + 0.25f * res01);
+                float v3 = xin - svf_s2;
+                float v1 = a1_svf * svf_s1 + a2_svf * v3;
+                float v2 = svf_s2 + a2_svf * svf_s1 + a3_svf * v3;
+                float v1_sat = seeds_tanhf(v1 * 0.90f) * 1.11f;
+                svf_s1 = 2.0f * v1_sat - svf_s1;
+                svf_s2 = 2.0f * v2 - svf_s2;
+                float fout = v2 + (0.12f * col * res01) * v1_sat;
+                if (sub == 0u)
+                    blk_sq += fout * fout;
+                os2x[sub] = fm_tanh_adaa2(fout * agc, &vs->adaa_out);
+            }
         }
 
-        /* Micro-impulse / noise sparkle DUST excitation */
-        if (dust01 > 0.002f) {
-            uint32_t r = seeds_rng(&vs->rng);
-            float ur = (float)(r & 0xFFFFu) * (1.0f / 65536.0f);
-            float wn = ((int32_t)(r >> 16) - 32768) * (1.0f / 32768.0f);
-            float imp = (ur < dust_prob) ? (((r & 0x10000u) ? 1.0f : -1.0f) * (0.45f + 0.55f * dust01)) : 0.0f;
-            float din = imp + wn * 0.05f;
-            float dv3 = din - dust_s2;
-            float dv1 = da1 * dust_s1 + da2 * dv3;
-            float dv2 = dust_s2 + da2 * dust_s1 + da3 * dv3;
-            dust_s1 = seeds_tanhf((2.0f * dv1 - dust_s1) * 0.85f) * 1.15f;
-            dust_s2 = 2.0f * dv2 - dust_s2;
-            sig += (dv1 + din * 0.14f) * dust_gain;
-        }
-
-        /* Cross-seed feedback memory (DC-blocked & softly saturated) */
+        /* HIIR 2x -> 1x halfband decimation + clean DC blocker */
         {
-            float fb_hp = sig - fb_dc_x + 0.985f * fb_dc_y;
-            fb_dc_x = sig;
-            fb_dc_y = fb_hp;
-            fb_z = seeds_tanhf(fb_hp * 1.25f);
-        }
-
-        /* Nonlinear-damped ZDF SVF (lowpass + gentle color presence) */
-        {
-            float xin = sig * (1.0f + 0.35f * feedb01 + 0.25f * res01);
-            float v3 = xin - svf_s2;
-            float v1 = a1_svf * svf_s1 + a2_svf * v3;
-            float v2 = svf_s2 + a2_svf * svf_s1 + a3_svf * v3;
-            float v1_sat = seeds_tanhf(v1 * 0.90f) * 1.11f;
-            svf_s1 = 2.0f * v1_sat - svf_s1;
-            svf_s2 = 2.0f * v2 - svf_s2;
-            float fout = v2 + (0.12f * col * res01) * v1_sat;
-
-            /* Causal RMS leveler + soft safety ceiling + clean DC blocker */
-            blk_sq += fout * fout;
-            float y_lim = seeds_tanhf(fout * agc);
+            float y_lim = dsp_hiir_2x_down(&vs->hiir, os2x[0], os2x[1]);
             float dc = y_lim - dc_x + 0.9965f * dc_y;
             dc_x = y_lim;
             dc_y = dc;
-            int32_t samp = (int32_t)(seeds_clampf(dc, -1.05f, 1.05f) * 35000.0f);
+            int32_t samp = (int32_t)(seeds_clampf(dc, -1.05f, 1.05f) * 33000.0f);
             out[i] += voice_amp(samp, m, i);
             agc += dagc;
         }

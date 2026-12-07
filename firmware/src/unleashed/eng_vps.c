@@ -1,10 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 3dSam (Clipper), Optimist contributors */
+#include "dsp_float.h"
+
 /* VPS: vector phaseshaping (Clipper 1.1 via Optimist, ported to Felucca Unleashed).
+ * Wave 2 DSP: 2x oversampled VPS + SVF + ADAA2 soft-limiter + HIIR halfband decimation.
  * EDIT 1 (VECTOR): D, V, VENV, OSC2   EDIT 2 (TONE): CUT, RES, DTN, SUB */
 typedef struct {
     int32_t d, s1, s2, v;
 } vps_seg_t;
+
+static dsp_hiir_2x_t vps_hiir[NPART][NVOICE] __attribute__((section(".pool")));
+static fm_adaa2_t    vps_adaa[NPART][NVOICE] __attribute__((section(".pool")));
 
 static void vps_seg(vps_seg_t *g, int32_t d16, int32_t v8)
 {
@@ -34,23 +40,31 @@ AINL int32_t vps_out(const vps_seg_t *a, const vps_seg_t *b, int32_t fr, uint32_
 
 static void vps_note_on(track_t *t, voice_t *v)
 {
-    (void)t;
+    uint32_t ti = (uint32_t)(t - trk) % NPART;
+    uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
     if (!v->env && !v->env_out) {
         v->ph[0] = v->ph[2] = 0;
         v->ph[1] = 0x40000000u;
         v->s[0] = v->s[1] = v->s[2] = 0;
+        dsp_hiir_2x_init(&vps_hiir[ti][vi]);
+        fm_adaa2_init(&vps_adaa[ti][vi]);
     }
 }
 
 static void vps_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
     const int16_t *p = t->p;
+    uint32_t ti = (uint32_t)(t - trk) % NPART;
+    uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
+    dsp_hiir_2x_t *hr = &vps_hiir[ti][vi];
+    fm_adaa2_t *adaa = &vps_adaa[ti][vi];
     vps_seg_t a1, b1, a2, b2;
     int32_t d16 = 1310 + p[P_E0] * 495 + (m->shape - (64 << 8)) * 2;
     int32_t v8 = p[P_E1] * 16 + ((p[P_E2] * m->envq15) >> 11), vmax = 2032, fr, d2;
     int32_t mix2 = p[P_E3] * 258, sub = p[P_E7] * 258, ic1 = v->s[0], ic2 = v->s[1], dc = v->s[2];
     int32_t over = m->pitch16 - 83 * 16;
-    uint32_t i, ph0 = v->ph[0], ph1 = v->ph[1], ph2 = v->ph[2], inc = m->inc, inc2 = inc, inc_s = inc >> 1;
+    uint32_t i, ph0 = v->ph[0], ph1 = v->ph[1], ph2 = v->ph[2];
+    uint32_t inc = m->inc >> 1, inc2 = inc, inc_s = inc >> 1;
     tsvf_t flt;
     if (over > 0) {
         uint32_t oc = (uint32_t)over / 192u, vo = oc >= 11u ? 0u : 2032u >> oc;
@@ -64,26 +78,48 @@ static void vps_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
     vps_seg(&b1, d16, (v8 & ~255) + 256);
     if (mix2) {
         int32_t fq = p[P_E6] * 30;
-        inc2 = inc + (uint32_t)(((uint64_t)inc * (uint32_t)fq) >> 16);
+        uint32_t inc_1x = m->inc;
+        inc2 = (inc_1x + (uint32_t)(((uint64_t)inc_1x * (uint32_t)fq) >> 16)) >> 1;
         vps_seg(&a2, d2, v8 & ~255);
         vps_seg(&b2, d2, (v8 & ~255) + 256);
     }
-    tsvf_coef(&flt, (p[P_E4] << 8) + m->cutoff + ((v->pitch16 - 60 * 16) << 3), p[P_E5]);
+    /* Exact half-angle tangent SVF coefficients for 2x OS */
+    {
+        int32_t cut = clamp((p[P_E4] << 8) + m->cutoff + ((v->pitch16 - 60 * 16) << 3), 0, 127 << 8);
+        int32_t ci = cut >> 8;
+        int32_t g1x = SVF_G[ci];
+        if (ci < 127)
+            g1x += ((SVF_G[ci + 1] - g1x) * (cut & 255)) >> 8;
+        float gf = (float)g1x * (1.0f / 4096.0f);
+        int32_t g = (int32_t)(4096.0f * (gf / (1.0f + fm_sqrtf(1.0f + gf * gf))) + 0.5f);
+        int32_t k = 8192 - clamp(p[P_E5], 0, 127) * 7600 / 127;
+        int32_t den = 4096 + ((g * (g + k)) >> 12);
+        flt.a1 = (int32_t)((4096u << 13) / (uint32_t)(den > 0 ? den : 1));
+        flt.a2 = (flt.a1 * g) >> 12;
+        flt.a3 = (flt.a2 * g) >> 12;
+    }
     for (i = 0; i < n; i++) {
-        int32_t y = vps_out(&a1, &b1, fr, ph0), x;
-        if (mix2)
-            y += mulq15(vps_out(&a2, &b2, fr, ph1), mix2);
-        if (sub)
-            y += mulq15(osc_sine(ph2), sub);
-        ph0 += inc;
-        ph1 += inc2;
-        ph2 += inc_s;
-        dc += (y - (dc >> 8));
-        x = (y - (dc >> 8)) * 5 >> 3;
-        x = tsvf_lp(&flt, x, &ic1, &ic2);
-        if (x > 16000 || x < -16000)
-            x = soft_knee(x, 16000);
-        out[i] += VOICE_OUT(x << 1, amp_at(m, i), 1);
+        float os2x[2];
+        uint32_t sub_i;
+        for (sub_i = 0; sub_i < 2u; sub_i++) {
+            int32_t y = vps_out(&a1, &b1, fr, ph0), x;
+            if (mix2)
+                y += mulq15(vps_out(&a2, &b2, fr, ph1), mix2);
+            if (sub)
+                y += mulq15(osc_sine(ph2), sub);
+            ph0 += inc;
+            ph1 += inc2;
+            ph2 += inc_s;
+            dc += (y - (dc >> 9));
+            x = (y - (dc >> 9)) * 5 >> 3;
+            x = tsvf_lp(&flt, x, &ic1, &ic2);
+            os2x[sub_i] = fm_tanh_adaa2((float)x * (1.0f / 32768.0f), adaa);
+        }
+        {
+            float yd = dsp_hiir_2x_down(hr, os2x[0], os2x[1]);
+            int32_t xi = clamp((int32_t)(yd * 32768.0f), -32767, 32767);
+            out[i] += VOICE_OUT(xi << 1, amp_at(m, i), 1);
+        }
     }
     v->ph[0] = ph0;
     v->ph[1] = ph1;

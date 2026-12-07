@@ -302,7 +302,7 @@ int main(void)
     check("ENGI_NOISEPRO == 64", ENGI_NOISEPRO == 64u);
     check("ENGINES[64] == &ENG_NOISEPRO", ENGINES[ENGI_NOISEPRO] == &ENG_NOISEPRO);
     check("strcmp(N_ENGNAME[64], NOISE PRO) == 0", strcmp(N_ENGNAME[ENGI_NOISEPRO], "NOISE PRO") == 0);
-    check("ENG_NOISE.npresets == 16", ENG_NOISE.npresets == 16u);
+    check("ENG_NOISE_UL.npresets == 16", ENG_NOISE_UL.npresets == 16u);
     check("ENG_NOISEPRO.npresets == 24", ENG_NOISEPRO.npresets == 24u);
     check("ENG_NOISEPRO.poly == 16", ENG_NOISEPRO.poly == 16u);
     check("sizeof(noisepro_mem_t) <= ENG_MEM_PART", sizeof(noisepro_mem_t) <= ENG_MEM_PART);
@@ -319,10 +319,10 @@ int main(void)
 
     /* Slots 0..3 preserved identically on #11 NOISE */
     check("#11 NOISE[0..3] preserved",
-          strcmp(ENG_NOISE.presets[0].name, "WIND") == 0 &&
-          strcmp(ENG_NOISE.presets[1].name, "RAIN") == 0 &&
-          strcmp(ENG_NOISE.presets[2].name, "ARCADE") == 0 &&
-          strcmp(ENG_NOISE.presets[3].name, "METAL") == 0);
+          strcmp(ENG_NOISE_UL.presets[0].name, "WIND") == 0 &&
+          strcmp(ENG_NOISE_UL.presets[1].name, "RAIN") == 0 &&
+          strcmp(ENG_NOISE_UL.presets[2].name, "ARCADE") == 0 &&
+          strcmp(ENG_NOISE_UL.presets[3].name, "METAL") == 0);
 
     /* ZERO INIT in #64 NOISE PRO */
     for (pi = 0u; pi < ENG_NOISEPRO.npresets; pi++) {
@@ -333,7 +333,7 @@ int main(void)
     {
         uint32_t ok_n = 0u;
         printf("\n-- #11 NOISE (16 presets) --\n");
-        for (pi = 0u; pi < ENG_NOISE.npresets; pi++) {
+        for (pi = 0u; pi < ENG_NOISE_UL.npresets; pi++) {
             float rms = 0.0f, pk = 0.0f, dc = 0.0f;
             int nans = 0, clips = 0;
             reset_all();
@@ -342,7 +342,7 @@ int main(void)
             trk_note_on(&trk[0], 60u, 110u);
             audit_mix(600u, &rms, &pk, &dc, &nans, &clips);
             printf("  [%2u] %-11s rms=%.4f peak=%.4f dc=%.5f nan=%d clip=%d\n",
-                   pi, ENG_NOISE.presets[pi].name, rms, pk, dc, nans, clips);
+                   pi, ENG_NOISE_UL.presets[pi].name, rms, pk, dc, nans, clips);
             if (rms > 0.004f && pk <= 0.99f && dc < 0.02f && nans == 0 && clips == 0)
                 ok_n++;
         }

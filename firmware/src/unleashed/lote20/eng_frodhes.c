@@ -80,7 +80,10 @@ typedef struct {
     float    dc_x, dc_y;
     float    adaa_pk_x1, adaa_pk_F1;
     float    adaa_out_x1, adaa_out_F1;
-    float    sum_prev, hb_z;
+    float    sum_prev;
+#if !defined(__PI32V2__)
+    dsp_hiir_2x_t hiir;
+#endif
     uint32_t rng;
     uint8_t  model;
     uint8_t  inited;
@@ -192,6 +195,9 @@ static void frodhes_note_on(track_t *t, voice_t *v)
     if (!vs->inited || vs->model != (uint8_t)model) {
         memset(vs, 0, sizeof *vs);
         vs->inited = 1u;
+#if !defined(__PI32V2__)
+        dsp_hiir_2x_init(&vs->hiir);
+#endif
     } else {
         for (k = 0; k < FRODHES_MODES; k++) {
             vs->re[k] *= 0.35f;
@@ -318,8 +324,7 @@ static void frodhes_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         float asym1 = sum     + asym_bias * (sum     * sum);
         float p0 = fm_tanh_adaa1(asym0 * pickup_drv, &vs->adaa_pk_x1, &vs->adaa_pk_F1) * drv_comp;
         float p1 = fm_tanh_adaa1(asym1 * pickup_drv, &vs->adaa_pk_x1, &vs->adaa_pk_F1) * drv_comp;
-        float picked = 0.25f * vs->hb_z + 0.50f * p0 + 0.25f * p1;
-        vs->hb_z = p1;
+        float picked = dsp_hiir_2x_down(&vs->hiir, p0, p1);
 #else
         float asym_sig = sum + asym_bias * (sum * sum);
         float picked = fm_tanh_adaa1(asym_sig * pickup_drv, &vs->adaa_pk_x1, &vs->adaa_pk_F1) * drv_comp;

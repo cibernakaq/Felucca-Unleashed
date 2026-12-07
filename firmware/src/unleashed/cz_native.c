@@ -149,6 +149,11 @@ static FAST(cz) uint32_t cz_mod(const uint8_t *b, const cz_ed_t *ed)
     static const uint8_t M[4] = {0, 0, 4, 3};
     return ed->mod ? M[ed->mod & 3u] : (b[15] >> 3) & 7u;
 }
+#if !defined(__PI32V2__)
+#include "dsp_float.h"
+static dsp_hiir_2x_t cz_hiir[NPART][NVOICE] __attribute__((section(".pool")));
+#endif
+
 static FAST(cz) void cz_native_render(track_t *t, voice_t *v, int32_t *__restrict out, uint32_t n, const vmod_t *m)
 {
     uint32_t part = (uint32_t)(t - trk) % NPART;
@@ -197,6 +202,42 @@ static FAST(cz) void cz_native_render(track_t *t, voice_t *v, int32_t *__restric
         uint32_t dep = (uint32_t)clamp((depth>>14)+ed->dcw+((m->cutoff+m->shape-(64<<8))>>5),0,1023);
         cz_native_pd(&pd[l],word,dep);
     }
+#if !defined(__PI32V2__)
+    uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
+    dsp_hiir_2x_t *hiir = &cz_hiir[part][vi];
+    if (!c->hb_z[0]) {
+        dsp_hiir_2x_init(hiir);
+        c->hb_z[0] = 1;
+    }
+    for (uint32_t i=0;i<n;i++) {
+        uint32_t d_os[2][2] = {{0,0},{0,0}};
+        int32_t s_os[2] = {0,0};
+        for (uint32_t l=first;l<=last;l++) {
+            uint32_t delta=inc[l];
+            if (l && (modulation==3u)) {
+                xorshift32(&c->noise);   /* (Optimist: dsp_common.h, the same xorshift32) */
+                if (c->noise&1u) delta = delta > 0x1428A2F9u ? 0x7FFFFFFFu : (delta>>8)*1625u;
+            }
+            d_os[l][0] = delta >> 1;
+            d_os[l][1] = delta - d_os[l][0];
+        }
+        for (uint32_t os=0;os<2u;os++) {
+            int32_t line[2] = {0,0};
+            for (uint32_t l=first;l<=last;l++) {
+                uint32_t old = ph[l];
+                int32_t raw = cz_native_wave(&pd[l], ph[l], tg[l]);
+                ph[l] += d_os[l][os];
+                if (ph[l] < old) tg[l] ^= 1u;
+                dc[l] += (raw - (dc[l] >> 10)) >> 1;
+                raw = (raw - (dc[l] >> 10)) >> 1;
+                line[l] = mulq15(raw, amp[l][0] + ((step[l] * (int32_t)(2u * i + os)) >> 9));
+            }
+            s_os[os] = first==last ? line[first] : (modulation==4u) ? mulq15(line[0], line[1])*2 : (line[0]+line[1])>>1;
+        }
+        int32_t sample = (int32_t)dsp_hiir_2x_down(hiir, (float)s_os[0], (float)s_os[1]);
+        out[i] += VOICE_OUT(sample, amp_at(m, i), CZ_GAIN);
+    }
+#else
     for (uint32_t i=0;i<n;i++) {
         int32_t line[2] = {0,0};
         for (uint32_t l=first;l<=last;l++) {
@@ -205,24 +246,14 @@ static FAST(cz) void cz_native_render(track_t *t, voice_t *v, int32_t *__restric
                 xorshift32(&c->noise);   /* (Optimist: dsp_common.h, the same xorshift32) */
                 if (c->noise&1u) delta = delta > 0x1428A2F9u ? 0x7FFFFFFFu : (delta>>8)*1625u;
             }
-#if !defined(__PI32V2__)
-            uint32_t d2 = delta >> 1;
-            int32_t r0 = cz_native_wave(&pd[l], ph[l], tg[l]); ph[l] += d2;
-            if (ph[l] < old) tg[l] ^= 1u;
-            uint32_t old2 = ph[l];
-            int32_t r1 = cz_native_wave(&pd[l], ph[l], tg[l]); ph[l] += (delta - d2);
-            if (ph[l] < old2) tg[l] ^= 1u;
-            int32_t raw = ((int32_t)c->hb_z[l] + 2 * r0 + r1 + 2) >> 2;
-            c->hb_z[l] = (int16_t)r1;
-#else
             int32_t raw=cz_native_wave(&pd[l],ph[l],tg[l]); ph[l]+=delta;
             if (ph[l]<old) tg[l]^=1u;
-#endif
             dc[l]+=raw-(dc[l]>>10); raw=(raw-(dc[l]>>10))>>1;
             line[l]=mulq15(raw,amp[l][0]+((step[l]*(int32_t)i)>>8));
         }
         int32_t sample=first==last ? line[first] : (modulation==4u) ? mulq15(line[0],line[1])*2 : (line[0]+line[1])>>1;
         out[i]+=VOICE_OUT(sample, amp_at(m, i), CZ_GAIN);
     }
+#endif
     v->ph[0]=ph[0];v->ph[1]=ph[1];v->s[0]=(int32_t)tg[0];v->s[1]=(int32_t)tg[1];v->s[2]=dc[0];v->s[3]=dc[1];
 }

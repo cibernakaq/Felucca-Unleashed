@@ -12,6 +12,8 @@
 #ifndef UNLEASHED_ENG_WGUIDE_C
 #define UNLEASHED_ENG_WGUIDE_C
 
+#include "../ul_dsp_compat.h"
+
 #define WG_POLY  8u
 #define WG_DLEN  1536u
 #define WG_SYM_N 512u
@@ -20,7 +22,7 @@ enum { WG_BOW = 0, WG_JET, WG_PLK, WG_BAR, WG_OCARINA, WG_MOD_N };
 static const char *const N_WG_MODEL[WG_MOD_N] = { "STRBOW", "AIRJET", "PLUCK+", "BARBEL", "OCARNA" };
 
 typedef struct {
-    int32_t ap_x, ap_y;
+    int32_t ap_x[3], ap_y[3];
     int32_t lp_z, dc_x, dc_y;
     int32_t jet_lp;
     int32_t bar_s1[4], bar_s2[4];
@@ -28,6 +30,7 @@ typedef struct {
     uint32_t wp, ex_rem, rng;
     uint32_t oca_age, oca_vib_ph;
     int32_t oca_scoop;
+    adaa1_q15_t adaa_loop, adaa_out;
 } wg_vst_t;
 
 typedef struct {
@@ -78,7 +81,9 @@ static void wg_note_on(track_t *t, voice_t *v)
         int32_t mag_c = 8 + ((exct * 10 + vel * 4) / 127);
         int32_t jit = (int32_t)(wg_rng(&st->rng) & 7u) - 3;
         int32_t sign = (vel >= 84) ? 1 : -1;
-        st->ap_x = st->ap_y = 0;
+        for (i = 0; i < 3u; i++) st->ap_x[i] = st->ap_y[i] = 0;
+        st->adaa_loop.x1 = 0; st->adaa_loop.F1 = 0;
+        st->adaa_out.x1 = 0;  st->adaa_out.F1 = 0;
         st->lp_z = st->dc_x = st->dc_y = st->jet_lp = 0;
         for (i = 0; i < 4u; i++) st->bar_s1[i] = st->bar_s2[i] = 0;
         /* Seed warm initial Helmholtz cavity energy so speech starts on sample 0 */
@@ -114,7 +119,9 @@ static void wg_note_on(track_t *t, voice_t *v)
             wm->dl[vi][idx] = (int16_t)clamp(ramp + nz, -28000, 28000);
         }
     }
-    st->ap_x = st->ap_y = 0;
+    for (i = 0; i < 3u; i++) st->ap_x[i] = st->ap_y[i] = 0;
+    st->adaa_loop.x1 = 0; st->adaa_loop.F1 = 0;
+    st->adaa_out.x1 = 0;  st->adaa_out.F1 = 0;
     st->lp_z = st->dc_x = st->dc_y = st->jet_lp = 0;
     for (i = 0; i < 4u; i++) st->bar_s1[i] = st->bar_s2[i] = 0;
 
@@ -298,7 +305,7 @@ static void wg_ocarina_render(track_t *t, voice_t *v, wg_vst_t *st, int32_t *out
 
         /* Pure nonlinear edge-tone harmonics (x - tanh(x) gives odd 3rd/5th without linear fundamental!) */
         int32_t drv_in = clamp((v1s * edge_drive) >> 13, -30000, 30000);
-        int32_t odd_edge = drv_in - softclip(drv_in);
+        int32_t odd_edge = drv_in - softclip_adaa1(drv_in, &st->adaa_loop);
         int32_t even_edge = (((v1s * v1s) >> 15) * even_mix) >> 5;
         int32_t edge_raw = (odd_edge << 1) + even_edge;
         st->jet_lp += ((edge_raw - st->jet_lp) * harm_lp_q14) >> 14;
@@ -360,8 +367,14 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     uint32_t d_q8 = (uint32_t)clamp((int32_t)((1ULL << 40) / inc), 10u << 8, (WG_DLEN - 4u) << 8);
     if (model == WG_JET) d_q8 = clamp(d_q8 >> 1, 8u << 8, (WG_DLEN - 4u) << 8); /* open-closed/octave bore balance */
 
-    /* Allpass dispersion coefficient Q14 */
-    int32_t ap_a = (disp * 11000) / 127;
+    /* 3-stage allpass dispersion (Q14) for stiff PLUCK+/STRBOW, 1-stage for AIRJET/BARBEL */
+    int use_ap3 = (model == WG_PLK || model == WG_BOW) && (disp > 0);
+    int32_t ap_a = use_ap3 ? ((disp * 5734) / 127) : ((disp * 11000) / 127);
+    if (use_ap3) {
+        uint32_t ap3_dc_q8 = (uint32_t)((3 * ((16384 + ap_a) << 8)) / (16384 - ap_a));
+        if (d_q8 > ap3_dc_q8 + (8u << 8))
+            d_q8 -= ap3_dc_q8;
+    }
     /* One-pole loop lowpass: higher damp_p = brighter sustain */
     int32_t lp_g = 3600 + ((damp_p * 12000) / 127);
     if (lp_g > 15800) lp_g = 15800;
@@ -384,7 +397,7 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         bar_g[k] = f;
     }
 
-    int32_t bridge_tap = clamp((int32_t)(((d_q8 >> 8) * (uint32_t)(16 + pos_p)) >> 8), 2, (int32_t)WG_DLEN - 4);
+    uint32_t bridge_tap_q8 = (uint32_t)clamp((int32_t)((d_q8 * (uint32_t)(16 + pos_p)) >> 8), 2 << 8, ((int32_t)WG_DLEN - 4) << 8);
     uint32_t wp = st->wp;
 
     for (i = 0; i < n; i++) {
@@ -397,20 +410,31 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         uint32_t p3 = (p2 + WG_DLEN - 1u) % WG_DLEN;
         int32_t y_dl = hermite4_q15((int32_t)(frac << 7), dl[p0], dl[p1], dl[p2], dl[p3]);
 
-        /* Pickup comb tap at bridge position */
-        uint32_t pc_i = (wp + WG_DLEN - (uint32_t)bridge_tap) % WG_DLEN;
-        int32_t y_pick = (y_dl * 3 - (int32_t)dl[pc_i]) >> 2;
+        /* Pickup comb tap at bridge position with 4-point Hermite interpolation */
+        uint32_t bt_i = bridge_tap_q8 >> 8;
+        uint32_t bt_f = bridge_tap_q8 & 255u;
+        uint32_t bp1 = (wp + WG_DLEN - bt_i) % WG_DLEN;
+        uint32_t bp0 = (bp1 + 1u) % WG_DLEN;
+        uint32_t bp2 = (bp1 + WG_DLEN - 1u) % WG_DLEN;
+        uint32_t bp3 = (bp2 + WG_DLEN - 1u) % WG_DLEN;
+        int32_t y_bridge = hermite4_q15((int32_t)(bt_f << 7), dl[bp0], dl[bp1], dl[bp2], dl[bp3]);
+        int32_t y_pick = (y_dl * 3 - y_bridge) >> 2;
 
-        /* Loop lowpass + first-order allpass dispersion */
+        /* Loop lowpass + 1st-order / 3-stage cascaded allpass dispersion */
         st->lp_z += ((y_dl - st->lp_z) * lp_g) >> 14;
-        int32_t ap_in = st->lp_z;
-        int32_t ap_out = ((-ap_a * ap_in) >> 14) + st->ap_x + ((ap_a * st->ap_y) >> 14);
-        st->ap_x = ap_in;
-        st->ap_y = clamp(ap_out, -32000, 32000);
+        int32_t ap_sig = st->lp_z;
+        int ap_stages = use_ap3 ? 3 : 1;
+        int st_idx;
+        for (st_idx = 0; st_idx < ap_stages; st_idx++) {
+            int32_t ap_out = ((-ap_a * ap_sig) >> 14) + st->ap_x[st_idx] + ((ap_a * st->ap_y[st_idx]) >> 14);
+            st->ap_x[st_idx] = ap_sig;
+            st->ap_y[st_idx] = clamp(ap_out, -32000, 32000);
+            ap_sig = st->ap_y[st_idx];
+        }
 
         /* DC blocker */
-        int32_t dc = st->ap_y - st->dc_x + ((st->dc_y * 16300) >> 14);
-        st->dc_x = st->ap_y;
+        int32_t dc = ap_sig - st->dc_x + ((st->dc_y * 16300) >> 14);
+        st->dc_x = ap_sig;
         st->dc_y = clamp(dc, -32000, 32000);
         int32_t loop_s = (st->dc_y * fb_q14) >> 14;
 
@@ -423,7 +447,7 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                 int32_t drv = 10 + (exct >> 3) + (timb >> 4);
                 ex = wg_bow_pump(y_pick, amp_tgt, drv) + ((nz * (20 + timb)) >> 11);
             }
-            loop_s = softclip(clamp(loop_s + ex, -32767, 32767));
+            loop_s = softclip_adaa1(clamp(loop_s + ex, -48000, 48000), &st->adaa_loop);
         } else if (model == WG_JET) {
             if (v->gate) {
                 int32_t amp_tgt = 5500 + exct * 95;
@@ -431,9 +455,9 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                 st->jet_lp += ((inv_loop - st->jet_lp) * 7200) >> 14;
                 int32_t drv = 14 + (exct >> 3) + (disp >> 4);
                 ex = wg_bow_pump(st->jet_lp, amp_tgt, drv) + ((nz * (48 + exct * 2)) >> 10);
-                loop_s = softclip(clamp(inv_loop + ex, -32767, 32767));
+                loop_s = softclip_adaa1(clamp(inv_loop + ex, -48000, 48000), &st->adaa_loop);
             } else {
-                loop_s = softclip(clamp(-((loop_s * 15400) >> 14), -32767, 32767));
+                loop_s = softclip_adaa1(clamp(-((loop_s * 15400) >> 14), -48000, 48000), &st->adaa_loop);
             }
         } else {
             /* PLUCK+ and BAR/BEL smoothed tapered noise excitation during initial strike burst */
@@ -442,7 +466,7 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                 st->ex_rem--;
                 ex = (((nz * (24 + (exct >> 1))) >> 11) * taper) >> 5;
             }
-            loop_s = softclip(clamp(loop_s + ex, -32767, 32767));
+            loop_s = softclip_adaa1(clamp(loop_s + ex, -48000, 48000), &st->adaa_loop);
         }
 
         dl[wp] = (int16_t)clamp(loop_s, -32000, 32000);
@@ -464,7 +488,7 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         }
         /* Healthy musical level normalization into host ADSR + ModMatrix ramp */
         dry = (dry * 3) >> 1;
-        out[i] += voice_amp(softclip(dry), m, i);
+        out[i] += voice_amp(softclip_adaa1(dry, &st->adaa_out), m, i);
     }
     st->wp = wp;
 }
@@ -485,15 +509,20 @@ static uint32_t wg_post(track_t *t, int32_t *out, uint32_t n)
         static const int32_t OC_BG[3] = { 520, 1450, 4200 };
         static const int32_t OC_BQ[3] = { 16180, 16080, 15800 };
         int32_t sym_g = (symp * 8200) / 127;
-        int32_t sym_tap = 180 + (clamp(t->p[P_E3], 0, 127) * 2);
+        uint32_t sym_tap_q8 = (180u << 8) + ((uint32_t)clamp(t->p[P_E3], 0, 127) * 444u);
 
         for (i = 0; i < n; i++) {
             int32_t x = clamp(out[i], -65535, 65535);
             int32_t acc = x;
 
             if (symp) {
-                uint32_t r = (wm->sym_wp + WG_SYM_N - (uint32_t)sym_tap) % WG_SYM_N;
-                int32_t sy = wm->sym[r];
+                uint32_t st_i = sym_tap_q8 >> 8;
+                uint32_t st_f = sym_tap_q8 & 255u;
+                uint32_t p1 = (wm->sym_wp + WG_SYM_N - st_i) % WG_SYM_N;
+                uint32_t p0 = (p1 + 1u) % WG_SYM_N;
+                uint32_t p2 = (p1 + WG_SYM_N - 1u) % WG_SYM_N;
+                uint32_t p3 = (p2 + WG_SYM_N - 1u) % WG_SYM_N;
+                int32_t sy = hermite4_q15((int32_t)(st_f << 7), wm->sym[p0], wm->sym[p1], wm->sym[p2], wm->sym[p3]);
                 wm->sym_lp += ((sy - wm->sym_lp) * 4800) >> 14;
                 int32_t nw = clamp((x >> 3) + ((wm->sym_lp * sym_g) >> 14), -30000, 30000);
                 wm->sym[wm->sym_wp] = (int16_t)nw;
@@ -522,15 +551,20 @@ static uint32_t wg_post(track_t *t, int32_t *out, uint32_t n)
     static const int32_t B_G[3] = { 1600, 3700, 8100 };
     static const int32_t B_Q[3] = { 15400, 15100, 14600 };
     int32_t sym_g = (symp * 9500) / 127;
-    int32_t sym_tap = 140 + (clamp(t->p[P_E3], 0, 127) * 2);
+    uint32_t sym_tap_q8 = (140u << 8) + ((uint32_t)clamp(t->p[P_E3], 0, 127) * 444u);
 
     for (i = 0; i < n; i++) {
         int32_t x = clamp(out[i], -65535, 65535);
         int32_t acc = x;
 
         if (symp) {
-            uint32_t r = (wm->sym_wp + WG_SYM_N - (uint32_t)sym_tap) % WG_SYM_N;
-            int32_t sy = wm->sym[r];
+            uint32_t st_i = sym_tap_q8 >> 8;
+            uint32_t st_f = sym_tap_q8 & 255u;
+            uint32_t p1 = (wm->sym_wp + WG_SYM_N - st_i) % WG_SYM_N;
+            uint32_t p0 = (p1 + 1u) % WG_SYM_N;
+            uint32_t p2 = (p1 + WG_SYM_N - 1u) % WG_SYM_N;
+            uint32_t p3 = (p2 + WG_SYM_N - 1u) % WG_SYM_N;
+            int32_t sy = hermite4_q15((int32_t)(st_f << 7), wm->sym[p0], wm->sym[p1], wm->sym[p2], wm->sym[p3]);
             wm->sym_lp += ((sy - wm->sym_lp) * 9000) >> 14;
             int32_t nw = clamp((x >> 2) + ((wm->sym_lp * sym_g) >> 14), -30000, 30000);
             wm->sym[wm->sym_wp] = (int16_t)nw;

@@ -342,9 +342,11 @@ static void web_frame(void)
 #define RING 4096u
 static float ring[RING * 2];
 static uint32_t ring_w, ring_r, web_samples_due;
+static uint32_t web_host_fs = FS;
+static double web_resamp_phase;
 
-/* one millisecond of the device: the clock, the audio halves due by now, the main loop */
-static void web_ms(void)
+/* one millisecond of the device: the clock, the audio halves due by now, optionally the 15 ms UI frame */
+static void web_ms_step(int allow_ui_draw)
 {
     fm1_ms++;
     web_ticks += 1000u * FM1_TICKS_PER_US;
@@ -374,15 +376,24 @@ static void web_ms(void)
         lcd_fill(0, 0, web_fb_w, web_fb_h, T_BG);
         web_last_frame = fm1_ms - 15u;
     }
-    if (fm1_ms - web_last_frame >= 15u) {                /* main.c: a frame, then ui_input until 15 ms are over */
+    if (allow_ui_draw && fm1_ms - web_last_frame >= 15u) { /* main.c: a frame, then ui_input until 15 ms are over */
         web_last_frame = fm1_ms;
 #if FELUCCA_UNLEASHED
         fs1_poll_tick();
 #endif
         web_frame();
     } else {
+#if FELUCCA_UNLEASHED
+        if (!allow_ui_draw && (fm1_ms & 7u) == 0u)
+            fs1_poll_tick();
+#endif
         ui_input();                                       /* main.c's wait loop */
     }
+}
+
+static void web_ms(void)
+{
+    web_ms_step(1);
 }
 
 #define EXPORT __attribute__((used, visibility("default")))
@@ -391,19 +402,152 @@ static void web_ms(void)
 static float out_l[1024], out_r[1024];
 EXPORT float *web_out_l(void) { return out_l; }
 EXPORT float *web_out_r(void) { return out_r; }
-/* n frames (<= 1024) into out_l / out_r: the device runs until they exist */
-EXPORT void web_render(uint32_t n)
+
+static inline float web_lagrange4(float ym1, float y0, float y1, float y2, float t)
+{
+    float tm1 = t - 1.0f;
+    float tp1 = t + 1.0f;
+    float tm2 = t - 2.0f;
+    float w_m1 = (-t * tm1 * tm2) * (1.0f / 6.0f);
+    float w_0  = (tp1 * tm1 * tm2) * 0.5f;
+    float w_1  = (-tp1 * t * tm2) * 0.5f;
+    float w_2  = (tp1 * t * tm1) * (1.0f / 6.0f);
+    return w_m1 * ym1 + w_0 * y0 + w_1 * y1 + w_2 * y2;
+}
+
+static void web_render_core(uint32_t n, int allow_ui_draw)
 {
     uint32_t k;
     if (n > 1024u)
         n = 1024u;
-    while (ring_w - ring_r < n)
-        web_ms();
-    for (k = 0; k < n; k++) {
-        uint32_t i = (ring_r++ % RING) * 2u;
-        out_l[k] = ring[i];
-        out_r[k] = ring[i + 1];
+    if (web_host_fs == FS) {
+        while (ring_w - ring_r < n)
+            web_ms_step(allow_ui_draw);
+        for (k = 0; k < n; k++) {
+            uint32_t i = (ring_r++ % RING) * 2u;
+            out_l[k] = ring[i];
+            out_r[k] = ring[i + 1u];
+        }
+        return;
     }
+    {
+        const double step = (double)FS / (double)web_host_fs;
+        for (k = 0; k < n; k++) {
+            while (ring_w - ring_r < 3u)
+                web_ms_step(allow_ui_draw);
+            {
+                uint32_t i_m1 = ((ring_r - 1u) % RING) * 2u;
+                uint32_t i_0  = (ring_r % RING) * 2u;
+                uint32_t i_1  = ((ring_r + 1u) % RING) * 2u;
+                uint32_t i_2  = ((ring_r + 2u) % RING) * 2u;
+                float t = (float)web_resamp_phase;
+                out_l[k] = web_lagrange4(ring[i_m1],      ring[i_0],      ring[i_1],      ring[i_2],      t);
+                out_r[k] = web_lagrange4(ring[i_m1 + 1u], ring[i_0 + 1u], ring[i_1 + 1u], ring[i_2 + 1u], t);
+            }
+            web_resamp_phase += step;
+            if (web_resamp_phase >= 1.0) {
+                uint32_t adv = (uint32_t)web_resamp_phase;
+                web_resamp_phase -= (double)adv;
+                ring_r += adv;
+            }
+        }
+    }
+}
+
+/* n frames (<= 1024) into out_l / out_r: the device runs until they exist */
+EXPORT void web_render(uint32_t n)
+{
+    web_render_core(n, 1);
+}
+
+/* decoupled audio-only render (skips heavy web_frame/ui_draw inside the AudioWorklet quantum) */
+EXPORT void web_render_audio(uint32_t n)
+{
+    web_render_core(n, 0);
+}
+
+/* throttled UI / persistence step called from AudioWorklet publish() (~30 Hz) */
+EXPORT void web_ui_step(void)
+{
+    if (!web_booted || web_boot_ms)
+        return;
+    if (fm1_ms - web_last_frame >= 15u) {
+        web_last_frame = fm1_ms;
+#if FELUCCA_UNLEASHED
+        fs1_poll_tick();
+#endif
+        web_frame();
+    }
+}
+
+EXPORT void web_set_sample_rate(uint32_t hz)
+{
+    if (hz < 22050u)
+        hz = 22050u;
+    if (hz > 192000u)
+        hz = 192000u;
+    if (web_host_fs != hz) {
+        web_host_fs = hz;
+        web_resamp_phase = 0.0;
+    }
+}
+
+static float web_ain_scratch[1024];
+static double web_ain_phase;
+EXPORT float *web_ain_buf(void) { return web_ain_scratch; }
+EXPORT uint32_t web_ain_buf_cap(void) { return 1024u; }
+EXPORT uint32_t web_ain_written(void)
+{
+#if FELUCCA_UNLEASHED
+    return ul_ain_w;
+#else
+    return 0u;
+#endif
+}
+EXPORT void web_ain_push(uint32_t n)
+{
+#if FELUCCA_UNLEASHED
+    uint32_t i;
+    if (!n)
+        return;
+    if (n > 1024u)
+        n = 1024u;
+    if (web_host_fs == FS) {
+        for (i = 0u; i < n; i++) {
+            float fv = web_ain_scratch[i];
+            int32_t s;
+            if (!(fv >= -1.0f && fv <= 1.0f))
+                fv = fv > 1.0f ? 1.0f : (fv < -1.0f ? -1.0f : 0.0f);
+            s = (int32_t)(fv * 32767.0f);
+            if (s > 32767) s = 32767;
+            if (s < -32767) s = -32767;
+            ul_ain_ring[(ul_ain_w++) & (UL_AIN_LEN - 1u)] = (int16_t)s;
+        }
+        return;
+    }
+    {
+        const double step = (double)web_host_fs / (double)FS;
+        while (web_ain_phase < (double)n) {
+            uint32_t idx0 = (uint32_t)web_ain_phase;
+            uint32_t idx1 = idx0 + 1u < n ? idx0 + 1u : idx0;
+            float frac = (float)(web_ain_phase - (double)idx0);
+            float f0 = web_ain_scratch[idx0];
+            float f1 = web_ain_scratch[idx1];
+            float fv = f0 + (f1 - f0) * frac;
+            int32_t s;
+            if (!(fv >= -1.0f && fv <= 1.0f))
+                fv = fv > 1.0f ? 1.0f : (fv < -1.0f ? -1.0f : 0.0f);
+            s = (int32_t)(fv * 32767.0f);
+            if (s > 32767) s = 32767;
+            if (s < -32767) s = -32767;
+            ul_ain_ring[(ul_ain_w++) & (UL_AIN_LEN - 1u)] = (int16_t)s;
+            web_ain_phase += step;
+        }
+        web_ain_phase -= (double)n;
+    }
+#else
+    (void)n;
+#endif
 }
 
 /* the flash: erased, then the page's saved sectors (web_nor), then boot */
@@ -597,7 +741,7 @@ EXPORT uint32_t web_screen_h(void) { return web_fb_h; }
 EXPORT uint32_t web_screen_draws(void) { return web_draws; }
 EXPORT uint32_t web_now_ms(void) { return fm1_ms; }
 EXPORT uint32_t web_playing(void) { return song.playing; }
-EXPORT uint32_t web_sample_rate(void) { return FS; }
+EXPORT uint32_t web_sample_rate(void) { return web_host_fs; }
 
 #if FELUCCA_UNLEASHED
 /* ---------------------------------------- Unleashed Workstation WS bridge --- */
@@ -1281,6 +1425,115 @@ EXPORT int32_t web_smf_load(const uint8_t *ptr, uint32_t len)
         ui.force = 1;
     }
     return (int32_t)ir;
+}
+
+#if defined(__wasm32__) || defined(__EMSCRIPTEN__)
+#define WEB_FILE_BUF_CAP (16u * 1024u * 1024u)
+#else
+#define WEB_FILE_BUF_CAP (1024u * 1024u)
+#endif
+static uint8_t web_file_staging[WEB_FILE_BUF_CAP];
+
+EXPORT uint8_t *web_file_buf(void) { return web_file_staging; }
+EXPORT uint32_t web_file_buf_cap(void) { return (uint32_t)sizeof(web_file_staging); }
+
+EXPORT int32_t web_sf2_load(const uint8_t *ptr, uint32_t len, int32_t preset_idx)
+{
+#ifdef UNLEASHED_UL_MULTISAMPLE_H
+    uint32_t npres = 0u;
+    int nz;
+    if (!ptr || len < 24u)
+        return -1;
+    nz = ul_sf2_load_from_memory(ptr, len, (int)preset_idx, &npres);
+    if (nz <= 0) {
+        ui_message("SF2 LOAD ERR");
+        return -1;
+    }
+    ul_sfz_bank.manual_load = 1u;
+    str_cpy(ul_sfz_bank.source_file, "WEB_UPLOAD.sf2", UL_SFZ_PATH_LEN);
+    fs1_sfz_pump_active = 0u;
+    if (TSEL->eng_req % NENGINES == ENGI_GRNSM) {
+        TSEL->p[P_E1] = 12; /* SFZ1 */
+    } else {
+        if (TSEL->eng_req % NENGINES != ENGI_SAMPLE)
+            set_engine(ENGI_SAMPLE);
+        TSEL->p[P_E0] = SMP_NALL; /* SF2/Z slot */
+    }
+    {
+        char msg[24];
+        snprintf(msg, sizeof msg, "SF2 %dZ %uP", nz, (unsigned)npres);
+        ui_message(msg);
+    }
+    ul_ws_telem.dirty = 1u;
+    ui.force = 1;
+    return (int32_t)nz;
+#else
+    (void)ptr; (void)len; (void)preset_idx;
+    return -1;
+#endif
+}
+
+static int web_wav_has_clm(const uint8_t *buf, uint32_t len)
+{
+    uint32_t pos = 12u;
+    if (len < 44u || memcmp(buf, "RIFF", 4) != 0 || memcmp(buf + 8, "WAVE", 4) != 0)
+        return 0;
+    while (pos + 8u <= len) {
+        uint32_t csz = (uint32_t)buf[pos + 4u] | ((uint32_t)buf[pos + 5u] << 8) |
+                       ((uint32_t)buf[pos + 6u] << 16) | ((uint32_t)buf[pos + 7u] << 24);
+        if (memcmp(buf + pos, "clm ", 4) == 0)
+            return 1;
+        if (csz > len - (pos + 8u))
+            break;
+        pos += 8u + ((csz + 1u) & ~1u);
+    }
+    return 0;
+}
+
+EXPORT int32_t web_wav_load(const uint8_t *ptr, uint32_t len)
+{
+    if (!ptr || len < 16u)
+        return -1;
+    if ((ptr[0] == 'v' && ptr[1] == 'a' && ptr[2] == 'w' && ptr[3] == 't') ||
+        (len == sizeof(dwv_wt_obj_t) && ptr[0] == DWV_WT_VER && ptr[1] == DWV_F && ptr[2] == DWV_H && !ptr[3]) ||
+        TSEL->eng_req % NENGINES == ENGI_DWAVE ||
+        web_wav_has_clm(ptr, len)) {
+        uint32_t slot = (TSEL->eng_req % NENGINES == ENGI_DWAVE && (uint32_t)TSEL->p[P_E0] >= DWV_NTF)
+                      ? ((uint32_t)TSEL->p[P_E0] - DWV_NTF) % DWV_NU : 0u;
+        if (dwv_import_surge_wt(slot, ptr, len, "WEBWT") ||
+            dwv_set_user_wt(slot, ptr, len) ||
+            dwv_import_wav(slot, ptr, len, "WEBWAV")) {
+            if (TSEL->eng_req % NENGINES != ENGI_DWAVE)
+                set_engine(ENGI_DWAVE);
+            TSEL->p[P_E0] = (int16_t)(DWV_NTF + slot);
+            ui_message("WTABLE LOADED");
+            ul_ws_telem.dirty = 1u;
+            ui.force = 1;
+            return (int32_t)slot;
+        }
+        if (TSEL->eng_req % NENGINES == ENGI_DWAVE) {
+            ui_message("WTABLE ERR");
+            return -1;
+        }
+    }
+    {
+        uint32_t slot = (TSEL->eng_req % NENGINES == ENGI_GRNSM &&
+                         TSEL->p[P_E1] >= 8 && TSEL->p[P_E1] < 8 + (int32_t)UL_USR_SMP_SLOTS)
+                      ? ((uint32_t)TSEL->p[P_E1] - 8u) % UL_USR_SMP_SLOTS : 0u;
+        if (ul_usr_import_wav(slot, ptr, len, "WEBWAV")) {
+            if (TSEL->eng_req % NENGINES != ENGI_GRNSM) {
+                set_engine(ENGI_GRNSM);
+                TSEL->p[P_E0] = 0; /* SAMPLE mode */
+            }
+            TSEL->p[P_E1] = (int16_t)(8u + slot);
+            ui_message("SAMPLE LOADED");
+            ul_ws_telem.dirty = 1u;
+            ui.force = 1;
+            return (int32_t)slot;
+        }
+    }
+    ui_message("WAV LOAD ERR");
+    return -1;
 }
 
 EXPORT void web_midi_out_enable(uint32_t on)

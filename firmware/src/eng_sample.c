@@ -159,40 +159,33 @@ static const uint16_t SMP_XFADE_Q15[64] = {
 };
 
 typedef struct {
-    int16_t  ring[4];     /* 4-point Cubic Hermite Catmull-Rom ring */
-    int16_t  pre[64];     /* 64-sample pre-loop capture for ADPCM raised-cosine crossfade */
-    int16_t  wid_d[16];   /* 16-sample stereo micro-decorrelation delay */
-    uint32_t pos;         /* current sample position for SF2/SFZ PCM16 */
-    uint32_t loop_ls;     /* resolved loop start */
-    uint32_t loop_le;     /* resolved loop end */
-    uint16_t pre_cnt;     /* captured samples in pre[] */
-    uint8_t  src_kind;    /* 0 = ADPCM, 1 = SF2/SFZ PCM16, 2 = sine fallback, 3 = ended */
-    uint8_t  zone_idx;    /* index into ul_sfz_bank.zones[] */
-    uint8_t  loop_mode;   /* UL_SFZ_LOOP_* */
-    uint8_t  xf_len;      /* 0..64 raised-cosine loop crossfade length */
-    uint8_t  xf_wrap_off; /* 1 when ls < xf_len (wrap lands at ls + xf_len) */
-    uint8_t  flt_mode;    /* 0 = LP, 1 = BP, 2 = HP */
-    uint8_t  gain_q7;     /* Q7 preset loudness trim (128 = 1.0x) */
-    uint8_t  wid_w;       /* wid_d write cursor */
-    int8_t   pan;         /* -63..+63 pan */
-    uint8_t  primed;      /* 1 once 4-sample ring is primed */
-    int32_t  ic1, ic2;    /* TSVF state */
+    int16_t     ring[8];     /* 8-tap windowed sinc / 4-pt Hermite ring (L or mono) */
+    int16_t     ring_r[8];   /* 8-tap ring for true stereo SF2/WAV R channel */
+    int16_t     pre[64];     /* 64-sample pre-loop capture for ADPCM raised-cosine crossfade */
+    int16_t     wid_d[16];   /* 16-sample stereo micro-decorrelation delay */
+    uint32_t    pos;         /* current sample position for SF2/SFZ PCM16 */
+    uint32_t    loop_ls;     /* resolved loop start */
+    uint32_t    loop_le;     /* resolved loop end */
+    uint16_t    pre_cnt;     /* captured samples in pre[] */
+    uint8_t     src_kind;    /* 0 = ADPCM, 1 = SF2/SFZ PCM16, 2 = sine fallback, 3 = ended */
+    uint8_t     zone_idx;    /* index into ul_sfz_bank.zones[] */
+    uint8_t     loop_mode;   /* UL_SFZ_LOOP_* */
+    uint8_t     xf_len;      /* 0..64 raised-cosine loop crossfade length */
+    uint8_t     xf_wrap_off; /* 1 when ls < xf_len (wrap lands at ls + xf_len) */
+    uint8_t     flt_mode;    /* 0 = LP, 1 = BP, 2 = HP */
+    uint8_t     gain_q7;     /* Q7 preset loudness trim (128 = 1.0x) */
+    uint8_t     wid_w;       /* wid_d write cursor */
+    int8_t      pan;         /* -63..+63 pan */
+    uint8_t     primed;      /* 1 once sample ring is primed */
+    int32_t     ic1, ic2;    /* TSVF state (L/mono) */
+    int32_t     ic1_r, ic2_r;/* TSVF state (R) */
+    adaa1_q15_t adaa_l;      /* ADAA1 drive softclipper (L/mono) */
+    adaa1_q15_t adaa_r;      /* ADAA1 drive softclipper (R) */
 } smp_vext_t;
 
 static smp_vext_t smp_vext[NPART][NVOICE] __attribute__((section(".pool")));
 static uint32_t   smp_rr_seq[NPART] __attribute__((section(".pool")));
 static char       smp_auto_tried[NPART][UL_SFZ_PATH_LEN] __attribute__((section(".pool")));
-
-static inline int32_t smp_hermite4(const int16_t *r, uint32_t frac_q16)
-{
-    int32_t y0 = r[0], y1 = r[1], y2 = r[2], y3 = r[3];
-    int32_t t = (int32_t)(frac_q16 >> 1); /* Q15 */
-    int32_t t3 = -y0 + 3 * y1 - 3 * y2 + y3;
-    int32_t t2 = 2 * y0 - 5 * y1 + 4 * y2 - y3;
-    int32_t acc = (int32_t)(((int64_t)t3 * t) >> 15) + t2;
-    acc = (int32_t)(((int64_t)acc * t) >> 15) + (y2 - y0);
-    return clamp(y1 + (int32_t)(((int64_t)acc * t) >> 16), -32768, 32767);
-}
 
 static inline int32_t smp_next_adpcm(const smp_zone_t *z, voice_t *v, smp_vext_t *vx, int do_loop)
 {
@@ -238,23 +231,32 @@ static inline int32_t smp_next_adpcm(const smp_zone_t *z, voice_t *v, smp_vext_t
     return s;
 }
 
-static inline int32_t smp_next_pcm(const ul_sfz_zone_t *z, smp_vext_t *vx, int do_loop)
+static inline int32_t smp_next_pcm_lr(const ul_sfz_zone_t *z, smp_vext_t *vx, int do_loop, int32_t *out_r)
 {
     const int16_t *pcm = &ul_sfz_pool[z->pcm_off];
+    int has_r = (out_r && z->is_stereo && z->pcm_off_r + z->len <= UL_SFZ_POOL_SAMPLES);
+    const int16_t *pcm_r = has_r ? &ul_sfz_pool[z->pcm_off_r] : pcm;
     uint32_t pos = vx->pos;
     if (pos >= z->len) {
         vx->pos = pos + 1u;
+        if (out_r) *out_r = 0;
         return 0;
     }
     int32_t s = (int32_t)pcm[pos];
+    int32_t sr = has_r ? (int32_t)pcm_r[pos] : s;
     if (do_loop && vx->xf_len > 0u && pos >= vx->loop_le - vx->xf_len && pos < vx->loop_le) {
         uint32_t k = pos - (vx->loop_le - vx->xf_len);
         uint32_t alt_pos = vx->xf_wrap_off ? (vx->loop_ls + k) : (vx->loop_ls - vx->xf_len + k);
         if (alt_pos < z->len) {
-            int32_t alt = (int32_t)pcm[alt_pos];
             uint32_t idx64 = (vx->xf_len == 64u) ? k : ((k * 64u) / vx->xf_len);
             if (idx64 > 63u) idx64 = 63u;
-            s += (((alt - s) * (int32_t)SMP_XFADE_Q15[idx64]) >> 15);
+            int32_t w = (int32_t)SMP_XFADE_Q15[idx64];
+            int32_t alt = (int32_t)pcm[alt_pos];
+            s += (((alt - s) * w) >> 15);
+            if (has_r) {
+                int32_t altr = (int32_t)pcm_r[alt_pos];
+                sr += (((altr - sr) * w) >> 15);
+            }
         }
     }
     pos++;
@@ -263,6 +265,7 @@ static inline int32_t smp_next_pcm(const ul_sfz_zone_t *z, smp_vext_t *vx, int d
         if (pos >= vx->loop_le) pos = vx->loop_ls;
     }
     vx->pos = pos;
+    if (out_r) *out_r = sr;
     return s;
 }
 
@@ -497,20 +500,30 @@ static void sample_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
                   (vx->loop_mode == UL_SFZ_LOOP_SUSTAIN && sustain_ok);
     }
 
+    int is_stereo = (is_pcm && sfz->is_stereo && sfz->pcm_off_r + sfz->len <= UL_SFZ_POOL_SAMPLES);
     if (!vx->primed) {
         if (is_pcm) {
             const int16_t *pcm = &ul_sfz_pool[sfz->pcm_off];
-            uint32_t p0 = vx->pos;
-            vx->ring[0] = (p0 > 0u && p0 <= sfz->len) ? pcm[p0 - 1u] : pcm[0];
-            vx->ring[1] = (int16_t)smp_next_pcm(sfz, vx, do_loop);
-            vx->ring[2] = (int16_t)smp_next_pcm(sfz, vx, do_loop);
-            vx->ring[3] = (int16_t)smp_next_pcm(sfz, vx, do_loop);
+            const int16_t *pcm_r = is_stereo ? &ul_sfz_pool[sfz->pcm_off_r] : pcm;
+            uint32_t p0 = vx->pos, k;
+            for (k = 0u; k < 3u; k++) {
+                int32_t pi = (int32_t)p0 + (int32_t)k - 3;
+                if (pi < 0) pi = 0;
+                else if ((uint32_t)pi >= sfz->len) pi = (int32_t)(sfz->len - 1u);
+                vx->ring[k] = pcm[pi];
+                if (is_stereo) vx->ring_r[k] = pcm_r[pi];
+            }
+            for (k = 3u; k < 8u; k++) {
+                int32_t sr_init = 0;
+                vx->ring[k] = (int16_t)smp_next_pcm_lr(sfz, vx, do_loop, is_stereo ? &sr_init : 0);
+                if (is_stereo) vx->ring_r[k] = (int16_t)sr_init;
+            }
         } else {
-            int32_t s1 = smp_next_adpcm(az, v, vx, do_loop);
-            vx->ring[0] = (int16_t)s1;
-            vx->ring[1] = (int16_t)s1;
-            vx->ring[2] = (int16_t)smp_next_adpcm(az, v, vx, do_loop);
-            vx->ring[3] = (int16_t)smp_next_adpcm(az, v, vx, do_loop);
+            int32_t s0 = smp_next_adpcm(az, v, vx, do_loop);
+            uint32_t k;
+            vx->ring[0] = vx->ring[1] = vx->ring[2] = vx->ring[3] = (int16_t)s0;
+            for (k = 4u; k < 8u; k++)
+                vx->ring[k] = (int16_t)smp_next_adpcm(az, v, vx, do_loop);
         }
         vx->primed = 1u;
     }
@@ -524,38 +537,73 @@ static void sample_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
     if (use_svf)
         tsvf_coef_k(&fc, cut_q8, k_q12);
 
-    uint32_t end_lim = is_pcm ? (sfz->len + 2u) : (az->n + 2u);
+#if !defined(__PI32V2__)
+    int use_sinc8 = (stepq > 98304u || d16 > 112); /* > 1.5x or > +7 st */
+#else
+    int use_sinc8 = 0;
+#endif
+    uint32_t end_lim = is_pcm ? (sfz->len + 4u) : (az->n + 4u);
     int32_t ic1 = vx->ic1, ic2 = vx->ic2;
+    int32_t ic1_r = vx->ic1_r, ic2_r = vx->ic2_r;
     int32_t pan_s = (int32_t)vx->pan + ((vi & 1u) ? 24 : -24);
+    int32_t *vside = (is_stereo || wid > 0) ? ul_voice_side_ptr() : 0;
 
     for (i = 0u; i < n; i++) {
-        int32_t s;
+        int32_t s, sr = 0;
         frac += stepq;
         while (frac >= 65536u) {
+            uint32_t rk;
             frac -= 65536u;
-            vx->ring[0] = vx->ring[1];
-            vx->ring[1] = vx->ring[2];
-            vx->ring[2] = vx->ring[3];
+            for (rk = 0u; rk < 7u; rk++) {
+                vx->ring[rk] = vx->ring[rk + 1u];
+                if (is_stereo) vx->ring_r[rk] = vx->ring_r[rk + 1u];
+            }
             uint32_t cur_pos = is_pcm ? vx->pos : v->ph[0];
             if (!do_loop && cur_pos >= end_lim) {
                 v->s[6] = 1;
                 vx->src_kind = 3u;
-                vx->ring[3] = 0;
+                vx->ring[7] = 0;
+                if (is_stereo) vx->ring_r[7] = 0;
                 if (frac >= 65536u) {
-                    vx->ring[0] = vx->ring[1] = vx->ring[2] = 0;
+                    for (rk = 0u; rk < 7u; rk++) {
+                        vx->ring[rk] = 0;
+                        if (is_stereo) vx->ring_r[rk] = 0;
+                    }
                     frac &= 65535u;
                 }
                 break;
             }
-            vx->ring[3] = (int16_t)(is_pcm ? smp_next_pcm(sfz, vx, do_loop)
-                                           : smp_next_adpcm(az, v, vx, do_loop));
+            if (is_pcm) {
+                int32_t sr_next = 0;
+                vx->ring[7] = (int16_t)smp_next_pcm_lr(sfz, vx, do_loop, is_stereo ? &sr_next : 0);
+                if (is_stereo) vx->ring_r[7] = (int16_t)sr_next;
+            } else {
+                vx->ring[7] = (int16_t)smp_next_adpcm(az, v, vx, do_loop);
+            }
         }
 
-        s = smp_hermite4(vx->ring, frac);
-        if (sh)
+        if (use_sinc8) {
+            s = ul_sinc8_dot(vx->ring, frac >> 1);
+            if (is_stereo) sr = ul_sinc8_dot(vx->ring_r, frac >> 1);
+        } else {
+            s = clamp(hermite4_q15((int32_t)(frac >> 1), vx->ring[2], vx->ring[3], vx->ring[4], vx->ring[5]),
+                      -32768, 32767);
+            if (is_stereo)
+                sr = clamp(hermite4_q15((int32_t)(frac >> 1), vx->ring_r[2], vx->ring_r[3], vx->ring_r[4], vx->ring_r[5]),
+                           -32768, 32767);
+        }
+        if (sh) {
             s = (s >> sh) << sh;
-        if (drv)
-            s = softclip(s + (((s >> 2) * (drv * 150)) >> 11));
+            if (is_stereo) sr = (sr >> sh) << sh;
+        }
+        if (drv) {
+            int32_t d_in = s + (((s >> 2) * (drv * 150)) >> 11);
+            s = softclip_adaa1(d_in, &vx->adaa_l);
+            if (is_stereo) {
+                int32_t dr_in = sr + (((sr >> 2) * (drv * 150)) >> 11);
+                sr = softclip_adaa1(dr_in, &vx->adaa_r);
+            }
+        }
 
         if (use_svf) {
             int32_t v3 = s - ic2;
@@ -570,33 +618,71 @@ static void sample_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
             else
                 s = v2;
             s = clamp(s, -45000, 45000);
+            if (is_stereo) {
+                int32_t v3r = sr - ic2_r;
+                int32_t v1r = (fc.a1 * ic1_r + fc.a2 * v3r) >> 13;
+                int32_t v2r = ic2_r + ((fc.a2 * ic1_r + fc.a3 * v3r) >> 13);
+                ic1_r = clamp(2 * v1r - ic1_r, -150000, 150000);
+                ic2_r = clamp(2 * v2r - ic2_r, -150000, 150000);
+                if (vx->flt_mode == 1u)
+                    sr = v1r;
+                else if (vx->flt_mode == 2u)
+                    sr = sr - ((k_q12 * v1r) >> 12) - v2r;
+                else
+                    sr = v2r;
+                sr = clamp(sr, -45000, 45000);
+            }
         }
 
-        if (vx->gain_q7 != 128u)
+        if (vx->gain_q7 != 128u) {
             s = clamp((s * (int32_t)vx->gain_q7) >> 7, -45000, 45000);
+            if (is_stereo)
+                sr = clamp((sr * (int32_t)vx->gain_q7) >> 7, -45000, 45000);
+        }
 
-        v->s[7] = s;
+        v->s[7] = is_stereo ? ((s + sr) >> 1) : s;
 #if FELUCCA_UNLEASHED
         int32_t vs = (voice_amp(s, m, i) * 21) >> 3;
+        int32_t vs_r = is_stereo ? ((voice_amp(sr, m, i) * 21) >> 3) : vs;
 #else
         int32_t vs = voice_amp(s, m, i) << 1;
+        int32_t vs_r = is_stereo ? (voice_amp(sr, m, i) << 1) : vs;
 #endif
-        out[i] += vs;
+        int32_t vs_mid = is_stereo ? ((vs + vs_r) >> 1) : vs;
+        out[i] += vs_mid;
 
-        if (wid > 0) {
-            int32_t haas = (int32_t)vx->wid_d[(vx->wid_w - 11u) & 15u] << 2;
-            vx->wid_d[vx->wid_w++ & 15u] = (int16_t)clamp(vs >> 2, -32767, 32767);
-            int32_t side_v = (((vs * pan_s) >> 7) + ((vs - haas) >> 1));
-            int32_t sw = (side_v * wid) >> 8;
-            sk_dpan_side[ti][i] += clamp(sw, -24000, 24000);
-            sk_dpan_on[ti] = 1u;
+        if (vside) {
+            int32_t sw = 0;
+            if (is_stereo) {
+                int32_t side_true = (vs_r - vs) >> 1;
+                if (wid > 0)
+                    sw = side_true + ((side_true * wid) >> 8) + (((vs_mid * pan_s) >> 8) * wid >> 7);
+                else
+                    sw = side_true;
+            } else if (wid > 0) {
+                int32_t haas = (int32_t)vx->wid_d[(vx->wid_w - 11u) & 15u] << 2;
+                vx->wid_d[vx->wid_w++ & 15u] = (int16_t)clamp(vs_mid >> 2, -32767, 32767);
+                int32_t side_v = (((vs_mid * pan_s) >> 7) + ((vs_mid - haas) >> 1));
+                sw = (side_v * wid) >> 8;
+            }
+            vside[i] = clamp(sw, -28000, 28000);
         }
-        if (v->s[6])
+        if (v->s[6]) {
+            if (vside) {
+                uint32_t j;
+                for (j = i + 1u; j < n; j++)
+                    vside[j] = 0;
+            }
             break;
+        }
     }
 
+    if (vside)
+        ul_voice_side_commit();
     vx->ic1 = ic1;
     vx->ic2 = ic2;
+    vx->ic1_r = ic1_r;
+    vx->ic2_r = ic2_r;
     v->ph[1] = frac;
 }
 

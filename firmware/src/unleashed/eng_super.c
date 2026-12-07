@@ -6,12 +6,17 @@ static const char *const N_SUPER_FTYP[] = {"LP12", "LP24", "BP", "HP"};
 
 AINL int32_t super_k(int32_t reso) { return 8192 - reso * 7600 / 127; }
 
+static int32_t super_side_svf[NPART][NVOICE][4];
+
 static void super_note_on(track_t *t, voice_t *v)
 {
-    (void)t;
+    uint32_t part = (uint32_t)(t - trk) % NPART;
+    uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
     if (!v->env && !v->env_out) {
         v->ph[0] = 0;
         v->ph[2] = 0;
+        super_side_svf[part][vi][0] = super_side_svf[part][vi][1] = 0;
+        super_side_svf[part][vi][2] = super_side_svf[part][vi][3] = 0;
     }
     v->s[0] = v->s[1] = 0;
     v->s[4] = v->s[5] = 0;
@@ -43,13 +48,15 @@ static void super_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
 {
     static const uint32_t COPY_PH[6] = {0x2B7E1516u, 0x9E3779B9u, 0x6A09E667u, 0xBB67AE85u, 0x3C6EF372u, 0xA54FF53Au};
     static const int8_t COPY_AT[6] = {1, -1, 2, -2, 3, -3};
+    static const int16_t COPY_PAN[6] = {10923, -10923, 18204, -18204, 24576, -24576};
     const int16_t *p = t->p;
+    uint32_t part = (uint32_t)(t - trk) % NPART, vi = (uint32_t)(v - t->v) % NVOICE;
     uint32_t ncopy = super_copies((uint32_t)clamp(p[P_E0], 0, 6)), ftyp = (uint32_t)p[P_E7], i, k;
     int32_t sd = p[P_E1], gc = p[P_E2] * 258, drift = p[P_E3], sg = p[P_E4] * 200;
     int32_t cut = (p[P_E5] << 8) + m->cutoff + (64 * (v->pitch16 - 60 * 16) >> 4);
     int32_t kq = super_k(p[P_E6]), cg, gcg;
     uint32_t inc = m->inc, dinc, subinc, cph[6], cinc[6];
-    int32_t cs[CTL], sb[CTL];
+    int32_t cs[CTL], cs_side[CTL], sb[CTL];
     uint32_t ph0 = v->ph[0], spr = v->ph[2], sph = (uint32_t)v->s[6];
     int32_t ic1 = v->s[0], ic2 = v->s[1], jc1 = v->s[4], jc2 = v->s[5], nst = v->s[2], dft = v->s[3];
     tsvf_t flt;
@@ -69,11 +76,20 @@ static void super_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     tsvf_coef(&flt, cut, p[P_E6]);
     if (ncopy) {
         uint32_t ph = cph[0], ci = cinc[0];
-        for (i = 0; i < n; i++, ph += ci)
-            cs[i] = osc_saw(ph, ci);
-        for (k = 1; k < ncopy; k++)
-            for (i = 0, ph = cph[k], ci = cinc[k]; i < n; i++, ph += ci)
-                cs[i] += osc_saw(ph, ci);
+        int32_t pan0 = COPY_PAN[0];
+        for (i = 0; i < n; i++, ph += ci) {
+            int32_t sw = osc_saw(ph, ci);
+            cs[i] = sw;
+            cs_side[i] = mulq15(sw, pan0);
+        }
+        for (k = 1; k < ncopy; k++) {
+            int32_t pank = COPY_PAN[k];
+            for (i = 0, ph = cph[k], ci = cinc[k]; i < n; i++, ph += ci) {
+                int32_t sw = osc_saw(ph, ci);
+                cs[i] += sw;
+                cs_side[i] += mulq15(sw, pank);
+            }
+        }
     }
     for (i = 0; i < n; i++) {
         int32_t s = mulq15(osc_saw(ph0, inc), cg);
@@ -86,17 +102,50 @@ static void super_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         }
         sb[i] = s;
     }
-    for (i = 0; i < n; i++) {
-        int32_t s = sb[i], y, bp;
-        y = tsvf_tick(&flt, s >> 1, &ic1, &ic2, &bp);
-        if (ftyp == 1)
-            y = tsvf_lp(&flt, clamp(y, -100000, 100000), &jc1, &jc2);
-        else if (ftyp == 2)
-            y = bp;
-        else if (ftyp == 3)
-            y = (s >> 1) - ((kq * bp) >> 12) - y;
-        y = soft_knee(y, 16000);
-        out[i] += VOICE_OUT(y << 1, amp_at(m, i), 1);
+    if (ncopy && gcg) {
+        int32_t *vside = ul_voice_side_ptr();
+        int32_t sc1 = super_side_svf[part][vi][0], sc2 = super_side_svf[part][vi][1];
+        int32_t sj1 = super_side_svf[part][vi][2], sj2 = super_side_svf[part][vi][3];
+        for (i = 0; i < n; i++) {
+            int32_t s = sb[i], y, bp;
+            int32_t sd_in = ((cs_side[i] >> 2) * gcg) >> 13;
+            int32_t ys, bps;
+            int32_t amp = amp_at(m, i);
+            y = tsvf_tick(&flt, s >> 1, &ic1, &ic2, &bp);
+            ys = tsvf_tick(&flt, sd_in >> 1, &sc1, &sc2, &bps);
+            if (ftyp == 1) {
+                y = tsvf_lp(&flt, clamp(y, -100000, 100000), &jc1, &jc2);
+                ys = tsvf_lp(&flt, clamp(ys, -100000, 100000), &sj1, &sj2);
+            } else if (ftyp == 2) {
+                y = bp;
+                ys = bps;
+            } else if (ftyp == 3) {
+                y = (s >> 1) - ((kq * bp) >> 12) - y;
+                ys = (sd_in >> 1) - ((kq * bps) >> 12) - ys;
+            }
+            y = soft_knee(y, 16000);
+            ys = soft_knee(ys, 16000);
+            out[i] += VOICE_OUT(y << 1, amp, 1);
+            vside[i] = VOICE_OUT(ys << 1, amp, 1);
+        }
+        super_side_svf[part][vi][0] = sc1;
+        super_side_svf[part][vi][1] = sc2;
+        super_side_svf[part][vi][2] = sj1;
+        super_side_svf[part][vi][3] = sj2;
+        ul_voice_side_commit();
+    } else {
+        for (i = 0; i < n; i++) {
+            int32_t s = sb[i], y, bp;
+            y = tsvf_tick(&flt, s >> 1, &ic1, &ic2, &bp);
+            if (ftyp == 1)
+                y = tsvf_lp(&flt, clamp(y, -100000, 100000), &jc1, &jc2);
+            else if (ftyp == 2)
+                y = bp;
+            else if (ftyp == 3)
+                y = (s >> 1) - ((kq * bp) >> 12) - y;
+            y = soft_knee(y, 16000);
+            out[i] += VOICE_OUT(y << 1, amp_at(m, i), 1);
+        }
     }
     v->ph[0] = ph0;
     v->ph[2] = spr + dinc * n;

@@ -69,10 +69,11 @@ typedef struct {                         /* OscInfo: what the sound needs of it 
 
 typedef struct {
     lx_osc_t osc, mod, mod2;             /* DRUM: osc, modOsc. SNARE: osc, noiseOsc. CYM / HAT: osc, modOsc, modOsc2 */
-    float pitchMod, fmMod;
+    float pitchMod, lastPitchMod, fmMod;
+    float oscInc0, oscDInc;              /* per-sample pitch envelope interpolation across LX_BLOCK */
     float pval;                          /* DecayEg (the pitch) */
     float snap;                          /* SnapEg */
-    float aval, gain, lastGain;          /* SlopeEg2's value; DRUM: ampFilterInput / lastGain, the others: egValueOscVol */
+    float aval, gain, lastGain;          /* SlopeEg2's value; amp envelope + per-sample ramp */
     float s1, s2, fa, fb;                /* ResonantFilter */
     float dcnt;                          /* the decimator */
     float velo;
@@ -161,8 +162,16 @@ static inline int32_t lx_table4(uint32_t wave, uint32_t ph)   /* calcWavetableOs
 static inline int32_t lx_sine(uint32_t ph)
 {
     uint32_t p = ph - 0x40000000u, i = p >> 22;
-    int32_t a = SINE[i], b = SINE[(i + 1u) & 1023u];
-    return a + (((b - a) * (int32_t)((p >> 7) & 0x7FFFu)) >> 15);
+    float mu = (float)((p >> 7) & 0x7FFFu) * (1.0f / 32768.0f);
+    float y0 = (float)SINE[(i - 1u) & 1023u];
+    float y1 = (float)SINE[i];
+    float y2 = (float)SINE[(i + 1u) & 1023u];
+    float y3 = (float)SINE[(i + 2u) & 1023u];
+    float c0 = y1;
+    float c1 = 0.5f * (y2 - y0);
+    float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+    float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+    return lx_sat16((int32_t)(((c3 * mu + c2) * mu + c1) * mu + c0));
 }
 static inline float lx_blamp(float d, float idt, float dt)
 {
@@ -190,11 +199,7 @@ static inline int32_t lx_saw(uint32_t ph, float dt, float idt)
 static inline int32_t lx_wave(uint32_t wave, uint32_t ph, float dt, float idt, float pwm, uint32_t band)
 {
     float x;
-    if (band == 4u && wave != LW_TRI) {
-        if (wave != LW_PWM)
-            return lx_table4(wave, ph);
-        return lx_sat16(lx_table4(LW_SAW, ph) - lx_table4(LW_SAW, lx_u32(ph + pwm * (float)(0xFFFFFFFFu / 2))));
-    }
+    (void)band;
     switch (wave) {
     case LW_SINE:
         return lx_sine(ph);
@@ -454,12 +459,24 @@ static inline int16_t lx_transient(lx_voice_t *v, uint32_t wave, float vol, floa
 {
     const int8_t *d;
     uint32_t i, len;
-    int16_t s;
+    int16_t s = 0;
     if (wave <= 1u || v->tph >= 2311061504u)
         return 0;
     i = v->tph >> 20;
     d = lx_tr_of(wave - 2u, &len);
-    s = lx_i16(vol * (float)((i < len ? d[i] : 0) * 256) * (i < 2205u));
+    if (i < len && i < 2205u) {
+        float mu = (float)(v->tph & 0xFFFFFu) * (1.0f / 1048576.0f);
+        float y0 = (i > 0u) ? (float)d[i - 1u] : (float)d[i];
+        float y1 = (float)d[i];
+        float y2 = (i + 1u < len) ? (float)d[i + 1u] : 0.0f;
+        float y3 = (i + 2u < len) ? (float)d[i + 2u] : 0.0f;
+        float c0 = y1;
+        float c1 = 0.5f * (y2 - y0);
+        float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+        float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+        float interp = ((c3 * mu + c2) * mu + c1) * mu + c0;
+        s = lx_i16(vol * interp * 256.0f);
+    }
     v->tph = lx_u32(v->tph + (pitch * (1 << 20)));
     return s;
 }
@@ -512,6 +529,7 @@ static void lx_trigger(lx_voice_t *v, const lx_par_t *p, uint32_t note, uint32_t
     }
     lx_notes(v, p, note);
     v->pitchMod = 1.0f;
+    v->lastPitchMod = 0.0f;
     v->pval = 1.f;                                    /* DecayEg_trigger */
     lx_amp_trigger(v, p);
     v->velo = vel / 127.f;
@@ -522,13 +540,22 @@ static void lx_trigger(lx_voice_t *v, const lx_par_t *p, uint32_t note, uint32_t
 /* the start of a block of 64: calcDrumVoiceAsync, Snare_calcAsync, Cymbal_calcAsync, HiHat_calcAsync */
 static void lx_async(lx_voice_t *v, const lx_par_t *p, uint32_t note)
 {
+    uint32_t inc0;
     lx_waves(v, p);
     lx_notes(v, p, note);                             /* (osc_recalcFreq when a parameter moves) */
+    v->lastPitchMod = v->pitchMod;
     if (v->kind <= LV_SNARE) {
         const float egPitchVal = lx_decay_eg(v, p), pa = p->pamt / 127.f;
         v->pitchMod = 1 + egPitchVal * (pa * pa * 32);                 /* calcPitchModAmount: PITCH_AMOUNT_FACTOR */
-        if (v->kind == LV_SNARE)
-            v->gain = lx_amp_eg(v, p);
+        if (v->kind == LV_SNARE) {
+            if (p->atk == 0u && (v->astate == LE_A || v->astate == LE_REPEAT)) {
+                v->gain = lx_amp_eg(v, p);
+                v->lastGain = v->gain;
+            } else {
+                v->lastGain = v->gain;
+                v->gain = lx_amp_eg(v, p);
+            }
+        }
         if (p->twave == 0u)
             v->pitchMod += lx_snap_eg(v, 1.f + ((p->tfreq / 33.9f) - 0.75f)) * (p->tvol / 127.f);
         if (v->kind == LV_DRUM) {
@@ -542,11 +569,24 @@ static void lx_async(lx_voice_t *v, const lx_par_t *p, uint32_t note)
             }
         }
     } else {
-        v->gain = lx_amp_eg(v, p);
+        if (p->atk == 0u && (v->astate == LE_A || v->astate == LE_REPEAT)) {
+            v->gain = lx_amp_eg(v, p);
+            v->lastGain = v->gain;
+        } else {
+            v->lastGain = v->gain;
+            v->gain = lx_amp_eg(v, p);
+        }
         if (p->twave == 0u)
             v->pitchMod = 1 + lx_snap_eg(v, 1.f + ((p->tfreq / 33.9f) - 0.75f)) * (p->tvol / 127.f);
     }
+    if (v->oscInc0 == 0.0f && v->oscDInc == 0.0f)
+        v->lastPitchMod = v->pitchMod;
+    lx_osc_freq(&v->osc, v->lastPitchMod, 0);
+    inc0 = v->osc.inc;
     lx_osc_freq(&v->osc, v->pitchMod, 0);
+    v->oscInc0 = (float)inc0;
+    v->oscDInc = ((float)v->osc.inc - (float)inc0) * (1.0f / (float)LX_BLOCK);
+    v->osc.inc = inc0;
     lx_osc_freq(&v->mod, 1.0f, v->kind == LV_SNARE);   /* (the snare's noise osc keeps its init waveform, 1: TRI) */
     if (v->kind >= LV_CYM)
         lx_osc_freq(&v->mod2, 1.0f, 0);
@@ -588,6 +628,11 @@ static int lx_render(lx_voice_t *v, const lx_par_t *p, int16_t *out, uint32_t n,
             const int idle = LX_SKIP_ON && fma == 0.0f && v->mod.wave != LW_NOISE;   /* (3.1.3: its output would be 0) */
             for (k = 0; k < m; k++) {
                 int16_t mb, b;
+                if (v->oscDInc != 0.0f) {
+                    v->osc.inc = lx_u32(v->oscInc0 + (float)(v->pos + k) * v->oscDInc);
+                    dt0 = lx_dt(&v->osc);
+                    idt0 = dt0 > 0.0f ? 1.0f / dt0 : 0.0f;
+                }
                 if (idle) {
                     mb = 0;
                     v->mod.phase += v->mod.inc;
@@ -613,14 +658,21 @@ static int lx_render(lx_voice_t *v, const lx_par_t *p, int16_t *out, uint32_t n,
             break;
         }
         case LV_SNARE: {
-            const float mix = p->mix / 127.f, cv = vol * v->velo * v->gain;
+            const float mix = p->mix / 127.f, cv0 = vol * v->velo;
+            const float dg = (v->gain - v->lastGain) * (1.0f / (float)(LX_BLOCK - 1u));
             for (k = 0; k < m; k++) {
+                if (v->oscDInc != 0.0f) {
+                    v->osc.inc = lx_u32(v->oscInc0 + (float)(v->pos + k) * v->oscDInc);
+                    dt0 = lx_dt(&v->osc);
+                    idt0 = dt0 > 0.0f ? 1.0f / dt0 : 0.0f;
+                }
                 const int16_t nz = lx_svf(v, &c, lx_osc(&v->mod, 0.9f, 0, -1.0f, dt1, idt1, pwm));
                 const int16_t o = lx_osc(&v->osc, 1.f - mix, 0, -1.0f, dt0, idt0, pwm);
+                const float g = v->lastGain + (float)(v->pos + k) * dg;
                 float tmp = nz * mix + o, x;
                 int16_t b;
                 tmp += lx_transient(v, tw, tvol, tpitch);
-                b = lx_i16(cv * tmp);
+                b = lx_i16(cv0 * g * tmp);
                 x = b * (1.0f / 32767.f);             /* calcDistBlock */
                 x = LX_DIV((1 + shape) * x, 1 + shape * lx_fabsf(x));
                 out[i + k] = lx_i16(x * 32767);
@@ -628,12 +680,18 @@ static int lx_render(lx_voice_t *v, const lx_par_t *p, int16_t *out, uint32_t n,
             break;
         }
         default: {                                    /* CYM, HAT */
-            const float a1 = p->mamt / 127.f, a2 = p->m2amt / 127.f, cv = vol * v->velo * v->gain;
+            const float a1 = p->mamt / 127.f, a2 = p->m2amt / 127.f, cv0 = vol * v->velo;
+            const float dg = (v->gain - v->lastGain) * (1.0f / (float)(LX_BLOCK - 1u));
             const float og = v->kind == LV_HAT ? 0.5f : 1.f;
             const int idle1 = LX_SKIP_ON && a1 == 0.0f && v->mod.wave != LW_NOISE;    /* (3.1.3: their output would be 0) */
             const int idle2 = LX_SKIP_ON && a2 == 0.0f && v->mod2.wave != LW_NOISE;
             for (k = 0; k < m; k++) {
                 int16_t m1, m2;
+                if (v->oscDInc != 0.0f) {
+                    v->osc.inc = lx_u32(v->oscInc0 + (float)(v->pos + k) * v->oscDInc);
+                    dt0 = lx_dt(&v->osc);
+                    idt0 = dt0 > 0.0f ? 1.0f / dt0 : 0.0f;
+                }
                 if (idle1) {
                     m1 = 0;
                     v->mod.phase += v->mod.inc;
@@ -647,10 +705,11 @@ static int lx_render(lx_voice_t *v, const lx_par_t *p, int16_t *out, uint32_t n,
                     m2 = lx_osc(&v->mod2, a2, 0, -1.0f, dt2, idt2, pwm);
                 }
                 int16_t b = lx_osc(&v->osc, og, lx_sat16(m1 + m2), 1.0f, dt0, idt0, pwm);
+                const float g = v->lastGain + (float)(v->pos + k) * dg;
                 float x;
                 b = lx_svf(v, &c, b);
                 b = lx_sat16(b + lx_transient(v, tw, tvol, tpitch));
-                b = lx_i16(b * cv);
+                b = lx_i16(b * (cv0 * g));
                 x = b * (1.0f / 32767.f);
                 x = LX_DIV((1 + shape) * x, 1 + shape * lx_fabsf(x));
                 out[i + k] = lx_i16(x * 32767);

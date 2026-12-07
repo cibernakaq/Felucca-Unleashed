@@ -69,7 +69,9 @@ typedef struct {
     float    agc_g;
     float    agc_tgt;
     float    dc_x, dc_y;
-    float    adaa_x1, adaa_F1;
+    fm_adaa2_t adaa_out;
+    dsp_hiir_2x_t hiir_up;
+    dsp_hiir_2x_t hiir_dn;
     ul_vapro_wdf_state_t wdf;
 } vp_vstate_t;
 
@@ -228,6 +230,9 @@ static void vapro_note_on(track_t *t, voice_t *v)
     vs->rms_sq  = 0.045f;
     vs->agc_g   = 1.65f;
     vs->agc_tgt = 1.65f;
+    fm_adaa2_init(&vs->adaa_out);
+    dsp_hiir_2x_init(&vs->hiir_up);
+    dsp_hiir_2x_init(&vs->hiir_dn);
     ul_vapro_wdf_reset(&vs->wdf);
 }
 
@@ -471,11 +476,15 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
 
         float filt = ul_vapro_wdf_tick(&vs->wdf, &wcoef, sig * pre_drv) * mdl_gain;
         blk_sq += filt * filt;
-        float y_sat = fm_tanh_adaa1(filt * agc, &vs->adaa_x1, &vs->adaa_F1);
+        float u0, u1;
+        dsp_hiir_2x_up(&vs->hiir_up, filt * agc, &u0, &u1);
+        u0 = fm_tanh_adaa2(u0, &vs->adaa_out);
+        u1 = fm_tanh_adaa2(u1, &vs->adaa_out);
+        float y_sat = dsp_hiir_2x_down(&vs->hiir_dn, u0, u1);
         float dc = y_sat - dc_x + 0.9965f * dc_y;
         dc_x = y_sat;
         dc_y = dc;
-        int32_t samp = (int32_t)(vp_clampf(dc, -1.05f, 1.05f) * 34800.0f);
+        int32_t samp = (int32_t)(vp_clampf(dc, -1.05f, 1.05f) * 32767.0f);
         out[i] += voice_amp(samp, m, i);
         agc += dagc;
     }

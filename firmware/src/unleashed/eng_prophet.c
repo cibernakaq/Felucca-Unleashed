@@ -4,6 +4,7 @@
  * ported to Felucca Unleashed).
  * EDIT 1 (OSC): A, B, B FRQ, MIX   EDIT 2 (VCF): CUT, RES, PMOD, PW */
 #include "p5_dsp.h"
+#include "dsp_float.h"
 #if !defined(__PI32V2__)
 #include "p5_dsp.c"
 #endif
@@ -13,14 +14,17 @@
 static const char *const N_P5_A[] = {"SAW", "PULSE", "BOTH", "SAW.S", "PULS.S", "BOTH.S"};
 static const char *const N_P5_B[] = {"SAW", "TRI", "PULSE", "S+T", "S+P", "T+P", "ALL"};
 static const uint8_t P5_BWAVE[7] = {1, 2, 4, 3, 5, 6, 7};
+static dsp_hiir_2x_t p5_hiir[NPART][NVOICE] __attribute__((section(".pool")));
 
 static void prophet_note_on(track_t *t, voice_t *v)
 {
-    (void)t;
+    uint32_t ti = (uint32_t)(t - trk) % NPART;
+    uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
     if (!v->env && !v->env_out) {
         v->ph[0] = 0;
         v->ph[1] = 0x55555555u;
         v->s[0] = v->s[1] = v->s[2] = v->s[3] = v->s[4] = v->s[5] = 0;
+        dsp_hiir_2x_init(&p5_hiir[ti][vi]);
     }
     v->s[6] = P5_NOCUT;
 }
@@ -28,16 +32,20 @@ static void prophet_note_on(track_t *t, voice_t *v)
 static FAST(prophet) void prophet_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
     const int16_t *p = t->p;
+    uint32_t ti = (uint32_t)(t - trk) % NPART;
+    uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
     uint32_t a = (uint32_t)clamp(p[P_E0], 0, 5), bw = P5_BWAVE[(uint32_t)clamp(p[P_E1], 0, 6)];
     int32_t mix = clamp(p[P_E3], -64, 63), pm = clamp(p[P_E6], -64, 63), res = clamp(p[P_E5], 0, 127);
     int32_t pw = 16384 - clamp(p[P_E7], 0, 127) * 116 - ((m->shape - (64 << 8)) >> 1);
     int32_t cut = (p[P_E4] << 8) + m->cutoff + ((v->pitch16 - 60 * 16) << 3), c0 = v->s[6] == P5_NOCUT ? cut : v->s[6];
+    int32_t buf2x[2 * CTL];
+    uint32_t i;
     p5_args_t g;
     if (n == 0 || n > CTL)
         return;
     pw = clamp(pw, 1024, 31744);
-    g.inc_a = m->inc;
-    g.inc_b = fine_inc(pitch_inc((uint32_t)clamp(m->pitch16 + clamp(p[P_E2], -24, 24) * 16, 0, 2047)), m->fine);
+    g.inc_a = m->inc >> 1;
+    g.inc_b = fine_inc(pitch_inc((uint32_t)clamp(m->pitch16 + clamp(p[P_E2], -24, 24) * 16, 0, 2047)), m->fine) >> 1;
     g.pw_a = g.pw_b = (uint32_t)pw << 17;
     g.mix = mix;
     g.pmod = pm;
@@ -49,7 +57,17 @@ static FAST(prophet) void prophet_render(track_t *t, voice_t *v, int32_t *out, u
     g.amp1 = m->amp1;
     g.saw_a = a % 3u != 1u, g.pulse_a = a % 3u != 0u, g.sync = a >= 3u;
     g.saw_b = bw & 1u, g.tri_b = (bw >> 1) & 1u, g.pulse_b = (bw >> 2) & 1u;
-    FAR(p5_render)(out, n, v->ph, v->s, &g);
+    for (i = 0; i < 2u * n; i++)
+        buf2x[i] = 0;
+    FAR(p5_render)(buf2x, 2u * n, v->ph, v->s, &g);
+    {
+        dsp_hiir_2x_t *hr = &p5_hiir[ti][vi];
+        for (i = 0; i < n; i++) {
+            float s0 = (float)buf2x[2u * i] * (1.0f / 65536.0f);
+            float s1 = (float)buf2x[2u * i + 1u] * (1.0f / 65536.0f);
+            out[i] += (int32_t)(dsp_hiir_2x_down(hr, s0, s1) * 65536.0f);
+        }
+    }
     v->s[6] = cut;
 }
 

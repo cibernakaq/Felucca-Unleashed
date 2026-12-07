@@ -97,10 +97,13 @@ else()
 endif()
 
 # ---------- Shared Felucca Unleashed native C core ----------
+option(FELUCCA_SBC_PI5 "Enable Raspberry Pi 5 (Cortex-A76) tuning flags on ARM64 Linux" OFF)
+
 add_library(fl_daw_core STATIC "${CMAKE_CURRENT_SOURCE_DIR}/src/fl_daw_core.c")
 target_include_directories(fl_daw_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_include_directories(fl_daw_core PRIVATE
     "${FELUCCA_GEN_DIR}"
+    "${FELUCCA_ROOT}/platform"
     "${FELUCCA_ROOT}/firmware/src"
     "${FELUCCA_ROOT}/firmware/hal"
     "${FELUCCA_ROOT}/firmware/bsp/chip"
@@ -109,11 +112,20 @@ target_include_directories(fl_daw_core PRIVATE
 if(MSVC)
     target_compile_options(fl_daw_core PRIVATE /O2 /w)
 else()
-    target_compile_options(fl_daw_core PRIVATE -O2 -w -ffp-contract=off)
+    target_compile_options(fl_daw_core PRIVATE -O3 -w -fno-math-errno -ffp-contract=off)
+    if(FELUCCA_SBC_PI5 AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|ARM64")
+        target_compile_options(fl_daw_core PRIVATE -mcpu=cortex-a76)
+    endif()
 endif()
 target_link_libraries(fl_daw_core PUBLIC mi_dsp)
-if(UNIX AND NOT APPLE)
-    target_link_libraries(fl_daw_core PUBLIC m)
+if(UNIX AND NOT ANDROID)
+    find_package(Threads REQUIRED)
+    target_link_libraries(fl_daw_core PUBLIC Threads::Threads)
+    if(NOT APPLE)
+        target_link_libraries(fl_daw_core PUBLIC m ${CMAKE_DL_LIBS})
+    endif()
+elseif(ANDROID)
+    target_link_libraries(fl_daw_core PUBLIC ${CMAKE_DL_LIBS})
 endif()
 
 # ---------- 1. CLAP Plugin (MIT ABI + GPLv3 Core -> FrankenLucca.clap) ----------
@@ -203,4 +215,15 @@ add_test(
         "$<TARGET_FILE:fl_clap>"
         "$<TARGET_FILE:fl_vst3>"
         "$<TARGET_FILE:fl_lv2>"
+)
+
+add_executable(test_daw_core_mc "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_daw_plugins.c")
+target_compile_definitions(test_daw_core_mc PRIVATE FL_DAW_CORE_DIRECT_TEST=1)
+target_link_libraries(test_daw_core_mc PRIVATE fl_daw_core)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_daw_core_mc PRIVATE m)
+endif()
+add_test(
+    NAME test_daw_core_mc
+    COMMAND test_daw_core_mc
 )

@@ -394,4 +394,160 @@ static inline DSPF_FAST void fm_discharge(float *lvl, uint8_t *ramp, float *base
             *lvl = 0.0f;
     }
 }
+
+/* ---- Wave 2 Frontier DSP: 4-coeff HIIR 2x Halfband & 2nd-Order ADAA (ADAA2) ------------------------------ */
+
+/* Laurent de Soras HIIR 4-coefficient elliptic polyphase allpass 2x halfband filter
+ * (tbw = 0.08: < 2e-6 dB passband ripple to 15 kHz, -63.82 dB stopband attenuation, exact DC=1 / Nyquist=0). */
+typedef struct {
+    float a[3]; /* even branch state: a0=in, a1=sec0_out/sec1_in, a2=sec1_out */
+    float b[3]; /* odd branch state:  b0=in, b1=sec0_out/sec1_in, b2=sec1_out */
+} dsp_hiir_2x_t;
+
+static inline DSPF_FAST void dsp_hiir_2x_init(dsp_hiir_2x_t *st)
+{
+    st->a[0] = st->a[1] = st->a[2] = 0.0f;
+    st->b[0] = st->b[1] = st->b[2] = 0.0f;
+}
+
+/* 2x -> 1x polyphase halfband decimator (s0 = older sample x[2n], s1 = newer sample x[2n+1]) */
+static inline DSPF_FAST float dsp_hiir_2x_down(dsp_hiir_2x_t *st, float s0, float s1)
+{
+    const float c0 = 0.091994724f, c1 = 0.317108117f, c2 = 0.584460827f, c3 = 0.854180069f;
+    float p0 = c0 * (s1 - st->a[1]) + st->a[0];
+    float q0 = c1 * (s0 - st->b[1]) + st->b[0];
+    float p1 = c2 * (p0 - st->a[2]) + st->a[1];
+    float q1 = c3 * (q0 - st->b[2]) + st->b[1];
+    st->a[0] = s1; st->a[1] = p0; st->a[2] = p1;
+    st->b[0] = s0; st->b[1] = q0; st->b[2] = q1;
+    return 0.5f * (p1 + q1);
+}
+
+/* 1x -> 2x polyphase halfband interpolator (outputs y0 = x[2n], y1 = x[2n+1]) */
+static inline DSPF_FAST void dsp_hiir_2x_up(dsp_hiir_2x_t *st, float x, float *y0, float *y1)
+{
+    const float c0 = 0.091994724f, c1 = 0.317108117f, c2 = 0.584460827f, c3 = 0.854180069f;
+    float p0 = c0 * (x - st->a[1]) + st->a[0];
+    float q0 = c1 * (x - st->b[1]) + st->b[0];
+    float p1 = c2 * (p0 - st->a[2]) + st->a[1];
+    float q1 = c3 * (q0 - st->b[2]) + st->b[1];
+    st->a[0] = x; st->a[1] = p0; st->a[2] = p1;
+    st->b[0] = x; st->b[1] = q0; st->b[2] = q1;
+    *y0 = p1;
+    *y1 = q1;
+}
+
+typedef struct {
+    float x1, x2;
+    float F2_1, F2_2;
+} fm_adaa2_t;
+
+static inline DSPF_FAST void fm_adaa2_init(fm_adaa2_t *st)
+{
+    st->x1 = st->x2 = st->F2_1 = st->F2_2 = 0.0f;
+}
+
+static inline DSPF_FAST float fm_sc_f(float x)
+{
+    if (x >= 1.5f) return 1.0f;
+    if (x <= -1.5f) return -1.0f;
+    return x * (1.0f - (4.0f / 27.0f) * x * x);
+}
+
+static inline DSPF_FAST float fm_sc_F1(float x)
+{
+    float ax = fm_fabsf(x);
+    if (ax >= 1.5f) return ax - 0.5625f;
+    {
+        float x2 = x * x;
+        return x2 * (0.5f - (1.0f / 27.0f) * x2);
+    }
+}
+
+static inline DSPF_FAST float fm_sc_F2(float x)
+{
+    float ax = fm_fabsf(x);
+    if (ax >= 1.5f) {
+        float v = ax * (0.5f * ax - 0.5625f) + 0.225f;
+        return x < 0.0f ? -v : v;
+    }
+    {
+        float x2 = x * x;
+        return x * x2 * ((1.0f / 6.0f) - (1.0f / 135.0f) * x2);
+    }
+}
+
+/* 2nd-order ADAA C1 soft-saturator (unit small-signal gain, +-1 saturation at +-1.5, ChowDSP ADAA1/midpoint guard) */
+static inline DSPF_FAST float fm_tanh_adaa2(float x, fm_adaa2_t *st)
+{
+    if (!(x <= 1e4f && x >= -1e4f))
+        x = (x > 0.0f) ? 1e4f : ((x < 0.0f) ? -1e4f : 0.0f);
+    {
+        float F2_0 = fm_sc_F2(x);
+        float x1 = st->x1, x2 = st->x2;
+        float d01 = x - x1, d02 = x - x2, d12 = x1 - x2;
+        float y;
+        if (fm_fabsf(d02) < 3e-3f || fm_fabsf(d01) < 3e-3f || fm_fabsf(d12) < 3e-3f) {
+            float a = 0.5f * (x + x1), b = 0.5f * (x1 + x2), dab = a - b;
+            y = fm_fabsf(dab) < 1e-4f ? fm_sc_f(0.5f * (a + b)) : (fm_sc_F1(a) - fm_sc_F1(b)) / dab;
+        } else {
+            float D01 = (F2_0 - st->F2_1) / d01;
+            float D12 = (st->F2_1 - st->F2_2) / d12;
+            y = 2.0f * (D01 - D12) / d02;
+        }
+        st->x2 = x1; st->x1 = x;
+        st->F2_2 = st->F2_1; st->F2_1 = F2_0;
+        return y;
+    }
+}
+
+static inline DSPF_FAST float fm_fold_f(float x)
+{
+    float t = x - 4.0f * fm_floorf((x + 1.0f) * 0.25f);
+    return (t < 1.0f) ? t : (2.0f - t);
+}
+
+static inline DSPF_FAST float fm_fold_F1(float x)
+{
+    float t = x - 4.0f * fm_floorf((x + 1.0f) * 0.25f);
+    if (t < 1.0f) return 0.5f * (t * t - 1.0f);
+    {
+        float u = t - 2.0f;
+        return 0.5f * (1.0f - u * u);
+    }
+}
+
+static inline DSPF_FAST float fm_fold_F2(float x)
+{
+    float t = x - 4.0f * fm_floorf((x + 1.0f) * 0.25f);
+    if (t < 1.0f) return t * (t * t * (1.0f / 6.0f) - 0.5f);
+    {
+        float u = t - 2.0f;
+        return u * (0.5f - u * u * (1.0f / 6.0f));
+    }
+}
+
+/* 2nd-order ADAA periodic triangle wavefolder (thresholds +-1, period 4, ChowDSP ADAA1/midpoint guard) */
+static inline DSPF_FAST float fm_fold_adaa2(float x, fm_adaa2_t *st)
+{
+    if (!(x <= 16384.0f && x >= -16384.0f))
+        x = (x > 0.0f) ? 16384.0f : ((x < 0.0f) ? -16384.0f : 0.0f);
+    {
+        float F2_0 = fm_fold_F2(x);
+        float x1 = st->x1, x2 = st->x2;
+        float d01 = x - x1, d02 = x - x2, d12 = x1 - x2;
+        float y;
+        if (fm_fabsf(d02) < 3e-3f || fm_fabsf(d01) < 3e-3f || fm_fabsf(d12) < 3e-3f) {
+            float a = 0.5f * (x + x1), b = 0.5f * (x1 + x2), dab = a - b;
+            y = fm_fabsf(dab) < 1e-4f ? fm_fold_f(0.5f * (a + b)) : (fm_fold_F1(a) - fm_fold_F1(b)) / dab;
+        } else {
+            float D01 = (F2_0 - st->F2_1) / d01;
+            float D12 = (st->F2_1 - st->F2_2) / d12;
+            y = 2.0f * (D01 - D12) / d02;
+        }
+        st->x2 = x1; st->x1 = x;
+        st->F2_2 = st->F2_1; st->F2_1 = F2_0;
+        return y;
+    }
+}
 #endif /* FELUCCA_FASTMATH_H */

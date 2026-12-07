@@ -1,12 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Optimist contributors */
+#include "dsp_float.h"
+
 /* TONE: 4-operator FM with 8 Digitone-style dual-output X/Y crossfaded routings (T1..T8)
  * (via Optimist DIGITAL TONE, ported to Felucca Unleashed as a standalone engine).
+ * Wave 2 DSP: 2x oversampled FM synthesis with HIIR elliptic halfband decimation and ADAA2 feedback limiting.
  * EDIT 1 (OPS): ALG, C, A, B   EDIT 2 (MOD): A LEV, B LEV, FDBK, MIX */
 static const char *const N_TONE_ALG[] = {"T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8"};
 static const char *const N_TONE_RATIO[] = {".5", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "14", "16"};
 static const uint16_t TONE_RATIO_Q8[15] = {128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2304, 2560, 2816,
                                            3072, 3584, 4096};
+static dsp_hiir_2x_t tone_hiir[NPART][NVOICE] __attribute__((section(".pool")));
 
 AINL uint32_t tone_ratio_inc(uint32_t inc, uint32_t r)
 {
@@ -17,19 +21,26 @@ AINL uint32_t tone_mod(int32_t x, int32_t idx) { return (uint32_t)(x * idx) * 20
 
 static void tone_note_on(track_t *t, voice_t *v)
 {
-    (void)t;
+    uint32_t ti = (uint32_t)(t - trk) % NPART;
+    uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
     v->ph[0] = v->ph[1] = v->ph[2] = 0;
     v->s[7] = 0;
     v->s[5] = v->s[6] = 0;
+    if (!v->env && !v->env_out)
+        dsp_hiir_2x_init(&tone_hiir[ti][vi]);
 }
 
 static void tone_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
     const int16_t *p = t->p;
+    uint32_t ti = (uint32_t)(t - trk) % NPART;
+    uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
+    dsp_hiir_2x_t *hr = &tone_hiir[ti][vi];
     uint32_t alg = (uint32_t)p[P_E0] & 7u, i;
-    uint32_t ic = tone_ratio_inc(m->inc, TONE_RATIO_Q8[(uint32_t)p[P_E1] % 15u]);
-    uint32_t ia = tone_ratio_inc(m->inc, TONE_RATIO_Q8[(uint32_t)p[P_E2] % 15u]);
-    uint32_t ib = tone_ratio_inc(m->inc, TONE_RATIO_Q8[(uint32_t)p[P_E3] % 15u]);
+    uint32_t inc2x = m->inc >> 1;
+    uint32_t ic = tone_ratio_inc(inc2x, TONE_RATIO_Q8[(uint32_t)p[P_E1] % 15u]);
+    uint32_t ia = tone_ratio_inc(inc2x, TONE_RATIO_Q8[(uint32_t)p[P_E2] % 15u]);
+    uint32_t ib = tone_ratio_inc(inc2x, TONE_RATIO_Q8[(uint32_t)p[P_E3] % 15u]);
     int32_t mod = ((m->cutoff + m->shape - (64 << 8)) >> 8) + (v->vel - 96) / 4;
     int32_t la = clamp(p[P_E4] + mod, 0, 127);
     int32_t lb = clamp(((p[P_E5] * (m->envq15 >> 7)) >> 8) + mod, 0, 127);
@@ -37,35 +48,44 @@ static void tone_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     uint32_t pc = v->ph[0], pa = v->ph[1], p1 = v->ph[2], p2 = (uint32_t)v->s[7];
     int32_t fb1 = v->s[5], fb2 = v->s[6];
     for (i = 0; i < n; i++) {
-        int32_t a, b1, b2, c, x, y, f = tone_mod((fb1 + fb2) >> 1, fb);
-        switch (alg) {
-        case 0:  a = sine_i(pa + f); fb2 = fb1; fb1 = a;
-                 c = sine_i(pc + tone_mod(a, la)); b2 = sine_i(p2); b1 = sine_i(p1 + tone_mod(b2, lb));
-                 x = c; y = b1; break;
-        case 1:  b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2;
-                 b1 = sine_i(p1 + tone_mod(b2, lb)); a = sine_i(pa + tone_mod(b1, lb));
-                 c = sine_i(pc + tone_mod(a, la)); x = c; y = a; break;
-        case 2:  b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2;
-                 b1 = sine_i(p1 + tone_mod(b2, lb)); a = sine_i(pa);
-                 c = sine_i(pc + tone_mod(a, la) + tone_mod(b1, lb)); x = c; y = b1; break;
-        case 3:  a = sine_i(pa + f); fb2 = fb1; fb1 = a; b2 = sine_i(p2); b1 = sine_i(p1 + tone_mod(b2, lb));
-                 c = sine_i(pc + tone_mod(a, la) + tone_mod(b1, lb)); x = c; y = b2; break;
-        case 4:  b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2;
-                 c = sine_i(pc + tone_mod(b2, la)); a = sine_i(pa + tone_mod(b2, lb)); b1 = sine_i(p1 + tone_mod(b2, lb));
-                 x = c; y = (a + b1) >> 1; break;
-        case 5:  a = sine_i(pa + f); fb2 = fb1; fb1 = a; c = sine_i(pc + tone_mod(a, la));
-                 b1 = sine_i(p1); b2 = sine_i(p2); x = c; y = mulq15((b1 + b2) >> 1, lb << 8); break;
-        case 6:  b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2; a = sine_i(pa);
-                 b1 = sine_i(p1 + tone_mod(a, la));
-                 c = sine_i(pc + tone_mod((b1 + b2) >> 1, lb)); x = c; y = b1; break;
-        default: b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2; a = sine_i(pa); b1 = sine_i(p1); c = sine_i(pc);
-                 x = (c + mulq15(a, la << 8)) >> 1; y = mulq15((b1 + b2) >> 1, lb << 8); break;
+        float os2x[2];
+        uint32_t sub;
+        for (sub = 0; sub < 2u; sub++) {
+            int32_t a, b1, b2, c, x, y, f = tone_mod((fb1 + fb2) >> 1, fb);
+            switch (alg) {
+            case 0:  a = sine_i(pa + f); fb2 = fb1; fb1 = a;
+                     c = sine_i(pc + tone_mod(a, la)); b2 = sine_i(p2); b1 = sine_i(p1 + tone_mod(b2, lb));
+                     x = c; y = b1; break;
+            case 1:  b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2;
+                     b1 = sine_i(p1 + tone_mod(b2, lb)); a = sine_i(pa + tone_mod(b1, lb));
+                     c = sine_i(pc + tone_mod(a, la)); x = c; y = a; break;
+            case 2:  b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2;
+                     b1 = sine_i(p1 + tone_mod(b2, lb)); a = sine_i(pa);
+                     c = sine_i(pc + tone_mod(a, la) + tone_mod(b1, lb)); x = c; y = b1; break;
+            case 3:  a = sine_i(pa + f); fb2 = fb1; fb1 = a; b2 = sine_i(p2); b1 = sine_i(p1 + tone_mod(b2, lb));
+                     c = sine_i(pc + tone_mod(a, la) + tone_mod(b1, lb)); x = c; y = b2; break;
+            case 4:  b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2;
+                     c = sine_i(pc + tone_mod(b2, la)); a = sine_i(pa + tone_mod(b2, lb)); b1 = sine_i(p1 + tone_mod(b2, lb));
+                     x = c; y = (a + b1) >> 1; break;
+            case 5:  a = sine_i(pa + f); fb2 = fb1; fb1 = a; c = sine_i(pc + tone_mod(a, la));
+                     b1 = sine_i(p1); b2 = sine_i(p2); x = c; y = mulq15((b1 + b2) >> 1, lb << 8); break;
+            case 6:  b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2; a = sine_i(pa);
+                     b1 = sine_i(p1 + tone_mod(a, la));
+                     c = sine_i(pc + tone_mod((b1 + b2) >> 1, lb)); x = c; y = b1; break;
+            default: b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2; a = sine_i(pa); b1 = sine_i(p1); c = sine_i(pc);
+                     x = (c + mulq15(a, la << 8)) >> 1; y = mulq15((b1 + b2) >> 1, lb << 8); break;
+            }
+            pc += ic;
+            pa += ia;
+            p1 += ib;
+            p2 += ib;
+            os2x[sub] = (float)(mulq15(x, gx) + mulq15(y, gy)) * (1.0f / 32768.0f);
         }
-        pc += ic;
-        pa += ia;
-        p1 += ib;
-        p2 += ib;
-        out[i] += VOICE_OUT(mulq15(x, gx) + mulq15(y, gy), amp_at(m, i), 0);
+        {
+            float yd = dsp_hiir_2x_down(hr, os2x[0], os2x[1]);
+            int32_t yi = (int32_t)fm_clampf(yd * 32768.0f, -32767.0f, 32767.0f);
+            out[i] += VOICE_OUT(yi, amp_at(m, i), 0);
+        }
     }
     v->ph[0] = pc;
     v->ph[1] = pa;

@@ -30,10 +30,16 @@
  * Every product rounds toward 0 (mul_tz; FDN8's damping and gains at random above RV_RT, rv_rnd) and every
  * low-pass steps at least 1 (fx_step; FDN8's moves toward its input, its allpasses shrink a lone value): a tail
  * with no input reaches exactly 0, and the bus' idle skip (fx.c) works as for the ROOM. */
-#if FELUCCA_REV_FDN8             /* FDN8: twice the ring in the pool (REV_POOL), below */
-#define RV_N (8192u << (FELUCCA_REV_POOL ? 1 : 0))
+#if !defined(__PI32V2__)
+#define RV_FULL_44K 1
 #else
-#define RV_N 8192u
+#define RV_FULL_44K 0
+#endif
+
+#if FELUCCA_REV_FDN8             /* FDN8: twice the ring in the pool (REV_POOL); 2x again at 44.1 kHz */
+#define RV_N (8192u << ((FELUCCA_REV_POOL ? 1 : 0) + RV_FULL_44K))
+#else
+#define RV_N (8192u << RV_FULL_44K)
 #endif
 #define RV_M (RV_N - 1u)
 #define REV_LINE_N (FELUCCA_FX_REVERB ? (RV_N > REV_LINE_OWN ? RV_N : REV_LINE_OWN) : 1u)   /* (its samples) */
@@ -105,10 +111,20 @@ AINL int32_t rv_ap(int32_t x, uint32_t base, uint32_t len, int32_t g, int32_t *w
     *wr |= v;
     return b - mul_tz(v, g);
 }
-AINL int32_t rv_tap(uint32_t base, int32_t d)            /* a read d samples back, d in Q8, linear */
+AINL int32_t rv_tap(uint32_t base, int32_t d)            /* a read d samples back, d in Q8 */
 {
+#if RV_FULL_44K
+    uint32_t di = (uint32_t)d >> 8;
+    int32_t f_q15 = (d & 255) << 7;
+    return hermite4_q15(f_q15,
+                        RV_RD(base, di > 0u ? di - 1u : 0u),
+                        RV_RD(base, di),
+                        RV_RD(base, di + 1u),
+                        RV_RD(base, di + 2u));
+#else
     int32_t a = RV_RD(base, (uint32_t)d >> 8), b = RV_RD(base, ((uint32_t)d >> 8) + 1u);
     return a + (((b - a) * (d & 255)) >> 8);
+#endif
 }
 AINL int32_t rv_apm(int32_t x, uint32_t base, int32_t d, int32_t g, int32_t *wr)   /* modulated: d in Q8 */
 {
@@ -176,6 +192,25 @@ static int32_t rv_lpc(int32_t c, uint32_t sc)            /* (32-bit divides only
     v = ((2u * q) << 7) / ((2u * q + 65536u + rv_isqrt(((uint64_t)4u * q + 65536u) << 16)) >> 8);   /* c, Q15 */
     return v > 32767u ? 32767 : (int32_t)v;
 }
+#if RV_FULL_44K
+#define RV_K4_44 20714u          /* K at 4 kHz of 44.1 kHz, Q16 */
+static int32_t rv_lpc_44k(int32_t c22, uint32_t sc)
+{
+    uint32_t q, v, p, r;
+    if (c22 <= 0)
+        return 0;
+    c22 = c22 > 31000 ? 31000 : c22;
+    r = 32768u - (uint32_t)c22;
+    q = ((uint32_t)c22 << 16) / ((r * r) >> 15);
+    v = rv_log2q16(65536u + (uint32_t)(((uint64_t)q * RV_K4) >> 16));
+    p = (uint32_t)rv_exp2n((uint32_t)(((uint64_t)v * sc) >> 15));
+    v = 0x80000000u / (p ? p : 1u);
+    v = v > (1u << 23) ? 1u << 23 : v;
+    q = v > 65536u ? ((v - 65536u) << 8) / (RV_K4_44 >> 8) : 0;
+    v = ((2u * q) << 7) / ((2u * q + 65536u + rv_isqrt(((uint64_t)4u * q + 65536u) << 16)) >> 8);
+    return v > 32767u ? 32767 : (int32_t)v;
+}
+#endif
 #endif
 
 /* Each tank's own names: rv_params, rv_lfo, rv_step, RB_END below are rvp_* / RBP_END (PLATE), rvf_* / RBF_END (FDN8);
@@ -186,22 +221,30 @@ static int32_t rv_lpc(int32_t c, uint32_t sc)            /* (32-bit divides only
 #define rv_step rvp_step
 #define RB_END RBP_END
 /* ---------------------------------------------------------------------------------------------- PLATE --- */
+#if RV_FULL_44K
+#define RV_EXC 12
+enum { RV_I1 = 107, RV_I2 = 83, RV_I3 = 277, RV_I4 = 199, RV_M1 = 479, RV_D1 = 3217, RV_A2 = 1307, RV_D2 = 2657,
+       RV_M3 = 661, RV_D3 = 3049, RV_A4 = 1907, RV_D4 = 2297 };
+enum { RV_TL0 = 192, RV_TL1 = 2146, RV_TL2 = 1382, RV_TL3 = 1440, RV_TL4 = 1436, RV_TL5 = 134, RV_TL6 = 770,
+       RV_TR0 = 254, RV_TR1 = 2618, RV_TR2 = 886, RV_TR3 = 1930, RV_TR4 = 1524, RV_TR5 = 242, RV_TR6 = 88 };
+#else
 #define RV_EXC 6
 enum { RV_I1 = 53, RV_I2 = 41, RV_I3 = 137, RV_I4 = 101, RV_M1 = 241, RV_D1 = 1607, RV_A2 = 653, RV_D2 = 1327,
        RV_M3 = 331, RV_D3 = 1523, RV_A4 = 953, RV_D4 = 1151 };
 enum { RV_TL0 = 96, RV_TL1 = 1073, RV_TL2 = 691, RV_TL3 = 720, RV_TL4 = 718, RV_TL5 = 67, RV_TL6 = 385,
        RV_TR0 = 127, RV_TR1 = 1309, RV_TR2 = 443, RV_TR3 = 965, RV_TR4 = 762, RV_TR5 = 121, RV_TR6 = 44 };
-#define RV_DAMP(d) rv_damp(d, 32801, 61866, 61770, 499)
-#if FXZ_REV_N > 1u              /* (FX MEMORY: PLATE fits the 16 KB ring, so it masks to it in either; the same samples) */
-#undef RV_M
-#define RV_M 8191u
 #endif
-/* the ring: each element's base (its length + 1; the modulated two + 2 RV_EXC + 2) */
+#define RV_DAMP(d) rv_damp(d, 32801, 61866, 61770, 499)
+#if FXZ_REV_N > 1u              /* (FX MEMORY: PLATE fits the half-size ring, so it masks to it in either) */
+#undef RV_M
+#define RV_M ((8192u << RV_FULL_44K) - 1u)
+#endif
+/* the ring: each element's base (its length + 1; the modulated two + 2 RV_EXC + 4 for Hermite4 margin) */
 enum { RB_I1 = 0, RB_I2 = RB_I1 + RV_I1 + 1, RB_I3 = RB_I2 + RV_I2 + 1, RB_I4 = RB_I3 + RV_I3 + 1,
-       RB_M1 = RB_I4 + RV_I4 + 1, RB_D1 = RB_M1 + RV_M1 + 2 * RV_EXC + 2, RB_A2 = RB_D1 + RV_D1 + 1,
-       RB_D2 = RB_A2 + RV_A2 + 1, RB_M3 = RB_D2 + RV_D2 + 1, RB_D3 = RB_M3 + RV_M3 + 2 * RV_EXC + 2,
+       RB_M1 = RB_I4 + RV_I4 + 1, RB_D1 = RB_M1 + RV_M1 + 2 * RV_EXC + 4, RB_A2 = RB_D1 + RV_D1 + 1,
+       RB_D2 = RB_A2 + RV_A2 + 1, RB_M3 = RB_D2 + RV_D2 + 1, RB_D3 = RB_M3 + RV_M3 + 2 * RV_EXC + 4,
        RB_A4 = RB_D3 + RV_D3 + 1, RB_D4 = RB_A4 + RV_A4 + 1, RB_END = RB_D4 + RV_D4 + 1 };
-_Static_assert(RB_END <= RV_N && (FXZ_REV_N < 2u || RB_END <= 8192), "PLATE: the ring holds every element");
+_Static_assert(RB_END <= RV_N && (FXZ_REV_N < 2u || RB_END <= (8192u << RV_FULL_44K)), "PLATE: the ring holds every element");
 #define RV_IN 13000              /* the send into the tank, Q15 (the ROOM's) */
 #define RV_OUT 8920   /* the seven taps' sum, Q17: the wet level as the ROOM's */
 
@@ -211,9 +254,15 @@ static __attribute__((noinline)) void rv_params(void)   /* SIZE / DAMP -> the ga
     uint32_t kt;
     rv.size = s, rv.damp = d;
     kt = rv_kt(s);
+#if RV_FULL_44K
+    rv.gain[0] = rv_exp2n((kt * (RV_M1 + RV_EXC + RV_D1 + RV_A2 + RV_D2)) >> 1);
+    rv.gain[1] = rv_exp2n((kt * (RV_M3 + RV_EXC + RV_D3 + RV_A4 + RV_D4)) >> 1);
+    rv.k = 32768 - rv_lpc_44k(32768 - RV_DAMP(d), 32768u);
+#else
     rv.gain[0] = rv_exp2n(kt * (RV_M1 + RV_EXC + RV_D1 + RV_A2 + RV_D2));
     rv.gain[1] = rv_exp2n(kt * (RV_M3 + RV_EXC + RV_D3 + RV_A4 + RV_D4));
     rv.k = RV_DAMP(d);
+#endif
 }
 AINL void rv_lfo(void)                                    /* the two tank allpasses' read offsets, per block */
 {
@@ -301,7 +350,23 @@ FX_STEP int32_t rv_step(int32_t in, int32_t *yr, int32_t *wr)
 #define RV_RATES 50, 58, 46, 55, 60, 49, 52, 47   /* LFO_INC, a line each: ~0.6 .. 1.2 Hz (RV_EXC: 4.6 cents at most) */
 #define RV_KG 31                 /* the loop gains' share of the decay, / 32 (the low-passes add the rest) */
 #define RV_INSH 3                /* the send above the knee: x 2^(-doublings / 2^RV_INSH) */
-/* 16 KB (main RAM) and 32 KB (the pool) */
+/* 16 KB / 32 KB (22.05 kHz on __PI32V2__, 44.1 kHz elsewhere) */
+#if RV_FULL_44K
+#define RV_EXC 16
+#define RV_FEXC 8
+#define RV_PD 440                /* (10 ms @ 44.1 kHz) */
+#define RV_LREF 1956
+#define RV_DAMP(d) rv_damp(d, 32779, 15872, 28161, -150)
+enum { RV_IA = 97, RV_IB = 73, RV_IC = 227, RV_ID = 167 };
+#define RV_SP (2 * RV_EXC + 4)   /* Hermite4 margin */
+#define RV_C (RV_EXC + 1)
+#ifndef RV_OUT32
+#define RV_OUT32 7670
+#endif
+#define RV_OUT16 6020
+#define RVL_S 1297, 1439, 1571, 1753, 1951, 2179, 2371, 2477
+#define RVL_B 2719, 2999, 3271, 3643, 4079, 4523, 4951, 5153
+#else
 #define RV_EXC 8
 #define RV_FEXC 4
 #define RV_PD 220                /* (10 ms) */
@@ -316,24 +381,20 @@ enum { RV_IA = 47, RV_IB = 37, RV_IC = 113, RV_ID = 83 };
 #define RV_OUT16 6020            /* the four lines' sum per side, Q17: the wet level as the ROOM's (per ring) */
 #define RVL_S 647, 719, 787, 877, 977, 1087, 1187, 1249            /* (the 16 KB ring's lines) */
 #define RVL_B 1361, 1499, 1637, 1823, 2039, 2267, 2477, 2579       /* (the 32 KB ring's) */
+#endif
 enum { RB_PD = 0, RB_IA = RV_PD + 1, RB_IB = RB_IA + RV_IA + 1, RB_IC = RB_IB + RV_IB + 1, RB_ID = RB_IC + RV_IC + 1,
        RB_0 = RB_ID + RV_ID + 1 };
 #if FXZ_REV_N > 1u
-/* FX MEMORY's REV MEM (fx/fx_memsz.h): either ring at run time, its lines, bases, mask and wet level picked by rv_params
- * (rv.m, rv.rb, rv.out: fx_arena.c sets fxsz_rev only while the ring is not placed, and the next block's rv_params
- * sees rv.size -1). The same samples as the build of that ring */
 static const uint16_t RV_LT[2][8] = {{RVL_B}, {RVL_S}};
 #define RV_L (RV_LT[fxsz_rev & 1u])
 #undef RV_M
 #define RV_M rv.m
 #define RV_OUT rv.out
 #define RVB(k) rv.rb[k]
-_Static_assert(RB_0 + 1361 + 1499 + 1637 + 1823 + 2039 + 2267 + 2477 + 2579 + 8 * RV_SP <= 16384 &&
-               RB_0 + 647 + 719 + 787 + 877 + 977 + 1087 + 1187 + 1249 + 8 * RV_SP <= 8192, "FDN8: each ring holds every line");
-static void rvf_layout(void)     /* the ring FX MEMORY picked: its mask, the lines' bases, the wet level */
+static void rvf_layout(void)
 {
     uint32_t k, b = RB_0, sm = fxsz_rev & 1u;
-    rv.m = sm ? 8191u : RV_N - 1u;
+    rv.m = sm ? ((8192u << RV_FULL_44K) - 1u) : RV_N - 1u;
     rv.out = sm ? RV_OUT16 : RV_OUT32;
     for (k = 0; k < 8u; k++) {
         rv.rb[k] = (uint16_t)b;
@@ -341,17 +402,25 @@ static void rvf_layout(void)     /* the ring FX MEMORY picked: its mask, the lin
     }
 }
 #else
-#if RV_N == 8192u
+#if RV_N == (8192u << RV_FULL_44K)
+#if RV_FULL_44K
+enum { RV_L0 = 1297, RV_L1 = 1439, RV_L2 = 1571, RV_L3 = 1753, RV_L4 = 1951, RV_L5 = 2179, RV_L6 = 2371, RV_L7 = 2477 };
+#else
 enum { RV_L0 = 647, RV_L1 = 719, RV_L2 = 787, RV_L3 = 877, RV_L4 = 977, RV_L5 = 1087, RV_L6 = 1187, RV_L7 = 1249 };
+#endif
+#else
+#if RV_FULL_44K
+enum { RV_L0 = 2719, RV_L1 = 2999, RV_L2 = 3271, RV_L3 = 3643, RV_L4 = 4079, RV_L5 = 4523, RV_L6 = 4951, RV_L7 = 5153 };
 #else
 enum { RV_L0 = 1361, RV_L1 = 1499, RV_L2 = 1637, RV_L3 = 1823, RV_L4 = 2039, RV_L5 = 2267, RV_L6 = 2477, RV_L7 = 2579 };
+#endif
 #endif
 enum { RB_1 = RB_0 + RV_L0 + RV_SP, RB_2 = RB_1 + RV_L1 + RV_SP, RB_3 = RB_2 + RV_L2 + RV_SP,
        RB_4 = RB_3 + RV_L3 + RV_SP, RB_5 = RB_4 + RV_L4 + RV_SP, RB_6 = RB_5 + RV_L5 + RV_SP,
        RB_7 = RB_6 + RV_L6 + RV_SP, RB_END = RB_7 + RV_L7 + RV_SP };
 _Static_assert(RB_END <= RV_N, "FDN8: the ring holds every line");
 static const uint16_t RV_L[8] = {RV_L0, RV_L1, RV_L2, RV_L3, RV_L4, RV_L5, RV_L6, RV_L7};
-#define RV_OUT (RV_N == 4096u ? 4770 : RV_N == 8192u ? RV_OUT16 : RV_OUT32)
+#define RV_OUT (RV_N == (4096u << RV_FULL_44K) ? 4770 : RV_N == (8192u << RV_FULL_44K) ? RV_OUT16 : RV_OUT32)
 #define RVB(k) RB_##k
 #define rvf_layout() ((void)0)
 #endif
@@ -371,8 +440,13 @@ static __attribute__((noinline)) void rv_params(void)   /* (XIP: rare; fx.c call
     }
     a = 32768 - RV_DAMP(d);                              /* DAMP's low-pass, for the mean line */
     for (i = 0; i < 8u; i++) {
+#if RV_FULL_44K
+        rv.gain[i] = rv_exp2n(((kt * RV_KG >> 5) * (RV_L[i] + RV_C)) >> 1);
+        rv.kl[i] = (uint16_t)rv_lpc_44k(a, RV_L[i] * (uint32_t)rho / RV_LREF);
+#else
         rv.gain[i] = rv_exp2n((kt * RV_KG >> 5) * (RV_L[i] + RV_C));   /* (the low-passes add to the decay) */
         rv.kl[i] = (uint16_t)rv_lpc(a, RV_L[i] * (uint32_t)rho / RV_LREF);   /* (Jot) */
+#endif
     }
     rv.dq = (RV_FEXC << 8) + y * (((RV_EXC - RV_FEXC) << 8) / (127 - RV_KNEE));
     rv.pd = y * RV_PD / (127 - RV_KNEE);
@@ -380,17 +454,23 @@ static __attribute__((noinline)) void rv_params(void)   /* (XIP: rare; fx.c call
     rv.g2 = 20480 + y * (2458 / (127 - RV_KNEE));        /* 0.625 .. 0.7 */
     rv.in = y ? (13000 * rv_exp2n(e >> RV_INSH)) >> 15 : 13000;
 }
-AINL void rv_lfo(void)          /* per block: each line's read, D whole samples and an allpass for the fraction */
+AINL void rv_lfo(void)          /* per block: each line's read */
 {
     static const uint8_t RATE[8] = {RV_RATES};
     uint32_t j;
     for (j = 0; j < 8u; j++) {
-        int32_t t, h;
+        int32_t t;
         rv.ph[j] += LFO_INC[RATE[j]];
+#if RV_FULL_44K
+        t = ((RV_L[j] + RV_C) << 8) + ((osc_sine(rv.ph[j]) * rv.dq) >> 15);   /* Q8 delay for Hermite4 */
+        rv.mod[j] = t;
+#else
+        int32_t h;
         t = ((RV_L[j] + RV_C) << 8) + ((osc_sine(rv.ph[j]) * rv.dq) >> 15) - 128;   /* Q8, the fraction 0.5 .. 1.5 */
         rv.mod[j] = t >> 8;
         h = ((t & 255) - 128) << 6;                       /* (fraction - 1) / 2, Q15 */
         rv.eta[j] = (int16_t)(-((h * (32768 - h + ((h * h) >> 15))) >> 15));   /* (1 - f) / (1 + f), its series */
+#endif
     }
 }
 FX_STEP int32_t rv_step(int32_t in, int32_t *yr, int32_t *wr)
@@ -414,12 +494,21 @@ FX_STEP int32_t rv_step(int32_t in, int32_t *yr, int32_t *wr)
      * Few values live at once (2026-10-12, revcrack: the eight o and eight f held to the end spilled ~140 words a
      * sample to the stack on the target): each line adds its o to the outputs and its f to the sum at once, the
      * f kept in a small array for the writes. The same sums, the same samples */
+#if RV_FULL_44K
+#define RV_LN(k, ol) { int32_t o_, lp_; \
+                       o_ = rv_tap(RVB(k), rv.mod[k]); \
+                       rq = rq * 1664525u + 1013904223u; \
+                       lp_ = rv.lp[k] = o_ + rv_rnd(rv.lp[k] - o_, rv.kl[k], (int32_t)(rq >> 17)); \
+                       s += f[k] = rv_rnd(lp_, rv.gain[k], (int32_t)((rq >> 2) & 0x7FFFu)); \
+                       ol; }
+#else
 #define RV_LN(k, ol) { int32_t d_ = rv.mod[k], u0_ = RV_RD(RVB(k), d_), u1_ = RV_RD(RVB(k), d_ + 1), o_, lp_; \
                        o_ = rv.ap[k] = rv_sat(u1_ + ((rv.eta[k] * (u0_ - rv.ap[k]) + 0x4000) >> 15)); \
                        rq = rq * 1664525u + 1013904223u; \
                        lp_ = rv.lp[k] = o_ + rv_rnd(rv.lp[k] - o_, rv.kl[k], (int32_t)(rq >> 17)); \
                        s += f[k] = rv_rnd(lp_, rv.gain[k], (int32_t)((rq >> 2) & 0x7FFFu)); \
                        ol; }
+#endif
     RV_LN(0, l = o_); RV_LN(1, r = o_); RV_LN(2, l -= o_); RV_LN(3, r -= o_);
     RV_LN(4, l += o_); RV_LN(5, r += o_); RV_LN(6, l -= o_); RV_LN(7, r -= o_);
 #undef RV_LN
@@ -445,6 +534,68 @@ FX_STEP int32_t rv_step(int32_t in, int32_t *yr, int32_t *wr)
 #endif
 #undef RV_M
 #define RV_M (RV_N - 1u)
+#endif
+
+#if RV_FULL_44K
+static int16_t rv_vn_buf[1024];
+static uint16_t rv_vn_w;
+static int32_t rv_lc_hp, rv_lc_he;
+/* 16 sparse ternary (+-1) velvet-noise taps across ~23 ms @ 44.1 kHz (balanced: 8 +, 8 -, zero DC) */
+static const uint16_t RV_VN_OFF[16] = {
+    13u, 59u, 107u, 163u, 223u, 281u, 347u, 409u,
+    479u, 547u, 613u, 683u, 751u, 823u, 893u, 967u
+};
+static const int8_t RV_VN_SGN[16] = {
+    1, -1, -1, 1, 1, -1, 1, -1, -1, 1, 1, -1, -1, 1, -1, 1
+};
+
+AINL int32_t rv_vn_diffuse(int32_t x)
+{
+    uint32_t w = rv_vn_w, k;
+    int32_t sum = 0;
+    rv_vn_buf[w] = (int16_t)rv_sat(x >> 2);
+    for (k = 0u; k < 16u; k++) {
+        int32_t s = rv_vn_buf[(w - RV_VN_OFF[k]) & 1023u];
+        sum += RV_VN_SGN[k] > 0 ? s : -s;
+    }
+    rv_vn_w = (uint16_t)((w + 1u) & 1023u);
+    return (int32_t)(((int64_t)(x + sum) * 23170) >> 15);
+}
+
+static __attribute__((noinline)) void rv_alt_run_44k(int32_t rt, const int32_t *rev_in, int32_t *wet, int32_t *side, uint32_t n)
+{
+    uint32_t i;
+    int32_t wr = 0, hp = rv_lc_hp, he = rv_lc_he;
+    int32_t sz = song.g[G_RSIZE], dp = song.g[G_RDAMP];
+    if (rv.size != sz || rv.damp != dp) {
+        if (rt == 3)
+            rvp_params();
+        else
+            rvf_params();
+    }
+    if (rt == 3)
+        rvp_lfo();
+    else
+        rvf_lfo();
+    for (i = 0u; i < n; i++) {
+        int32_t x = rev_in[i];
+        int32_t e = x - hp + he;
+        int32_t d = e >> 6;
+        int32_t l, r = 0;
+        he = e - (d << 6);
+        hp += d;
+        x = rv_vn_diffuse(x - hp);
+        if (rt == 3)
+            l = rvp_step(x, &r, &wr);
+        else
+            l = rvf_step(x, &r, &wr);
+        wet[i] += (l + r) >> 1;
+        side[i] = (l - r) >> 1;
+    }
+    rv_lc_hp = hp;
+    rv_lc_he = he;
+    (void)wr;
+}
 #endif
 
 static void rv_cells_clear(void)                         /* the filters to 0, not the ring (fx.c rev_cells_clear) */

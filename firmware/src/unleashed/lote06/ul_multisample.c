@@ -194,11 +194,13 @@ static int ul_sfz_load_wav_memory(uint32_t zone_idx, const uint8_t *wav_buf, uin
             if (k == zone_idx) continue;
             const ul_sfz_zone_t *other = &ul_sfz_bank.zones[k];
             if (other->loaded && other->len > 0u && ul_sfz_streq_ci(other->sample, z->sample)) {
-                z->pcm_off  = other->pcm_off;
-                z->len      = other->len;
-                z->sr_hz    = other->sr_hz;
-                z->rate_q16 = other->rate_q16;
-                z->loaded   = 1u;
+                z->pcm_off   = other->pcm_off;
+                z->pcm_off_r = other->pcm_off_r;
+                z->is_stereo = other->is_stereo;
+                z->len       = other->len;
+                z->sr_hz     = other->sr_hz;
+                z->rate_q16  = other->rate_q16;
+                z->loaded    = 1u;
                 if (z->offset >= z->len) z->offset = z->len - 1u;
                 if (!z->has_loop_end || z->loop_end == 0u || z->loop_end > z->len)
                     z->loop_end = z->len;
@@ -249,18 +251,26 @@ static int ul_sfz_load_wav_memory(uint32_t zone_idx, const uint8_t *wav_buf, uin
     uint32_t pool_lim = ul_sfz_pool_limit();
     uint32_t pool_rem = (pool_lim > ul_sfz_bank.pool_used)
                       ? (pool_lim - ul_sfz_bank.pool_used) : 0u;
-    if (frames > pool_rem)
+    int store_stereo = (nch >= 2u && (frames * 2u <= pool_rem || (frames > pool_rem && pool_rem >= 16u)));
+    if (store_stereo) {
+        if (frames * 2u > pool_rem)
+            frames = pool_rem / 2u;
+    } else if (frames > pool_rem) {
         frames = pool_rem;
+    }
     if (frames < 8u)
         return 0;
 
     const uint8_t *src = wav_buf + data_off;
-    int16_t       *dst = &ul_sfz_pool[ul_sfz_bank.pool_used];
+    uint32_t       off_l = ul_sfz_bank.pool_used;
+    uint32_t       off_r = store_stereo ? (off_l + frames) : 0u;
+    int16_t       *dst_l = &ul_sfz_pool[off_l];
+    int16_t       *dst_r = store_stereo ? &ul_sfz_pool[off_r] : 0;
     uint32_t       mix_ch = nch > 2u ? 2u : nch;
     uint32_t       i, c;
 
     for (i = 0u; i < frames; i++) {
-        int32_t acc = 0;
+        int32_t ch_v[2] = {0, 0};
         for (c = 0u; c < mix_ch; c++) {
             const uint8_t *sp = src + c * bytes_per_smp;
             int32_t sv = 0;
@@ -281,18 +291,25 @@ static int ul_sfz_load_wav_memory(uint32_t zone_idx, const uint8_t *wav_buf, uin
             } else { /* 32-bit signed PCM */
                 sv = (int32_t)ul_sfz_rd32(sp) >> 16;
             }
-            acc += sv;
+            ch_v[c] = sv;
         }
-        dst[i] = (int16_t)(mix_ch == 2u ? (acc >> 1) : acc);
+        if (store_stereo) {
+            dst_l[i] = (int16_t)ch_v[0];
+            dst_r[i] = (int16_t)ch_v[1];
+        } else {
+            dst_l[i] = (int16_t)(mix_ch == 2u ? ((ch_v[0] + ch_v[1]) >> 1) : ch_v[0]);
+        }
         src += frame_bytes;
     }
 
-    z->pcm_off  = ul_sfz_bank.pool_used;
-    z->len      = frames;
-    z->sr_hz    = sr;
-    z->rate_q16 = (uint32_t)(((uint64_t)sr << 16) / FS);
-    z->loaded   = 1u;
-    ul_sfz_bank.pool_used += frames;
+    z->pcm_off   = off_l;
+    z->pcm_off_r = off_r;
+    z->is_stereo = store_stereo ? 1u : 0u;
+    z->len       = frames;
+    z->sr_hz     = sr;
+    z->rate_q16  = (uint32_t)(((uint64_t)sr << 16) / FS);
+    z->loaded    = 1u;
+    ul_sfz_bank.pool_used += store_stereo ? (frames * 2u) : frames;
     ul_sfz_bank.loaded = 1u;
 
     if (z->offset >= frames)
@@ -799,11 +816,22 @@ static int ul_sf2_load_from_memory(const uint8_t *sf2, uint32_t len, int preset_
 {
     ul_sf2_toc_t toc;
     uint16_t zone_shdr[UL_SFZ_MAX_ZONES];
+    uint16_t zone_shdr_r[UL_SFZ_MAX_ZONES];
     uint32_t zone_sstart[UL_SFZ_MAX_ZONES];
     uint32_t zone_send[UL_SFZ_MAX_ZONES];
+    uint32_t zone_rstart[UL_SFZ_MAX_ZONES];
+    uint32_t zone_rend[UL_SFZ_MAX_ZONES];
+    int32_t  zone_pan_first[UL_SFZ_MAX_ZONES];
 
     if (out_n_presets) *out_n_presets = 0u;
     ul_sfz_clear();
+    memset(zone_shdr, 0xFF, sizeof(zone_shdr));
+    memset(zone_shdr_r, 0xFF, sizeof(zone_shdr_r));
+    memset(zone_sstart, 0, sizeof(zone_sstart));
+    memset(zone_send, 0, sizeof(zone_send));
+    memset(zone_rstart, 0, sizeof(zone_rstart));
+    memset(zone_rend, 0, sizeof(zone_rend));
+    memset(zone_pan_first, 0, sizeof(zone_pan_first));
     if (!ul_sf2_scan_toc(sf2, len, &toc))
         return 0;
 
@@ -930,22 +958,6 @@ static int ul_sf2_load_from_memory(const uint8_t *sf2, uint32_t len, int preset_
             if (sample_type & 0x8000u) continue; /* ROM sample not in smpl */
             if (sr < 4000u || sr > 192000u) continue;
 
-            /* Skip redundant stereo rightSample when linked leftSample already covers the same split */
-            if (sample_type == 2u) {
-                uint32_t k;
-                int dup_lr = 0;
-                for (k = 0u; k < ul_sfz_bank.zone_count; k++) {
-                    const ul_sfz_zone_t *ez = &ul_sfz_bank.zones[k];
-                    if (zone_shdr[k] == sample_link &&
-                        ez->lokey == lokey && ez->hikey == hikey &&
-                        ez->lovel == lovel && ez->hivel == hivel) {
-                        dup_lr = 1;
-                        break;
-                    }
-                }
-                if (dup_lr) continue;
-            }
-
             int64_t s_start = (int64_t)dw_start + (int64_t)iz.start_off;
             int64_t s_end   = (int64_t)dw_end + (int64_t)iz.end_off;
             if (s_start < 0 || s_end <= s_start + 7 || (uint64_t)s_end > (uint64_t)smpl_frames_tot)
@@ -960,14 +972,24 @@ static int ul_sf2_load_from_memory(const uint8_t *sf2, uint32_t len, int preset_
             {
                 uint32_t k;
                 for (k = 0u; k < ul_sfz_bank.zone_count; k++) {
-                    if (ul_sfz_bank.zones[k].loaded &&
-                        zone_shdr[k] == iz.sample_id &&
-                        zone_sstart[k] == us_start &&
-                        zone_send[k] == us_end) {
-                        pcm_off = ul_sfz_bank.zones[k].pcm_off;
-                        frames  = ul_sfz_bank.zones[k].len;
-                        reused  = 1;
-                        break;
+                    if (ul_sfz_bank.zones[k].loaded) {
+                        if (zone_shdr[k] == iz.sample_id &&
+                            zone_sstart[k] == us_start &&
+                            zone_send[k] == us_end) {
+                            pcm_off = ul_sfz_bank.zones[k].pcm_off;
+                            frames  = ul_sfz_bank.zones[k].len;
+                            reused  = 1;
+                            break;
+                        }
+                        if (ul_sfz_bank.zones[k].is_stereo &&
+                            zone_shdr_r[k] == iz.sample_id &&
+                            zone_rstart[k] == us_start &&
+                            zone_rend[k] == us_end) {
+                            pcm_off = ul_sfz_bank.zones[k].pcm_off_r;
+                            frames  = ul_sfz_bank.zones[k].len;
+                            reused  = 1;
+                            break;
+                        }
                     }
                 }
             }
@@ -989,6 +1011,45 @@ static int ul_sf2_load_from_memory(const uint8_t *sf2, uint32_t len, int preset_
                 ul_sfz_bank.pool_used += frames;
             }
 
+            /* Pair stereo rightSample (2) / leftSample (4) with matching split instead of dropping R */
+            if (sample_type == 2u || sample_type == 4u) {
+                uint32_t k;
+                int paired = 0;
+                for (k = 0u; k < ul_sfz_bank.zone_count; k++) {
+                    ul_sfz_zone_t *ez = &ul_sfz_bank.zones[k];
+                    if (!ez->is_stereo && zone_shdr[k] == sample_link &&
+                        ez->lokey == lokey && ez->hikey == hikey &&
+                        ez->lovel == lovel && ez->hivel == hivel) {
+                        int32_t pan_cur = ul_sfz_clamp_i32(((iz.pan + pz.pan) * 63) / 500, -63, 63);
+                        if (sample_type == 2u) {
+                            ez->pcm_off_r  = pcm_off;
+                            zone_shdr_r[k] = iz.sample_id;
+                            zone_rstart[k] = us_start;
+                            zone_rend[k]   = us_end;
+                        } else {
+                            ez->pcm_off_r  = ez->pcm_off;
+                            zone_shdr_r[k] = zone_shdr[k];
+                            zone_rstart[k] = zone_sstart[k];
+                            zone_rend[k]   = zone_send[k];
+                            ez->pcm_off    = pcm_off;
+                            zone_shdr[k]   = iz.sample_id;
+                            zone_sstart[k] = us_start;
+                            zone_send[k]   = us_end;
+                        }
+                        if (frames < ez->len) {
+                            ez->len = frames;
+                            if (ez->loop_end > ez->len) ez->loop_end = ez->len;
+                            if (ez->loop_start >= ez->loop_end) ez->loop_start = 0u;
+                        }
+                        ez->is_stereo = 1u;
+                        ez->pan = (int8_t)((zone_pan_first[k] + pan_cur) / 2);
+                        paired = 1;
+                        break;
+                    }
+                }
+                if (paired) continue;
+            }
+
             uint32_t zi = ul_sfz_bank.zone_count++;
             ul_sfz_zone_t *z = &ul_sfz_bank.zones[zi];
             ul_sfz_zone_init_defaults(z);
@@ -1008,7 +1069,8 @@ static int ul_sf2_load_from_memory(const uint8_t *sf2, uint32_t len, int preset_
                                 iz.fine_tune + pz.fine_tune + (int32_t)pitch_corr;
             z->tune_cents      = (int16_t)ul_sfz_clamp_i32(tot_cents, -2400, 2400);
             z->exclusive_class = (uint8_t)(iz.excl_class & 0xFFu);
-            z->pan             = (int8_t)ul_sfz_clamp_i32(((iz.pan + pz.pan) * 63) / 500, -63, 63);
+            zone_pan_first[zi] = ul_sfz_clamp_i32(((iz.pan + pz.pan) * 63) / 500, -63, 63);
+            z->pan             = (int8_t)zone_pan_first[zi];
 
             int64_t ls = (int64_t)dw_loop_s + (int64_t)iz.startloop_off - (int64_t)us_start;
             int64_t le = (int64_t)dw_loop_e + (int64_t)iz.endloop_off   - (int64_t)us_start;

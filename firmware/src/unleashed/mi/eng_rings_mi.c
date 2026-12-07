@@ -124,21 +124,30 @@ static uint32_t mir_post(track_t *t, int32_t *out, uint32_t n)
     }
 
     aux_mix = (float)clamp(p[P_E6], 0, 127) * (1.0f / 127.0f);
-    gain = (0.75f + (float)clamp(p[P_E7], 0, 127) * (1.65f / 127.0f)) * (0.45f + 0.55f * q.exc_level);
+    gain = (0.75f + (float)clamp(p[P_E7], 0, 127) * (1.65f / 127.0f)) * (0.45f + 0.55f * q.exc_level) * 1.25f;
 
     while (done < n) {
         float b[MI_RGX_MAX_BLOCK], ax[MI_RGX_MAX_BLOCK];
         uint32_t k = n - done < MI_RGX_MAX_BLOCK ? n - done : MI_RGX_MAX_BLOCK, i;
+        float side_w = 0.45f + 0.55f * aux_mix;
         mi_rgx_render(inst, &q, b, ax, k);
         q.strum = 0;
         for (i = 0; i < k; i++) {
-            float s = (b[i] * (1.0f - aux_mix * 0.5f) + ax[i] * aux_mix) * gain;
-            float f = s * 32767.0f;
-            int32_t x = f > 32767.0f ? 32767 : (f < -32767.0f ? -32767 : (int32_t)f);
+            float mid = (b[i] + ax[i]) * 0.5f * gain;
+            float sid = (ax[i] - b[i]) * 0.5f * gain * side_w;
+            float fm = mid * 32767.0f;
+            float fs = sid * 32767.0f;
+            int32_t x = fm > 32767.0f ? 32767 : (fm < -32767.0f ? -32767 : (int32_t)fm);
+            int32_t sx = fs > 32767.0f ? 32767 : (fs < -32767.0f ? -32767 : (int32_t)fs);
             int32_t a = x < 0 ? -x : x;
+            int32_t as = sx < 0 ? -sx : sx;
             if (a > peak)
                 peak = a;
+            if (as > peak)
+                peak = as;
             out[done + i] += (mulq15(x, VOICE_FS) * 6) / 5;
+            sk_dpan_side[pi][done + i] += (mulq15(sx, VOICE_FS) * 6) / 5;
+            sk_dpan_on[pi] = 1u;
         }
         done += k;
     }

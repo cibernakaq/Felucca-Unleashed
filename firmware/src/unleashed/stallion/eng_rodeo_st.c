@@ -10,8 +10,13 @@
 #ifndef UNLEASHED_STALLION_RODEO_C
 #define UNLEASHED_STALLION_RODEO_C
 
+#include "../dsp_float.h"
+
 enum { OW_OFF, OW_SAW, OW_PLS, OW_BOTH, OW_NOISE, OW_SYSAW, OW_SYPLS, OW_SYBTH };
 enum { OM_LP12, OM_HP12, OM_BP12, OM_NOTCH, OM_LP24, OM_MORPH };
+
+static dsp_hiir_2x_t rod_hiir[NPART][NVOICE] __attribute__((section(".pool")));
+static fm_adaa2_t    rod_adaa[NPART][NVOICE] __attribute__((section(".pool")));
 
 static const char *const N_OW1[] = {"OFF", "SAW", "PLS", "BOTH"};
 static const char *const N_OW2[] = {"OFF", "SAW", "PLS", "BOTH", "NOISE", "SYSAW", "SYPLS", "SYBTH"};
@@ -27,7 +32,8 @@ static const param_desc_t *rodeo_desc(const track_t *t, uint32_t k)
 
 static void rodeo_note_on(track_t *t, voice_t *v)
 {
-    (void)t;
+    uint32_t ti = (uint32_t)(t - trk) % NPART;
+    uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
     if (v->env < (1 << 17)) {
         v->s[0] = v->s[1] = v->s[2] = v->s[3] = v->s[4] = v->s[5] = v->s[6] = 0;
         if (!v->ph[2]) {
@@ -36,6 +42,8 @@ static void rodeo_note_on(track_t *t, voice_t *v)
             v->ph[1] = noise32((int32_t *)&v->ph[2]);
         }
         v->ph[1] = v->ph[0] + 0x40000000u;
+        dsp_hiir_2x_init(&rod_hiir[ti][vi]);
+        fm_adaa2_init(&rod_adaa[ti][vi]);
     }
 }
 
@@ -100,6 +108,12 @@ static inline void rod_coef(rod_svf_t *c, int32_t cut, int32_t k)
     g = SVF_G[i];
     if (i < 127)
         g += ((SVF_G[i + 1] - g) * (cut & 255)) >> 8;
+    /* Exact half-angle tangent for 2x OS SVF */
+    {
+        float gf = (float)g * (1.0f / 4096.0f);
+        g = (int32_t)(4096.0f * (gf / (1.0f + fm_sqrtf(1.0f + gf * gf))) + 0.5f);
+        if (g < 1) g = 1;
+    }
     den = 4096 + ((g * (g + k)) >> 12);
     if (den < 64)
         den = 64;
@@ -141,11 +155,15 @@ static inline int32_t rod_svf_lp(const rod_svf_t *c, int32_t *s, int32_t in)
 static void rodeo_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
     const int16_t *ev = t->p + P_E0;
+    uint32_t ti = (uint32_t)(t - trk) % NPART;
+    uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
+    dsp_hiir_2x_t *hr = &rod_hiir[ti][vi];
+    fm_adaa2_t *adaa = &rod_adaa[ti][vi];
     uint32_t w1 = (uint32_t)clamp(ev[0], 0, 3);
     uint32_t w2 = (uint32_t)clamp(ev[1], 0, 7);
     uint32_t mode = (uint32_t)clamp(ev[7], 0, 5);
     uint32_t sync = w2 >= OW_SYSAW, nois = w2 == OW_NOISE, i, inc2, pw, d2;
-    uint32_t inc1 = m->inc, d1 = inc1 >> 15;
+    uint32_t inc1 = m->inc >> 1, d1 = inc1 >> 15;
     uint32_t ph1 = v->ph[0], ph2 = v->ph[1], nz = v->ph[2];
     int32_t dev = m->shape - (64 << 8), adev = dev < 0 ? -dev : dev;
     int32_t dt = clamp(ev[3], -64, 63), mix = clamp(ev[4], -64, 63);
@@ -166,7 +184,7 @@ static void rodeo_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     hw2 = (w2 & 1u ? -65536 : 0) + (w2 & 2u ? -65536 : 0);
     pw = ROD_PW0 + (sync || mode == OM_MORPH ? 0u : (uint32_t)(clamp(dev, -8192, 8192) * 241000));
     inc2 = st_hy_inc(m->pitch16 + clamp(ev[2], -24, 24) * 16 + (sync ? dev >> 5 : 0), m->fine,
-                     dt > 0 ? dt * dt * 2048 / 3969 : 0);
+                     dt > 0 ? dt * dt * 2048 / 3969 : 0) >> 1;
     d2 = inc2 >> 15;
     res -= top;
     rod_coef(&c1, cut, mode == OM_LP24 ? 8192 : 8192 - res * ROD_RESK / 127 - top * ROD_SOSC2);
@@ -175,38 +193,46 @@ static void rodeo_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     kf = mode == OM_LP24 ? res * ROD_KF + top * ROD_SOSC4 : 0;
 
     for (i = 0; i < n; i++) {
-        int32_t s1, s2, x, lp, bp, hp, y, rt = -1;
-        uint32_t ie = inc1, d = d1;
-        if (xq) {
-            int64_t k = (int64_t)(inc1 >> 8 > 0x200000u ? 0x200000 : (int32_t)(inc1 >> 8)) *
-                        (((pv2 >> 8) * xq) >> 6) + inc1;
-            ie = k < (int64_t)(inc1 >> 4) ? inc1 >> 4 : k > 0x70000000 ? 0x70000000u : (uint32_t)k;
-            d = ie >> 15;
+        float os2x[2];
+        uint32_t sub;
+        for (sub = 0; sub < 2u; sub++) {
+            int32_t s1, s2, x, lp, bp, hp, y, rt = -1;
+            uint32_t ie = inc1, d = d1;
+            if (xq) {
+                int64_t k = (int64_t)(inc1 >> 8 > 0x200000u ? 0x200000 : (int32_t)(inc1 >> 8)) *
+                            (((pv2 >> 8) * xq) >> 6) + inc1;
+                ie = k < (int64_t)(inc1 >> 4) ? inc1 >> 4 : k > 0x70000000 ? 0x70000000u : (uint32_t)k;
+                d = ie >> 15;
+            }
+            s1 = rod_step(&ph1, &pv1, ie, d, pw, w1, hw1, -1);
+            if (sync && ph1 < ie && d) {
+                rt = (int32_t)(ph1 / d);
+                rt = rt > 32767 ? 32767 : rt;
+            }
+            if (nois) {
+                s2 = pv2;
+                pv2 = (int32_t)(noise32((int32_t *)&nz) >> 16) - 32768;
+            } else {
+                s2 = rod_step(&ph2, &pv2, inc2, d2, pw, w2, hw2, rt);
+            }
+            x = ((s1 * g1) >> 14) + ((s2 * g2) >> 14) - ((kf * v->s[6]) >> 10);
+            x = soft_knee(x, 49152);
+            rod_svf(&c1, v->s, x, &lp, &bp, &hp);
+            switch (mode) {
+            case OM_LP12: y = lp; break;
+            case OM_HP12: y = hp; break;
+            case OM_BP12: y = bp; break;
+            case OM_NOTCH: y = hp + lp; break;
+            case OM_MORPH: y = lp + (((hp - lp) * mq) >> 7); break;
+            default: y = v->s[6] = rod_svf_lp(&c2, v->s + 2, lp); break;
+            }
+            os2x[sub] = fm_tanh_adaa2((float)y * (0.50f / 32768.0f), adaa) * 2.0f;
         }
-        s1 = rod_step(&ph1, &pv1, ie, d, pw, w1, hw1, -1);
-        if (sync && ph1 < ie && d) {
-            rt = (int32_t)(ph1 / d);
-            rt = rt > 32767 ? 32767 : rt;
+        {
+            float yd = dsp_hiir_2x_down(hr, os2x[0], os2x[1]);
+            int32_t yi = clamp((int32_t)(yd * 32768.0f), -65000, 65000);
+            out[i] += voice_amp(yi, m, i);
         }
-        if (nois) {
-            s2 = pv2;
-            pv2 = (int32_t)(noise32((int32_t *)&nz) >> 16) - 32768;
-        } else {
-            s2 = rod_step(&ph2, &pv2, inc2, d2, pw, w2, hw2, rt);
-        }
-        x = ((s1 * g1) >> 14) + ((s2 * g2) >> 14) - ((kf * v->s[6]) >> 10);
-        x = soft_knee(x, 49152);
-        rod_svf(&c1, v->s, x, &lp, &bp, &hp);
-        switch (mode) {
-        case OM_LP12: y = lp; break;
-        case OM_HP12: y = hp; break;
-        case OM_BP12: y = bp; break;
-        case OM_NOTCH: y = hp + lp; break;
-        case OM_MORPH: y = lp + (((hp - lp) * mq) >> 7); break;
-        default: y = v->s[6] = rod_svf_lp(&c2, v->s + 2, lp); break;
-        }
-        y = clamp(y, -65000, 65000);
-        out[i] += voice_amp(y, m, i);
     }
     v->ph[0] = ph1;
     v->ph[1] = ph2;

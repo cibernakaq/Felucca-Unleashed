@@ -36,6 +36,53 @@
  * Signals: Q22 in the waveguides (1.0 = 4194304), Q20 in the tube and the diffuser, levels Q16. The delay memory
  * is 16 bit. No signed 64-bit division. */
 
+#ifndef UNLEASHED_UL_DSP_COMPAT_H
+typedef struct {
+    int32_t x1;
+    int64_t F1;
+} adaa1_q15_t;
+
+static inline int32_t hermite4_q15(int32_t f, int32_t y0, int32_t y1, int32_t y2, int32_t y3)
+{
+    int32_t c1 = (y2 - y0) >> 1;
+    int32_t c2 = y0 - ((5 * y1) >> 1) + 2 * y2 - (y3 >> 1);
+    int32_t c3 = ((y3 - y0) >> 1) + ((3 * (y1 - y2)) >> 1);
+    int32_t r = (int32_t)((((int64_t)c3 * f >> 15) + c2) * f >> 15) + c1;
+    return y1 + (int32_t)(((int64_t)r * f) >> 15);
+}
+
+static inline int32_t softclip_adaa1(int32_t x, adaa1_q15_t *st)
+{
+    int32_t ax = x < 0 ? -x : x;
+    int64_t Fx;
+    int32_t dx = x - st->x1;
+    int32_t y;
+    if (ax < 49152) {
+        int64_t x2 = (int64_t)x * x;
+        int64_t x2_15 = x2 >> 15;
+        Fx = (x2 >> 1) - (x2_15 * x2_15) / 27;
+    } else {
+        Fx = ((int64_t)(ax - 18432)) << 15;
+    }
+    if (dx > -16 && dx < 16) {
+        int32_t m = (x + st->x1) >> 1;
+        int32_t am = m < 0 ? -m : m;
+        if (am >= 49152) {
+            y = m < 0 ? -32767 : 32767;
+        } else {
+            int64_t m2_15 = ((int64_t)m * m) >> 15;
+            int32_t m3 = (int32_t)((m2_15 * m) >> 15);
+            y = m - ((m3 * 4) / 27);
+        }
+    } else {
+        y = (int32_t)((Fx - st->F1) / dx);
+    }
+    st->x1 = x;
+    st->F1 = Fx;
+    return y > 32767 ? 32767 : y < -32767 ? -32767 : y;
+}
+#endif
+
 /* ---------------------------------------------------------------- bow --- */
 #define EL_BOW_N 8                                    /* her kMaxBowedModes */
 #define EL_BOW_MEM 3328                               /* 1024 + 2 x 512 + 5 x 256 (hers: 8 x 1024 floats) */
@@ -45,6 +92,7 @@ typedef struct {
     int32_t s[EL_BOW_N][2];                           /* the band-passes, Q22 */
     int32_t push;                                     /* the friction's push (her bow_signal_), Q22 */
     uint32_t wp;
+    adaa1_q15_t adaa[EL_BOW_N];                       /* 1st-order ADAA waveguide saturators */
     int16_t line[EL_BOW_MEM];                         /* Q16: +-0.5 (hers settle near 0.15) */
 } el_bow_t;
 typedef struct {                                      /* a waveguide's block: the band-pass as phys_dsp.c's px_svf_t */
@@ -68,7 +116,7 @@ static inline uint32_t el_bow_delay(uint32_t i, uint32_t period)
 static inline uint32_t el_bow_delay_q16(uint32_t i, uint32_t period, uint32_t *frac)
 {
     uint32_t size = (uint32_t)(EL_BOW_AT[i + 1] - EL_BOW_AT[i]);
-    while ((period >> 16) >= size - 1u)
+    while ((period >> 16) >= size - 2u)
         period >>= 1;
     *frac = (period & 0xFFFFu) >> 2;
     return period >> 16;
@@ -107,8 +155,11 @@ static void el_bow_run(el_bow_t *E, const el_bowg_t *G, uint32_t nw, const int32
         for (k = 0; k < nw; k++) {
             const el_bowg_t *c = &G[k];
             uint32_t base = EL_BOW_AT[k], mask = (uint32_t)(EL_BOW_AT[k + 1] - EL_BOW_AT[k]) - 1u;
-            int32_t l0 = E->line[base + ((wp + c->delay) & mask)], l1 = E->line[base + ((wp + c->delay + 1u) & mask)];
-            int32_t s = ((l0 + (((l1 - l0) * (int32_t)c->frac) >> 14)) * 16220) >> 8;   /* 0.99 of it, Q16 -> Q22 */
+            int32_t lm1 = E->line[base + ((wp + c->delay - 1u) & mask)];
+            int32_t l0  = E->line[base + ((wp + c->delay) & mask)];
+            int32_t l1  = E->line[base + ((wp + c->delay + 1u) & mask)];
+            int32_t l2  = E->line[base + ((wp + c->delay + 2u) & mask)];
+            int32_t s = (hermite4_q15((int32_t)(c->frac << 1), lm1, l0, l1, l2) * 16220) >> 8; /* 0.99 of it, Q16 -> Q22 */
             int32_t s1 = E->s[k][0], s2 = E->s[k][1], t, v;
             sum += s;
             t = (int32_t)(((int64_t)c->gh * (x + s - (int32_t)(((int64_t)c->rpg * s1) >> 28) - s2)) >> 30);
@@ -119,7 +170,7 @@ static void el_bow_run(el_bow_t *E, const el_bowg_t *G, uint32_t nw, const int32
             s = (int32_t)(((int64_t)v * c->r) >> 28);     /* the band-pass at its peak: 1 */
             acc += (int64_t)s * c->w;
             s = (s + 32) >> 6;
-            E->line[base + (wp & mask)] = (int16_t)(s > 32767 ? 32767 : s < -32768 ? -32768 : s);
+            E->line[base + (wp & mask)] = (int16_t)softclip_adaa1(s, &E->adaa[k]);
         }
         wp--;
         v0 += dv;
@@ -152,9 +203,11 @@ static void el_bow_run(el_bow_t *E, const el_bowg_t *G, uint32_t nw, const int32
         float x = (float)(in[i] + push), acc = 0.0f;
         for (k = 0; k < nw; k++) {
             uint32_t base = EL_BOW_AT[k], mask = (uint32_t)(EL_BOW_AT[k + 1] - EL_BOW_AT[k]) - 1u;
-            int32_t l0 = E->line[base + ((wp + G[k].delay) & mask)], l1 = E->line[base + ((wp + G[k].delay + 1u) & mask)];
-            int32_t si = ((l0 + (((l1 - l0) * (int32_t)G[k].frac) >> 14)) * 16220) >> 8, o;   /* 0.99 of it, Q16 -> Q22
-                                                         * (3.0.4: between two samples: a loop in tune at half the rate) */
+            int32_t lm1 = E->line[base + ((wp + G[k].delay - 1u) & mask)];
+            int32_t l0  = E->line[base + ((wp + G[k].delay) & mask)];
+            int32_t l1  = E->line[base + ((wp + G[k].delay + 1u) & mask)];
+            int32_t l2  = E->line[base + ((wp + G[k].delay + 2u) & mask)];
+            int32_t si  = (hermite4_q15((int32_t)(G[k].frac << 1), lm1, l0, l1, l2) * 16220) >> 8, o;
             float t, v, y;
             sum += si;
             t = fgh[k] * (x + (float)si - frpg[k] * s1[k] - s2[k]);
@@ -164,8 +217,8 @@ static void el_bow_run(el_bow_t *E, const el_bowg_t *G, uint32_t nw, const int32
             y = v * fr[k];                            /* the band-pass at its peak: 1 */
             acc += y * fw[k];
             y *= 1.0f / 64.0f;
-            o = (int32_t)(y > 32767.0f ? 32767.0f : y < -32768.0f ? -32768.0f : y + (y < 0.0f ? -0.5f : 0.5f));
-            E->line[base + (wp & mask)] = (int16_t)o;
+            o = (int32_t)(y > 262144.0f ? 262144.0f : y < -262144.0f ? -262144.0f : y + (y < 0.0f ? -0.5f : 0.5f));
+            E->line[base + (wp & mask)] = (int16_t)softclip_adaa1(o, &E->adaa[k]);
         }
         wp--;
         v0 += dv;
@@ -202,6 +255,7 @@ static inline int32_t el_flow_tick(el_flow_t *s, int32_t scale, uint32_t thr)
 typedef struct {
     int32_t zero, pole;                               /* Q20 */
     uint32_t wp;
+    adaa1_q15_t adaa;                                 /* 1st-order ADAA reed saturator */
     int16_t line[EL_TUBE_N];                          /* Q13 (she keeps half of +-5) */
 } el_tube_t;
 typedef struct {
@@ -215,7 +269,7 @@ typedef struct {
 static void el_tube_block(el_tube_blk_t *B, uint32_t f, int32_t damping, int32_t timbre)
 {
     uint64_t d = ((uint64_t)1 << 48) / f, l;          /* the period, Q16 */
-    while (d >= ((uint64_t)EL_TUBE_N << 16))
+    while (d >= ((uint64_t)(EL_TUBE_N - 2u) << 16))
         d >>= 1;
     B->di = (uint32_t)(d >> 16);
     B->df = (int32_t)(d & 0xFFFFu);
@@ -234,16 +288,16 @@ static void el_tube_run(el_tube_t *T, const el_tube_blk_t *B, int32_t env, int32
     ge = (int32_t)(((int64_t)gain * env) >> 16);
     for (i = 0; i < n; i++) {
         int32_t breath = (int32_t)(((int64_t)io[i] * B->damp) >> 16) + 838861;        /* + 0.8 */
-        int32_t a = T->line[(d + B->di) & (EL_TUBE_N - 1u)], b = T->line[(d + B->di + 1u) & (EL_TUBE_N - 1u)];
-        int32_t in = (a << 7) + (((b - a) * (B->df >> 2)) >> 7);
+        int32_t lm1 = T->line[(d + B->di - 1u) & (EL_TUBE_N - 1u)];
+        int32_t l0  = T->line[(d + B->di) & (EL_TUBE_N - 1u)];
+        int32_t l1  = T->line[(d + B->di + 1u) & (EL_TUBE_N - 1u)];
+        int32_t l2  = T->line[(d + B->di + 2u) & (EL_TUBE_N - 1u)];
+        int32_t in  = hermite4_q15(B->df >> 1, lm1, l0, l1, l2) << 7;
         int32_t pd = -(int32_t)(((int64_t)((int32_t)(((int64_t)in * env) >> 16) + zero) * 62259) >> 16) - breath;   /* -0.95 (..) - breath */
         int32_t reed = 838861 - pd / 5, out;
         zero = in;
         out = (int32_t)(((int64_t)pd * reed) >> 20) + breath;
-        if (out > 5 << 20)
-            out = 5 << 20;
-        if (out < -(5 << 20))
-            out = -(5 << 20);
+        out = softclip_adaa1(out >> 8, &T->adaa) << 8;
         T->line[d] = (int16_t)(out >> 8);
         d = (d - 1u) & (EL_TUBE_N - 1u);
         pole += (int32_t)(((int64_t)B->lpf * (out - pole)) >> 16);

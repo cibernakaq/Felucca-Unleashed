@@ -33,14 +33,18 @@
  * 256-sample line of 16-bit values (Q12), linear interpolation, a two-tap FIR loop filter b x + (1 - b) x', the
  * loop gain of its RT60) instead of Rings' String with its dispersion, IIR damping filter and LFO-moved
  * pickup position; a string whose period exceeds the line sounds an octave (or two) higher. */
+#if !defined(__PI32V2__)
+#define PX_YLINE 480             /* full 44.1 kHz sympathetic string line (16-bit), fits ENG_MEM_PART */
+#else
 #define PX_YLINE 256             /* sympathetic string line (16-bit) at half the rate: 86 Hz and up, lower folds up */
 #define PX_YMASK (PX_YLINE - 1)
+#endif
 #define PX_NSYMP 3
 
 typedef struct {                                         /* coefficients (px_symp_block; kept while unchanged) */
     uint32_t d[PX_NSYMP];                                /* read delay, whole samples */
-    int32_t h[PX_NSYMP][3];                              /* the loop: taps d, d + 1, d + 2 (Q24): the loop gain, the
-                                                          * FIR b x + (1 - b) x' and the linear interpolation in one */
+    int32_t h[PX_NSYMP][3];                              /* __PI32V2__ 3-tap combined FIR+lerp; host: [0]=c_q24, [1]=fr_q15 */
+    int32_t fir_b;                                       /* FIR brightness Q16 (host) */
     int32_t cin;                                         /* the main string into them, Q16 */
     uint32_t on;                                         /* strings on (bits) */
 } px_symp_cf_t;
@@ -48,6 +52,7 @@ typedef struct {                                         /* coefficients (px_sym
 typedef struct {
     px_string_t s;                                       /* the main string (phys_dsp.c) */
     int16_t line[PX_NSYMP][PX_YLINE];                    /* the sympathetic strings, Q12 (+-8) */
+    int32_t lp_prev[PX_NSYMP];                           /* 2-tap FIR previous sample state (host) */
     int32_t dcx, dcy, dce;                               /* the DC blocker on their input (Rings: part.cc), its
                                                           * rounding error fed back (as DcBlock) */
     uint32_t wp;
@@ -55,6 +60,15 @@ typedef struct {
     int32_t key[6];                                      /* the inputs cf was worked out for */
     px_symp_cf_t cf;
 } px_symp_t;
+
+#if !defined(__PI32V2__)
+static inline uint32_t px_ywrap(uint32_t idx)
+{
+    while (idx >= PX_YLINE)
+        idx -= PX_YLINE;
+    return idx;
+}
+#endif
 
 /* the coefficients, when an input changed. f[k]: the sympathetic strings' frequencies (cycles Q32, 0 = off); brightness, damping, amount Q16 0..1 */
 static __attribute__((noinline)) void px_symp_block(px_symp_t *Y, const uint32_t *f, int32_t brightness, int32_t damping,
@@ -74,6 +88,7 @@ static __attribute__((noinline)) void px_symp_block(px_symp_t *Y, const uint32_t
     Y->key[5] = amount;
     b = px_m(b, 131072 - b, 16);                         /* b (2 - b), twice */
     b = 32768 + (b >> 1);                                /* the FIR: 0.5 .. 1 */
+    B->fir_b = b;
     lfd = px_m(dd, 131072 - dd, 16);
     k8 = (int32_t)px_exp2(-8 * lfd);                     /* 2^(-8 lfd): 0.07 s / RT60 */
     B->cin = amount >> 4;                                /* at most 1 / 16 (of a pair: 1 / 8) */
@@ -83,6 +98,24 @@ static __attribute__((noinline)) void px_symp_block(px_symp_t *Y, const uint32_t
         int32_t c, fr;
         if (f[k] < 65536u)
             continue;
+#if !defined(__PI32V2__)
+        p = f[k] >= 0x40000000u ? 0 : (uint32_t)(((uint64_t)1 << 48) / f[k]);   /* period, 44.1 kHz samples Q16 */
+        while (p > (uint32_t)(PX_YLINE - 4) << 16)       /* fold up an octave */
+            p >>= 1;
+        p -= (uint32_t)(65536 - b);                      /* less the FIR's delay */
+        if (p < 2u << 16)
+            continue;
+        /* gain per period 2^(-10 period / RT60) = 2^(-10 p / (3087.0 samples) * k8) */
+        e = (uint32_t)(((((uint64_t)p * 13913437u) >> 32) * (uint32_t)k8) >> 16);
+        c = e > 15u << 16 ? 0 : (int32_t)(px_exp2(-(int32_t)e) << 8);   /* Q24 */
+        if (c > 16775500)
+            c = 16775500;                                /* 0.9999 */
+        B->d[k] = p >> 16;
+        B->h[k][0] = c;
+        B->h[k][1] = (int32_t)((p & 0xFFFFu) >> 1);      /* Q15 fraction for 4-tap Hermite */
+        B->h[k][2] = 0;
+        B->on |= 1u << k;
+#else
         p = f[k] >= 0x40000000u ? 0 : (uint32_t)(((uint64_t)1 << 47) / f[k]);   /* period, half-rate steps Q16 */
         while (p > (uint32_t)(PX_YLINE - 4) << 16)       /* fold up an octave */
             p >>= 1;
@@ -100,18 +133,66 @@ static __attribute__((noinline)) void px_symp_block(px_symp_t *Y, const uint32_t
         B->h[k][1] = px_m(c, px_m(b, fr, 16) + px_m(65536 - b, 65536 - fr, 16), 16);
         B->h[k][2] = px_m(c, px_m(65536 - b, fr, 16), 16);
         B->on |= 1u << k;
+#endif
+        (void)fr;
     }
 }
 
-/* n (<= 32, even) samples: out[i] = in[i] (the main string) + the sympathetic strings it drives. They run at half
- * the rate (the input summed over each pair, the output interpolated linearly), a string at a time over the
- * block (its line is read at least a step back: the order is kept). The loop truncates towards 0: rounding
- * leaves a dead band in which a small value never decays (a limit cycle), a floor a bias that rings at DC
- * (a comb resonates there too) */
+/* n (<= 32, even) samples: out[i] = in[i] (the main string) + the sympathetic strings it drives.
+ * Full 44.1 kHz with 4-tap Hermite interpolation when !defined(__PI32V2__); half-rate on __PI32V2__. */
 static __attribute__((noinline)) void px_symp_run(px_symp_t *Y, const int32_t *in, int32_t *out, uint32_t n)
 {
     const px_symp_cf_t *B = &Y->cf;
-    uint32_t i, k, m;
+    uint32_t i, k;
+#if !defined(__PI32V2__)
+    int32_t dcx = Y->dcx, dcy = Y->dcy, dce = Y->dce, x[32], acc[32];
+    int32_t fir_b = B->fir_b, fir_1mb = 65536 - fir_b;
+    if (n > 32u)
+        n = 32u;
+    for (i = 0; i < n; i++) {
+        int32_t v = px_m(in[i], B->cin, 15);             /* (~10 Hz DC block @ 44.1 kHz), Q12 */
+        int64_t a = (int64_t)1072185100 * dcy + dce;
+        dcy = v - dcx + (int32_t)(a >> 30);
+        dce = (int32_t)(a & 0x3FFFFFFF);
+        dcx = v;
+        x[i] = (dcy + 128) >> 8;
+        acc[i] = 0;
+    }
+    for (k = 0; k < PX_NSYMP; k++) {
+        int16_t *l = Y->line[k];
+        uint32_t wp = Y->wp, d = B->d[k];
+        int32_t c = B->h[k][0], fr_q15 = B->h[k][1], lp_p = Y->lp_prev[k];
+        if (!(B->on >> k & 1u))
+            continue;
+        for (i = 0; i < n; i++) {
+            uint32_t t = px_ywrap(wp + d);
+            uint32_t tm1 = (t == 0u) ? (PX_YLINE - 1u) : (t - 1u);
+            uint32_t tp1 = (t + 1u >= PX_YLINE) ? (t + 1u - PX_YLINE) : (t + 1u);
+            uint32_t tp2 = (t + 2u >= PX_YLINE) ? (t + 2u - PX_YLINE) : (t + 2u);
+            int32_t h = hermite4_q15(fr_q15, l[tm1], l[t], l[tp1], l[tp2]);
+            int32_t fir = (int32_t)(((int64_t)fir_b * h + (int64_t)fir_1mb * lp_p) >> 16);
+            int64_t s = (int64_t)c * fir;
+            int32_t y = px_clamp((int32_t)((s + ((s >> 63) & 0xFFFFFF)) >> 24) + x[i], -32767, 32767);
+            lp_p = h;
+            l[wp] = (int16_t)y;
+            acc[i] += y;
+            wp = (wp == 0u) ? (PX_YLINE - 1u) : (wp - 1u);
+        }
+        Y->lp_prev[k] = lp_p;
+    }
+    for (i = 0; i < n; i++)
+        out[i] = in[i] + (acc[i] << 8);
+    {
+        uint32_t nw = Y->wp;
+        for (i = 0; i < n; i++)
+            nw = (nw == 0u) ? (PX_YLINE - 1u) : (nw - 1u);
+        Y->wp = nw;
+    }
+    Y->dcx = dcx;
+    Y->dcy = dcy;
+    Y->dce = dce;
+#else
+    uint32_t m;
     int32_t dcx = Y->dcx, dcy = Y->dcy, dce = Y->dce, x[16], acc[16], yl = Y->yl;
     if (n > 32u)
         n = 32u;
@@ -153,4 +234,5 @@ static __attribute__((noinline)) void px_symp_run(px_symp_t *Y, const int32_t *i
     Y->dcx = dcx;
     Y->dcy = dcy;
     Y->dce = dce;
+#endif
 }

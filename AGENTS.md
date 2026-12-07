@@ -1,5 +1,5 @@
 ---
-description: Post-test deployment policy for physical Android test tablets (Release-only host APK, firmware .rfm1, and companion packs)
+description: Post-test deployment policy for physical Android test tablets (Release-only native host APK and companion Data Packs)
 ---
 
 # Physical Test Tablet Deployment Policy
@@ -7,8 +7,8 @@ description: Post-test deployment policy for physical Android test tablets (Rele
 Whenever any work or `connectedDebugAndroidTest` run finishes on a connected physical test tablet (e.g., `OPD2514` / `1b0f0788`):
 
 1. **Remove all `debug` and `.test` Android packages** (`org.frankenlucca.studio.test` and any `debug`-signed `org.frankenlucca.studio`) before ending the task so no `DEBUGGABLE` build remains installed.
-2. **Install the signed Release APK** (`.\gradlew.bat releaseApk` -> `build/release/FrankenLuccaStudio-<versionName>.apk`) on the test tablet and verify `dumpsys package org.frankenlucca.studio` shows the target `versionName` / `versionCode` without `DEBUGGABLE`.
-3. **Push the latest Release `.rfm1` firmware AND all companion packages shipped with the firmware** (such as `frankenlucca_unleashed-<version>.rfm1`, `felucca_unleashed-surge_data_pack.zip`, and any future sample/expansion packs) to both `/sdcard/Documents/felucca_unleashed/` and `/sdcard/Download/` on the tablet without deleting user state folders (`States/`, `RemoteFM1/`), so manual testing always runs on the final Release stack.
+2. **Install the signed Release APK** (`.\gradlew.bat releaseApk` -> `build/release/FrankenLuccaStudio-<versionName>.apk`) on the test tablet — which embeds the native `arm64-v8a` `fm1core_frankenlucca` float32 engine directly — and verify `dumpsys package org.frankenlucca.studio` shows the target `versionName` / `versionCode` without `DEBUGGABLE`.
+3. **Push all companion Data Packs shipped with the bundle** (`felucca_unleashed-surge_data_pack.zip`, `felucca_unleashed-soundfont_pack.zip`, and any future sample/expansion packs or demo `.mid` files — no `.rfm1` cartridges) to `/sdcard/Documents/felucca_unleashed/` and `/sdcard/Download/` on the tablet without deleting user state folders (`States/`, `RemoteFM1/`), so manual testing always runs on the final Release stack.
 
 # Manuals, Tutorials & Showcase Website Sync Policy
 
@@ -27,7 +27,7 @@ When the user asks to prepare or publish a release (or says to proceed with comm
 3. **Verify Monotonic Version Locks:** Run `python tools/check_versions.py --target all` (or `--target felucca`) to confirm `versions.lock.json`, `firmware/src/felucca.c`, `app/build.gradle.kts`, and `README.md` match or advance monotonically.
 4. **Commit, Push & Verify GitHub Pages:** Commit and push clean changes to `origin/main` in **both** repositories, and confirm the `site/` showcase deploys cleanly via `.github/workflows/pages.yml` (`https://cibernakaq.github.io/Felucca-Unleashed/`).
 5. **Publish Both GitHub Releases (Mandatory):** Run `python tools/publish_releases.py --target all` (preview first with `--dry-run` if needed) to generate `build/SHA256SUMS.txt` and `FrankenLuccaStudio-<ver>.apk.sha256`, create & push tags `v<fw_ver>` and `v<host_ver>`, and create GitHub Releases on **both**:
-   - `cibernakaq/Felucca-Unleashed` (`v<fw_ver>` with `frankenlucca_unleashed-<fw_ver>.rfm1`, `felucca_unleashed-surge_data_pack.zip`, `demo_sine.wasm`, `SHA256SUMS.txt`, and `docs/RELEASE-NOTES-v<fw_ver>.md`)
+   - `cibernakaq/Felucca-Unleashed` (`v<fw_ver>` with `FrankenLucca-Unleashed-v<fw_ver>-native-daw-bundle.zip`, `felucca_unleashed-surge_data_pack.zip`, `felucca_unleashed-soundfont_pack.zip`, `demo_sine.wasm`, `SHA256SUMS.txt`, and `docs/RELEASE-NOTES-v<fw_ver>.md`)
    - `cibernakaq/RemoteFM1Android` (`v<host_ver>` with `FrankenLuccaStudio-<host_ver>.apk`, `FrankenLuccaStudio-<host_ver>.apk.sha256`, and `docs/RELEASE-NOTES-v<host_ver>.md`)
 
 # Audio Loudness & RMS Balance Policy

@@ -7,10 +7,15 @@
 
 #define QG_SH_LEN  2048u
 #define QG_RS_LEN  1024u
+#if !defined(__PI32V2__)
+#define QG_CL_LEN  32768u
+#define QG_CL_BACK (QG_CL_LEN - 12000u - 2048u)
+#else
 #define QG_CL_LEN  16384u
+#define QG_CL_BACK (QG_CL_LEN - 6000u - 1024u)
+#endif
 #define QG_CL_N    12u
 #define QG_CL_WMAX 320
-#define QG_CL_BACK (QG_CL_LEN - 6000u - 1024u)
 #define QG_CL_AA   20680
 #define QG_CL_GQ   17812
 
@@ -19,6 +24,10 @@ static int16_t qg_reso_buf[4u * QG_RS_LEN];
 static int16_t qg_cloud_buf[QG_CL_LEN];
 static int16_t qg_rm_comb[1116 + 1188 + 1277 + 1356];
 static int16_t qg_rm_ap[556 + 441];
+#if !defined(__PI32V2__)
+static int16_t qgr_vn_buf[1024];
+static uint16_t qgr_vn_w;
+#endif
 
 typedef struct {
     uint32_t pos, inc;
@@ -76,6 +85,10 @@ static void rev_qg_clear(void)
     memset(qg_cloud_buf, 0, sizeof qg_cloud_buf);
     memset(qg_rm_comb, 0, sizeof qg_rm_comb);
     memset(qg_rm_ap, 0, sizeof qg_rm_ap);
+#if !defined(__PI32V2__)
+    memset(qgr_vn_buf, 0, sizeof qgr_vn_buf);
+    qgr_vn_w = 0u;
+#endif
     memset(&qgr, 0, sizeof qgr);
     qgr.rs_note = keep_note;
     qgr.cl_rng = 0x517CC1B7u;
@@ -149,10 +162,14 @@ static void rev_qg_shimmer(const int32_t *rev_in, int32_t *wet, int32_t *side, u
             uint32_t q = qgr.sh_ph + j * ((QG_SH_LEN / 2u) << 16);
             uint32_t ph = (q >> 16) & (QG_SH_LEN - 1u), d = QG_SH_LEN - 1u - ph;
             int32_t w = (int32_t)(ph < QG_SH_LEN / 2u ? ph : QG_SH_LEN - 1u - ph);
-            int32_t f = (int32_t)((q >> 8) & 255u);
-            int32_t x0 = qg_shim_buf[(qgr.sh_w - d) & (QG_SH_LEN - 1u)];
-            int32_t x1 = qg_shim_buf[(qgr.sh_w - d + 1u) & (QG_SH_LEN - 1u)];
-            x += ((x0 + (((x1 - x0) * f) >> 8)) * w) >> 9;
+            int32_t f_q15 = (int32_t)((q >> 1) & 0x7FFFu);
+            uint32_t base = qgr.sh_w - d;
+            int32_t s_interp = hermite4_q15(f_q15,
+                                            qg_shim_buf[(base - 1u) & (QG_SH_LEN - 1u)],
+                                            qg_shim_buf[base & (QG_SH_LEN - 1u)],
+                                            qg_shim_buf[(base + 1u) & (QG_SH_LEN - 1u)],
+                                            qg_shim_buf[(base + 2u) & (QG_SH_LEN - 1u)]);
+            x += (s_interp * w) >> 9;
         }
         qgr.sh_ph += 65536u;                            /* step = 2.0 - 1.0 = +1.0 sample/sample (+1 octave) */
         qgr.sh_w++;
@@ -193,7 +210,9 @@ static void rev_qg_reso(const int32_t *rev_in, int32_t *wet, int32_t *side, uint
             uint32_t d = per[k] >> 8, f = per[k] & 255u;
             int32_t x0 = c[(qgr.rs_w - d) & (QG_RS_LEN - 1u)];
             int32_t x1 = c[(qgr.rs_w - d - 1u) & (QG_RS_LEN - 1u)];
-            int32_t o = x0 + (((x1 - x0) * (int32_t)f) >> 8);
+            int32_t o = hermite4_q15((int32_t)(f << 7),
+                                     c[(qgr.rs_w - d + 1u) & (QG_RS_LEN - 1u)], x0, x1,
+                                     c[(qgr.rs_w - d - 2u) & (QG_RS_LEN - 1u)]);
             qgr.rs_lp[k] = o + mulq15(qgr.rs_lp[k] - o, 32767 - dk);
             c[qgr.rs_w & (QG_RS_LEN - 1u)] = (int16_t)clamp(in + mulq15(qgr.rs_lp[k], fb), -32768, 32767);
             if (k & 1u)
@@ -207,6 +226,113 @@ static void rev_qg_reso(const int32_t *rev_in, int32_t *wet, int32_t *side, uint
     }
 }
 
+#if !defined(__PI32V2__)
+static inline int32_t qgr_vn_diffuse(int32_t x)
+{
+    static const uint16_t VN_OFF[16] = {
+        13u, 59u, 107u, 163u, 223u, 281u, 347u, 409u,
+        479u, 547u, 613u, 683u, 751u, 823u, 893u, 967u
+    };
+    static const int8_t VN_SGN[16] = {
+        1, -1, -1, 1, 1, -1, 1, -1, -1, 1, 1, -1, -1, 1, -1, 1
+    };
+    uint32_t w = qgr_vn_w, k;
+    int32_t sum = 0;
+    qgr_vn_buf[w] = (int16_t)clamp(x >> 2, -32767, 32767);
+    for (k = 0u; k < 16u; k++) {
+        int32_t s = qgr_vn_buf[(w - VN_OFF[k]) & 1023u];
+        sum += VN_SGN[k] > 0 ? s : -s;
+    }
+    qgr_vn_w = (uint16_t)((w + 1u) & 1023u);
+    return (int32_t)(((int64_t)(x + sum) * 23170) >> 15);
+}
+
+/* 8 CLOUD: 12-grain full 44.1 kHz (0.74 s) granular stereo wash + Velvet Noise + Hermite4 + ROOM bloom (SIZE=127 freezes) */
+static void rev_qg_cloud(const int32_t *rev_in, int32_t *wet, int32_t *side, uint32_t n)
+{
+    static const uint32_t PITCH[4] = {65536u, 131072u, 32768u, 98184u};  /* 1x, +12, -12, +7 st (Q16) */
+    int32_t sz = clamp(song.g[G_RSIZE], 0, 127), dp = clamp(song.g[G_RDAMP], 0, 127);
+    uint32_t freeze = sz >= 127 && qgr.cl_fill >= 49152u;
+    int32_t gap = 900;                                  /* lush grain density */
+    int32_t dk = 32767 - dp * 210;
+    int32_t fg = sz * 108;                              /* grain feedback into line (~0.42 max) */
+    int32_t g[CTL], t[CTL], sd[CTL];
+    uint32_t i, k;
+    for (i = 0; i < n; i++) {
+        int32_t gl = 0, gr = 0, ws = 0, m;
+        if (!freeze) {
+            int32_t x = (rev_in[i] >> 1) + mulq15(qgr.cl_lp, fg);
+            qgr.cl_dc += ((x * 256) - qgr.cl_dc) >> 9;  /* ~14 Hz DC blocker */
+            x -= (qgr.cl_dc + 128) >> 8;
+            qg_cloud_buf[qgr.cl_w & (QG_CL_LEN - 1u)] = (int16_t)qgr_knee(x);
+            qgr.cl_w++;
+            if (qgr.cl_fill < 49152u && (qgr.cl_fill || x))
+                qgr.cl_fill++;
+        }
+        if (--qgr.cl_next <= 0) {
+            qgr.cl_next = gap / 2 + (int32_t)(qgr_rand() % (uint32_t)gap);
+            for (k = 0; k < QG_CL_N && qgr.cl_g[k].len; k++) {}
+            if (k < QG_CL_N) {
+                uint32_t pk = (qgr_rand() % 100u < 42u) ? (1u + qgr_rand() % 3u) : 0u;
+                int32_t pan = (int32_t)(qgr_rand() % 257u) - 128;
+                uint32_t inc = PITCH[pk], back;
+                qgr.cl_g[k].len = (uint16_t)(4000u + qgr_rand() % 8400u);
+                if (inc > 65536u && (((uint64_t)qgr.cl_g[k].len * (inc - 65536u)) >> 16) > QG_CL_BACK)
+                    qgr.cl_g[k].len = (uint16_t)(((uint64_t)QG_CL_BACK << 16) / (inc - 65536u));
+                back = inc > 65536u ? (uint32_t)(((uint64_t)qgr.cl_g[k].len * (inc - 65536u)) >> 16) : 0u;
+                {
+                    uint32_t max_lb = QG_CL_LEN - 12000u - back;
+                    uint32_t avail = (qgr.cl_w > 400u + back) ? (qgr.cl_w - 400u - back) : 0u;
+                    if (avail > max_lb) avail = max_lb;
+                    qgr.cl_g[k].pos = (qgr.cl_w - 400u - back - (avail ? qgr_rand() % avail : 0u)) << 16;
+                }
+                qgr.cl_g[k].inc = inc + (qgr_rand() % 2561u) - 1280u;
+                qgr.cl_g[k].age = 0;
+                qgr.cl_g[k].pl = (int16_t)(128 - pan);
+                qgr.cl_g[k].pr = (int16_t)(128 + pan);
+            }
+        }
+        for (k = 0; k < QG_CL_N; k++) {
+            if (!qgr.cl_g[k].len)
+                continue;
+            uint32_t p = qgr.cl_g[k].pos >> 16;
+            int32_t f_q15 = (int32_t)((qgr.cl_g[k].pos >> 1) & 0x7FFFu);
+            uint32_t a = qgr.cl_g[k].age, L = qgr.cl_g[k].len;
+            int32_t s_interp = hermite4_q15(f_q15,
+                                            qg_cloud_buf[(p - 1u) & (QG_CL_LEN - 1u)],
+                                            qg_cloud_buf[p & (QG_CL_LEN - 1u)],
+                                            qg_cloud_buf[(p + 1u) & (QG_CL_LEN - 1u)],
+                                            qg_cloud_buf[(p + 2u) & (QG_CL_LEN - 1u)]);
+            int32_t tri = (int32_t)((a < L - a ? a : L - a) * 512u / L);
+            int32_t w = (tri * tri) >> 7;               /* Hann-like squared triangle window */
+            int32_t x = (s_interp * w) >> 9;
+            ws += w >> 1;
+            gl += (x * qgr.cl_g[k].pl) >> 7;
+            gr += (x * qgr.cl_g[k].pr) >> 7;
+            qgr.cl_g[k].pos += qgr.cl_g[k].inc;
+            qgr.cl_g[k].age = (uint16_t)(a + 1u);
+            if (qgr.cl_g[k].age >= qgr.cl_g[k].len)
+                qgr.cl_g[k].len = 0;
+        }
+        if (ws > QG_CL_WMAX) {
+            int32_t q = (QG_CL_WMAX << 11) / ws;
+            gl = (gl * q) >> 11;
+            gr = (gr * q) >> 11;
+        }
+        m = (gl + gr) >> 1;
+        qgr.cl_gq += mulq15(m - qgr.cl_gq, QG_CL_GQ);
+        qgr.cl_lp = qgr.cl_gq + mulq15(qgr.cl_lp - qgr.cl_gq, 32767 - dk);
+        g[i] = qgr_vn_diffuse(qgr.cl_lp);
+        t[i] = 0;
+        sd[i] = (gl - gr) >> 1;
+    }
+    qgr_room_stereo(g, t, sd, n, sz, dp, 1);
+    for (i = 0; i < n; i++) {
+        wet[i] += t[i] * 2 + (g[i] >> 1);
+        side[i] = sd[i];
+    }
+}
+#else
 /* 8 CLOUD: 12-grain half-rate (0.74 s) granular stereo wash + ROOM bloom (SIZE=127 freezes) */
 static void rev_qg_cloud(const int32_t *rev_in, int32_t *wet, int32_t *side, uint32_t n)
 {
@@ -299,6 +425,7 @@ static void rev_qg_cloud(const int32_t *rev_in, int32_t *wet, int32_t *side, uin
         side[i] = sd[i];
     }
 }
+#endif
 
 static __attribute__((noinline)) void rev_qg_run(int32_t rt, const int32_t *rev_in, int32_t *wet, int32_t *side,
                                                  uint32_t n)

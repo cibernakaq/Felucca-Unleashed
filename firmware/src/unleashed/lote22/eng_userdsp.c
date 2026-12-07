@@ -42,9 +42,10 @@ typedef struct {
     float    lp1;
     float    dc_x;
     float    dc_y;
-    float    adaa_fold_x1, adaa_fold_F1;
-    float    adaa_drv_x1, adaa_drv_F1;
-    float    adaa_out_x1, adaa_out_F1;
+    fm_adaa2_t    adaa_fold;
+    fm_adaa2_t    adaa_drv;
+    fm_adaa2_t    adaa_out;
+    dsp_hiir_2x_t hiir;
     uint32_t rng;
     uint8_t  inited;
 } userdsp_vst_t;
@@ -99,6 +100,10 @@ static void userdsp_note_on(track_t *t, voice_t *v)
     vs->lp1 = 0.0f;
     vs->dc_x = 0.0f;
     vs->dc_y = 0.0f;
+    fm_adaa2_init(&vs->adaa_fold);
+    fm_adaa2_init(&vs->adaa_drv);
+    fm_adaa2_init(&vs->adaa_out);
+    dsp_hiir_2x_init(&vs->hiir);
     vs->rng = 0x243F6A88u ^ ((vi + 1u) * 0x9E3779B9u) ^ ((uint32_t)v->note * 2654435761u);
     vs->inited = 1u;
 }
@@ -125,6 +130,10 @@ static void userdsp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     if (!vs->inited) {
         vs->ph = vs->ph2 = vs->ph3 = vs->ph_sub = 0.0f;
         vs->svf_s1 = vs->svf_s2 = vs->lp1 = vs->dc_x = vs->dc_y = 0.0f;
+        fm_adaa2_init(&vs->adaa_fold);
+        fm_adaa2_init(&vs->adaa_drv);
+        fm_adaa2_init(&vs->adaa_out);
+        dsp_hiir_2x_init(&vs->hiir);
         vs->rng = 0x243F6A88u ^ ((vi + 1u) * 0x9E3779B9u);
         vs->inited = 1u;
     }
@@ -140,144 +149,159 @@ static void userdsp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     bypass  = uc->inited ? uc->bypass : 0u;
     hash_bias = uc->inited ? ((float)(uc->prog_hash & 0x3FFu) * (0.25f / 1024.0f)) : 0.0f;
 
-    /* Base phase increment from Felucca voice allocator (includes bend, detune, LFO pitch) */
+    /* Base phase increment from Felucca voice allocator (2x oversampled: 88.2 kHz) */
     {
         uint32_t base_inc = (m && m->inc) ? m->inc : 1u;
         float fine_mul = 1.0f + (m ? (float)m->fine * (1.0f / 4096.0f) : 0.0f);
-        dt = fm_clampf((float)base_inc * (1.0f / 4294967296.0f) * fine_mul, 0.0001f, 0.45f);
+        dt = fm_clampf((float)base_inc * (0.5f / 4294967296.0f) * fine_mul, 0.00005f, 0.225f);
     }
 
-    /* ZDF SVF cutoff (30 Hz .. 16 kHz) & Q */
+    /* ZDF SVF cutoff (30 Hz .. 16 kHz) & Q at 2x OS */
     {
         float fc = 32.0f * fm_exp2f(cut01 * 9.0f);
         fc = fm_clampf(fc, 30.0f, 16500.0f);
-        g_svf = fm_tanf(FM_PI * fc * (1.0f / 44100.0f));
+        g_svf = fm_tanf(FM_PI * fc * (1.0f / 88200.0f));
         k_svf = 2.0f - 1.82f * res01;
         a1_s = 1.0f / (1.0f + g_svf * (g_svf + k_svf));
         a2_s = g_svf * a1_s;
         a3_s = g_svf * a2_s;
     }
-    lp_a = fm_clampf(0.08f + 0.88f * tone01, 0.05f, 0.96f);
+    lp_a = fm_clampf((0.08f + 0.88f * tone01) * 0.55f, 0.025f, 0.72f);
 
     float svf_s1 = vs->svf_s1, svf_s2 = vs->svf_s2;
     float lp1 = vs->lp1, dc_x = vs->dc_x, dc_y = vs->dc_y;
     uint32_t rng_s = vs->rng;
+    int32_t *vside = ul_voice_side_ptr();
+    int has_stereo = (algo == UDSP_SUPR_WT || algo == UDSP_RING_FM || algo == UDSP_PM_BELL);
 
     for (i = 0u; i < n; i++) {
-        float src = 0.0f;
-        float ph = vs->ph;
-        float sub_sig = fm_sin_turns(vs->ph_sub);
+        float os2x[2], side_acc = 0.0f;
+        uint32_t sub;
+        for (sub = 0u; sub < 2u; sub++) {
+            float src = 0.0f;
+            float ph = vs->ph;
+            float sub_sig = fm_sin_turns(vs->ph_sub);
 
-        switch (algo) {
-        case UDSP_VA_FOLD: {
-            float saw = 2.0f * ph - 1.0f - udsp_blep(ph, dt);
-            float tri = fm_tri_blamp(ph, dt);
-            float raw = saw * (1.0f - 0.45f * mod01) + tri * (0.45f * mod01);
-            float folded = bypass ? raw : fm_fold_adaa1(raw * (1.0f + 2.5f * shape01 + hash_bias),
-                                                        &vs->adaa_fold_x1, &vs->adaa_fold_F1);
-            src = folded * 0.72f + sub_sig * (0.35f * sub01);
-            vs->ph = udsp_wrap01(ph + dt);
-            break;
-        }
-        case UDSP_PM_BELL: {
-            float ratio = 1.0f + 1.0f * (float)(int32_t)(1.0f + shape01 * 5.0f) + 0.07f * mod01;
-            float m_sig = fm_sin_turns(vs->ph2);
-            float car = fm_sin_turns(ph + (0.15f + 1.6f * mod01) * m_sig);
-            src = car * 0.78f + sub_sig * (0.28f * sub01);
-            vs->ph = udsp_wrap01(ph + dt);
-            vs->ph2 = udsp_wrap01(vs->ph2 + dt * ratio);
-            break;
-        }
-        case UDSP_SUPR_WT: {
-            float det = 0.002f + 0.025f * mod01;
-            float s1 = 2.0f * ph - 1.0f - udsp_blep(ph, dt);
-            float dt2 = fm_clampf(dt * (1.0f + det), 0.0001f, 0.45f);
-            float dt3 = fm_clampf(dt * (1.0f - det), 0.0001f, 0.45f);
-            float s2 = 2.0f * vs->ph2 - 1.0f - udsp_blep(vs->ph2, dt2);
-            float s3 = 2.0f * vs->ph3 - 1.0f - udsp_blep(vs->ph3, dt3);
-            float mix = (s1 + (s2 + s3) * (0.35f + 0.65f * shape01)) * 0.48f;
-            src = mix + sub_sig * (0.35f * sub01);
-            vs->ph = udsp_wrap01(ph + dt);
-            vs->ph2 = udsp_wrap01(vs->ph2 + dt2);
-            vs->ph3 = udsp_wrap01(vs->ph3 + dt3);
-            break;
-        }
-        case UDSP_PHASE_PD: {
-            float d = 0.08f + 0.40f * shape01;
-            float wp = (ph < 0.5f) ? (ph * (0.5f / d)) : (0.5f + (ph - 0.5f) * (0.5f / (1.0f - d)));
-            float res_ph = udsp_wrap01(ph * (1.0f + 5.0f * mod01));
-            float w = 1.0f - ph;
-            float cz = fm_sin_turns(wp) * 0.65f + fm_sin_turns(res_ph) * w * (0.45f * mod01);
-            src = cz * 0.85f + sub_sig * (0.30f * sub01);
-            vs->ph = udsp_wrap01(ph + dt);
-            break;
-        }
-        case UDSP_FORMANT: {
-            float f_mul = 2.0f + 7.0f * shape01;
-            float win = 0.5f - 0.5f * fm_cosf(FM_TWO_PI * ph);
-            float f_osc = fm_sin_turns(ph * f_mul + mod01 * 0.3f * fm_sin_turns(ph * 2.0f));
-            src = f_osc * win * 0.90f + sub_sig * (0.35f * sub01);
-            vs->ph = udsp_wrap01(ph + dt);
-            break;
-        }
-        case UDSP_ADD_TILT: {
-            float tilt = 0.35f + 0.65f * shape01;
-            float h1 = fm_sin_turns(ph);
-            float h2 = fm_sin_turns(ph * 2.0f) * (0.55f * tilt);
-            float h3 = fm_sin_turns(ph * 3.0f) * (0.35f * tilt * (0.5f + 0.5f * mod01));
-            float h4 = fm_sin_turns(ph * 4.0f) * (0.22f * tilt * mod01);
-            src = (h1 + h2 + h3 + h4) * 0.52f + sub_sig * (0.30f * sub01);
-            vs->ph = udsp_wrap01(ph + dt);
-            break;
-        }
-        case UDSP_RING_FM: {
-            float c = fm_sin_turns(ph);
-            float mod_f = fm_sin_turns(vs->ph2);
-            float rm = c * mod_f;
-            src = (c * (1.0f - 0.65f * shape01) + rm * (0.75f * shape01 + 0.25f * mod01)) + sub_sig * (0.30f * sub01);
-            vs->ph = udsp_wrap01(ph + dt);
-            vs->ph2 = udsp_wrap01(vs->ph2 + dt * (0.5f + 3.5f * mod01));
-            break;
-        }
-        case UDSP_NOIS_RES:
-        default: {
-            rng_s = rng_s * 1664525u + 1013904223u;
-            float nz = ((float)(int32_t)(rng_s >> 16) - 32768.0f) * (1.0f / 32768.0f);
-            float body = fm_sin_turns(ph + 0.3f * mod01 * fm_sin_turns(ph * 2.0f));
-            src = body * (0.65f - 0.35f * shape01) + nz * (0.35f + 0.55f * shape01) + sub_sig * (0.30f * sub01);
-            vs->ph = udsp_wrap01(ph + dt);
-            break;
-        }
-        }
-        vs->ph_sub = udsp_wrap01(vs->ph_sub + dt * 0.5f);
+            switch (algo) {
+            case UDSP_VA_FOLD: {
+                float saw = 2.0f * ph - 1.0f - udsp_blep(ph, dt);
+                float tri = fm_tri_blamp(ph, dt);
+                float raw = saw * (1.0f - 0.45f * mod01) + tri * (0.45f * mod01);
+                float folded = bypass ? raw : fm_fold_adaa2(raw * (1.0f + 2.5f * shape01 + hash_bias),
+                                                            &vs->adaa_fold);
+                src = folded * 0.72f + sub_sig * (0.35f * sub01);
+                vs->ph = udsp_wrap01(ph + dt);
+                break;
+            }
+            case UDSP_PM_BELL: {
+                float ratio = 1.0f + 1.0f * (float)(int32_t)(1.0f + shape01 * 5.0f) + 0.07f * mod01;
+                float m_sig = fm_sin_turns(vs->ph2);
+                float car = fm_sin_turns(ph + (0.15f + 1.6f * mod01) * m_sig);
+                src = car * 0.78f + sub_sig * (0.28f * sub01);
+                if (sub == 0u)
+                    side_acc = m_sig * (0.20f * mod01);
+                vs->ph = udsp_wrap01(ph + dt);
+                vs->ph2 = udsp_wrap01(vs->ph2 + dt * ratio);
+                break;
+            }
+            case UDSP_SUPR_WT: {
+                float det = 0.002f + 0.025f * mod01;
+                float s1 = 2.0f * ph - 1.0f - udsp_blep(ph, dt);
+                float dt2 = fm_clampf(dt * (1.0f + det), 0.00005f, 0.225f);
+                float dt3 = fm_clampf(dt * (1.0f - det), 0.00005f, 0.225f);
+                float s2 = 2.0f * vs->ph2 - 1.0f - udsp_blep(vs->ph2, dt2);
+                float s3 = 2.0f * vs->ph3 - 1.0f - udsp_blep(vs->ph3, dt3);
+                float mix = (s1 + (s2 + s3) * (0.35f + 0.65f * shape01)) * 0.48f;
+                src = mix + sub_sig * (0.35f * sub01);
+                if (sub == 0u)
+                    side_acc = (s3 - s2) * (0.28f * (0.35f + 0.65f * shape01));
+                vs->ph = udsp_wrap01(ph + dt);
+                vs->ph2 = udsp_wrap01(vs->ph2 + dt2);
+                vs->ph3 = udsp_wrap01(vs->ph3 + dt3);
+                break;
+            }
+            case UDSP_PHASE_PD: {
+                float d = 0.08f + 0.40f * shape01;
+                float wp = (ph < 0.5f) ? (ph * (0.5f / d)) : (0.5f + (ph - 0.5f) * (0.5f / (1.0f - d)));
+                float res_ph = udsp_wrap01(ph * (1.0f + 5.0f * mod01));
+                float w = 1.0f - ph;
+                float cz = fm_sin_turns(wp) * 0.65f + fm_sin_turns(res_ph) * w * (0.45f * mod01);
+                src = cz * 0.85f + sub_sig * (0.30f * sub01);
+                vs->ph = udsp_wrap01(ph + dt);
+                break;
+            }
+            case UDSP_FORMANT: {
+                float f_mul = 2.0f + 7.0f * shape01;
+                float win = 0.5f - 0.5f * fm_cosf(FM_TWO_PI * ph);
+                float f_osc = fm_sin_turns(ph * f_mul + mod01 * 0.3f * fm_sin_turns(ph * 2.0f));
+                src = f_osc * win * 0.90f + sub_sig * (0.35f * sub01);
+                vs->ph = udsp_wrap01(ph + dt);
+                break;
+            }
+            case UDSP_ADD_TILT: {
+                float tilt = 0.35f + 0.65f * shape01;
+                float h1 = fm_sin_turns(ph);
+                float h2 = fm_sin_turns(ph * 2.0f) * (0.55f * tilt);
+                float h3 = fm_sin_turns(ph * 3.0f) * (0.35f * tilt * (0.5f + 0.5f * mod01));
+                float h4 = fm_sin_turns(ph * 4.0f) * (0.22f * tilt * mod01);
+                src = (h1 + h2 + h3 + h4) * 0.52f + sub_sig * (0.30f * sub01);
+                vs->ph = udsp_wrap01(ph + dt);
+                break;
+            }
+            case UDSP_RING_FM: {
+                float c = fm_sin_turns(ph);
+                float mod_f = fm_sin_turns(vs->ph2);
+                float rm = c * mod_f;
+                src = (c * (1.0f - 0.65f * shape01) + rm * (0.75f * shape01 + 0.25f * mod01)) + sub_sig * (0.30f * sub01);
+                if (sub == 0u)
+                    side_acc = rm * (0.24f * shape01);
+                vs->ph = udsp_wrap01(ph + dt);
+                vs->ph2 = udsp_wrap01(vs->ph2 + dt * (0.5f + 3.5f * mod01));
+                break;
+            }
+            case UDSP_NOIS_RES:
+            default: {
+                rng_s = rng_s * 1664525u + 1013904223u;
+                float nz = ((float)(int32_t)(rng_s >> 16) - 32768.0f) * (1.0f / 32768.0f);
+                float body = fm_sin_turns(ph + 0.3f * mod01 * fm_sin_turns(ph * 2.0f));
+                src = body * (0.65f - 0.35f * shape01) + nz * (0.35f + 0.55f * shape01) + sub_sig * (0.30f * sub01);
+                vs->ph = udsp_wrap01(ph + dt);
+                break;
+            }
+            }
+            vs->ph_sub = udsp_wrap01(vs->ph_sub + dt * 0.5f);
 
-        float fout;
-        if (bypass) {
-            fout = src * 0.78f;
-        } else {
-            /* ZDF SVF */
-            float v3 = src - svf_s2;
-            float v1 = a1_s * svf_s1 + a2_s * v3;
-            float v2 = svf_s2 + a2_s * svf_s1 + a3_s * v3;
-            svf_s1 = 2.0f * v1 - svf_s1;
-            svf_s2 = 2.0f * v2 - svf_s2;
+            float fout;
+            if (bypass) {
+                fout = src * 0.78f;
+            } else {
+                float v3 = src - svf_s2;
+                float v1 = a1_s * svf_s1 + a2_s * v3;
+                float v2 = svf_s2 + a2_s * svf_s1 + a3_s * v3;
+                svf_s1 = 2.0f * v1 - svf_s1;
+                svf_s2 = 2.0f * v2 - svf_s2;
 
-            float fmode = (p[P_FTYPE] == 1) ? v1 : (p[P_FTYPE] == 2 ? (src - k_svf * v1 - v2) : v2);
-            /* Nonlinear ADAA1 Drive + Tone Tilt */
-            float driven = fm_tanh_adaa1(fmode * (1.0f + 2.8f * drv01), &vs->adaa_drv_x1, &vs->adaa_drv_F1);
-            lp1 += lp_a * (driven - lp1);
-            fout = lp1 * 0.85f;
+                float fmode = (p[P_FTYPE] == 1) ? v1 : (p[P_FTYPE] == 2 ? (src - k_svf * v1 - v2) : v2);
+                float driven = fm_tanh_adaa2(fmode * (1.0f + 2.8f * drv01), &vs->adaa_drv);
+                lp1 += lp_a * (driven - lp1);
+                fout = lp1 * 0.85f;
+            }
+            os2x[sub] = fm_tanh_adaa2(fout * 1.15f, &vs->adaa_out);
         }
 
-        /* DC Blocker */
-        float dc = fout - dc_x + 0.9965f * dc_y;
-        dc_x = fout;
+        /* HIIR 2x -> 1x halfband decimation + DC Blocker */
+        float y_dec = dsp_hiir_2x_down(&vs->hiir, os2x[0], os2x[1]);
+        float dc = y_dec - dc_x + 0.9965f * dc_y;
+        dc_x = y_dec;
         dc_y = dc;
 
-        float y_out = fm_tanh_adaa1(dc * 1.15f, &vs->adaa_out_x1, &vs->adaa_out_F1);
-        int32_t samp = (int32_t)(y_out * 36000.0f);
+        int32_t samp = (int32_t)(fm_clampf(dc, -1.05f, 1.05f) * 36000.0f);
         out[i] += voice_amp(samp, m, i);
+        if (has_stereo)
+            vside[i] = voice_amp((int32_t)(fm_clampf(side_acc, -0.8f, 0.8f) * 32000.0f), m, i);
     }
+    if (has_stereo)
+        ul_voice_side_commit();
 
     vs->svf_s1 = fm_flush(svf_s1);
     vs->svf_s2 = fm_flush(svf_s2);

@@ -293,6 +293,8 @@ typedef struct {
     int32_t lp[5];        /* 4-pole ladder Q6 TPT state s1..s4 + y4 */
     int32_t c_lp;         /* comb damping state */
     int32_t drv_c0;       /* cached DRIVE makeup gain */
+    adaa1_q15_t drv_adaa; /* DRIVE ADAA1 anti-aliased saturator state */
+    adaa1_q15_t lad_adaa; /* LADDER feedback ADAA1 saturator state */
     uint16_t c_w;         /* comb buffer write index */
     uint8_t active_ty;    /* last running filter type + 1 */
     uint8_t drv_d0;       /* last drive value */
@@ -318,6 +320,8 @@ static void duell_apply_drive(duell_f2_state_t *st, int32_t *b, uint32_t n, uint
     if (!drv) {
         st->drv_d0 = 0;
         st->drv_c0 = 4096;
+        st->drv_adaa.x1 = 0;
+        st->drv_adaa.F1 = 0;
         return;
     }
     if (st->drv_d0 != drv || !st->drv_c0) {
@@ -327,7 +331,7 @@ static void duell_apply_drive(duell_f2_state_t *st, int32_t *b, uint32_t n, uint
     c = st->drv_c0;
     for (i = 0; i < n; i++) {
         int32_t x = clamp(b[i], -65535, 65535);
-        int32_t y = (softclip((x * g) >> 12) * c) >> 12;
+        int32_t y = (softclip_adaa1((x * g) >> 12, &st->drv_adaa) * c) >> 12;
         b[i] = y;
     }
 }
@@ -371,7 +375,7 @@ static void duell_f2_ladder(duell_f2_state_t *s, const int32_t *in, int32_t *out
     for (i = 0; i < n; i++) {
         int32_t x = clamp(in[i], -65535, 65535);
         int32_t fb = (int32_t)(((int64_t)kf * (y4 >> 6)) >> 12);
-        int32_t u = duell_comb_tanh((((x * fb_comp) >> 12) - fb) >> 1) << 6;
+        int32_t u = softclip_adaa1(clamp((((x * fb_comp) >> 12) - fb) >> 1, -65535, 65535), &s->lad_adaa) << 6;
         int32_t v, y1, y2, y3;
         v = (int32_t)(((int64_t)(u - s1) * G + 32768) >> 16);
         y1 = v + s1; s1 = y1 + v;
@@ -400,9 +404,11 @@ static void duell_f2_comb(duell_f2_state_t *s, int16_t *line, const int32_t *in,
     for (i = 0; i < n; i++) {
         uint32_t ds = d_q8 >> 8;
         int32_t fr = (int32_t)(d_q8 & 255u);
+        int32_t y0 = line[(w - ds + 1u) & (DUELL_COMB_LEN - 1u)];
         int32_t c0 = line[(w - ds) & (DUELL_COMB_LEN - 1u)];
         int32_t c1 = line[(w - ds - 1u) & (DUELL_COMB_LEN - 1u)];
-        int32_t dly = c0 + (((c1 - c0) * fr) >> 8);
+        int32_t y3 = line[(w - ds - 2u) & (DUELL_COMB_LEN - 1u)];
+        int32_t dly = hermite4_q15(fr << 7, y0, c0, c1, y3);
         int32_t x = clamp(in[i], -65535, 65535);
         int32_t y;
         c_lp += ((dly - c_lp) * 3) >> 2;

@@ -416,5 +416,96 @@ check(`1 s of the heavy song (FM6 PHYS GRAIN chords + DRUM) in ${best.toFixed(1)
   check(`web_midi_out_pop emits NoteOn/NoteOff packets (${pkts.length} pkts)`, pkts.length >= 2);
 }
 
+// ---- Lote 2: Decoupled audio/UI, 48kHz Lagrange resampler, Live Audio In & WAV/File loader
+{
+  const l2 = await device(null);
+  for (let i = 0; i < 220; i++) l2.ex.web_render_audio(128); // boot past 430 ms splash without web_frame()
+  const drawsPre = l2.ex.web_screen_draws();
+  l2.ex.web_keys(1 << 7);
+  let decPeak = 0;
+  for (let i = 0; i < 24; i++) {
+    l2.ex.web_render_audio(128);
+    const ol = new Float32Array(l2.mem.buffer, l2.ex.web_out_l(), 128);
+    for (let j = 0; j < 128; j++) decPeak = Math.max(decPeak, Math.abs(ol[j]));
+  }
+  const drawsMid = l2.ex.web_screen_draws();
+  l2.ex.web_ui_step();
+  const drawsPost = l2.ex.web_screen_draws();
+  const wsPtr = l2.ex.web_ws_state();
+  const wsBytes = l2.ex.web_ws_state_bytes();
+  l2.ex.web_keys(0);
+  for (let i = 0; i < 20; i++) l2.ex.web_render_audio(128);
+  check(`decoupled web_render_audio + web_ui_step: audio peak ${decPeak.toFixed(3)}, draws ${drawsPre}->${drawsMid}->${drawsPost}`,
+        decPeak > 0.01 && drawsMid === drawsPre && drawsPost > drawsMid && wsPtr > 0 && wsBytes === 188);
+
+  // 48 kHz host sample rate + 4-point Lagrange resampler -> reset back to 44.1 kHz
+  l2.ex.web_set_sample_rate(48000);
+  const sr48 = l2.ex.web_sample_rate();
+  l2.ex.web_keys(1 << 9);
+  let pk48 = 0, finite48 = true;
+  for (let i = 0; i < 24; i++) {
+    l2.ex.web_render_audio(128);
+    const ol = new Float32Array(l2.mem.buffer, l2.ex.web_out_l(), 128);
+    const or = new Float32Array(l2.mem.buffer, l2.ex.web_out_r(), 128);
+    for (let j = 0; j < 128; j++) {
+      if (!Number.isFinite(ol[j]) || !Number.isFinite(or[j])) finite48 = false;
+      pk48 = Math.max(pk48, Math.abs(ol[j]), Math.abs(or[j]));
+    }
+  }
+  l2.ex.web_keys(0);
+  l2.ex.web_set_sample_rate(44100);
+  const sr44 = l2.ex.web_sample_rate();
+  for (let i = 0; i < 16; i++) l2.ex.web_render_audio(128);
+  check(`web_set_sample_rate(48000) Lagrange resampler finite (${finite48}, peak ${pk48.toFixed(3)}) & reset to ${sr44}`,
+        sr48 === 48000 && sr44 === 44100 && finite48 && pk48 > 0.01);
+
+  // Live Audio In scratch buffer push
+  const ainCap = l2.ex.web_ain_buf_cap();
+  const ainPtr = l2.ex.web_ain_buf();
+  const ainBefore = l2.ex.web_ain_written();
+  const ainView = new Float32Array(l2.mem.buffer, ainPtr, 128);
+  for (let i = 0; i < 128; i++) ainView[i] = 0.5 * Math.sin(2 * Math.PI * i / 32);
+  l2.ex.web_ain_push(128);
+  const ainAfter = l2.ex.web_ain_written();
+  l2.ex.web_render_audio(128);
+  check(`web_ain_buf/web_ain_push(128) advances ul_ain_w (${ainBefore} -> ${ainAfter}, cap=${ainCap})`,
+        ainCap >= 1024 && ainAfter === ainBefore + 128);
+
+  // web_file_buf / web_wav_load with valid 44.1 kHz 16-bit mono PCM WAV (256 frames)
+  const nFrames = 256, dataBytes = nFrames * 2;
+  const wav = new Uint8Array(44 + dataBytes);
+  const dv = new DataView(wav.buffer);
+  wav.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
+  dv.setUint32(4, 36 + dataBytes, true);
+  wav.set([0x57, 0x41, 0x56, 0x45, 0x66, 0x6d, 0x74, 0x20], 8); // WAVEfmt 
+  dv.setUint32(16, 16, true);
+  dv.setUint16(20, 1, true);     // PCM
+  dv.setUint16(22, 1, true);     // Mono
+  dv.setUint32(24, 44100, true); // SampleRate
+  dv.setUint32(28, 88200, true); // ByteRate
+  dv.setUint16(32, 2, true);     // BlockAlign
+  dv.setUint16(34, 16, true);    // BitsPerSample
+  wav.set([0x64, 0x61, 0x74, 0x61], 36); // data
+  dv.setUint32(40, dataBytes, true);
+  for (let i = 0; i < nFrames; i++) {
+    dv.setInt16(44 + i * 2, Math.round(24000 * Math.sin(2 * Math.PI * i / 32)), true);
+  }
+  const fPtr = l2.ex.web_file_buf();
+  const fCap = l2.ex.web_file_buf_cap();
+  new Uint8Array(l2.mem.buffer, fPtr, fCap).set(wav, 0);
+  const wavRc = l2.ex.web_wav_load(fPtr, wav.length);
+  l2.ex.web_ui_step();
+  l2.ex.web_keys(1 << 7);
+  let wavPk = 0;
+  for (let i = 0; i < 20; i++) {
+    l2.ex.web_render_audio(128);
+    const ol = new Float32Array(l2.mem.buffer, l2.ex.web_out_l(), 128);
+    for (let j = 0; j < 128; j++) wavPk = Math.max(wavPk, Math.abs(ol[j]));
+  }
+  l2.ex.web_keys(0);
+  check(`web_file_buf/web_wav_load imports 44.1kHz PCM WAV (rc=${wavRc}, eng=${l2.ex.web_engine()}, peak=${wavPk.toFixed(3)})`,
+        fCap >= wav.length && wavRc >= 0 && l2.ex.web_engine() === 50 && wavPk > 0.01);
+}
+
 console.log(fails ? `emu: ${fails} FAILED` : "emu: all ok");
 process.exit(fails ? 1 : 0);

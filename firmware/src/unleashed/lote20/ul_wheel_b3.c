@@ -23,6 +23,84 @@ static ul_ov_b3_cv_t    wheel_b3_cv[NPART];
 static ul_ov_b3_leslie_t wheel_b3_leslie[NPART];
 static uint8_t          wheel_b3_init[NPART];
 static int32_t          wheel_b3_rwet[NPART];
+static fm_adaa2_t       wheel_b3_drv_adaa[NPART][NVOICE];
+static dsp_hiir_2x_t    wheel_b3_hiir_up[NPART][NVOICE];
+static dsp_hiir_2x_t    wheel_b3_hiir_dn[NPART][NVOICE];
+
+/* Cubic Hermite4 Scanner Chorus/Vibrato (replaces linear delay read in ul_guru_b3_ext.h) */
+static inline float wheel_cv_tick_h4(ul_ov_b3_cv_t *cv, float in, uint32_t mode, float fs_hz)
+{
+    static const float DEPTH_SMP[UL_B3_CV_N] = { 0.0f, 3.2f, 3.2f, 6.4f, 6.4f, 10.5f, 10.5f };
+    static const float WET_MIX[UL_B3_CV_N]   = { 0.0f, 1.0f, 0.50f, 1.0f, 0.50f, 1.0f, 0.50f };
+    uint32_t m = mode % UL_B3_CV_N;
+    uint32_t mask = UL_OV_B3_CV_DLEN - 1u;
+    cv->line[cv->w & mask] = in;
+    if (m == UL_B3_CV_OFF) {
+        cv->w++;
+        return in;
+    }
+    float fs = (fs_hz > 1000.0f) ? fs_hz : 44100.0f;
+    uint32_t inc = (uint32_t)(6.90f / fs * 4294967296.0f);
+    cv->ph += inc;
+    float lfo = 0.5f + 0.5f * fm_sin_turns((float)cv->ph * (1.0f / 4294967296.0f));
+    float d = 4.0f + lfo * DEPTH_SMP[m];
+    uint32_t di = (uint32_t)d;
+    float df = d - (float)di;
+    float s0 = cv->line[(cv->w - di + 1u) & mask];
+    float s1 = cv->line[(cv->w - di)      & mask];
+    float s2 = cv->line[(cv->w - di - 1u) & mask];
+    float s3 = cv->line[(cv->w - di - 2u) & mask];
+    float vib = fm_hermite4(df, s0, s1, s2, s3);
+    cv->w++;
+    float w = WET_MIX[m];
+    return fm_flush(in * (1.0f - w) + vib * w);
+}
+
+static inline float wheel_leslie_rd_h4(const float *buf, uint32_t w, float d)
+{
+    uint32_t mask = UL_OV_B3_LESLIE_DLEN - 1u;
+    uint32_t di = (uint32_t)d;
+    float df = d - (float)di;
+    return fm_hermite4(df,
+                       buf[(w - di + 1u) & mask],
+                       buf[(w - di)      & mask],
+                       buf[(w - di - 1u) & mask],
+                       buf[(w - di - 2u) & mask]);
+}
+
+/* Cubic Hermite4 Dual-Rotor Leslie Horn & Drum Stereo Simulator */
+static inline void wheel_leslie_tick_h4(ul_ov_b3_leslie_t *ls, float in, uint32_t speed, float fs_hz,
+                                        float *out_l, float *out_r)
+{
+    static const float HORN_TGT[3] = { 0.0f, 0.80f, 6.70f };
+    static const float DRUM_TGT[3] = { 0.0f, 0.70f, 5.80f };
+    float fs = (fs_hz > 1000.0f) ? fs_hz : 44100.0f;
+    uint32_t sp = speed % 3u;
+    float g_xo = 1.0f - fm_expf(-FM_TWO_PI * 800.0f / fs);
+    ls->xover_lp = fm_flush(ls->xover_lp + g_xo * (in - ls->xover_lp));
+    float low  = ls->xover_lp;
+    float high = in - low;
+    uint32_t mask = UL_OV_B3_LESLIE_DLEN - 1u;
+    ls->horn_line[ls->w & mask] = high;
+    ls->drum_line[ls->w & mask] = low;
+    ls->horn_hz += (HORN_TGT[sp] - ls->horn_hz) * (1.0f / (0.90f * fs));
+    ls->drum_hz += (DRUM_TGT[sp] - ls->drum_hz) * (1.0f / (3.20f * fs));
+    ls->horn_ph += ls->horn_hz / fs;
+    if (ls->horn_ph >= 1.0f) ls->horn_ph -= 1.0f;
+    ls->drum_ph += ls->drum_hz / fs;
+    if (ls->drum_ph >= 1.0f) ls->drum_ph -= 1.0f;
+    float hs_l = fm_sin_turns(ls->horn_ph);
+    float hs_r = fm_sin_turns(ls->horn_ph + 0.25f);
+    float ds_l = fm_sin_turns(ls->drum_ph);
+    float ds_r = fm_sin_turns(ls->drum_ph + 0.25f);
+    float h_l = wheel_leslie_rd_h4(ls->horn_line, ls->w, 16.0f + 9.5f * hs_l) * (0.76f + 0.24f * hs_l);
+    float h_r = wheel_leslie_rd_h4(ls->horn_line, ls->w, 16.0f + 9.5f * hs_r) * (0.76f + 0.24f * hs_r);
+    float d_l = wheel_leslie_rd_h4(ls->drum_line, ls->w, 12.0f + 5.0f * ds_l) * (0.86f + 0.14f * ds_l);
+    float d_r = wheel_leslie_rd_h4(ls->drum_line, ls->w, 12.0f + 5.0f * ds_r) * (0.86f + 0.14f * ds_r);
+    ls->w++;
+    *out_l = fm_flush(h_l + d_l);
+    *out_r = fm_flush(h_r + d_r);
+}
 
 static inline int32_t wheel_ul_level(const int16_t *p, uint32_t k)
 {
@@ -97,6 +175,9 @@ static void wheel_ul_note_on(track_t *t, voice_t *v)
     clk_amp = (float)clamp(t->p[P_E5], 0, 127) * (1.0f / 127.0f);
     ul_ov_b3_click_trig(&wheel_b3_click[p_idx][vi], clk_amp,
                         0xB307C11Cu ^ (vi * 0x9E3779B9u) ^ (v->age * 2654435761u));
+    fm_adaa2_init(&wheel_b3_drv_adaa[p_idx][vi]);
+    dsp_hiir_2x_init(&wheel_b3_hiir_up[p_idx][vi]);
+    dsp_hiir_2x_init(&wheel_b3_hiir_dn[p_idx][vi]);
 }
 
 static void wheel_ul_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
@@ -157,9 +238,18 @@ static void wheel_ul_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
         }
     }
     if (T->dg) {
-        int32_t dg = T->dg, dcomp = T->dcomp;
-        for (i = 0; i < n; i++)
-            acc[i] = (softclip((acc[i] * dg) >> 9) * dcomp) >> 8;
+        float dg_f = (float)T->dg * (1.0f / 256.0f);
+        float dcomp_f = (float)T->dcomp * (1.0f / 256.0f);
+        fm_adaa2_t *adaa = &wheel_b3_drv_adaa[p_idx][vi];
+        dsp_hiir_2x_t *hup = &wheel_b3_hiir_up[p_idx][vi];
+        dsp_hiir_2x_t *hdn = &wheel_b3_hiir_dn[p_idx][vi];
+        for (i = 0; i < n; i++) {
+            float u0, u1;
+            dsp_hiir_2x_up(hup, (float)acc[i] * (1.0f / 32768.0f) * dg_f, &u0, &u1);
+            u0 = fm_tanh_adaa2(u0, adaa);
+            u1 = fm_tanh_adaa2(u1, adaa);
+            acc[i] = (int32_t)(dsp_hiir_2x_down(hdn, u0, u1) * 32768.0f * dcomp_f);
+        }
     }
     for (i = 0; i < n; i++)
         out[i] += shl(voice_amp(acc[i] >> 1, m, i), 1);
@@ -197,9 +287,9 @@ static uint32_t wheel_ul_post(track_t *t, int32_t *out, uint32_t n)
     rwet_f = (float)wheel_b3_rwet[p_idx] * (1.0f / 32768.0f);
     for (i = 0; i < n; i++) {
         float x = (float)out[i] * (1.0f / 32768.0f);
-        float cv_out = ul_ov_b3_cv_tick(&wheel_b3_cv[p_idx], x, cv_mode, (float)FS);
+        float cv_out = wheel_cv_tick_h4(&wheel_b3_cv[p_idx], x, cv_mode, (float)FS);
         float ls_l = cv_out, ls_r = cv_out;
-        ul_ov_b3_leslie_tick(&wheel_b3_leslie[p_idx], cv_out, rot, (float)FS, &ls_l, &ls_r);
+        wheel_leslie_tick_h4(&wheel_b3_leslie[p_idx], cv_out, rot, (float)FS, &ls_l, &ls_r);
         float mid = cv_out + rwet_f * (0.5f * (ls_l + ls_r) - cv_out);
         float side = rwet_f * (0.5f * (ls_l - ls_r));
         out[i] = (int32_t)(fm_flush(mid) * 32768.0f);

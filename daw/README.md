@@ -12,11 +12,11 @@ Linking any plugin wrapper against `fl_daw_core` produces GPL-3.0-only plugin bi
 
 ## Features
 
-- Native 44.1 kHz Felucca Unleashed `v1.00` DSP core (`63` selectable engines / `1,788` built-in presets, 0 Emscripten dependency) with lightweight linear resampler for non-44.1 kHz DAW sample rates (e.g. 48 kHz, 96 kHz).
+- Native 44.1 kHz Felucca Unleashed `v2.00` DSP core (`64` selectable engines / `1,989` built-in presets, Wave 2 Frontier DSP, `MC_WORKERS` multi-core rendering, lazy `fb_dirty`, 0 Emscripten dependency) with **4-point Lagrange (`Lagrange4`)** sample-rate resampling for non-44.1 kHz DAW sample rates (e.g. 48 kHz, 96 kHz).
 - Full MIDI Note On/Off, Polyphonic Aftertouch, Pitch Bend, `14-bit NRPN`, `Bank Select + Program Change`, and 8 Hardware Macros (`CC 56..63`).
-- SysEx `ED_CRV` (cmd `99`, ops `112..124` and full Felucca editor protocol) request/reply routing over DAW MIDI/Event ports.
+- SysEx `ED_CRV` (cmd `99`, ops `112..125` and full Felucca editor protocol) request/reply routing over DAW MIDI/Event ports.
 - Full `.f11` multi-track project state save/restore (plus `.u1p` preset serialization and 240x180 / 480x360 RGB565 framebuffer render hook).
-- Cross-platform bundle outputs for **Windows 11 (`x86_64-win`)** and **Linux (`x86_64-linux` / `aarch64-linux` Raspberry Pi 5)**.
+- Cross-platform bundle outputs for **Windows 11 (`x86_64-win`)** and **Linux (`x86_64-linux` / `aarch64-linux` Raspberry Pi 5 / 2027+ ARM64 SBC via `CMakePresets.json`)**.
 
 ## Build & Validate
 

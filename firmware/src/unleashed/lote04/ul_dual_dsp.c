@@ -50,6 +50,16 @@ static inline float du_polyblep(float t, float dt)
     return 0.0f;
 }
 
+static float du_prism_x1[NTRK][NVOICE], du_prism_F1[NTRK][NVOICE];
+static float du_warps_x1[NTRK][NVOICE][3], du_warps_F1[NTRK][NVOICE][3];
+
+static inline float du_nyq_gain(float fh)
+{
+    if (fh >= 0.48f) return 0.0f;
+    if (fh <= 0.42f) return 1.0f;
+    return (0.48f - fh) * (1.0f / 0.06f);
+}
+
 static void ul_dual_voice_start(uint32_t ti, uint32_t vi, uint32_t note, int retrig)
 {
     ti %= NTRK;
@@ -67,6 +77,9 @@ static void ul_dual_voice_start(uint32_t ti, uint32_t vi, uint32_t note, int ret
         dv->svf_ic1 = dv->svf_ic2 = 0.0f;
         dv->pm_w = 0u;
         memset(ul_dual_pm[ti][vi], 0, sizeof ul_dual_pm[ti][vi]);
+        du_prism_x1[ti][vi] = du_prism_F1[ti][vi] = 0.0f;
+        du_warps_x1[ti][vi][0] = du_warps_x1[ti][vi][1] = du_warps_x1[ti][vi][2] = 0.0f;
+        du_warps_F1[ti][vi][0] = du_warps_F1[ti][vi][1] = du_warps_F1[ti][vi][2] = 0.0f;
     }
     dv->rng = 0x51A79B13u ^ (ti * 0x9E3779B9u) ^ (vi * 0x85EBCA6Bu) ^ (note * 0xC2B2AE35u);
 
@@ -92,13 +105,13 @@ static inline float du_warps_diode(float x)
     return 0.043247658f * (dz * dz * 4.0f) * sgn;
 }
 
-static inline float du_warps_fold(float a, float b, float param)
+static inline float du_warps_fold(float a, float b, float param, float *x1, float *F1)
 {
     float sum = (a + b + a * b * 0.25f) * (0.65f + param * 3.8f);
-    return fm_sinf(sum * 1.5707963f) * (1.0f - 0.2f * param) + fm_tanhf(sum * 0.7f) * (0.2f * param);
+    return fm_sinf(sum * 1.5707963f) * (1.0f - 0.2f * param) + fm_tanh_adaa1(sum * 0.7f, x1, F1) * (0.2f * param);
 }
 
-static inline float du_warps_xmod(float a, float b, float alg01)
+static inline float du_warps_xmod(float a, float b, float alg01, float *wx1, float *wF1)
 {
     /* Morph smoothly across Warps 4 core algorithms */
     float pos = du_clampf(alg01, 0.0f, 1.0f) * 3.0f;
@@ -106,9 +119,9 @@ static inline float du_warps_xmod(float a, float b, float alg01)
     float frac = pos - (float)seg;
     float x0 = 0.0f, x1 = 0.0f;
 
-    float fold = du_warps_fold(a, b, 0.75f);
-    float ring_d = fm_tanhf((du_warps_diode(b + 2.0f * a) + du_warps_diode(b - 2.0f * a)) * 18.0f);
-    float ring_x = fm_tanhf(a * b * 5.0f);
+    float fold = du_warps_fold(a, b, 0.75f, &wx1[2], &wF1[2]);
+    float ring_d = fm_tanh_adaa1((du_warps_diode(b + 2.0f * a) + du_warps_diode(b - 2.0f * a)) * 18.0f, &wx1[0], &wF1[0]);
+    float ring_x = fm_tanh_adaa1(a * b * 5.0f, &wx1[1], &wF1[1]);
     float w_cmp = ((b < 0.0f ? -b : b) > (a < 0.0f ? -a : a)) ? b : -a;
 
     if (seg == 0u)      { x0 = fold; x1 = ring_d; }
@@ -117,7 +130,8 @@ static inline float du_warps_xmod(float a, float b, float alg01)
     return x0 + (x1 - x0) * frac;
 }
 
-static float du_render_sample(ul_dual_voice_t *dv, int16_t *ks_buf, uint8_t eng, float freq, float sh01)
+static float du_render_sample(ul_dual_voice_t *dv, int16_t *ks_buf, uint8_t eng, float freq, float sh01,
+                              float *ax1, float *aF1)
 {
     float p = dv->ph[0];
     float twopi = 6.28318530718f;
@@ -127,9 +141,9 @@ static float du_render_sample(ul_dual_voice_t *dv, int16_t *ks_buf, uint8_t eng,
     case DU_VA: {
         /* Continuous morph: 0..0.33 Sine->Tri, 0.33..0.66 Tri->Saw, 0.66..1.0 Saw->Narrow PWM */
         float sinw = fm_sinf(p * twopi);
-        float triw = 1.0f - 4.0f * ((p < 0.5f ? p : (1.0f - p)) - 0.25f < 0.0f ? -(p < 0.5f ? p : (1.0f - p)) + 0.25f : (p < 0.5f ? p : (1.0f - p)) - 0.25f);
-        /* simpler exact triangle in [-1, 1] */
-        triw = p < 0.25f ? (p * 4.0f) : (p < 0.75f ? (2.0f - p * 4.0f) : (p * 4.0f - 4.0f));
+        uint32_t ph_u = (uint32_t)(p * 4294967296.0f);
+        uint32_t inc_u = (uint32_t)(freq * 4294967296.0f);
+        float triw = (float)ul_osc_tri_blamp(ph_u + 0x40000000u, inc_u) * (1.0f / 32768.0f);
         float saw = (2.0f * p - 1.0f) - du_polyblep(p, freq);
         float pw = 0.5f - (sh01 - 0.66f) * 1.1f;
         if (pw < 0.08f) pw = 0.08f;
@@ -151,11 +165,14 @@ static float du_render_sample(ul_dual_voice_t *dv, int16_t *ks_buf, uint8_t eng,
     }
 
     case DU_WTBL: {
-        /* 4-band additive spectral wavetable sweeps smoothly across shape 0..1 */
+        /* 4-band additive spectral wavetable with Nyquist partial cap across shape 0..1 */
+        float g2 = du_nyq_gain(freq * 2.0f), g3 = du_nyq_gain(freq * 3.0f);
+        float g4 = du_nyq_gain(freq * 4.0f), g5 = du_nyq_gain(freq * 5.0f);
+        float g6 = du_nyq_gain(freq * 6.0f), g7 = du_nyq_gain(freq * 7.0f), g9 = du_nyq_gain(freq * 9.0f);
         float w1 = fm_sinf(p * twopi);
-        float w2 = w1 * 0.7f + fm_sinf(p * twopi * 2.0f) * 0.45f + fm_sinf(p * twopi * 3.0f) * 0.25f;
-        float w3 = w1 * 0.5f + fm_sinf(p * twopi * 3.0f) * 0.4f + fm_sinf(p * twopi * 5.0f) * 0.35f + fm_sinf(p * twopi * 7.0f) * 0.2f;
-        float w4 = fm_sinf(p * twopi * 4.0f) * 0.45f + fm_sinf(p * twopi * 6.0f) * 0.35f - fm_sinf(p * twopi * 9.0f) * 0.28f + w1 * 0.35f;
+        float w2 = w1 * 0.7f + fm_sinf(p * twopi * 2.0f) * (0.45f * g2) + fm_sinf(p * twopi * 3.0f) * (0.25f * g3);
+        float w3 = w1 * 0.5f + fm_sinf(p * twopi * 3.0f) * (0.4f * g3) + fm_sinf(p * twopi * 5.0f) * (0.35f * g5) + fm_sinf(p * twopi * 7.0f) * (0.2f * g7);
+        float w4 = fm_sinf(p * twopi * 4.0f) * (0.45f * g4) + fm_sinf(p * twopi * 6.0f) * (0.35f * g6) - fm_sinf(p * twopi * 9.0f) * (0.28f * g9) + w1 * 0.35f;
         float sc = sh01 * 3.0f;
         uint32_t s = sc >= 2.999f ? 2u : (uint32_t)sc;
         float f = sc - (float)s;
@@ -193,10 +210,13 @@ static float du_render_sample(ul_dual_voice_t *dv, int16_t *ks_buf, uint8_t eng,
         if (period < 2.0f) period = 2.0f;
         float rpos = (float)dv->ks_w - period;
         while (rpos < 0.0f) rpos += (float)UL_DUAL_KS_LEN;
-        uint32_t i0 = (uint32_t)rpos & (UL_DUAL_KS_LEN - 1u);
-        uint32_t i1 = (i0 + 1u) & (UL_DUAL_KS_LEN - 1u);
+        uint32_t i1 = (uint32_t)rpos & (UL_DUAL_KS_LEN - 1u);
+        uint32_t i0 = (i1 - 1u) & (UL_DUAL_KS_LEN - 1u);
+        uint32_t i2 = (i1 + 1u) & (UL_DUAL_KS_LEN - 1u);
+        uint32_t i3 = (i1 + 2u) & (UL_DUAL_KS_LEN - 1u);
         float frac = rpos - (float)(uint32_t)rpos;
-        float y = ((float)ks_buf[i0] + ((float)ks_buf[i1] - (float)ks_buf[i0]) * frac) * (1.0f / 32768.0f);
+        int32_t f_q15 = (int32_t)(frac * 32768.0f);
+        float y = (float)hermite4_q15(f_q15, ks_buf[i0], ks_buf[i1], ks_buf[i2], ks_buf[i3]) * (1.0f / 32768.0f);
         float damp = 0.965f + 0.032f * sh01;
         float lpf = dv->fb + (y - dv->fb) * (0.25f + 0.65f * sh01);
         dv->fb = lpf * damp;
@@ -211,7 +231,7 @@ static float du_render_sample(ul_dual_voice_t *dv, int16_t *ks_buf, uint8_t eng,
         float c2 = 2.0f * pw_s * pw_s - 1.0f;
         float c3 = 4.0f * pw_s * pw_s * pw_s - 3.0f * pw_s;
         float harm = (pw_s * (1.0f - 0.5f * sh01) + c2 * (sh01 * 0.65f) + c3 * (sh01 * sh01 * 0.55f));
-        out = fm_tanhf(harm * (1.0f + sh01 * 2.5f));
+        out = fm_tanh_adaa1(harm * (1.0f + sh01 * 2.5f), ax1, aF1);
         p += freq;
         if (p >= 1.0f) p -= 1.0f;
         dv->ph[0] = p;
@@ -286,7 +306,7 @@ static void ul_dual_process_voice(const track_t *t, const voice_t *v, uint32_t t
 
     for (i = 0u; i < n; i++) {
         int32_t env_a = ownenv ? (v->gate ? (int32_t)v->vel * 258 : mulq15((int32_t)v->vel * 258, m->amp0)) : amp_at(m, i);
-        float b = du_render_sample(dv, ks, cfg->eng, freq, sh01);
+        float b = du_render_sample(dv, ks, cfg->eng, freq, sh01, &du_prism_x1[ti][vi], &du_prism_F1[ti][vi]);
         float ab = b < 0.0f ? -b : b;
         if (ab > max_b) max_b = ab;
         b_norm[i] = b;
@@ -337,13 +357,16 @@ static void ul_dual_process_voice(const track_t *t, const voice_t *v, uint32_t t
             uint32_t w = dv->pm_w & (UL_DUAL_PM_LEN - 1u);
             pm_ring[w] = a_buf[i];
             float dly = 16.0f + b_norm[i] * dep;
-            if (dly < 0.0f) dly = 0.0f;
-            if (dly > (float)(UL_DUAL_PM_LEN - 2u)) dly = (float)(UL_DUAL_PM_LEN - 2u);
+            if (dly < 1.0f) dly = 1.0f;
+            if (dly > (float)(UL_DUAL_PM_LEN - 3u)) dly = (float)(UL_DUAL_PM_LEN - 3u);
             uint32_t d0 = (uint32_t)dly;
             float frac = dly - (float)d0;
-            int32_t s0 = pm_ring[(w - d0) & (UL_DUAL_PM_LEN - 1u)];
-            int32_t s1 = pm_ring[(w - d0 - 1u) & (UL_DUAL_PM_LEN - 1u)];
-            int32_t pm_s = s0 + (int32_t)(((float)(s1 - s0)) * frac);
+            int32_t f_q15 = (int32_t)(frac * 32768.0f);
+            int32_t s0 = pm_ring[(w - d0 + 1u) & (UL_DUAL_PM_LEN - 1u)];
+            int32_t s1 = pm_ring[(w - d0) & (UL_DUAL_PM_LEN - 1u)];
+            int32_t s2 = pm_ring[(w - d0 - 1u) & (UL_DUAL_PM_LEN - 1u)];
+            int32_t s3 = pm_ring[(w - d0 - 2u) & (UL_DUAL_PM_LEN - 1u)];
+            int32_t pm_s = hermite4_q15(f_q15, s0, s1, s2, s3);
             a_buf[i] = (int32_t)((float)pm_s * (1.0f - 0.35f * mix01) + (float)b_pcm[i] * mix01);
             dv->pm_w = (uint8_t)((w + 1u) & (UL_DUAL_PM_LEN - 1u));
         }
@@ -358,7 +381,7 @@ static void ul_dual_process_voice(const track_t *t, const voice_t *v, uint32_t t
             float bf = b_norm[i];
             float env_a = ownenv ? ((float)(v->gate ? v->vel * 258 : mulq15(v->vel * 258, m->amp0)) * (1.0f / 32768.0f))
                                  : ((float)amp_at(m, i) * (1.0f / 32768.0f));
-            float xw = du_warps_xmod(af, bf, xmod01);
+            float xw = du_warps_xmod(af, bf, xmod01, du_warps_x1[ti][vi], du_warps_F1[ti][vi]);
             int32_t w_pcm = (int32_t)(xw * norm_scale * env_a);
             a_buf[i] += (int32_t)((float)(w_pcm - a_buf[i]) * wet);
         }

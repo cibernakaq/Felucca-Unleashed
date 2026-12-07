@@ -8,6 +8,8 @@ typedef struct {
     qdx_voice_t x;
     uint8_t owner;
     int8_t st;
+    fm_adaa2_t adaa_out;
+    dsp_hiir_2x_t hiir_up, hiir_dn;
 } qdx_slot_t;
 
 typedef struct {
@@ -268,6 +270,9 @@ static void qdx_note_on(track_t *t, voice_t *v)
         sk_dv_dc[ti][lane] = sk_dv_last[ti][lane];
     }
     qdx_trigger(&L->x);
+    fm_adaa2_init(&L->adaa_out);
+    dsp_hiir_2x_init(&L->hiir_up);
+    dsp_hiir_2x_init(&L->hiir_dn);
     if (lane == DV_HATC)
         qdx_choke(&K->lane[DV_HATO].x);
 }
@@ -324,15 +329,21 @@ static void qdx_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
                 kit->lay[ln], y, n);
     {
         int32_t dc = sk_dv_dc[ti][ln];
-        int32_t g = 0, mk = 0;
+        float g = 0.0f, mk = 1.0f;
         if (lpan) sk_dpan_on[ti] = 1u;
         if (drv > 0) {
-            g = 4096 + drv * 3 * 4096 / 127;
-            mk = (int32_t)((19661u << 15) / (uint32_t)softclip((19661 * g) >> 12));
+            g = (1.0f + 3.0f * (float)drv / 127.0f) * (1.0f / (1.5f * 32768.0f));
+            mk = 19661.0f / fm_sc_f(19661.0f * g);
         }
         for (i = 0; i < n; i++) {
             int32_t s = y[i];
-            if (drv > 0) s = (softclip((clamp(s, -131071, 131071) * g) >> 12) * mk) >> 15;
+            if (drv > 0) {
+                float u0, u1, y0, y1;
+                dsp_hiir_2x_up(&L->hiir_up, (float)clamp(s, -131071, 131071) * g, &u0, &u1);
+                y0 = fm_tanh_adaa2(u0, &L->adaa_out);
+                y1 = fm_tanh_adaa2(u1, &L->adaa_out);
+                s = (int32_t)(dsp_hiir_2x_down(&L->hiir_dn, y0, y1) * mk);
+            }
             if (dc) { s += dc; dc -= dc >> 5; }
             int32_t vo = voice_amp(soft_knee(s + (s >> 2), 24000), m, i) * 2;
             out[i] += vo;

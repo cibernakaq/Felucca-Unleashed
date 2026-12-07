@@ -91,6 +91,8 @@ typedef struct {
     /* Wave 3A / v1.00: MB-SPLT LR4 crossover, CONVL LP/wp, NN-TUBE slew & DC */
     float lr_lp1[2], lr_lp2[2], lr_hp1[2], lr_hp2[2];
     float nn_prev_x, nn_dc_x, nn_dc_y;
+    float nn_h_x1[4], nn_h_F1[4];
+    fm_adaa2_t td_tanh_st, td_fold_st, nn_out_st;
     int32_t convl_lp;
     uint16_t convl_wp;
     uint8_t init;            /* nonzero once initialised for current type */
@@ -137,10 +139,12 @@ static int32_t iul_ps_rate(int32_t semi, int32_t cent)
 static inline int32_t iul_ps_rd(const int16_t *line, uint32_t w, int32_t d)
 {
     uint32_t pos = w - 1u - ((uint32_t)d >> 16);
-    int32_t f = (d >> 8) & 255;
-    int32_t a = line[pos & (IUL_LINE_LEN - 1u)];
-    int32_t b = line[(pos - 1u) & (IUL_LINE_LEN - 1u)];
-    return a + (((b - a) * f) >> 8);
+    int32_t f_q15 = (d >> 1) & 0x7FFFu;
+    int32_t y0 = line[(pos + 1u) & (IUL_LINE_LEN - 1u)];
+    int32_t y1 = line[pos & (IUL_LINE_LEN - 1u)];
+    int32_t y2 = line[(pos - 1u) & (IUL_LINE_LEN - 1u)];
+    int32_t y3 = line[(pos - 2u) & (IUL_LINE_LEN - 1u)];
+    return hermite4_q15(f_q15, y0, y1, y2, y3);
 }
 static inline int32_t iul_ps_voice(const int16_t *line, uint32_t w, int32_t *ph, int32_t rate)
 {
@@ -744,7 +748,9 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
             e = (int32_t)wp - 1 - (back >> 8);
             a0 = line[(uint32_t)e & (IUL_LINE_LEN - 1u)];
             a1 = line[(uint32_t)(e - 1) & (IUL_LINE_LEN - 1u)];
-            tap = a0 + (((a1 - a0) * (back & 255)) >> 8);
+            tap = hermite4_q15((back & 255) << 7,
+                               line[(uint32_t)(e + 1) & (IUL_LINE_LEN - 1u)], a0, a1,
+                               line[(uint32_t)(e - 2) & (IUL_LINE_LEN - 1u)]);
             v = mulq16((tap << 4) - lp, k);
             tap = v + lp;
             lp = tap + v;
@@ -831,7 +837,9 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
             f = (uint32_t)dcur & 255u;
             c0 = s->line[(cw - di) & (IL_LEN - 1u)];
             c1 = s->line[(cw - di - 1u) & (IL_LEN - 1u)];
-            y = (c0 + (((c1 - c0) * (int32_t)f) >> 8)) << 3;
+            y = hermite4_q15((int32_t)(f << 7),
+                             s->line[(cw - di + 1u) & (IL_LEN - 1u)], c0, c1,
+                             s->line[(cw - di - 2u) & (IL_LEN - 1u)]) << 3;
             hp += ((y - hp) >> 6);
             y -= hp;
             lp += mulq16(y - lp, (uint32_t)k_lp);
@@ -895,24 +903,22 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
         if (ti < NPART) ins_ul_sd[ti] = 1;
         break;
     }
-    case 37: { /* TDRIVE (Tessera FX_DRIVE): tanh overdrive (1x..32x) + triangle wavefolder + auto makeup */
+    case 37: { /* TDRIVE (Tessera FX_DRIVE): ADAA2 soft-saturator (1x..32x) + ADAA2 triangle wavefolder + auto makeup */
         int32_t drv_q8 = 256 + ((a * a * 7936) / (127 * 127)); /* 1.0x .. 32.0x in Q8 */
-        int32_t fold_q15 = pb * 258;
+        float fold_f = (float)pb * (1.0f / 127.0f);
         int32_t mk_q12 = 4096 * 256 / (256 + ((drv_q8 - 256) >> 2));
         int32_t lvl = LEVEL_Q12[pc & 127];
+        float out_scale = (float)mk_q12 * (float)lvl * (32768.0f / (4096.0f * 4096.0f));
         for (i = 0; i < n; i++) {
-            int32_t x = b[i], xg, ov, wf, m, y;
+            int32_t x = b[i], xg, y;
+            float xf, ov, wf, m;
             s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
             xg = (int32_t)(((int64_t)x * drv_q8) >> 8);
-            ov = softclip(xg);
-            /* Triangle wavefolder across [-32767, +32767] */
-            wf = xg;
-            if (wf > 32767 || wf < -32767) {
-                int32_t p = (wf + 32768) & 131071;
-                wf = p < 65536 ? (p - 32768) : (98304 - p);
-            }
-            m = ov + mulq15(wf - ov, fold_q15);
-            y = clamp((((m * mk_q12) >> 12) * lvl) >> 12, -32767, 32767);
+            xf = fm_clampf((float)xg * (1.0f / 32768.0f), -64.0f, 64.0f);
+            ov = fm_tanh_adaa2(xf, &u->td_tanh_st);
+            wf = fm_fold_adaa2(xf, &u->td_fold_st);
+            m = ov + (wf - ov) * fold_f;
+            y = clamp((int32_t)(m * out_scale), -32767, 32767);
             b[i] = ul_ins_mix(x, y, s->w);
         }
         break;
@@ -985,10 +991,11 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
             s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
             prev_x = xf;
             for (h = 0u; h < 4u; h++) {
-                float act = fm_tanhf(UL_NN_W1[mod_idx][h][0] * x0 + UL_NN_W1[mod_idx][h][1] * x1 + UL_NN_B1[mod_idx][h]);
+                float act = fm_tanh_adaa1(UL_NN_W1[mod_idx][h][0] * x0 + UL_NN_W1[mod_idx][h][1] * x1 + UL_NN_B1[mod_idx][h],
+                                          &u->nn_h_x1[h], &u->nn_h_F1[h]);
                 out_f += UL_NN_W2[mod_idx][h] * act;
             }
-            out_f = fm_tanhf(out_f) * mk * 1.15f;
+            out_f = fm_tanh_adaa2(out_f, &u->nn_out_st) * mk * 1.15f;
             {
                 float dc = out_f - dcx + 0.995f * dcy;
                 dcx = out_f;

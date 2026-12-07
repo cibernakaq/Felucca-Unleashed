@@ -271,6 +271,8 @@ static void reset_all(void)
 {
     uint32_t i;
     memset(trk, 0, sizeof(trk));
+    memset(eng_mem, 0, sizeof(eng_mem));
+    memset(eng_mem_owner, 0, sizeof(eng_mem_owner));
     memset(&song, 0, sizeof(song));
     memset(&ui, 0, sizeof(ui));
     memset(&ul_ext, 0, sizeof(ul_ext));

@@ -93,16 +93,39 @@ static struct {                          /* HALL's state (in the pool: no .bss) 
  * (a little bias = even harmonics) -> tone low-pass that closes with drive ->
  * make-up gain (straight into tanh over the full band, it would sound like a
  * broken digital fuzz). State per part (track_t dist_*). */
+#if FELUCCA_UNLEASHED
+static adaa1_q15_t track_dist_adaa[NTRK];
+#endif
+
 static void track_dist(track_t *t, int32_t *b, uint32_t n)
 {
     int32_t d = t->p[P_DIST], i, g, k, mk, bias = 2400, b0;
-    if (!d)
+#if FELUCCA_UNLEASHED
+    uint32_t ti = (uint32_t)(t - trk) % NTRK;
+#endif
+    if (!d) {
+#if FELUCCA_UNLEASHED
+        track_dist_adaa[ti].x1 = 0;
+        track_dist_adaa[ti].F1 = 0;
+#endif
         return;                                         /* states kept: switching on does not click */
+    }
 #if FELUCCA_UNLEASHED
     g = ul_dist_gain(d);                                 /* PRO: progressive log-drive; STOCK: 4096 + d^2 * 2 */
+    k = 32000 - d * 95;
+    mk = 30000 - d * 120;
+    b0 = bias - (int32_t)(((((int64_t)bias * bias >> 15) * bias >> 15) * 4) / 27);
+    for (i = 0; i < (int32_t)n; i++) {
+        int32_t x = b[i], y;
+        t->dist_hp += (x - t->dist_hp + 64) >> 7;
+        x = clamp(x - t->dist_hp, -230000, 230000);
+        y = softclip_adaa1((((x >> 2) * g) >> 10) + bias, &track_dist_adaa[ti]) - b0;
+        t->dist_lp1 += mulq15(y - t->dist_lp1, k);
+        t->dist_lp2 += mulq15(t->dist_lp1 - t->dist_lp2, k);
+        b[i] = mulq15(t->dist_lp2, mk);
+    }
 #else
     g = 4096 + d * d * 2;                                /* Q12: 1x .. ~9x, gentle at first */
-#endif
     k = 32000 - d * 95;                                  /* tone: transparent at low drive .. ~3 kHz, Q15 */
     mk = 30000 - d * 120;                                /* make-up */
     b0 = softclip(bias);
@@ -115,6 +138,7 @@ static void track_dist(track_t *t, int32_t *b, uint32_t n)
         t->dist_lp2 += mulq15(t->dist_lp1 - t->dist_lp2, k);
         b[i] = mulq15(t->dist_lp2, mk);
     }
+#endif
 }
 
 /* master: peak limiter in front of the soft clipper. Fast attack (~0.1 ms),
@@ -575,6 +599,11 @@ static void rev_clear(void)
     fx.sp_lp = fx.sp_hp = fx.sp_he = 0;
     hl.x = hl.m = hl.s = hl.hp = hl.he = 0;
 #if FELUCCA_UNLEASHED
+#if RV_FULL_44K
+    memset(rv_vn_buf, 0, sizeof rv_vn_buf);
+    rv_vn_w = 0u;
+    rv_lc_hp = rv_lc_he = 0;
+#endif
     rev_ul_clear();
 #endif
 }
@@ -617,7 +646,12 @@ static __attribute__((noinline)) void rev_switch(const int32_t *rev_in, int32_t 
         t[i] = 0;
 #if FELUCCA_UNLEASHED
     if (fx.rtype >= 3u) {
-        rev_ul_run(fx.rtype, rev_in, t, rev_side, n);
+#if !defined(__PI32V2__)
+        if (fx.rtype == 3u || fx.rtype == 4u)
+            rv_alt_run_44k(fx.rtype, rev_in, t, rev_side, n);
+        else
+#endif
+            rev_ul_run(fx.rtype, rev_in, t, rev_side, n);
         hl.side = 1;
     } else
 #endif
@@ -656,11 +690,15 @@ static __attribute__((noinline)) void ul_re201_echo_block(const int32_t *dly_in,
         for (h = 0; h < UL_RE201_NHEADS; h++) {
             if (gains[h] > 0.0f) {
                 int32_t d_q8 = (int32_t)(taps[h] << 8) + flt_q8;
-                uint32_t di = (uint32_t)(d_q8 < 256 ? 256 : d_q8) >> 8;
+                uint32_t di = (uint32_t)(d_q8 < 512 ? 512 : d_q8) >> 8;
                 int32_t fr = d_q8 & 255;
-                int32_t a = dly_buf[(fx.dly_w - di) & (DLY_LEN - 1u)];
-                int32_t b = dly_buf[(fx.dly_w - di - 1u) & (DLY_LEN - 1u)];
-                sum += gains[h] * (float)(a + (((b - a) * fr) >> 8));
+                if (di > DLY_LEN - 4u) di = DLY_LEN - 4u;
+                sum += gains[h] * (float)hermite4_q15(
+                    fr << 7,
+                    dly_buf[(fx.dly_w - di + 1u) & (DLY_LEN - 1u)],
+                    dly_buf[(fx.dly_w - di) & (DLY_LEN - 1u)],
+                    dly_buf[(fx.dly_w - di - 1u) & (DLY_LEN - 1u)],
+                    dly_buf[(fx.dly_w - di - 2u) & (DLY_LEN - 1u)]);
             }
         }
         x = (int32_t)sum;
@@ -712,15 +750,19 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
             for (i = 0; i < n; i++) {
                 int32_t r;
                 uint32_t ri;
-                int32_t f, c0, c1;
+                int32_t f, y0, c0, c1, y3;
                 cho_buf[fx.cho_w & (CHO_LEN - 1u)] = (int16_t)clamp(soft_knee(cho_in[i] >> 1, 16384), -32767, 32767);
                 fx.cho_ph += cinc;
                 r = (400 << 8) + ((osc_sine(fx.cho_ph) + 32768) * cdepth >> 8);
                 ri = (uint32_t)r >> 8;
+                if (ri < 2u) ri = 2u;
+                if (ri > CHO_LEN - 4u) ri = CHO_LEN - 4u;
                 f = r & 255;
+                y0 = cho_buf[(fx.cho_w - ri + 1u) & (CHO_LEN - 1u)];
                 c0 = cho_buf[(fx.cho_w - ri) & (CHO_LEN - 1u)];
                 c1 = cho_buf[(fx.cho_w - ri - 1u) & (CHO_LEN - 1u)];
-                wet[i] = (c0 + (((c1 - c0) * f) >> 8)) << 1;
+                y3 = cho_buf[(fx.cho_w - ri - 2u) & (CHO_LEN - 1u)];
+                wet[i] = hermite4_q15(f << 7, y0, c0, c1, y3) << 1;
                 fx.cho_w++;
             }
         }
@@ -748,9 +790,14 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
         r = (400 << 8) + ((osc_sine(fx.cho_ph) + 32768) * cdepth >> 8);   /* Q8 delay: read between samples */
         {
             uint32_t ri = (uint32_t)r >> 8;
-            int32_t f = r & 255, c0 = cho_buf[(fx.cho_w - ri) & (CHO_LEN - 1u)];
-            int32_t c1 = cho_buf[(fx.cho_w - ri - 1u) & (CHO_LEN - 1u)];
-            y += (c0 + (((c1 - c0) * f) >> 8)) << 1;
+            int32_t f = r & 255;
+            if (ri < 2u) ri = 2u;
+            if (ri > CHO_LEN - 4u) ri = CHO_LEN - 4u;
+            y += hermite4_q15(f << 7,
+                              cho_buf[(fx.cho_w - ri + 1u) & (CHO_LEN - 1u)],
+                              cho_buf[(fx.cho_w - ri) & (CHO_LEN - 1u)],
+                              cho_buf[(fx.cho_w - ri - 1u) & (CHO_LEN - 1u)],
+                              cho_buf[(fx.cho_w - ri - 2u) & (CHO_LEN - 1u)]) << 1;
         }
         fx.cho_w++;
         /* delay with a low-passed feedback */
@@ -784,7 +831,12 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
         rev_switch(rev_in, wet, n, rt);
 #if FELUCCA_UNLEASHED
     else if (rt >= 3) {
-        rev_ul_run(rt, rev_in, wet, rev_side, n);
+#if !defined(__PI32V2__)
+        if (rt == 3 || rt == 4)
+            rv_alt_run_44k(rt, rev_in, wet, rev_side, n);
+        else
+#endif
+            rev_ul_run(rt, rev_in, wet, rev_side, n);
         hl.side = 1;
     }
 #endif
@@ -1409,14 +1461,9 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
     ul_tape_block_tick(t, (uint32_t)(t - trk) % NTRK, n);
     ul_smat_block_begin(t, (uint32_t)(t - trk) % NTRK);
     {
-        uint32_t ti = (uint32_t)(t - trk) % NPART;
+        uint32_t ti = (uint32_t)(t - trk) % NPART, k2;
         sk_dpan_on[ti] = 0u;
-        if (ENGINES[t->engine]->oneshot || ul_lv_cfg[(uint32_t)(t - trk) % NTRK].pan_map > 0u ||
-            ul_voice_spread[(uint32_t)(t - trk) % NTRK] > 0u ||
-            (t->engine == ENGI_PRISM && mi_pro_cfg[(uint32_t)(t - trk) % NTRK].pl_aux_width > 0u)) {
-            uint32_t k2;
-            for (k2 = 0; k2 < n; k2++) sk_dpan_side[ti][k2] = 0;
-        }
+        for (k2 = 0; k2 < n; k2++) sk_dpan_side[ti][k2] = 0;
     }
 #endif
     T_SPREAD(t) = t->p[P_SPRD] > 0 && (trk_vmode(t) == V_POLY || trk_vmode(t) == V_UNISON);   /* (SPREAD, mix_spread) */

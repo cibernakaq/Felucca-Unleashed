@@ -34,6 +34,10 @@ static struct {
     mie_slot_t slot[NPART][MIE_POLY];
     uint8_t omin_mem[NPART][MIE_POLY][MIE_OMIN_STRIDE] __attribute__((aligned(8)));
     uint8_t omin_ready[NPART][MIE_POLY];
+    int16_t omin_dl[NPART][MIE_POLY][32];
+    uint8_t omin_wp[NPART][MIE_POLY];
+    uint32_t omin_ph[NPART][MIE_POLY];
+    int32_t omin_ap[NPART][MIE_POLY];
     uint32_t rng;
 } mie;
 
@@ -81,6 +85,12 @@ static void mie_note_on(track_t *t, voice_t *v)
         return;
     if (md == MIE_OMIN) {
         (void)mie_omin_slot(t, v);
+        if (!v->env && !v->env_out) {
+            memset(mie.omin_dl[p][vi], 0, sizeof(mie.omin_dl[p][vi]));
+            mie.omin_wp[p][vi] = 0u;
+            mie.omin_ap[p][vi] = 0;
+            mie.omin_ph[p][vi] = vi * 0x40000000u;
+        }
         return;
     }
     {
@@ -105,6 +115,12 @@ static void mie_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         void *o = mie_omin_slot(t, v);
         mi_elx_params_t q;
         uint32_t done = 0;
+        int32_t *vside = ul_voice_side_ptr();
+        int16_t *dl = mie.omin_dl[pi][vi];
+        uint8_t wp = mie.omin_wp[pi][vi];
+        uint32_t sph = mie.omin_ph[pi][vi];
+        int32_t ap = mie.omin_ap[pi][vi];
+        int32_t sp_q15, sp_inc, tap;
         if (!o)
             return;
         q.note = (float)m->pitch16 * (1.0f / 16.0f);
@@ -116,6 +132,9 @@ static void mie_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         q.brightness = (float)clamp((p[P_E5] << 8) + m->cutoff, 0, 127 << 8) * (1.0f / (127 << 8));
         q.shape = (float)clamp((p[P_E6] << 8) + m->shape - (64 << 8), 0, 127 << 8) * (1.0f / (127 << 8));
         q.space = (float)clamp(p[P_E7], 0, 127) * (1.0f / 127.0f);
+        sp_q15 = 7200 + (clamp(p[P_E7], 0, 127) * 22000) / 127;
+        sp_inc = 38000 + clamp(p[P_E7], 0, 127) * 900;
+        tap = 11 + ((clamp(p[P_E7], 0, 127) * 14) / 127);
         while (done < n) {
             float b[MI_ELX_MAX_BLOCK];
             uint32_t k = n - done < MI_ELX_MAX_BLOCK ? n - done : MI_ELX_MAX_BLOCK;
@@ -123,10 +142,24 @@ static void mie_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
             for (i = 0; i < k; i++) {
                 float f = b[i] * 32767.0f;
                 int32_t x = f > 32767.0f ? 32767 : (f < -32767.0f ? -32767 : (int32_t)f);
+                int32_t d, ap_o, pan, sx;
+                sph += (uint32_t)sp_inc;
+                dl[wp & 31u] = (int16_t)x;
+                d = (int32_t)dl[(wp - (uint8_t)tap) & 31u];
+                wp++;
+                ap_o = ((d * -14000) >> 15) + ap;
+                ap = d + ((ap_o * 14000) >> 15);
+                pan = (vi & 1u) ? -sine_i(sph) : sine_i(sph);
+                sx = mulq15(((ap_o * 3) >> 2) + (mulq15(x, pan) >> 1), sp_q15);
                 out[done + i] += voice_amp(x, m, done + i);
+                vside[done + i] = voice_amp(sx, m, done + i);
             }
             done += k;
         }
+        mie.omin_wp[pi][vi] = wp;
+        mie.omin_ph[pi][vi] = sph;
+        mie.omin_ap[pi][vi] = ap;
+        ul_voice_side_commit();
         return;
     }
 

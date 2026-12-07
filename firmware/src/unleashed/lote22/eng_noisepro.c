@@ -75,9 +75,11 @@ typedef struct {
     float    d3_lfo;
     float    ap_s1, ap_s2;
     float    dc_x, dc_y;
+    float    dc_x_s, dc_y_s;
     float    adaa_wdf_x1, adaa_wdf_F1;
     float    adaa_sp_x1, adaa_sp_F1;
     float    adaa_out_x1, adaa_out_F1;
+    float    adaa_out_s_x1, adaa_out_s_F1;
     uint8_t  inited;
 } noisepro_vst_t;
 
@@ -212,6 +214,8 @@ static void noisepro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
     float sh_a1[NOISEPRO_SH_B], sh_a2[NOISEPRO_SH_B], sh_a3[NOISEPRO_SH_B], sh_w[NOISEPRO_SH_B];
     float sh_k = 0.35f, sh_bpg = 1.0f;
     float r3_gain[3] = {1.0f, 0.72f, 0.52f};
+    int32_t *vside = ul_voice_side_ptr();
+    int is_dust3d = 0;
 
     if (ti >= NPART || vi >= NOISEPRO_POLY || n == 0u)
         return;
@@ -296,8 +300,10 @@ static void noisepro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
         noisepro_svf_coef(fc * (1.0f + 0.09f * turb01), k3, inv_fs, &fb1, &fb2, &fb3);
     }
 
+    is_dust3d = (algo == NP_DUST3D);
     for (i = 0u; i < n; i++) {
         float y = 0.0f;
+        float y_side = 0.0f;
 
         switch (algo) {
         case NP_VELVET: {
@@ -378,7 +384,8 @@ static void noisepro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
             /* WDF RC diode nonlinear scattering junction */
             float drv = 0.85f + 2.6f * space01 + 0.8f * turb01;
             float a = col * drv + 0.42f * vs->wdf_c;
-            float nl = fm_tanh_adaa1(a, &vs->adaa_wdf_x1, &vs->adaa_wdf_F1) + 0.10f * fm_tanhf(a * a);
+            float a_sq = fm_clampf(a, -8.0f, 8.0f);
+            float nl = fm_tanh_adaa1(a, &vs->adaa_wdf_x1, &vs->adaa_wdf_F1) + 0.10f * fm_tanhf(a_sq * a_sq);
             vs->wdf_c = fm_clampf(0.72f * vs->wdf_c + 0.28f * (a - 1.35f * nl), -4.0f, 4.0f);
 
             float lp, bp;
@@ -497,7 +504,10 @@ static void noisepro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
             float s1 = vs->d3_dl[(vs->d3_wp - (uint32_t)di - 1u) & (NOISEPRO_D3_LEN - 1u)];
             vs->d3_wp++;
             float chB_del = s0 + df * (s1 - s0);
-            y = (chA + chB_del) * 0.92f;
+            float chA_s = chA * 1.45f;
+            float chB_s = chB_del * 1.45f;
+            y = (chA_s + chB_s) * 0.5f;
+            y_side = (chB_s - chA_s) * 0.5f;
             break;
         }
         }
@@ -520,7 +530,19 @@ static void noisepro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
         float y_out = fm_tanh_adaa1(dc * 1.45f, &vs->adaa_out_x1, &vs->adaa_out_F1);
         int32_t samp = (int32_t)(y_out * 33000.0f);
         out[i] += voice_amp(samp, m, i);
+        if (is_dust3d) {
+            float dc_s = y_side - vs->dc_x_s + 0.9965f * vs->dc_y_s;
+            vs->dc_x_s = y_side;
+            vs->dc_y_s = dc_s;
+            float ys_out = fm_tanh_adaa1(dc_s * 1.45f, &vs->adaa_out_s_x1, &vs->adaa_out_s_F1);
+            vside[i] = voice_amp((int32_t)(ys_out * 33000.0f), m, i);
+        }
     }
+    if (is_dust3d)
+        ul_voice_side_commit();
+
+    vs->dc_x_s   = noisepro_flushf(vs->dc_x_s);
+    vs->dc_y_s   = noisepro_flushf(vs->dc_y_s);
 
     vs->svf1_s1  = noisepro_flushf(vs->svf1_s1);
     vs->svf1_s2  = noisepro_flushf(vs->svf1_s2);

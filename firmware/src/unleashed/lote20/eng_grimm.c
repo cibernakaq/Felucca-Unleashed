@@ -61,6 +61,9 @@ typedef struct {
     float    svf_s1, svf_s2;
     float    dust_lp, dust_bp1, dust_bp2;
     float    dc_x, dc_y;
+    fm_adaa2_t    adaa_out;
+    dsp_hiir_2x_t hiir_up;
+    dsp_hiir_2x_t hiir_dn;
     uint32_t rng;
     uint8_t  inited;
 } grimm_vst_t;
@@ -72,6 +75,8 @@ typedef struct {
     float    fdn_lp[4];
     float    shim_ph;
     float    tape_dc_x, tape_dc_y;
+    fm_adaa2_t    tape_adaa, mid_adaa, side_adaa;
+    dsp_hiir_2x_t tape_up, tape_dn;
     uint32_t tape_w;
     uint32_t fdn_w[4];
     uint32_t wow_ph, flt_ph;
@@ -319,7 +324,11 @@ static void grimm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         dc_x = filtered;
         dc_y = dc;
 
-        float y = grimm_tanhf(dc * 1.45f);
+        float u0, u1;
+        dsp_hiir_2x_up(&vs->hiir_up, dc * 1.45f, &u0, &u1);
+        u0 = fm_tanh_adaa2(u0, &vs->adaa_out);
+        u1 = fm_tanh_adaa2(u1, &vs->adaa_out);
+        float y = dsp_hiir_2x_down(&vs->hiir_dn, u0, u1);
         int32_t samp = (int32_t)(y * 29000.0f);
         out[i] += voice_amp(samp, m, i);
     }
@@ -399,7 +408,11 @@ static uint32_t grimm_post(track_t *t, int32_t *out, uint32_t n)
         float xt = fm_hermite4(d_f, tm1, t0, t1, t2);
         gm->tape_w++;
 
-        float tape_sat = grimm_tanhf((xt + 0.10f * wow01 * xt * xt) * tape_drv) / (1.0f + 0.35f * wow01);
+        float tu0, tu1;
+        dsp_hiir_2x_up(&gm->tape_up, (xt + 0.10f * wow01 * xt * xt) * tape_drv, &tu0, &tu1);
+        tu0 = fm_tanh_adaa2(tu0, &gm->tape_adaa);
+        tu1 = fm_tanh_adaa2(tu1, &gm->tape_adaa);
+        float tape_sat = dsp_hiir_2x_down(&gm->tape_dn, tu0, tu1) / (1.0f + 0.35f * wow01);
         float tdc = tape_sat - gm->tape_dc_x + 0.9965f * gm->tape_dc_y;
         gm->tape_dc_x = tape_sat;
         gm->tape_dc_y = tdc;
@@ -415,10 +428,19 @@ static uint32_t grimm_post(track_t *t, int32_t *out, uint32_t n)
             rd[k] = gm->fdn_lp[k];
         }
 
-        /* Subtle fifth/octave ghost harmonic feedback tap from line 1 */
+        /* Subtle fifth/octave ghost harmonic feedback tap from line 1 (Hermite4 interpolated) */
         gm->shim_ph = grimm_wrap01(gm->shim_ph + 0.00085f);
-        uint32_t shim_i = (gm->fdn_w[1] + (uint32_t)(gm->shim_ph * (float)(GRIMM_L1 - 4u))) % GRIMM_L1;
-        float shim = gm->fdn_buf[FDN_OFF[1] + shim_i] * 0.16f * cav01;
+        float shim_fpos = (float)gm->fdn_w[1] + gm->shim_ph * (float)(GRIMM_L1 - 4u);
+        uint32_t sh1 = (uint32_t)shim_fpos % GRIMM_L1;
+        uint32_t sh0 = (sh1 + GRIMM_L1 - 1u) % GRIMM_L1;
+        uint32_t sh2 = (sh1 + 1u) % GRIMM_L1;
+        uint32_t sh3 = (sh1 + 2u) % GRIMM_L1;
+        float shf = shim_fpos - (float)(uint32_t)shim_fpos;
+        float shim = fm_hermite4(shf,
+                                 gm->fdn_buf[FDN_OFF[1] + sh0],
+                                 gm->fdn_buf[FDN_OFF[1] + sh1],
+                                 gm->fdn_buf[FDN_OFF[1] + sh2],
+                                 gm->fdn_buf[FDN_OFF[1] + sh3]) * 0.16f * cav01;
 
         /* 4x4 Hadamard orthogonal mixing (* 0.5) */
         float h0 = 0.5f * ( rd[0] + rd[1] + rd[2] + rd[3]);
@@ -445,8 +467,8 @@ static uint32_t grimm_post(track_t *t, int32_t *out, uint32_t n)
         float mid_wet  = 0.5f * (wet_l + wet_r);
         float side_wet = 0.5f * (wet_l - wet_r);
 
-        float mid_out  = grimm_tanhf((dry_tape * (1.0f - 0.25f * cav_mix) + mid_wet * cav_mix * 1.45f) * 1.85f);
-        float side_out = grimm_tanhf((side_wet * cav_mix * 1.65f + (wow * 0.08f * wow01 * dry_tape)) * 1.85f);
+        float mid_out  = fm_tanh_adaa2((dry_tape * (1.0f - 0.25f * cav_mix) + mid_wet * cav_mix * 1.45f) * 1.85f, &gm->mid_adaa);
+        float side_out = fm_tanh_adaa2((side_wet * cav_mix * 1.65f + (wow * 0.08f * wow01 * dry_tape)) * 1.85f, &gm->side_adaa);
 
         out[i] = (int32_t)(mid_out * 29000.0f);
         grimm_side[p_idx][i] = (int32_t)(side_out * 29000.0f);

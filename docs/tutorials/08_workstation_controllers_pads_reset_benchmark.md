@@ -10,7 +10,7 @@ Prev: [07 — Flagship Sound Design](07_spectral_wavetables_physical_dark_engine
 
 ## 1. Studio Rig Setup, `Display Tone` & Low-Glare Themes
 
-1. **Hybrid Native Engine (`NATIVE MC`):** Look for the green **`NATIVE MC`** badge and live CPU meter at the top-left of **FrankenLucca Studio** (`org.frankenlucca.studio`) — confirming adaptive multi-core ARM64 execution (`libfm1core_frankenlucca.so`) alongside portable `.rfm1` WebAssembly support.
+1. **Native Multi-Core Engine (`NATIVE MC`):** Look for the green **`NATIVE MC`** badge and live CPU meter at the top-left of **FrankenLucca Studio** (`org.frankenlucca.studio`) — confirming adaptive multi-core ARM64 `float32` execution (`libfm1core_frankenlucca.so`) with Big/Prime core pinning and ADPF.
 2. **Low-Eye-Strain Studio Themes & `Display Tone (SOFT_STUDIO)`:**
    - Choose **`Dark Slate`**, **`Warm Graphite`**, or **`Nocturne Ash`** for the Studio chassis palette.
    - Set **Display Tone (`SOFT_STUDIO`)** to **`Soft`**, **`Night`**, or **`Vivid`** in **`Sound Lab` (`LAB`)** or **`MENU > DISPLAY > TONE`** (paired with the **`SOFT SLATE`** LCD palette) for glare-free dark-room or stage visibility.

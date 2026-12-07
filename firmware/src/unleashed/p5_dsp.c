@@ -8,6 +8,7 @@
  * clip at the input and the output. Left out (Optimist's track does them): Melodee's native patch and its envelopes,
  * the LFO and wheel, the SSM (Rev 1 / 2) stages, the noise source, the voice drift, the dual-core batching. */
 #include "p5_dsp.h"
+#include "dsp_float.h"
 /* PROPHET "on, code in RAM" (the builder, FAST_RAM_prophet; core.h FAST): p5_render in the RAM code's section (.ram_hot;
  * the release's opt_fpu_p5.c: .app_ram, FAST_SECTION); eng_prophet.c's prophet_render with it */
 #if defined(__PI32V2__) && defined(FAST_RAM_prophet) && FAST_RAM_prophet
@@ -99,7 +100,7 @@ static inline P5_FAST uint32_t p5_inc(uint32_t base, float x)
     return (uint32_t)p5_clampf((float)base * p5_ratio(p5_clampf(x, -8.0f, 6.0f)), 1.0f, 1932735232.0f);
 }
 
-/* the Curtis 4-pole (Melodee's p5_filter_core, curtis): z[0..3] the stages */
+/* the Curtis 4-pole (Melodee's p5_filter_core, curtis): z[0..3] the stages, exact 2x oversampled g */
 static inline P5_FAST void p5_filter_coefs(float cutoff, float k, float *g_out, float *g2_out, float *g3_out, float *one_m_g_out, float *rec_out)
 {
     float g, g2, g3, g4;
@@ -109,6 +110,8 @@ static inline P5_FAST void p5_filter_coefs(float cutoff, float k, float *g_out, 
     g = P5_TPT_G[i];
     if (i < 127u)
         g += (P5_TPT_G[i + 1u] - g) * (cutoff - (float)i);
+    /* Exact half-angle tangent for 2x oversampling: tan(theta/2) = g / (1 + sqrt(1 + g^2)) */
+    g = g / (1.0f + fm_sqrtf(1.0f + g * g));
     g2 = g * g, g3 = g2 * g, g4 = g3 * g;
     *g_out = g;
     *g2_out = g2;
@@ -153,7 +156,7 @@ static inline P5_FAST float p5_wave_inv(uint32_t ph, uint32_t inc, float inv_inc
     if (tri) {
         if (!pulse || pw != 0x80000000u)
             sq = (a - p5_saw_inv(ph + 0x80000000u, inc, inv_inc)) * 0.5f;
-        *tr = p5_clampf(*tr * (32767.0f / 32768.0f) + sq * (float)inc * (8.0f / 4294967296.0f), -1.220703125f, 1.220703125f);
+        *tr = p5_clampf(*tr * (65535.0f / 65536.0f) + sq * (float)inc * (8.0f / 4294967296.0f), -1.220703125f, 1.220703125f);
         y += *tr * 0.5f;
     }
     return y;

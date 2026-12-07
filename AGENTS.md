@@ -50,3 +50,10 @@ Whenever any synthesis engine, preset, or audio DSP gain path is added or modifi
 # Pending Author External Setup (Permanent Reminder)
 
 - `Polar.sh` (`https://polar.sh/cibernakaq`) returned HTTP `404` and `Ko-fi` (`https://ko-fi.com/cibernakaq`) returned HTTP `403`. The author/user still needs to create and verify those external creator accounts before uncommenting `.github/FUNDING.yml` and flipping `KOFI_ACTIVE` / `POLAR_ACTIVE` to `true` in `SupportCommunity.kt`.
+
+# Future Roadmap Backlog (Permanent Reminder)
+
+- **Compiled Plugdata (`hvcc`) & Faust (`.dsp` → `.wasm`) Full MIDI/MPE Runtime Host (`docs/USER-DSP-PLUGDATA-FAUST-ROADMAP.md`):**
+  - Keep **zero on-device `.pd` / `.dsp` / C compilation** in the app: only execute pre-compiled `.wasm` binaries inside `UserDspWasm` (`wasm3`).
+  - Connect a lock-free MIDI/MPE/Clock ringbuffer (`Note On/Off`, `Velocity`, `Pitch Bend`, `CC`, `Channel/Poly AT`, `MPE`, `RibbonStrip`, `Macros`, auto-mapped controllers, `MIDI Learn`) into `UserDspWasm`.
+  - Auto-detect 3 `.wasm` ABIs inside `wasm3`: extended `fl_dsp_*` (`+ fl_dsp_midi`), standard Heavy (`hvcc` receivers `__hv_notein`/`__hv_ctlin`/`__hv_bendin`/`__hv_touchin`/`__hv_polytouchin` + `@hv_param`), and official Faust `-lang wasm` (`freq`/`gain`/`gate`, `[midi:ctrl]`, JSON params + `env.*` math imports), plus add SAF Import `.wasm` and `/sdcard/Documents/felucca_unleashed/dsp/` scanning in **Sound Lab › `DSP/AI`**.

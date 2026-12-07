@@ -371,6 +371,7 @@ struct fl_daw_ctx {
     uint32_t last_ui_ms;
     /* 4-point Lagrange resampler state (bypassed when host_sr == 44100 Hz) */
     double   resamp_phase;
+    double   ain_resamp_phase;
     float    hist_l[4];
     float    hist_r[4];
     int      resamp_primed;
@@ -527,6 +528,7 @@ static void daw_boot_firmware(fl_daw_t *ctx)
 #if FELUCCA_UNLEASHED
     mi_w3_bind_fx(&ul_w3_hooks);
     mi_w3_bind_synth(&ul_w3_hooks);
+    mi_v220_bind_neural(&ul_v220_neural_hooks);
     ul_lufs_init(&ul_lufs_master, FS);
 #endif
     usb.up = 1;
@@ -576,6 +578,7 @@ void fl_daw_activate(fl_daw_t *ctx, double host_sample_rate)
     ctx->host_sr = (host_sample_rate > 1000.0) ? host_sample_rate : (double)FS;
     ctx->active = 1u;
     ctx->resamp_phase = 0.0;
+    ctx->ain_resamp_phase = 0.0;
     ctx->resamp_primed = 0;
 }
 
@@ -597,7 +600,49 @@ void fl_daw_reset(fl_daw_t *ctx)
     ctx->ring_w = ctx->ring_r_idx = 0;
     ctx->samples_due = 0;
     ctx->resamp_phase = 0.0;
+    ctx->ain_resamp_phase = 0.0;
     ctx->resamp_primed = 0;
+}
+
+static inline float daw_ain_mono(const float *in_l, const float *in_r, uint32_t idx)
+{
+    if (in_l && in_r)
+        return 0.5f * (in_l[idx] + in_r[idx]);
+    return in_l ? in_l[idx] : in_r[idx];
+}
+
+static inline void daw_ain_push_f32_sample(float fv)
+{
+    int32_t s;
+    if (!(fv >= -1.0f && fv <= 1.0f))
+        fv = fv > 1.0f ? 1.0f : (fv < -1.0f ? -1.0f : 0.0f);
+    s = (int32_t)lroundf(fv * 32767.0f);
+    if (s > 32767) s = 32767;
+    if (s < -32767) s = -32767;
+    ul_ain_ring[(ul_ain_w++) & (UL_AIN_LEN - 1u)] = (int16_t)s;
+}
+
+void fl_daw_push_audio_in_f32(fl_daw_t *ctx, const float *in_l, const float *in_r, uint32_t frames)
+{
+    uint32_t i;
+    if (!ctx || !ctx->active || (!in_l && !in_r) || frames == 0u)
+        return;
+    if (fabs(ctx->host_sr - (double)FS) < 0.5) {
+        for (i = 0u; i < frames; i++)
+            daw_ain_push_f32_sample(daw_ain_mono(in_l, in_r, i));
+        return;
+    }
+    const double step = ctx->host_sr / (double)FS;
+    while (ctx->ain_resamp_phase < (double)frames) {
+        uint32_t idx0 = (uint32_t)ctx->ain_resamp_phase;
+        uint32_t idx1 = (idx0 + 1u < frames) ? (idx0 + 1u) : idx0;
+        float frac = (float)(ctx->ain_resamp_phase - (double)idx0);
+        float s0 = daw_ain_mono(in_l, in_r, idx0);
+        float s1 = daw_ain_mono(in_l, in_r, idx1);
+        daw_ain_push_f32_sample(s0 + (s1 - s0) * frac);
+        ctx->ain_resamp_phase += step;
+    }
+    ctx->ain_resamp_phase -= (double)frames;
 }
 
 static inline float daw_lagrange4(float y0, float y1, float y2, float y3, float t)

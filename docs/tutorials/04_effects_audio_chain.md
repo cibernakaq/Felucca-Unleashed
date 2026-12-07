@@ -48,9 +48,14 @@ For classic 1980s analog ensemble width, **FrankenLucca Unleashed** implements t
 
 ---
 
-## 5. Vocoder, Slicer, `AFTER` & Peak-Hold `-2 dBFS` Master Limiter
+## 5. 20-Band Float32 Vocoder (`WAV`/`MP3`/`FLAC`/`OGG` + Live Mic), Slicer & Limiter
 
-- **20-Band Polyphonic Vocoder (`FX > VOCODER`):** Modulate any polyphonic track using `TRK 1..4` (w/ `MUTE MOD`) or live host input **`ain1`**.
+![20-Band Float32 Vocoder & Modulator Deck](../images/fx_vocod_480.png)
+
+- **20-Band Float32 Vocoder (`FX > VOCODER` & Sidechain):** Modulate *any* synth/sampler carrier track (`MUTE` removes raw carrier for 100% pure robotic speech) using three flexible modulator paths:
+  1. **Internal Synth Tracks (`TRK 1..4`):** Cross-vocode one synth part by another cleanly with float32 `w3_vocoder_f32` filtering and live 20-band `MOD vs CARRIER` spectral telemetry.
+  2. **Audio File Deck (`FILE` / `VOC_FILE` + `AUD FILE`):** Load **`WAV`**, **`MP3`**, **`FLAC`**, or **`OGG`** recordings directly from Android SAF (`AUD FILE` rail button), Web `/demo/` drag-and-drop, or `/data/vocoder/` with automatic 44.1 kHz stereo-to-mono decoding, **`LOOP`** playback, and **`G-`/`G+`** trim.
+  3. **Live Mic / DAW Sidechain (`EXT` / `VOC MIC`):** Switch on **`VOC MIC`** (`ain1` stereo audio input on Android/Web `/demo/`) or route external vocal/drum stems directly into the optional stereo **Sidechain Input** bus of the **`VST3` / `CLAP` / `LV2`** DAW plugins.
 - **Slicer (`FX > SLICER`):** 16-step `GATE` / `STUT` rhythmic slicer across 17 patterns including touch-drawable **`USER #17`**.
 - **`MASTER` / `MASTER 2` / `AFTER` / `FFT SPEC`:** Shape mix glue with `COMP` (`GLUE`..`MAX`), `WARM`, `BMONO`, kick/beat `DUCK`, 10–60 s `AFTER` FDN, and `128`-pt `FFT SPEC`.
 - **Peak-Hold `-2 dBFS` Master Limiter:** The final output stage applies **peak-hold envelope limiting with progressive C1 soft saturation starting at `-2 dBFS`**, catching hot transients across dense 4-track layers cleanly with zero digital clipping. Double-tap **`PLAY`** anytime for **`STOP ALL`** (25 ms tail flush).

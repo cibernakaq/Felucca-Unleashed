@@ -52,6 +52,7 @@ enum {
 #define FS1_BUF_CAP   (2048u * 1024u)
 #define FS1_CHUNK_CAP (512u * 1024u)
 #define FS1_SOUNDFONTS_DIR "/data/soundfonts"
+#define FS1_VOCODER_DIR    "/data/vocoder"
 
 static const char *const FS1_DIRS[FS1_KIND_N] = {
     "/data/projects",
@@ -324,9 +325,11 @@ static void fs1_queue_boot_op(uint8_t op, uint32_t kind, const char *name)
 
 static void fs1_sync_start(int manual);
 
+static int fs1_voc_start_read(const char *name);
+
 static int fs1_start_mkdir(uint32_t step)
 {
-    if (step >= FS1_KIND_N + 1u) {
+    if (step >= FS1_KIND_N + 2u) {
         uint8_t pop = fs1.pend_op, pk = fs1.pend_kind;
         fs1.job = FS1_JOB_NONE;
         fs1.ready = 1;
@@ -338,11 +341,14 @@ static int fs1_start_mkdir(uint32_t step)
             (void)fs1_start_read(pk, fs1.pend_name, fs1_on_read_done);
         else if (pop == 3u)
             (void)fs1_start_list(pk);
+        else if (pop == 4u)
+            (void)fs1_voc_start_read(fs1.pend_name);
         else
             fs1_sync_start(0);
         return 0;
     }
-    const char *dir = (step < FS1_KIND_N) ? FS1_DIRS[step] : FS1_SOUNDFONTS_DIR;
+    const char *dir = (step < FS1_KIND_N) ? FS1_DIRS[step]
+                    : ((step == FS1_KIND_N) ? FS1_SOUNDFONTS_DIR : FS1_VOCODER_DIR);
     fs1.job = FS1_JOB_MKDIR;
     fs1.mkdir_step = (uint8_t)step;
     fs1.req_id = rfm1_fs_request(FS1_OP_MKDIR, dir, (int32_t)fs1_str_len(dir), 0, 0, 0);
@@ -559,6 +565,68 @@ static void fs1_on_auto_sf2_done(int rc, uint32_t bytes)
 }
 #endif
 
+static void fs1_on_voc_done(int rc, uint32_t bytes)
+{
+    int ok = 0;
+    if (rc == FS1_OK && bytes > 0u) {
+        const char *base = fs1.job_path, *q = fs1.job_path;
+        while (*q) { if (*q == '/') base = q + 1; q++; }
+        if (ul_voc_load_audio_mem(fs1.buf, bytes, base) > 0) {
+            uint32_t ti = song.sel % NTRK;
+            ul_voc_cfg[ti].src = VOC_FILE;
+            if (ul_voc_cfg[ti].mix == 0u)
+                ul_voc_cfg[ti].mix = 100u;
+            ok = 1;
+            ui_message("VOC FILE LOADED");
+        }
+    }
+    if (!ok)
+        ui_message(rc == FS1_ENOENT ? "VOC FILE MISSING" : "VOC LOAD ERR");
+    fs1.ui_ver++;
+    ui.force = 1;
+}
+
+static int fs1_voc_start_read(const char *name)
+{
+    uint32_t i = 0u, j = 0u, chunk;
+    const char *dir = FS1_VOCODER_DIR;
+    if (!name || !name[0])
+        return FS1_ENOENT;
+    if (fs1.job == FS1_JOB_MKDIR) {
+        fs1_queue_boot_op(4u, FS1_KIND_SMP, name);
+        return 1;
+    }
+    if (fs1_busy())
+        return FS1_EBUSY;
+    while (dir[j] && i + 2u < sizeof(fs1.job_path))
+        fs1.job_path[i++] = dir[j++];
+    fs1.job_path[i++] = '/';
+    for (j = 0u; name[j] && i + 1u < sizeof(fs1.job_path); j++) {
+        char c = name[j];
+        if (c == '\\') c = '/';
+        if (c == '.' && name[j + 1u] == '.') continue;
+        if (j == 0u && c == '/') continue;
+        fs1.job_path[i++] = c;
+    }
+    fs1.job_path[i] = 0;
+    fs1.job = FS1_JOB_READ;
+    fs1.job_kind = FS1_KIND_SMP;
+    fs1.job_len = 0u;
+    fs1.job_off = 0u;
+    fs1.cb = fs1_on_voc_done;
+    chunk = FS1_BUF_CAP > FS1_CHUNK_CAP ? FS1_CHUNK_CAP : FS1_BUF_CAP;
+    fs1.req_id = rfm1_fs_request(FS1_OP_READ, fs1.job_path, (int32_t)fs1_str_len(fs1.job_path),
+                                 0, fs1.buf, (int32_t)chunk);
+    if (fs1.req_id <= 0) {
+        int32_t rc = fs1.req_id;
+        if (rc == FS1_ENOFOLDER) fs1.available = 0;
+        fs1.job = FS1_JOB_NONE;
+        fs1.cb = 0;
+        return rc;
+    }
+    return 1;
+}
+
 static void fs1_sync_tick(void);
 static void fs1_gm_sf2_pump_tick(void);
 
@@ -677,6 +745,12 @@ static void fs1_poll_tick(void)
             if (!fs1_busy())
                 fs1_gm_sf2_pump_tick();
 #endif
+            if (!fs1_busy() && ul_voc_auto_req.active && ul_voc_auto_req.file[0]) {
+                char vnm[24];
+                str_cpy(vnm, ul_voc_auto_req.file, sizeof vnm);
+                ul_voc_auto_req.active = 0u;
+                (void)fs1_voc_start_read(vnm);
+            }
         }
         return;
     }
@@ -1515,17 +1589,30 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
             } else
 #endif
             {
-                uint32_t slot = (TSEL->eng_req % NENGINES == ENGI_GRNSM &&
-                                 TSEL->p[P_E1] >= 8 && TSEL->p[P_E1] < 8 + (int32_t)UL_USR_SMP_SLOTS)
-                              ? ((uint32_t)TSEL->p[P_E1] - 8u) % UL_USR_SMP_SLOTS : 0u;
-                if (ul_usr_import_wav(slot, fs1.buf, bytes, base)) {
-                    if (TSEL->eng_req % NENGINES != ENGI_GRNSM) {
-                        set_engine(ENGI_GRNSM);
-                        TSEL->p[P_E0] = 0; /* SAMPLE mode */
+                uint32_t nl = fs1_str_len(base);
+                if (fs1_is_ext_ci(base, ".mp3") || fs1_is_ext_ci(base, ".ogg") ||
+                    (nl >= 5u && base[nl - 5u] == '.' && fs1_is_ext_ci(base, "flac"))) {
+                    if (ul_voc_load_audio_mem(fs1.buf, bytes, base) > 0) {
+                        uint32_t ti = song.sel % NTRK;
+                        ul_voc_cfg[ti].src = VOC_FILE;
+                        if (ul_voc_cfg[ti].mix == 0u)
+                            ul_voc_cfg[ti].mix = 100u;
+                        ok = 1;
+                        ui_message("VOC FILE LOADED");
                     }
-                    TSEL->p[P_E1] = (int16_t)(8u + slot);
-                    ok = 1;
-                    ui_message("SAMPLE LOADED");
+                } else {
+                    uint32_t slot = (TSEL->eng_req % NENGINES == ENGI_GRNSM &&
+                                     TSEL->p[P_E1] >= 8 && TSEL->p[P_E1] < 8 + (int32_t)UL_USR_SMP_SLOTS)
+                                  ? ((uint32_t)TSEL->p[P_E1] - 8u) % UL_USR_SMP_SLOTS : 0u;
+                    if (ul_usr_import_wav(slot, fs1.buf, bytes, base)) {
+                        if (TSEL->eng_req % NENGINES != ENGI_GRNSM) {
+                            set_engine(ENGI_GRNSM);
+                            TSEL->p[P_E0] = 0; /* SAMPLE mode */
+                        }
+                        TSEL->p[P_E1] = (int16_t)(8u + slot);
+                        ok = 1;
+                        ui_message("SAMPLE LOADED");
+                    }
                 }
             }
         } else if (fs1.job_kind == FS1_KIND_TXT) {

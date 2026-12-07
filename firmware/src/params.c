@@ -171,6 +171,7 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "RODEO", "MARE", "FMX", "HYBRID", "P600", "DWAVE", "GRNSM", "PHYS 2", "VOX PRO", "SURGE",
                                              "VOX SING", "HYPER8", "VA PRO", "SEEDS",
                                              "FRODHES", "BS-MONO", "GRIMM", "VITALIS", "FAUNA", "USER DSP", "NOISE PRO",
+                                             "PULSAR", "SCANNED", "NEURAL",
 #endif
 };
 #if FELUCCA_UNLEASHED

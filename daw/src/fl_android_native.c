@@ -267,6 +267,7 @@ static void fl_native_init(int demo)
 #if FELUCCA_UNLEASHED
     mi_w3_bind_fx(&ul_w3_hooks);
     mi_w3_bind_synth(&ul_w3_hooks);
+    mi_v220_bind_neural(&ul_v220_neural_hooks);
     ul_lufs_init(&ul_lufs_master, FS);
 #endif
     fm1core_atexit(fl_mc_shutdown);

@@ -7,6 +7,7 @@
 #define UNLEASHED_UL_PERF5_C
 
 #include "../mi/mi_fx.h"
+#include "ul_voc_decoders.c"
 
 static void ul_xyz_block_tick(uint32_t ti)
 {
@@ -53,15 +54,62 @@ static void ul_vocoder_track_process(uint32_t ti, int32_t *b, int32_t *d, uint32
 {
     ti %= NTRK;
     const ul_voc_trk_t *vc = &ul_voc_cfg[ti];
-    int32_t wet_buf[CTL], side_buf[CTL];
+    int32_t wet_buf[CTL], side_buf[CTL], file_buf[CTL];
     const int32_t *mod_ptr;
     int32_t mod_scaled[CTL], car_scaled[CTL];
     uint32_t i;
     int32_t pk = 0;
 
-    if (vc->src == VOC_OFF || !vc->mix || !n) return;
+    if (vc->src == VOC_OFF || !vc->mix || !n) {
+        ul_voc_telem[ti] = 0;
+        ul_voc_file_prev_gate[ti] = 0u;
+        for (i = 0u; i < 20u; i++) {
+            ul_voc_mod_bands[ti][i] = 0u;
+            ul_voc_car_bands[ti][i] = 0u;
+        }
+        return;
+    }
 
-    if (vc->src == VOC_EXT) {
+    if (vc->src == VOC_FILE) {
+        uint8_t gate_cnt = 0u;
+        uint32_t max_age = 0u, k;
+        for (k = 0u; k < NVOICE; k++) {
+            const voice_t *v = &trk[ti].v[k];
+            if (v->active && v->gate) {
+                gate_cnt++;
+                if (v->age > max_age) max_age = v->age;
+            }
+        }
+        if (gate_cnt > 0u && (!ul_voc_file_prev_gate[ti] || max_age != ul_voc_file_prev_age[ti])) {
+            if (ul_voc_file.loaded && ul_voc_file.auto_trig) {
+                ul_voc_file.pos = 0u;
+                ul_voc_file.playing = 1u;
+            }
+        }
+        ul_voc_file_prev_gate[ti] = gate_cnt;
+        ul_voc_file_prev_age[ti] = max_age;
+
+        if (!ul_voc_file.loaded || !ul_voc_file.playing || ul_voc_file.len == 0u) {
+            for (i = 0u; i < n; i++)
+                file_buf[i] = 0;
+        } else {
+            int32_t dg = (int32_t)ul_voc_file.gain;
+            for (i = 0u; i < n; i++) {
+                if (ul_voc_file.pos >= ul_voc_file.len) {
+                    if (ul_voc_file.loop) {
+                        ul_voc_file.pos = 0u;
+                    } else {
+                        ul_voc_file.playing = 0u;
+                        file_buf[i] = 0;
+                        continue;
+                    }
+                }
+                int32_t s = ((int32_t)ul_voc_file_buf[ul_voc_file.pos++] * dg) / 100;
+                file_buf[i] = clamp(s, -32767, 32767) << 1;
+            }
+        }
+        mod_ptr = file_buf;
+    } else if (vc->src == VOC_EXT) {
         mod_ptr = ul_voc_ext_buf;
     } else {
         uint32_t mti = (uint32_t)(vc->src - 1u) % NTRK;
@@ -69,16 +117,46 @@ static void ul_vocoder_track_process(uint32_t ti, int32_t *b, int32_t *d, uint32
     }
 
     int32_t mg = 64 + (int32_t)vc->mod_gain; /* 14..114 */
-    for (i = 0u; i < n; i++) {
-        int32_t cs = b[i] >> 1;
-        int32_t ms = (mod_ptr[i] >> 1) * mg / 64;
-        car_scaled[i] = clamp(cs, -32767, 32767);
-        mod_scaled[i] = clamp(ms, -32767, 32767);
-    }
-
     float rel01 = (float)vc->release * 0.01f;
     float frm01 = clamp((int32_t)vc->formant + 50, 0, 100) * 0.01f;
-    mi_wrp_vocoder(ti, car_scaled, mod_scaled, wet_buf, side_buf, n, rel01, frm01, 0.90f, 0.85f);
+
+    if (ul_w3_hooks.vocoder_f32) {
+        float car_f[CTL], mod_f[CTL], wet_f[CTL], side_f[CTL];
+        const float inv_q15 = 1.0f / 32768.0f;
+        for (i = 0u; i < n; i++) {
+            car_f[i] = (float)(b[i] >> 1) * inv_q15;
+            mod_f[i] = (float)(((mod_ptr[i] >> 1) * mg) / 64) * inv_q15;
+        }
+        ul_w3_hooks.vocoder_f32(ti, car_f, mod_f, wet_f, side_f, n, rel01, frm01, 0.90f, 0.85f,
+                                ul_voc_mod_bands[ti], ul_voc_car_bands[ti]);
+        for (i = 0u; i < n; i++) {
+            float wf = wet_f[i] * 32767.0f;
+            float sf = side_f[i] * 32767.0f;
+            wet_buf[i] = clamp((int32_t)wf, -32767, 32767);
+            side_buf[i] = clamp((int32_t)sf, -32767, 32767);
+        }
+    } else {
+        int32_t mpk = 0, cpk = 0;
+        for (i = 0u; i < n; i++) {
+            int32_t cs = b[i] >> 1;
+            int32_t ms = (mod_ptr[i] >> 1) * mg / 64;
+            int32_t ac = cs < 0 ? -cs : cs;
+            int32_t am = ms < 0 ? -ms : ms;
+            if (ac > cpk) cpk = ac;
+            if (am > mpk) mpk = am;
+            car_scaled[i] = clamp(cs, -32767, 32767);
+            mod_scaled[i] = clamp(ms, -32767, 32767);
+        }
+        mi_wrp_vocoder(ti, car_scaled, mod_scaled, wet_buf, side_buf, n, rel01, frm01, 0.90f, 0.85f);
+        {
+            uint8_t mv = (uint8_t)clamp((mpk * 127) / 32767, 0, 127);
+            uint8_t cv = (uint8_t)clamp((cpk * 127) / 32767, 0, 127);
+            for (i = 0u; i < 20u; i++) {
+                ul_voc_mod_bands[ti][i] = mv;
+                ul_voc_car_bands[ti][i] = cv;
+            }
+        }
+    }
 
     int32_t mix_q15 = ((int32_t)vc->mix * 32767) / 100;
     for (i = 0u; i < n; i++) {
@@ -86,8 +164,13 @@ static void ul_vocoder_track_process(uint32_t ti, int32_t *b, int32_t *d, uint32
         int32_t w = wet_buf[i] << 1;
         int32_t aw = wet_buf[i] < 0 ? -wet_buf[i] : wet_buf[i];
         if (aw > pk) pk = aw;
-        b[i] += mulq15(w - b[i], mix_q15);
-        if (d) d[i] += mulq15((side_buf[i] << 1), mix_q15);
+        if (vc->mix >= 100u) {
+            b[i] = w;
+            if (d) d[i] = side_buf[i] << 1;
+        } else {
+            b[i] += mulq15(w - b[i], mix_q15);
+            if (d) d[i] += mulq15((side_buf[i] << 1) - d[i], mix_q15);
+        }
     }
     ul_voc_telem[ti] = (int16_t)clamp(pk, 0, 32767);
 }
@@ -118,6 +201,11 @@ static void ul_voc_clear_buf(uint32_t ti, uint32_t n)
     for (i = 0u; i < n; i++)
         ul_voc_trk_buf[ti][i] = 0;
     ul_voc_telem[ti] = 0;
+    ul_voc_file_prev_gate[ti] = 0u;
+    for (i = 0u; i < 20u; i++) {
+        ul_voc_mod_bands[ti][i] = 0u;
+        ul_voc_car_bands[ti][i] = 0u;
+    }
 }
 
 #endif /* UNLEASHED_UL_PERF5_C */

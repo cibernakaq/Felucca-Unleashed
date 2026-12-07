@@ -2,11 +2,11 @@
 
 # FrankenLucca Unleashed
 
-[![Version: v2.10](https://img.shields.io/badge/version-v2.10-brightgreen.svg)](#development-status)
+[![Version: v2.20](https://img.shields.io/badge/version-v2.20-brightgreen.svg)](#development-status)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
-[![Target: FrankenLucca Studio 2.1.0+ (Android)](https://img.shields.io/badge/target-FrankenLucca%20Studio%202.1.0%2B%20(Android)-brightgreen.svg)](#target-platform--requirements)
+[![Target: FrankenLucca Studio 2.2.0+ (Android)](https://img.shields.io/badge/target-FrankenLucca%20Studio%202.2.0%2B%20(Android)-brightgreen.svg)](#target-platform--requirements)
 
-**FrankenLucca Unleashed** (`v2.10`) is an **Open Source multi-engine workstation synthesizer** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments). Built around a pure **Native Bundle** architecture (`libfm1core_frankenlucca.so` `float32` ARM64 Multi-Core embedded directly inside **FrankenLucca Studio `2.1.0`**, zero-SDK **`VST3` / `CLAP` / `LV2`** DAW plugins, and **2027+ ARM64 SBC** CMake targets), alongside a turbo **`480×360` WebAssembly Workstation `/demo/`** (`-O3 -msimd128`, live Mic-In, drag-and-drop `.mid`/`.sf2`/`.wav`/`.wt`, `128 MiB` heap). `wasm3` stays embedded exclusively for `#63 USER DSP` user scripts.
+**FrankenLucca Unleashed** (`v2.20`) is an **Open Source multi-engine workstation synthesizer** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments). Built around a pure **Native Bundle** architecture (`libfm1core_frankenlucca.so` `float32` ARM64 Multi-Core embedded directly inside **FrankenLucca Studio `2.2.0`**, zero-SDK **`VST3` / `CLAP` / `LV2`** DAW plugins, and **2027+ ARM64 SBC** CMake targets), alongside a turbo **`480×360` WebAssembly Workstation `/demo/`** (`-O3 -msimd128`, live Mic-In, drag-and-drop `.mid`/`.sf2`/`.wav`/`.mp3`/`.flac`/`.ogg`/`.wt`, `128 MiB` heap). `wasm3` stays embedded exclusively for `#63 USER DSP` user scripts.
 
 > **Mission — The "Accessible Flagship" / Poor Man's Dream Workstation:**
 > Not every musician has the budget for multi-thousand-dollar boutique hardware flagships. **FrankenLucca Unleashed + FrankenLucca Studio** proves that anyone can build a deeply expressive, stage- and studio-ready multi-engine workstation using a capable **Android tablet** paired with a **value 3+ octave MIDI controller** (plug-and-play auto-mapping for **Novation Launchkey MK4**, **Arturia MiniLab 37 / KeyLab Essential**, **Akai MPK**, **M-Audio Oxygen Pro**, **Nektar Impact**, and **Launchpad X**), powered 100% by **Open Source DSP** (`GPL-3.0-only` / `MIT` / `BSD-3` / `MPL-2.0` / `Apache-2.0`) and AI-assisted DSP engineering.

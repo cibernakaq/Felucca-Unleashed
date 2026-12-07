@@ -1,8 +1,8 @@
-# Sound Design Cookbook — Volume 4: Mutable Instruments, Physical & Bioacoustic (`10` Engines)
+# Sound Design Cookbook — Volume 4: Mutable Instruments, Physical, Scanned & Bioacoustic (`11` Engines)
 
 Prev: [Vol 3B — Vector, Strings & Chip](03b_vector_strings_chip_cookbook.md) | [Cookbook Hub](00_sound_design_cookbook_hub.md) | Next: [Vol 5A — Samples, Granular & Slicer](05a_samples_granular_slicer_cookbook.md)
 
-Sculpt living strings, vactrol plucks, suitcase electric pianos, and breathing wildlife across Family 4 (`MI/PHY`: `#35`, `#38`, `#36`, `#37`, `#39`, `#25`, `#9`, `#51`, `#58`, `#62`).
+Sculpt living strings, vactrol plucks, suitcase electric pianos, 64-node scanned membranes, and breathing wildlife across Family 4 (`MI/PHY`: `#35`, `#38`, `#36`, `#37`, `#39`, `#25`, `#9`, `#51`, `#58`, `#62`, `#66`).
 
 | Engine | Poly | Signature Models / Modes | Deep Pages & Highlights |
 | --- | --- | --- | --- |
@@ -12,6 +12,7 @@ Sculpt living strings, vactrol plucks, suitcase electric pianos, and breathing w
 | **`#39 BEADS` / `#25 PL:LIT`** | 8 / 12 | 12 banks × 4 bit depths (`4BIT..16BT`); 4 fast Plaits models | Granular wavetable & fixed-point LPG |
 | **`#9 PHYS` / `#51 PHYS 2`** | 6 / 8 | `MODAL`/`STRNG`/`MEMB`/`SYMP`; `STRBOW`/`AIRJET`/`PLUCK+`/`BARBEL` | Acoustic `BODY` + sympathetic strings |
 | **`#58 FRODHES` / `#62 FAUNA`** | 16 / 16 | `MK1 TINE`..`MARIMBA`; **16 species** (`SONGBIRD`..`BEE BUZZ`, `TUNED`/`BIO-CALL`) | Hertzian hammer, suitcase tremolo, syrinx ODE |
+| **`#66 SCANNED`** | 16 | `RING`, `SHEET`, `PIPE`, `BAR`, `DRUM` (64-node membrane) | Touch-to-pluck `480×360`, `ADAA2` drive |
 
 ---
 
@@ -91,7 +92,17 @@ Sculpt living strings, vactrol plucks, suitcase electric pianos, and breathing w
 
 ---
 
-## 11. Acoustic Layering Cheat Sheet (`PARTS` + `WAYPNTS`)
+## 11. `#66 SCANNED` — `TOPO`, `STIFF`, `DAMP`, `EXCITE` / `SCAN-RT`, `CENTER`, `SPREAD`, `BODY`
+
+![Engine #66 SCANNED](../../images/fw_scanned.png)
+
+- **🌱 Simple (Elastic Ring):** Load `ELASTIC BA...` (`TOPO = RING`), sweep `SCAN-RT` slowly, and pluck directly on the `480×360` membrane canvas (`TOUCH TO PLUCK`).
+- **🎛️ Moderate & Expressive (Damped Sheet Marimba):** Switch `TOPO = SHEET` or `BAR`, dial `DAMP` (`38`) + `BODY` (`64`), and map velocity to `E4` (`EXCITE`) for tactile wooden strikes.
+- **🚀 Complex & Fascinating (Coupled 2D Drum Head):** Select `TOPO = DRUM`, push `STIFF` (`72`), pair `ENG B = PLCK` (`WRPS`), and send through `INSERT 1 = ORBIT360` + `REVERB = PLATE`.
+
+---
+
+## 12. Acoustic Layering Cheat Sheet (`PARTS` + `WAYPNTS`)
 - **Organic Electro-Acoustic Stack (`LAYER 1+2`):** Pair `FRODHES` (`SUITCASE`) on `T1` with `RINGS` (`SYMPQ`) on `T2` so key chords excite sympathetic strings underneath your tines.
 - **Living Soundscape (`XFADE` / `SPLIT`):** Split `FAUNA` (`CETACEAN` low) below `C4` with `PLAITS` (`CHORD SOLIN`) above `C4`, then morph `WAYPNTS` corners between intimate room and `CLOUD` space.
 

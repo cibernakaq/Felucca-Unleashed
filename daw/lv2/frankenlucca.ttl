@@ -91,4 +91,18 @@
 		a lv2:InputPort , lv2:ControlPort ;
 		lv2:index 14 ; lv2:symbol "master" ; lv2:name "Master Level" ;
 		lv2:default 0.684 ; lv2:minimum 0.0 ; lv2:maximum 1.0 ;
+	] , [
+		a lv2:AudioPort ,
+			lv2:InputPort ;
+		lv2:portProperty lv2:connectionOptional ;
+		lv2:index 15 ;
+		lv2:symbol "in_l" ;
+		lv2:name "In L" ;
+	] , [
+		a lv2:AudioPort ,
+			lv2:InputPort ;
+		lv2:portProperty lv2:connectionOptional ;
+		lv2:index 16 ;
+		lv2:symbol "in_r" ;
+		lv2:name "In R" ;
 	] .

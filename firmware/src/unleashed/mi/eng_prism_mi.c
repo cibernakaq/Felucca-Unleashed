@@ -112,7 +112,7 @@ static const uint8_t MIP_PLX_POLY[MI_PLX_COUNT] = {
     12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 8, 12, 12, 8, 8, 12, 12, 12
 };
 static const uint8_t MIP_PLX_BOOST[MI_PLX_COUNT] = {
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 0, 0
+    0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 1, 1, 0, 0
 };
 
 #define MIP_POLY_MAX 12u

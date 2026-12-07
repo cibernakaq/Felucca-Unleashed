@@ -48,7 +48,9 @@ enum {
     TOUCH_Z_VITALIS,
     TOUCH_Z_DRAW_FLT,
     TOUCH_Z_PATH2D,
-    TOUCH_Z_SCENE_MAT
+    TOUCH_Z_SCENE_MAT,
+    TOUCH_Z_VOCOD,
+    TOUCH_Z_V220_ENG
 };
 
 static int16_t ul_draw_last_band = -1;
@@ -203,6 +205,87 @@ static void ul_touch_wide_mix_drag(uint32_t ti, int32_t x)
         trk[ti].p[P_LEVEL] = (int16_t)lv;
         ui.force = 1;
     }
+}
+
+static int ul_touch_vocod(int32_t kind, int32_t rx, int32_t ry, int32_t gh)
+{
+    uint32_t ti = song.sel % NTRK;
+    ul_voc_trk_t *vc = &ul_voc_cfg[ti];
+    if (rx < 0 || rx >= 240)
+        return 0;
+
+    if (kind == UL_TOUCH_DOWN) {
+        if (rx >= 168 && rx < 232 && ry >= 2 && ry < 19) {
+            vc->src = (uint8_t)((vc->src + 1u) % VOC_SRC_N);
+            if (vc->src && vc->mix == 0u) vc->mix = 100u;
+            if (vc->src == VOC_FILE && ul_voc_file.loaded && !ul_voc_file.playing) {
+                ul_voc_file.pos = 0u;
+                ul_voc_file.playing = 1u;
+            }
+            ui.force = 1;
+            return 1;
+        }
+        if (gh >= 165 && vc->src == VOC_FILE && ul_voc_file.loaded && ul_voc_file.len > 0u &&
+            ry >= 20 && ry < 42 && rx >= 148 && rx <= 230) {
+            ul_voc_file.pos = (uint32_t)(((uint64_t)clamp(rx - 152, 0, 74) * ul_voc_file.len) / 74u);
+            ui.force = 1;
+            return 1;
+        }
+        if (gh >= 165 && ry >= gh - 24 && ry < gh - 2) {
+            if (rx >= 10 && rx < 47) {
+                vc->src = (vc->src == VOC_EXT) ? VOC_OFF : VOC_EXT;
+                if (vc->src == VOC_EXT && vc->mix == 0u) vc->mix = 100u;
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= 49 && rx < 88) {
+                if (vc->src != VOC_FILE) {
+                    vc->src = VOC_FILE;
+                    if (vc->mix == 0u) vc->mix = 100u;
+                    if (ul_voc_file.loaded) {
+                        ul_voc_file.pos = 0u;
+                        ul_voc_file.playing = 1u;
+                    }
+                } else if (ul_voc_file.loaded) {
+                    if (ul_voc_file.playing) {
+                        ul_voc_file.playing = 0u;
+                    } else {
+                        ul_voc_file.pos = 0u;
+                        ul_voc_file.playing = 1u;
+                    }
+                }
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= 90 && rx < 131) {
+                ul_voc_file.loop = (uint8_t)!ul_voc_file.loop;
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= 133 && rx < 174) {
+                vc->flags ^= VOC_F_MUTE_MOD;
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= 176 && rx <= 230) {
+                int32_t delta = (rx < 203) ? -5 : 5;
+                vc->mod_gain = (int8_t)clamp((int32_t)vc->mod_gain + delta, -50, 50);
+                ui.force = 1;
+                return 1;
+            }
+        }
+        return 0;
+    }
+
+    if (kind == UL_TOUCH_MOVE) {
+        if (gh >= 165 && vc->src == VOC_FILE && ul_voc_file.loaded && ul_voc_file.len > 0u &&
+            ry >= 18 && ry < 44 && rx >= 140 && rx <= 236) {
+            ul_voc_file.pos = (uint32_t)(((uint64_t)clamp(rx - 152, 0, 74) * ul_voc_file.len) / 74u);
+            ui.force = 1;
+            return 1;
+        }
+    }
+    return 0;
 }
 
 #ifdef UNLEASHED_UL_V100_SERUM2_H
@@ -558,6 +641,19 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                 ul_touch_st.zone = TOUCH_Z_VITALIS;
                 return 1;
             }
+            if (!ui.home && g == GR_VOCOD &&
+                ul_touch_vocod(UL_TOUCH_DOWN, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                               (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u))) {
+                ul_touch_st.zone = TOUCH_Z_VOCOD;
+                return 1;
+            }
+            if (!ui.home && ui.page < NPAGES && PAGES[ui.page].scope == SC_ENGINE && PAGES[ui.page].graph == GR_NONE &&
+                ul_v220_eng_touch(TSEL->eng_req % NENGINES, UL_TOUCH_DOWN,
+                                  x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                                  (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h)) {
+                ul_touch_st.zone = TOUCH_Z_V220_ENG;
+                return 1;
+            }
             if (!ui.home && g == GR_SLCR &&
                 ul_slicer_touch(TSEL, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
                                 (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h)) {
@@ -799,6 +895,13 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
         case TOUCH_Z_VITALIS:
             return ul_vitalis_ui_touch(UL_TOUCH_MOVE, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
                                        (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h);
+        case TOUCH_Z_VOCOD:
+            return ul_touch_vocod(UL_TOUCH_MOVE, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                                  (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u));
+        case TOUCH_Z_V220_ENG:
+            return ul_v220_eng_touch(TSEL->eng_req % NENGINES, UL_TOUCH_MOVE,
+                                     x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                                     (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h);
         case TOUCH_Z_FILT: {
             ul_touch_st.accum_x += dx;
             ul_touch_st.accum_y += -dy;
@@ -933,6 +1036,8 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
         if (zone == TOUCH_Z_VITALIS)
             return ul_vitalis_ui_touch(UL_TOUCH_UP, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
                                        (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h);
+        if (zone == TOUCH_Z_VOCOD || zone == TOUCH_Z_V220_ENG)
+            return 1;
         if (zone == TOUCH_Z_DRAW_FLT || zone == TOUCH_Z_PATH2D || zone == TOUCH_Z_SCENE_MAT) {
             ul_draw_last_band = -1;
             return 1;

@@ -27,6 +27,7 @@ static void trk_short_name(uint32_t c, char *b);
 #include "unleashed/duell_ui.c"                      /* DUELL 1.5.1 Suite (v0.14) */
 #include "unleashed/mi/ui_mi_pro.c"                  /* Mutable Instruments PLAITS+ & BRAIDS+ deep edit */
 #include "unleashed/lote21/ul_vitalis_ui.c"          /* VITALIS 480x360 Wave Lines & Harmonic Editor */
+#include "unleashed/lote23/ul_v220_engines.h"        /* #65 PULSAR, #66 SCANNED, #67 NEURAL Visualizers */
 #endif
 
 /* Matches voice.c: attack is linear, decay and release are exponential
@@ -2041,6 +2042,10 @@ static uint32_t graph_signature(void)
         h ^= (((uint32_t)ul_voc_cfg[ti].src << 28) ^ ((uint32_t)ul_voc_cfg[ti].mix << 20) ^
               ((uint32_t)(uint8_t)(ul_voc_cfg[ti].formant + 50) << 12) ^
               ((uint32_t)ul_voc_cfg[ti].release << 4) ^ (uint32_t)(uint16_t)ul_voc_telem[ti]) * 131u;
+        h ^= (((uint32_t)(uint8_t)(ul_voc_cfg[ti].mod_gain + 50) << 24) ^
+              ((uint32_t)ul_voc_cfg[ti].flags << 16) ^ ((uint32_t)ul_voc_file.loaded << 8) ^
+              ((uint32_t)ul_voc_file.playing << 9) ^ ((uint32_t)ul_voc_file.loop << 10) ^
+              (ul_voc_file.pos >> 8)) * 7919u;
         h ^= (((uint32_t)afb_cfg.on << 24) ^ ((uint32_t)afb_cfg.time << 16) ^
               ((uint32_t)afb_cfg.amt << 8) ^ (uint32_t)afb_cfg.damp) * 16777619u;
         h ^= ((uint32_t)(uint16_t)song.g[G_DRLVL] << 24) ^ ((uint32_t)(uint16_t)song.g[G_DRREV] << 16) ^
@@ -4700,48 +4705,107 @@ static void draw_graph_vocod_right_480(const track_t *t, uint16_t c, int32_t h)
     uint32_t ti = trk_index(t) % NTRK;
     const ul_voc_trk_t *vc = &ul_voc_cfg[ti];
     int32_t src_i = clamp((int32_t)vc->src, 0, VOC_SRC_N - 1);
-    int32_t plot_y = 28, plot_h = h - 76, bot = plot_y + plot_h - 4;
-    uint32_t fr = ui.frame / 2u;
+    int has_file_deck = (vc->src == VOC_FILE && h >= 170);
+    int32_t plot_y = 26;
+    int32_t plot_bot = has_file_deck ? (h - 78) : (h - 46);
+    int32_t plot_h = plot_bot - plot_y;
+    int32_t bot = plot_y + plot_h - 5;
+    int active = (vc->src != VOC_OFF);
+    int muted = ((vc->flags & VOC_F_MUTE_MOD) != 0u);
+    uint16_t car_col = c ? c : T_THEME;
     int32_t i;
-    char b[24];
+    char b[32];
+    if (plot_h < 36) plot_h = 36;
 
     cv_text_on(10, 6, &AF_S, "20-BAND MOD vs CARRIER", T_THEME, T_SURF);
-    cv_text_r(228, 6, &AF_S, VOC_SRC_NAMES[src_i], vc->src ? T_ACCENT : T_DIM, T_SURF);
+    cv_text_r(228, 6, &AF_S, ul_voc_src_names[src_i], vc->src ? T_ACCENT : T_DIM, T_SURF);
     cv_rect(10, 21, 220, 1, T_RAISE);
 
     cv_rrect(10, plot_y, 220, plot_h, 4, T_BG, T_SURF);
     {
+        int32_t ph = plot_h - 14;
+        float f_ctr = 9.5f + ((float)vc->formant / 50.0f) * 7.5f;
+        int32_t f_px = clamp(19 + (int32_t)(f_ctr * 10.0f), 16, 222);
+        int32_t prev_fx = 19, prev_fy = bot;
         int32_t pk = clamp((int32_t)ul_voc_telem[ti], 0, 32767);
-        int32_t f_shift = ((int32_t)vc->formant * 4) / 25;
-        int32_t f_ctr = clamp(10 + f_shift, 0, 19);
-        int active = (vc->src != VOC_OFF);
-        int32_t scan_b = (active && pk > 0 && song.playing) ? (int32_t)(fr % 20u) : -1;
+        int has_bands = 0;
+        int32_t scan_b = (active && (pk > 0 || song.playing) && song.playing) ? (int32_t)((ui.frame / 2u) % 20u) : -1;
+        for (i = 0; i < 20; i++) {
+            if (ul_voc_mod_bands[ti][i] || ul_voc_car_bands[ti][i]) { has_bands = 1; break; }
+        }
+        cv_rect(14, plot_y + ph / 2 + 4, 212, 1, T_RAISE);
+        cv_rect(f_px, plot_y + 4, 1, ph, T_DIM);
         for (i = 0; i < 20; i++) {
             int32_t bx = 15 + i * 10;
-            int32_t ad = (i > f_ctr) ? (i - f_ctr) : (f_ctr - i);
-            int32_t bell = clamp(120 - ad * 8, 20, 120);
-            int32_t fft_b = (int32_t)ul_fft.bar[clamp(i, 0, (int32_t)UL_FFT_BARS - 1)];
-            int32_t base_e = (active && pk > 0) ? clamp((pk * 80 / 32767) + (fft_b / 3), 12, 114) : 4;
-            int32_t mod_l = active ? clamp((base_e * bell) / 120 + (int32_t)vc->mix / 6, 4, 120) : 4;
-            int32_t car_l = active ? clamp((mod_l * (55 + (int32_t)vc->release / 3)) / 100, 4, 120) : 4;
-            int32_t mh = clamp(mod_l * (plot_h - 14) / 127, 2, plot_h - 14);
-            int32_t ch = clamp(car_l * (plot_h - 14) / 127, 2, plot_h - 14);
-            cv_rect(bx, bot - mh, 4, mh, (i == scan_b) ? T_TEXT : T_ACCENT);
-            cv_rect(bx + 4, bot - ch, 4, ch, (i == scan_b) ? T_ACCENT : c);
+            int32_t mod_l = 0, car_l = 0;
+            int is_scan = (i == scan_b);
+            if (active && has_bands) {
+                mod_l = clamp((int32_t)ul_voc_mod_bands[ti][i], 0, 127);
+                car_l = clamp((int32_t)ul_voc_car_bands[ti][i], 0, 127);
+            } else if (active && pk > 0) {
+                float d0 = ((float)i - f_ctr) * 0.25f;
+                int32_t bell = clamp((int32_t)(fm_expf(-d0 * d0) * 100.0f) + 20, 20, 120);
+                int32_t base_e = clamp((pk * 80 / 32767), 12, 114);
+                mod_l = clamp((base_e * bell) / 120 + (int32_t)vc->mix / 6, 4, 120);
+                car_l = clamp((mod_l * (55 + (int32_t)vc->release / 3)) / 100, 4, 120);
+            }
+            int32_t mh = mod_l ? clamp(mod_l * ph / 127, 2, ph) : 2;
+            int32_t ch = car_l ? clamp(car_l * ph / 127, 2, ph) : 2;
+            float d = ((float)i - f_ctr) * 0.25f;
+            float bell = fm_expf(-d * d);
+            int32_t fx = bx + 4;
+            int32_t fy = clamp(bot - (int32_t)(bell * (float)(ph - 4)), plot_y + 4, bot);
+            cv_rect(bx, bot - mh, 4, mh, (active && mod_l) ? (is_scan ? T_TEXT : (muted ? T_MID : T_ACCENT)) : T_DIM);
+            cv_rect(bx + 4, bot - ch, 4, ch, (active && car_l) ? (is_scan ? T_ACCENT : car_col) : T_RAISE);
+            if (i > 0)
+                cv_line(prev_fx, prev_fy, fx, fy, T_THEME);
+            prev_fx = fx;
+            prev_fy = fy;
+        }
+    }
+
+    if (has_file_deck) {
+        int32_t dy = h - 74;
+        cv_rrect(10, dy, 220, 28, 3, T_BG, T_SURF);
+        if (ul_voc_file.loaded) {
+            str_cpy(b, ul_voc_file.fmt_tag[0] ? ul_voc_file.fmt_tag : "AUD", 5);
+            str_cpy(b + str_len(b), " ", 2);
+            str_cpy(b + str_len(b), ul_voc_file.name, sizeof b - str_len(b));
+            cv_text_fit(16, dy + 3, &AF_S, b, T_TEXT, T_BG, 146);
+            str_cpy(b, ul_voc_file.playing ? "PLAY" : "STOP", sizeof b);
+            if (ul_voc_file.loop) str_cpy(b + str_len(b), " LP", sizeof b - str_len(b));
+            cv_text_r(224, dy + 3, &AF_S, b, ul_voc_file.playing ? T_ACCENT : T_MID, T_BG);
+        } else {
+            cv_text_fit(16, dy + 3, &AF_S, "NO FILE LOADED", T_DIM, T_BG, 146);
+            cv_text_r(224, dy + 3, &AF_S, "EMPTY", T_DIM, T_BG);
+        }
+        cv_rrect(16, dy + 18, 208, 5, 1, T_RAISE, T_BG);
+        if (ul_voc_file.loaded && ul_voc_file.len > 0u) {
+            int32_t cpx = clamp((int32_t)(((uint64_t)ul_voc_file.pos * 208u) / ul_voc_file.len), 2, 208);
+            cv_rrect(16, dy + 18, cpx, 5, 1, ul_voc_file.playing ? T_ACCENT : T_THEME, T_RAISE);
+            cv_rect(16 + cpx - 1, dy + 16, 2, 9, T_TEXT);
         }
     }
 
     cv_rrect(10, h - 42, 220, 34, 3, T_BG, T_SURF);
     cv_text_on(16, h - 38, &AF_S, "MOD:ACC", T_ACCENT, T_BG);
-    cv_text_r(224, h - 38, &AF_S, "CAR:THM", c, T_BG);
-    str_cpy(b, "FRMNT ", sizeof b);
-    if (vc->formant > 0) { str_cpy(b + 6, "+", sizeof b - 6); fmt_int(b + 7, vc->formant); }
-    else fmt_int(b + 6, vc->formant);
-    cv_text_on(16, h - 23, &AF_S, b, T_TEXT, T_BG);
+    cv_text_on(82, h - 38, &AF_S, "CAR:THM", car_col, T_BG);
+    cv_text_r(224, h - 38, &AF_S, muted ? "MUTE:ON" : "MUTE:OFF", muted ? T_WARN : T_DIM, T_BG);
+
+    str_cpy(b, "GAIN ", sizeof b);
+    if (vc->mod_gain > 0) { str_cpy(b + 5, "+", sizeof b - 5); fmt_int(b + 6, vc->mod_gain); }
+    else fmt_int(b + 5, vc->mod_gain);
+    cv_text_on(16, h - 23, &AF_S, b, vc->mod_gain ? T_TEXT : T_MID, T_BG);
+
+    str_cpy(b, "FRM ", sizeof b);
+    if (vc->formant > 0) { str_cpy(b + 4, "+", sizeof b - 4); fmt_int(b + 5, vc->formant); }
+    else fmt_int(b + 4, vc->formant);
+    cv_text_on(96, h - 23, &AF_S, b, vc->formant ? T_ACCENT : T_MID, T_BG);
+
     str_cpy(b, "MIX ", sizeof b);
     fmt_int(b + 4, vc->mix);
     str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
-    cv_text_r(224, h - 23, &AF_S, b, T_MID, T_BG);
+    cv_text_r(224, h - 23, &AF_S, b, T_TEXT, T_BG);
 }
 
 static void draw_graph_chorus_right_480(uint16_t c, int32_t h)
@@ -5808,6 +5872,8 @@ static void draw_graph_right_480(const page_t *pg, const track_t *t, uint16_t c)
             draw_graph_env_right_480(pg, t, c, h);
         } else if (pg->fam == FAM_LFO) {
             draw_graph_lfo_right_480(pg, t, c, h);
+        } else if (pg->scope == SC_ENGINE && ul_v220_eng_graph_right(t->eng_req % NENGINES, t, c, h)) {
+            /* #65 PULSAR, #66 SCANNED, #67 NEURAL right-pane vector visualizer */
         } else {
             draw_graph_edit_right_480(pg, t, ti, h);
         }
@@ -6567,6 +6633,7 @@ static void draw_graph(void)
             else if (pg->scope == SC_ENGINE && t->eng_req % NENGINES == ENGI_VOXSING) { graph_voxsing(t, c); }
             else if (pg->scope == SC_ENGINE && t->eng_req % NENGINES == ENGI_HYPER8)  { graph_hyper8(t, c); }
             else if (pg->scope == SC_ENGINE && t->eng_req % NENGINES == ENGI_VITALIS) { graph_vitalis(t, c); }
+            else if (pg->scope == SC_ENGINE && ul_v220_eng_graph_left(t->eng_req % NENGINES, t, c, (int32_t)graph_h())) {}
 #endif
 #if FELUCCA_FM4
             else if ((pg->scope == SC_ENGINE || pg->id[0] == P_FM1_LEVEL) && t->eng_req % NENGINES == ENGI_DIGITAL)

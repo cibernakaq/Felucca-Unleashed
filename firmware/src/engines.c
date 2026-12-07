@@ -317,6 +317,9 @@ static const engine_t ENG_TRIO_UL = {
 #include "unleashed/lote21/eng_fauna.c"          /* 62 FAUNA: Bioacoustic Synthesis (Avian Syrinx, Insects, Frogs, Wolf, Whale) */
 #include "unleashed/lote22/eng_userdsp.c"        /* 63 USER DSP: Programmable Micro-DSP Synthesizer */
 #include "unleashed/lote22/eng_noisepro.c"       /* 64 NOISE PRO: 8-Algo Procedural Noise Synthesizer */
+#include "unleashed/lote23/eng_pulsar.c"         /* 65 PULSAR: Pulsar, IRCAM FOF, VOSIM & Stochastic Microsound */
+#include "unleashed/lote23/eng_scanned.c"        /* 66 SCANNED: Scanned Synthesis & 2D Mass-Spring Membrane */
+#include "unleashed/lote23/eng_neural.c"         /* 67 NEURAL: Real-Time RTNeural DDSP Resonator */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -415,6 +418,9 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_FAUNA,                  /* 62 (ENGI_FAUNA) */
     &ENG_USERDSP,                /* 63 (ENGI_USERDSP) */
     &ENG_NOISEPRO,               /* 64 (ENGI_NOISEPRO) */
+    &ENG_PULSAR,                 /* 65 (ENGI_PULSAR) */
+    &ENG_SCANNED,                /* 66 (ENGI_SCANNED) */
+    &ENG_NEURAL,                 /* 67 (ENGI_NEURAL) */
 #endif
 };
 
@@ -509,7 +515,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_ADDTV,                  /* ADDTV */
     ENGI_SID,                    /* SID */
     3,                           /* LOFI */
-    /* Family 4: Mutable Instruments & Physical Modelling (10) */
+    /* Family 4: Mutable Instruments & Physical Modelling (11) */
     ENGI_PRISM,                  /* PRISM */
     ENGI_MACRO,                  /* MACRO */
     ENGI_ELEM,                   /* ELEM */
@@ -519,8 +525,9 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     9,                           /* PHYS */
     ENGI_PHYS2,                  /* PHYS 2 */
     ENGI_FRODHES,                /* FRODHES */
+    ENGI_SCANNED,                /* SCANNED */
     ENGI_FAUNA,                  /* FAUNA */
-    /* Family 5: Samples, Granular, Vocal, Drone & Noise (14) */
+    /* Family 5: Samples, Granular, Vocal, Drone & Noise (16) */
     4,                           /* SAMPLE */
     14,                          /* ADPCM */
     13,                          /* SLICE */
@@ -530,11 +537,13 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     5,                           /* VOICE */
     ENGI_VOXPRO,                 /* VOX PRO */
     ENGI_VOXSING,                /* VOX SING */
+    ENGI_PULSAR,                 /* PULSAR */
     ENGI_DRONE,                  /* DRONE */
     ENGI_GRIMM,                  /* GRIMM */
     11,                          /* NOISE */
     ENGI_NOISEPRO,               /* NOISE PRO */
     ENGI_USERDSP,                /* USER DSP */
+    ENGI_NEURAL,                 /* NEURAL */
     /* Family 6: Drums & Percussion (3) */
     10,                          /* DRUM */
     ENGI_DRUMX,                  /* DRUM-X */

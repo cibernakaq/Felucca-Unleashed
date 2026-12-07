@@ -3,14 +3,14 @@
  * Lote 05 UI Pages:
  *   - GR_XYZ     (HOME > XYZ PAD):  X / Y / Z / HOLD + live crosshair canvas
  *   - GR_XYZ_MAP (HOME > XYZ MAP):  Quick Direct Destination Mapping (Axis, Dest, Amt, Slew)
- *   - GR_VOCOD   (FX   > VOCODER):  SRC (OFF/T1..T4/EXT), MIX, FRMNT, REL + 20-Band Meter */
+ *   - GR_VOCOD   (FX   > VOCODER):  SRC (OFF/T1..T4/EXT/FILE), MIX, FRMNT, REL + 20-Band Meter */
 #ifndef UNLEASHED_UL_PERF5_UI_C
 #define UNLEASHED_UL_PERF5_UI_C
 
 static uint8_t ul_ui_xyz_axis[NTRK]; /* 0=X, 1=Y, 2=Z */
 
 static const char *const XYZ_AXIS_NAMES[3] = {"AXIS X", "AXIS Y", "AXIS Z"};
-static const char *const VOC_SRC_NAMES[VOC_SRC_N] = {"OFF", "TRK1", "TRK2", "TRK3", "TRK4", "EXT"};
+#define VOC_SRC_NAMES ul_voc_src_names
 
 static int ul_perf5_ui_page(uint32_t g)
 {
@@ -82,9 +82,10 @@ static int ul_perf5_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, 
 
     if (g == GR_VOCOD) {
         if (c == 0u) {
+            uint32_t si = (uint32_t)(vc->src % VOC_SRC_N);
             *lb = "MOD";
-            str_cpy(val, VOC_SRC_NAMES[vc->src % VOC_SRC_N], 7);
-            *ratio = (int32_t)vc->src * 1000 / (VOC_SRC_N - 1u);
+            str_cpy(val, ul_voc_src_names[si], 7);
+            *ratio = (int32_t)si * 1000 / (VOC_SRC_N - 1u);
             return vc->src != VOC_OFF;
         }
         if (c == 1u) {
@@ -141,6 +142,10 @@ static void ul_perf5_ui_knob(uint32_t g, uint32_t c, int32_t s)
             vc->src = (uint8_t)clamp((int32_t)vc->src + (s > 0 ? 1 : -1), 0, VOC_SRC_N - 1u);
             if (prev == VOC_OFF && vc->src != VOC_OFF && vc->mix == 0u)
                 vc->mix = 100u;
+            if (vc->src == VOC_FILE && ul_voc_file.loaded && !ul_voc_file.playing) {
+                ul_voc_file.pos = 0u;
+                ul_voc_file.playing = 1u;
+            }
         } else if (c == 1u) vc->mix     = (uint8_t)clamp((int32_t)vc->mix + s * 2, 0, 100);
         else if (c == 2u)   vc->formant = (int8_t)clamp((int32_t)vc->formant + s * 2, -50, 50);
         else                vc->release = (uint8_t)clamp((int32_t)vc->release + s * 2, 0, 100);
@@ -179,7 +184,9 @@ static void ul_perf5_ui_graph(uint32_t g, uint32_t c)
         int32_t pk = (int32_t)ul_voc_telem[ti];
         for (i = 0u; i < 20u; i++) {
             int32_t bx = 18 + (int32_t)i * 10;
-            int32_t wv = ((pk * (int32_t)(16u - (i > 10u ? (i - 10u) : (10u - i)))) / 16) * (h - 46) / 32767;
+            int32_t mb = (int32_t)ul_voc_mod_bands[ti][i];
+            int32_t wv = mb ? (mb * (h - 46) / 127)
+                            : (((pk * (int32_t)(16u - (i > 10u ? (i - 10u) : (10u - i)))) / 16) * (h - 46) / 32767);
             if (!vc->src) wv = 2;
             if (wv < 2) wv = 2;
             if (wv > h - 46) wv = h - 46;

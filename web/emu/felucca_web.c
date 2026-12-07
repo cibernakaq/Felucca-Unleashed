@@ -318,6 +318,7 @@ static void web_power_on(void)
 #if FELUCCA_UNLEASHED
     mi_w3_bind_fx(&ul_w3_hooks);
     mi_w3_bind_synth(&ul_w3_hooks);
+    mi_v220_bind_neural(&ul_v220_neural_hooks);
     ul_lufs_init(&ul_lufs_master, FS);
 #endif
     boot_leds();                          /* main.c: the power-on LED sweep, from the scan's start */
@@ -791,6 +792,7 @@ typedef struct {
 static web_cmp_slot_t web_cmp_buf[NTRK];
 static uint8_t web_step_bank;
 static uint8_t web_midi_out_on;
+static uint8_t web_voc_arm_next;
 static uint16_t web_fx_pad_mask;
 
 typedef struct {
@@ -1418,6 +1420,21 @@ EXPORT uint32_t web_ws_action(uint32_t op, uint32_t a0, uint32_t a1)
         else
             input_off(&trk[ti], a0 & 127u);
         break;
+    case 15u: /* VOC_DECK_CTL: a0=0 toggle play, 1=arm next WAV/audio & select VOC_FILE, 2=toggle loop, 3=toggle auto_trig */
+        if (a0 == 1u) {
+            web_voc_arm_next = 1u;
+            ul_voc_cfg[ti].src = VOC_FILE;
+            if (ul_voc_cfg[ti].mix == 0u)
+                ul_voc_cfg[ti].mix = 100u;
+        } else if (a0 == 0u) {
+            if (ul_voc_file.loaded)
+                ul_voc_file.playing ^= 1u;
+        } else if (a0 == 2u) {
+            ul_voc_file.loop ^= 1u;
+        } else if (a0 == 3u) {
+            ul_voc_file.auto_trig ^= 1u;
+        }
+        break;
     default:
         rc = 1u;
         break;
@@ -1512,10 +1529,51 @@ static int web_wav_has_clm(const uint8_t *buf, uint32_t len)
     return 0;
 }
 
-EXPORT int32_t web_wav_load(const uint8_t *ptr, uint32_t len)
+static int web_is_voc_audio_magic(const uint8_t *ptr, uint32_t len)
 {
+    if (!ptr || len < 4u)
+        return 0;
+    if (memcmp(ptr, "fLaC", 4) == 0 || memcmp(ptr, "OggS", 4) == 0 ||
+        memcmp(ptr, "ID3", 3) == 0 || (ptr[0] == 0xFFu && (ptr[1] & 0xE0u) == 0xE0u))
+        return 1;
+    return 0;
+}
+
+EXPORT int32_t web_voc_load_audio(const uint8_t *ptr, uint32_t len)
+{
+    int rc;
     if (!ptr || len < 16u)
         return -1;
+    rc = ul_voc_load_audio_mem(ptr, len, "WEBAUDIO");
+    if (rc > 0) {
+        uint32_t ti = song.sel % NTRK;
+        char msg[24];
+        ul_voc_cfg[ti].src = VOC_FILE;
+        if (ul_voc_cfg[ti].mix == 0u)
+            ul_voc_cfg[ti].mix = 100u;
+        snprintf(msg, sizeof msg, "VOC %s %.1fs",
+                 ul_voc_file.fmt_tag[0] ? ul_voc_file.fmt_tag : "AUD",
+                 (double)ul_voc_file.len / 44100.0);
+        ui_message(msg);
+        ul_ws_telem.dirty = 1u;
+        ui.force = 1;
+        return (int32_t)rc;
+    }
+    ui_message("VOC LOAD ERR");
+    return -1;
+}
+
+EXPORT int32_t web_wav_load(const uint8_t *ptr, uint32_t len)
+{
+    uint32_t ti = song.sel % NTRK;
+    if (!ptr || len < 16u)
+        return -1;
+    if (web_voc_arm_next || web_is_voc_audio_magic(ptr, len) ||
+        (!web_wav_has_clm(ptr, len) && TSEL->eng_req % NENGINES != ENGI_DWAVE &&
+         (ul_voc_cfg[ti].src == VOC_FILE || ui.page == GR_VOCOD))) {
+        web_voc_arm_next = 0u;
+        return web_voc_load_audio(ptr, len);
+    }
     if ((ptr[0] == 'v' && ptr[1] == 'a' && ptr[2] == 'w' && ptr[3] == 't') ||
         (len == sizeof(dwv_wt_obj_t) && ptr[0] == DWV_WT_VER && ptr[1] == DWV_F && ptr[2] == DWV_H && !ptr[3]) ||
         TSEL->eng_req % NENGINES == ENGI_DWAVE ||

@@ -619,8 +619,20 @@ static void glide_set(track_t *t, voice_t *v, int glide)
     }
 }
 
-static int32_t steal_buf[NTRK][CTL], steal_side[NTRK][CTL];
-static uint8_t steal_on[NTRK], steal_sd_on[NTRK], steal_retrim[NTRK];
+#define STEAL_LEN (2u * CTL)
+static int32_t steal_buf[NTRK][STEAL_LEN], steal_side[NTRK][STEAL_LEN], steal_dpan[NTRK][STEAL_LEN];
+static uint8_t steal_on[NTRK], steal_sd_on[NTRK], steal_dpan_on[NTRK], steal_retrim[NTRK];
+static uint8_t steal_pos[NTRK], steal_len[NTRK];
+static const uint16_t STEAL_EXP64[64] = {
+    32768, 30942, 29215, 27581, 26035, 24573, 23190, 21882,
+    20644, 19473, 18366, 17318, 16327, 15390, 14503, 13664,
+    12870, 12120, 11410, 10738, 10103, 9501,  8933,  8395,
+    7886,  7405,  6950,  6519,  6111,  5726,  5361,  5017,
+    4690,  4382,  4090,  3814,  3552,  3305,  3072,  2850,
+    2641,  2443,  2256,  2079,  1912,  1753,  1603,  1462,
+    1327,  1201,  1081,  967,   860,   758,   662,   571,
+    485,   404,   327,   254,   185,   120,   58,    0
+};
 static int16_t steal_old_lvl[NTRK];
 static int8_t steal_old_trim[NTRK];
 typedef struct {
@@ -645,6 +657,7 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
     }
 #if FELUCCA_UNLEASHED
     int fresh_note = (!sounding || v->stage == 3u);
+    int do_snap = 0;
 #endif
     uint32_t ph0 = v->ph[0], ph1 = v->ph[1], ph2 = v->ph[2];
     int32_t s0 = v->s[0], s1 = v->s[1], s4 = v->s[4], s5 = v->s[5], s6 = v->s[6], s7 = v->s[7];
@@ -665,24 +678,16 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
         uint32_t ti_s = (uint32_t)(t - trk) % NTRK, vi_s = (uint32_t)(v - t->v) % NVOICE;
         v_dc[ti_s][vi_s] = 0;
         v_dce[ti_s][vi_s] = 0;
-        if (ul_lv_cfg[ti_s].snap_mode && t->p[P_ATK] <= 24) {
-            v->env = 1 << 24;
-            v->stage = 2;
-            v->env_out = mulq15(32767, (int32_t)vel * 258);
-        } else {
-            v->env = 0;
-            v->env_out = 0;
-        }
-#else
+        do_snap = (ul_lv_cfg[ti_s].snap_mode && t->p[P_ATK] <= 24);
+#endif
         v->env = 0;
         v->env_out = 0;
-#endif
 #if !defined(__PI32V2__)
         {
             uint32_t ti_f = (uint32_t)(t - trk), vi_f = (uint32_t)(v - t->v);
             if (ti_f < NTRK && vi_f < NVOICE) {
-                ul_v_env_f[ti_f][vi_f] = (float)v->env * (1.0f / 16777216.0f);
-                ul_v_env_q24_snap[ti_f][vi_f] = v->env;
+                ul_v_env_f[ti_f][vi_f] = 0.0f;
+                ul_v_env_q24_snap[ti_f][vi_f] = 0;
                 ul_voice_slew[ti_f][vi_f].inited = 0u;
             }
         }
@@ -699,6 +704,20 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
 #endif
     }
     e->note_on(t, v);
+#if FELUCCA_UNLEASHED
+    if (do_snap && !e->oneshot && !e->ownenv) {
+        uint32_t ti_s = (uint32_t)(t - trk) % NTRK, vi_s = (uint32_t)(v - t->v) % NVOICE;
+        v->env = 1 << 24;
+        v->stage = 2;
+        v->env_out = mulq15(32767, (int32_t)vel * 258);
+#if !defined(__PI32V2__)
+        if (ti_s < NTRK && vi_s < NVOICE) {
+            ul_v_env_f[ti_s][vi_s] = 1.0f;
+            ul_v_env_q24_snap[ti_s][vi_s] = v->env;
+        }
+#endif
+    }
+#endif
 #if FELUCCA_UNLEASHED
     {
         uint32_t ti = (uint32_t)(t - trk) % NTRK, vi = (uint32_t)(v - t->v);
@@ -1367,11 +1386,30 @@ static void voice_steal_fade(track_t *t, voice_t *v, uint32_t n)
     const engine_t *e = ENGINES[t->engine];
     vmod_t m;
     int32_t pitch;
+    uint32_t fn, k, blk;
+    int32_t tmp[STEAL_LEN], tmp_dp[STEAL_LEN];
+    int has_dp = 0;
     if (ti >= NTRK || n == 0u || n > CTL || v->env_out <= 0 || e->oneshot)
         return;
+    fn = n * 2u;
+    if (fn > STEAL_LEN)
+        fn = STEAL_LEN;
+    if (steal_pos[ti] > 0u && steal_pos[ti] < steal_len[ti]) {
+        uint32_t sp = steal_pos[ti], rem = steal_len[ti] - sp;
+        for (k = 0u; k < rem; k++) {
+            steal_buf[ti][k] = steal_buf[ti][sp + k];
+            steal_side[ti][k] = steal_side[ti][sp + k];
+            steal_dpan[ti][k] = steal_dpan[ti][sp + k];
+        }
+        steal_pos[ti] = 0u;
+        steal_len[ti] = (uint8_t)rem;
+    } else if (steal_pos[ti] >= steal_len[ti]) {
+        steal_on[ti] = steal_sd_on[ti] = steal_dpan_on[ti] = 0u;
+        steal_pos[ti] = steal_len[ti] = 0u;
+    }
     memset(&m, 0, sizeof(m));
     m.amp0 = v->env_out;
-    m.amp1 = 0;
+    m.amp1 = v->env_out;
     m.envq15 = e->ownenv ? 0 : v->env_out;
     pitch = clamp(v->pitch_cur, 0, 2047);
     m.pitch16 = pitch;
@@ -1380,20 +1418,96 @@ static void voice_steal_fade(track_t *t, voice_t *v, uint32_t n)
     if (m.fine)
         m.inc += (uint32_t)((int32_t)(m.inc >> 12) * m.fine);
     m.shape = 64 << 8;
+    memset(tmp, 0, sizeof(int32_t) * fn);
+    memset(tmp_dp, 0, sizeof(int32_t) * fn);
     if (e->render) {
+#if FELUCCA_UNLEASHED
+        uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
+        int8_t vpan = ul_lv_cfg[ti].pan_map ? ul_lv_rt[ti].v_pan[vi] : voice_spread_pan(ti, vi);
+        int is_drone = (t->engine == ENGI_DRONE);
+        int32_t saved_dr_side[CTL];
+        uint8_t saved_dr_sd = 0u;
+        if (is_drone) {
+            drone_mem_t *dm = &drone_st[ti % NPART];
+            saved_dr_sd = dm->sd;
+            if (saved_dr_sd)
+                memcpy(saved_dr_side, dm->side, sizeof(int32_t) * n);
+        }
+#endif
+        for (blk = 0u; blk < 2u; blk++) {
+            uint32_t off = blk * n;
+#if FELUCCA_UNLEASHED
+            if (is_drone)
+                drone_st[ti % NPART].sd = 0u;
+            ul_vside_on = 0u;
+#endif
+            e->render(t, v, tmp + off, n, &m);
+#if FELUCCA_UNLEASHED
+            if (is_drone && drone_st[ti % NPART].sd) {
+                for (k = 0u; k < n; k++)
+                    tmp_dp[off + k] -= drone_st[ti % NPART].side[k];
+                has_dp = 1;
+            }
+            if (ul_vside_on) {
+                for (k = 0u; k < n; k++)
+                    tmp_dp[off + k] += ul_vside[k];
+                has_dp = 1;
+            }
+            if (vpan && !T_SPREAD(t)) {
+                for (k = 0u; k < n; k++)
+                    tmp_dp[off + k] += (tmp[off + k] * vpan) >> 6;
+                has_dp = 1;
+            }
+#endif
+        }
+#if FELUCCA_UNLEASHED
+        if (is_drone) {
+            drone_mem_t *dm = &drone_st[ti % NPART];
+            dm->sd = saved_dr_sd;
+            if (saved_dr_sd)
+                memcpy(dm->side, saved_dr_side, sizeof(int32_t) * n);
+        }
+#endif
         if (T_SPREAD(t) > v->side) {
             if (!steal_sd_on[ti]) {
-                memset(steal_side[ti], 0, sizeof(int32_t) * n);
+                memset(steal_side[ti], 0, sizeof(int32_t) * fn);
                 steal_sd_on[ti] = 1u;
+            } else if (steal_len[ti] < fn) {
+                memset(steal_side[ti] + steal_len[ti], 0, sizeof(int32_t) * (fn - steal_len[ti]));
             }
-            e->render(t, v, steal_side[ti], n, &m);
+            for (k = 0u; k < fn; k++) {
+                uint32_t wi = fn > 1u ? (k * 63u) / (fn - 1u) : 63u;
+                int32_t w = (int32_t)STEAL_EXP64[wi];
+                steal_side[ti][k] += (int32_t)(((int64_t)tmp[k] * w) >> 15);
+            }
         } else {
             if (!steal_on[ti]) {
-                memset(steal_buf[ti], 0, sizeof(int32_t) * n);
+                memset(steal_buf[ti], 0, sizeof(int32_t) * fn);
                 steal_on[ti] = 1u;
+            } else if (steal_len[ti] < fn) {
+                memset(steal_buf[ti] + steal_len[ti], 0, sizeof(int32_t) * (fn - steal_len[ti]));
             }
-            e->render(t, v, steal_buf[ti], n, &m);
+            for (k = 0u; k < fn; k++) {
+                uint32_t wi = fn > 1u ? (k * 63u) / (fn - 1u) : 63u;
+                int32_t w = (int32_t)STEAL_EXP64[wi];
+                steal_buf[ti][k] += (int32_t)(((int64_t)tmp[k] * w) >> 15);
+            }
         }
+        if (has_dp) {
+            if (!steal_dpan_on[ti]) {
+                memset(steal_dpan[ti], 0, sizeof(int32_t) * fn);
+                steal_dpan_on[ti] = 1u;
+            } else if (steal_len[ti] < fn) {
+                memset(steal_dpan[ti] + steal_len[ti], 0, sizeof(int32_t) * (fn - steal_len[ti]));
+            }
+            for (k = 0u; k < fn; k++) {
+                uint32_t wi = fn > 1u ? (k * 63u) / (fn - 1u) : 63u;
+                int32_t w = (int32_t)STEAL_EXP64[wi];
+                steal_dpan[ti][k] += (int32_t)(((int64_t)tmp_dp[k] * w) >> 15);
+            }
+        }
+        if (fn > steal_len[ti])
+            steal_len[ti] = (uint8_t)fn;
     }
     v->env = 0;
     v->env_out = 0;
@@ -2000,18 +2114,40 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
                 out, SPREAD_BUF(t));
         }
     }
-    if (steal_on[ti]) {
-        for (i = 0; i < n; i++)
-            out[i] += steal_buf[ti][i];
-        steal_on[ti] = 0u;
-        nr++;
-    }
-    if (steal_sd_on[ti]) {
-        int32_t *sb = T_SPREAD(t) ? SPREAD_BUF(t) : out;
-        for (i = 0; i < n; i++)
-            sb[i] += steal_side[ti][i];
-        steal_sd_on[ti] = 0u;
-        nr++;
+    if (steal_pos[ti] < steal_len[ti]) {
+        uint32_t sp = steal_pos[ti], rem = steal_len[ti] - sp;
+        uint32_t take = rem < n ? rem : n;
+        if (steal_on[ti]) {
+            for (i = 0; i < take; i++)
+                out[i] += steal_buf[ti][sp + i];
+            nr++;
+        }
+        if (steal_sd_on[ti]) {
+            int32_t *sb = T_SPREAD(t) ? SPREAD_BUF(t) : out;
+            for (i = 0; i < take; i++)
+                sb[i] += steal_side[ti][sp + i];
+            nr++;
+        }
+        if (steal_dpan_on[ti]) {
+#if FELUCCA_UNLEASHED
+            if (!T_SPREAD(t)) {
+                for (i = 0; i < take; i++)
+                    sk_dpan_side[ti % NPART][i] += steal_dpan[ti][sp + i];
+                sk_dpan_on[ti % NPART] = 1u;
+            } else {
+                int32_t *sb = SPREAD_BUF(t);
+                for (i = 0; i < take; i++)
+                    sb[i] -= steal_dpan[ti][sp + i];
+            }
+#endif
+            nr++;
+        }
+        sp += take;
+        steal_pos[ti] = (uint8_t)sp;
+        if (sp >= steal_len[ti]) {
+            steal_on[ti] = steal_sd_on[ti] = steal_dpan_on[ti] = 0u;
+            steal_pos[ti] = steal_len[ti] = 0u;
+        }
     }
     if (T_SPREAD(t))
         SPREAD_SUM(out, t);                /* out: every voice; spread_buf: the left ones */

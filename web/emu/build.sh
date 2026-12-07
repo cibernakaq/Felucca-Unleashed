@@ -16,7 +16,7 @@ MI_DIR="firmware/src/unleashed/mi"
 mkdir -p build/emu/fonts build/emu/mi_obj
 
 MI_SRCS="
-mi_synth.cc mi_fx.cc
+mi_synth.cc mi_fx.cc ul_neural_ddsp.cc
 stmlib/dsp/atan.cc stmlib/dsp/units.cc stmlib/utils/random.cc
 plaits/resources.cc plaits/dsp/chords/chord_bank.cc
 plaits/dsp/engine/bass_drum_engine.cc plaits/dsp/engine/fm_engine.cc
@@ -50,14 +50,14 @@ for rel in $MI_SRCS; do
     MI_OBJS="$MI_OBJS $obj"
     if [ ! -f "$obj" ] || [ "$MI_DIR/$rel" -nt "$obj" ]; then
         # shellcheck disable=SC2086
-        em++ $OPT -ffp-contract=off -std=c++14 -w $CFLAGS_EXTRA -DTEST=1 -D_USE_MATH_DEFINES \
-            "-I$MI_DIR" -c "$MI_DIR/$rel" -o "$obj"
+        em++ $OPT -ffp-contract=off -std=c++17 -w $CFLAGS_EXTRA -DTEST=1 -D_USE_MATH_DEFINES -DRTNEURAL_STL=1 \
+            "-I$MI_DIR" -Ithird_party -Ithird_party/signalsmith-dsp -Ithird_party/signalsmith-stretch -Ithird_party/chowdsp_wdf/single_include -Ithird_party/RTNeural -c "$MI_DIR/$rel" -o "$obj"
     fi
 done
 
 # shellcheck disable=SC2086
 emcc $OPT -ffp-contract=off -std=gnu99 -w $CFLAGS_EXTRA \
-    "-DFELUCCA_VERSION=\"$VERSION\"" -DFELUCCA_UNLEASHED=1 -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Ifirmware/bsp/chip -Ifirmware/bsp/boards/fm1 \
+    "-DFELUCCA_VERSION=\"$VERSION\"" -DFELUCCA_UNLEASHED=1 -Ibuild/gen -Ithird_party -Ithird_party/audio_decoders -Ifirmware/src -Ifirmware/hal -Ifirmware/bsp/chip -Ifirmware/bsp/boards/fm1 \
     -c web/emu/felucca_web.c -o build/emu/felucca_web.o
 
 # shellcheck disable=SC2086

@@ -478,8 +478,10 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--edg
         <option value="levia">Leviathan Teal</option>
         <option value="titan">Titanium MK2</option>
       </select>
-      <button class="tb-ctrl" id="loadMidBtn" type="button" title="Load .mid, .sf2, .wav, or .wt (or drag &amp; drop anywhere)">Load File</button>
-      <input type="file" id="midFileIn" accept=".mid,.midi,.sf2,.wav,.wt,audio/midi,audio/wav" hidden>
+      <button class="tb-ctrl" id="loadMidBtn" type="button" title="Load .mid, .sf2, .wav, .mp3, .flac, .ogg, or .wt (or drag &amp; drop anywhere)">Load File</button>
+      <input type="file" id="midFileIn" accept=".mid,.midi,.sf2,.wav,.mp3,.flac,.ogg,.wt,audio/midi,audio/wav,audio/mpeg,audio/flac,audio/ogg" hidden>
+      <button class="tb-ctrl" id="loadVocBtn" type="button" title="Load .wav / .mp3 / .flac / .ogg into Vocoder File Modulator Deck">Voc Mod</button>
+      <input type="file" id="vocFileIn" accept=".wav,.mp3,.flac,.ogg,audio/wav,audio/mpeg,audio/flac,audio/ogg" hidden>
       <button class="tb-ctrl mic-btn" id="micInBtn" type="button" title="Toggle live Mic / Line In for Vocoder &amp; GRNSM LIVE IN"><span class="mic-dot"></span><span id="micInLbl">Mic In: Off</span></button>
       <select class="tb-select" id="midiInSel" aria-label="Web MIDI Input" title="Web MIDI Input"><option value="all">MIDI In: All</option></select>
       <select class="tb-select" id="midiOutSel" aria-label="Web MIDI Output" title="Web MIDI Output"><option value="">MIDI Out: Off</option></select>
@@ -490,7 +492,7 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--edg
   <section class="ws-console" id="device">
     <div class="drop-overlay" id="dropOverlay" aria-hidden="true">
       <strong>Drop Audio or MIDI File</strong>
-      <span>Supports .mid / .midi · .sf2 SoundFont · .wav Sample · .wt Wavetable</span>
+      <span>Supports .mid / .midi · .sf2 SoundFont · .wav / .mp3 / .flac / .ogg (Sample / Vocoder) · .wt Wavetable</span>
     </div>
     <div class="ws-upper">
       <!-- Left Control Column -->
@@ -665,7 +667,7 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--edg
         <option value="sign">relative sign bit</option>
       </select>
     </span>
-    <span id="smfStatus">Wasm Emulator · AudioWorklet · Drop .mid / .sf2 / .wav / .wt</span>
+    <span id="smfStatus">Wasm Emulator · AudioWorklet · Drop .mid / .sf2 / .wav / .mp3 / .flac / .ogg / .wt</span>
   </footer>
 
   <dialog id="about" aria-labelledby="about-h">
@@ -1319,31 +1321,53 @@ function selectDemoEngine(eng) {
 }
 qdButtons.forEach((b) => b.addEventListener("click", () => selectDemoEngine(Number(b.dataset.eng))));
 
-// Load .mid / .sf2 / .wav / .wt file (picker + Drag & Drop)
+// Load .mid / .sf2 / .wav / .mp3 / .flac / .ogg / .wt file (picker + Drag & Drop)
 const midFileIn = document.getElementById("midFileIn"), smfStatus = document.getElementById("smfStatus");
+const vocFileIn = document.getElementById("vocFileIn");
 const dropOverlay = document.getElementById("dropOverlay");
-async function loadAssetFile(f) {
+let lastUploadTarget = "";
+async function loadAssetFile(f, forceVoc = false) {
   if (!f) return;
   if (!node) { smfStatus.textContent = "Switch on the synth before loading a file."; return; }
   const lower = (f.name || "").toLowerCase();
   const ext = lower.includes(".") ? lower.slice(lower.lastIndexOf(".")) : "";
   const buf = new Uint8Array(await f.arrayBuffer());
-  if (ext === ".mid" || ext === ".midi") {
+  if (!forceVoc && (ext === ".mid" || ext === ".midi")) {
+    lastUploadTarget = "mid";
     smfStatus.textContent = `Importing ${f.name} (${buf.length} B)…`;
     send({ type: "smf_load", bytes: buf });
-  } else if (ext === ".sf2" || ext === ".wav" || ext === ".wt") {
-    const kind = ext.slice(1);
+  } else if (!forceVoc && ext === ".sf2") {
+    lastUploadTarget = "sf2";
     smfStatus.textContent = `Loading ${f.name} (${(buf.length / 1024).toFixed(1)} KiB)…`;
-    send({ type: "asset_load", kind, name: f.name, bytes: buf });
+    send({ type: "asset_load", kind: "sf2", name: f.name, bytes: buf });
+  } else if (forceVoc || ext === ".mp3" || ext === ".flac" || ext === ".ogg") {
+    if (ext !== ".wav" && ext !== ".mp3" && ext !== ".flac" && ext !== ".ogg") {
+      smfStatus.textContent = `Unsupported vocoder audio "${f.name}". Use .wav, .mp3, .flac, or .ogg.`;
+      return;
+    }
+    lastUploadTarget = "voc";
+    smfStatus.textContent = `Decoding vocoder modulator ${f.name} (${(buf.length / 1024).toFixed(1)} KiB)…`;
+    send({ type: "ws_action", op: 15, a0: 1, a1: 0 });
+    send({ type: "asset_load", kind: "wav", name: f.name, bytes: buf });
+  } else if (ext === ".wav" || ext === ".wt") {
+    lastUploadTarget = ext.slice(1);
+    smfStatus.textContent = `Loading ${f.name} (${(buf.length / 1024).toFixed(1)} KiB)…`;
+    send({ type: "asset_load", kind: lastUploadTarget, name: f.name, bytes: buf });
   } else {
-    smfStatus.textContent = `Unsupported file "${f.name}". Use .mid, .sf2, .wav, or .wt.`;
+    smfStatus.textContent = `Unsupported file "${f.name}". Use .mid, .sf2, .wav, .mp3, .flac, .ogg, or .wt.`;
   }
 }
 document.getElementById("loadMidBtn").addEventListener("click", () => midFileIn.click());
+document.getElementById("loadVocBtn").addEventListener("click", () => vocFileIn.click());
 midFileIn.addEventListener("change", async () => {
   const f = midFileIn.files && midFileIn.files[0];
   midFileIn.value = "";
-  await loadAssetFile(f);
+  await loadAssetFile(f, false);
+});
+vocFileIn.addEventListener("change", async () => {
+  const f = vocFileIn.files && vocFileIn.files[0];
+  vocFileIn.value = "";
+  await loadAssetFile(f, true);
 });
 {
   let dragDepth = 0;
@@ -1746,7 +1770,9 @@ async function switchOn() {
           smfStatus.textContent = m.rc === 0 ? "MIDI imported cleanly into tracks." : `MIDI import failed (code ${m.rc}).`;
         } else if (m.type === "asset_loaded") {
           const nm = m.name ? `"${m.name}" ` : "";
+          const isVoc = lastUploadTarget === "voc" || /\.(mp3|flac|ogg)$/i.test(m.name || "");
           if (m.kind === "sf2") smfStatus.textContent = m.rc > 0 ? `SoundFont ${nm}loaded (${m.rc} zones).` : `SoundFont ${nm}failed (code ${m.rc}).`;
+          else if (m.kind === "wav" && isVoc) smfStatus.textContent = m.rc > 0 ? `Vocoder modulator ${nm}loaded (${(m.rc / 44100).toFixed(1)}s @ 44.1 kHz).` : `Vocoder modulator ${nm}failed (code ${m.rc}).`;
           else if (m.kind === "wav") smfStatus.textContent = m.rc >= 0 ? `WAV ${nm}loaded into slot ${m.rc + 1}.` : `WAV ${nm}failed (code ${m.rc}).`;
           else if (m.kind === "wt") smfStatus.textContent = m.rc >= 0 ? `Wavetable ${nm}loaded into USR${m.rc + 1}.` : `Wavetable ${nm}failed (code ${m.rc}).`;
           else if (m.kind === "mid") smfStatus.textContent = m.rc === 0 ? `MIDI ${nm}imported cleanly.` : `MIDI ${nm}failed (code ${m.rc}).`;
@@ -1767,7 +1793,7 @@ async function switchOn() {
     document.getElementById("start").hidden = true;
     powerPill.classList.add("on");
     powerLabel.textContent = `LIVE · ${(ac.sampleRate / 1000).toFixed(1)}k`;
-    smfStatus.textContent = `Wasm Emulator · AudioWorklet ${(ac.sampleRate / 1000).toFixed(1)} kHz · Drop .mid / .sf2 / .wav / .wt`;
+    smfStatus.textContent = `Wasm Emulator · AudioWorklet ${(ac.sampleRate / 1000).toFixed(1)} kHz · Drop .mid / .sf2 / .wav / .mp3 / .flac / .ogg / .wt`;
     go.textContent = "On";
     syncButtons(); syncKeys();
     send({ type: "visible", on: !document.hidden });

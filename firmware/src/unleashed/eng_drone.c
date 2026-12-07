@@ -15,8 +15,10 @@ typedef struct {
     uint32_t ready;
     /* Caravel 1.2.2 CELL mode state (active when TOPO >= 3) */
     int32_t c_drive[4], c_act[4], c_amp[4];
-    int32_t c_rough[4], c_pmlp[4], c_fcpl[4], c_chrk[4], c_bred[4];
+    int32_t c_rough[4], c_pmlp[2][4], c_fcpl[4], c_chrk[4], c_bred[4];
     uint32_t c_breath[4], c_slow, c_ready;
+    int32_t bi_cur, st_mix;
+    uint8_t last_cell, snap_fade;
 #if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
     dsp_hiir_2x_t hiir_ear[2];
     fm_adaa2_t adaa_ear[2];
@@ -124,8 +126,12 @@ static void drone_block(track_t *t)
     }
     for (i = 0; i < NVOICE; i++) {
         const voice_t *v = &t->v[i];
-        if (v->active && !(v->stage == 2 && !v->env && !v->env_out))
+        if (!v->active) {
+            drone_vpt[k][i].ready = 0;
+            drone_vpt[k][i].c_ready = 0;
+        } else if (!(v->stage == 2 && !v->env && !v->env_out)) {
             nact++;
+        }
     }
     if (!nact) {
         dm->poly_init = 0;
@@ -162,7 +168,7 @@ static void drone_note_on(track_t *t, voice_t *v)
     dm = &drone_st[k];
     d = &drone_vpt[k][vi];
     dm->latched &= ~(1u << vi);
-    if (!v->env) {
+    if (!v->env && !v->env_out) {
         d->ready = 0;
         d->c_ready = 0;
     }
@@ -328,12 +334,130 @@ AINL int32_t drone_ear(drone_pt_t *d, uint32_t e, const uint32_t *st, int32_t of
 #endif
 }
 
+AINL void drone_sync_ear1(drone_pt_t *d)
+{
+    uint32_t g;
+    for (g = 0; g < 4u; g++) {
+        d->ph[1][g] = d->ph[0][g];
+        d->prev[1][g] = d->prev[0][g];
+        d->c_pmlp[1][g] = d->c_pmlp[0][g];
+    }
+    d->low[1] = d->low[0];
+    d->dci[1] = d->dci[0];
+    d->dco[1] = d->dco[0];
+#if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
+    d->hiir_ear[1] = d->hiir_ear[0];
+    d->adaa_ear[1] = d->adaa_ear[0];
+#endif
+}
+
+#if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
+AINL float drone_cell_osc_f(drone_pt_t *d, uint32_t e, uint32_t g, uint32_t inc,
+                            const int32_t *tri, int32_t sh, int32_t pmdep,
+                            int32_t swing, uint32_t os, int32_t *pmsrc_out, float *gainf_out)
+{
+    int32_t src = drone_src(d->prev[e], g, d->ctl[DR_TOPO]);
+    int32_t cple = d->ctl[DR_CPL] - mulq15(d->ctl[DR_CPL], mulq15(pmdep, 32767 - ((tri[g] + 32768) >> 1)));
+    int32_t chr = d->ctl[DR_CHR];
+    int32_t hf = drone_hf_damp(inc);
+    int32_t sh_g = hf < 32768 ? mulq15(sh, hf) : sh;
+    if (g) {
+        cple = (cple * d->c_fcpl[g]) >> 15;
+        if (cple > 32512) cple = 32512;
+        chr = d->c_chrk[g];
+    }
+    if (hf < 32768) chr = mulq15(chr, hf);
+    int32_t pm = mulq15(src, cple);
+    if (hf < 32768) pm = mulq15(pm, hf);
+    uint32_t ph = d->ph[e][g] + (uint32_t)pm * 32768u;
+    float valf = fm_sin_turns((float)ph * (1.0f / 4294967296.0f));
+    if (sh_g) {
+        float ph_t = (float)((ph >> 16) + 16384u) * (1.0f / 65536.0f);
+        float tw = fm_tri_blamp(ph_t - fm_floorf(ph_t), (float)inc * (0.5f / 4294967296.0f));
+        float shf = (float)sh_g * (1.0f / 32768.0f);
+        float sd_g = shf > 0.5f ? 1.0f + 4.0f * (shf - 0.5f) : 0.0f;
+        float sc_g = 1.0f - 0.25f * shf;
+        if (sd_g <= 0.0f) {
+            valf += (tw - valf) * (2.0f * shf);
+        } else {
+            float sat_k = fm_clampf((shf - 0.5f) * (1.0f / 0.3f), 0.0f, 1.0f);
+            float y = fm_clampf(tw * sd_g, -1.0f, 1.0f);
+            valf = y + 0.5f * sat_k * (y - y * y * y);
+        }
+        valf *= sc_g;
+    }
+    float chrf = (float)chr * (1.0f / 32768.0f);
+    valf += 0.5f * (valf - valf * valf * valf) * chrf;
+    int32_t val = (int32_t)(fm_clampf(valf, -1.5f, 1.5f) * 32767.0f);
+    int32_t gain = clamp(drone_div2s(d->c_amp[g], 8), 0, 32767);
+    gain -= mulq15(gain, mulq15(swing, (tri[(g + 1u) & 3u] + 32768) >> 1));
+    gain -= mulq15(gain, d->c_bred[g]);
+    int32_t pm_raw = mulq15(val, gain > 8191 ? 32767 : gain * 4);
+    d->c_pmlp[e][g] += (pm_raw - d->c_pmlp[e][g]) >> 1;
+    *pmsrc_out = d->c_pmlp[e][g];
+    d->ph[e][g] += (os == 0u) ? (inc >> 1) : (inc - (inc >> 1));
+    *gainf_out = (float)gain * (1.0f / 32768.0f);
+    return valf;
+}
+#else
+AINL int32_t drone_cell_osc_i(drone_pt_t *d, uint32_t e, uint32_t g, uint32_t inc,
+                              const int32_t *tri, int32_t sh, int32_t pmdep,
+                              int32_t swing, int32_t *pmsrc_out)
+{
+    int32_t hf = drone_hf_damp(inc);
+    int32_t sh_g = hf < 32768 ? mulq15(sh, hf) : sh;
+    int32_t src = drone_src(d->prev[e], g, d->ctl[DR_TOPO]);
+    int32_t cple = d->ctl[DR_CPL] - mulq15(d->ctl[DR_CPL], mulq15(pmdep, 32767 - ((tri[g] + 32768) >> 1)));
+    int32_t chr = d->ctl[DR_CHR];
+    int32_t pm, val, cube, gain, pm_raw;
+    uint32_t ph;
+    if (g) {
+        cple = (cple * d->c_fcpl[g]) >> 15;
+        if (cple > 32512)
+            cple = 32512;
+        chr = d->c_chrk[g];
+    }
+    if (hf < 32768)
+        chr = mulq15(chr, hf);
+    pm = mulq15(src, cple);
+    if (hf < 32768)
+        pm = mulq15(pm, hf);
+    ph = d->ph[e][g] + (uint32_t)pm * 32768u;
+    val = sine_i(ph);
+    if (sh_g) {
+        uint32_t qs = ((ph >> 16) + 16384u) & 0xFFFFu;
+        int32_t tw = qs < 32768u ? (int32_t)qs * 2 - 32768 : 98303 - (int32_t)qs * 2;
+        int32_t sd_g = sh_g > 16384 ? 32768 + 4 * (sh_g - 16384) : 0;
+        int32_t sc_g = 32768 - (sh_g >> 2);
+        if (!sd_g) {
+            val += mulq15(tw - val, sh_g * 2);
+        } else {
+            int32_t sat_q15 = clamp(((sh_g - 16384) * 32768) / 9830, 0, 32768);
+            int32_t y = (tw >> 1) * (sd_g >> 1) >> 13;
+            y = clamp(y, -32767, 32767);
+            val = y + mulq15(drone_div2s(y - mulq15(mulq15(y, y), y), 1), sat_q15);
+        }
+        val = mulq15(val, sc_g);
+    }
+    cube = mulq15(mulq15(val, val), val);
+    val += mulq15(drone_div2s(val - cube, 1), chr);
+    gain = clamp(drone_div2s(d->c_amp[g], 8), 0, 32767);
+    gain -= mulq15(gain, mulq15(swing, (tri[(g + 1u) & 3u] + 32768) >> 1));
+    gain -= mulq15(gain, d->c_bred[g]);
+    pm_raw = mulq15(val, gain > 8191 ? 32767 : gain * 4);
+    d->c_pmlp[e][g] += (pm_raw - d->c_pmlp[e][g]) >> 1;
+    *pmsrc_out = d->c_pmlp[e][g];
+    d->ph[e][g] += inc;
+    return mulq15(val, gain);
+}
+#endif
+
 static void drone_cell_render(drone_mem_t *dm, drone_pt_t *d, const int16_t *p, const vmod_t *m,
-                              int32_t *out, uint32_t n, const int32_t *tg, const int32_t *fq, uint32_t bi)
+                              int32_t *out, int32_t *sd, uint32_t n, const int32_t *tg,
+                              const int32_t *fq, uint32_t bi)
 {
     int32_t rough_goal[4] = {0, 0, 0, 0};
     int32_t c0 = drone_oct_cents((uint32_t)fq[0]);
-    int32_t *sd = dm->side + (CTL - n);
     int32_t pg0 = dm->poly_init ? dm->poly_prev : 32768;
     int32_t pg1 = dm->poly_init ? dm->poly_g : 32768;
     uint32_t i, g, e;
@@ -344,7 +468,8 @@ static void drone_cell_render(drone_mem_t *dm, drone_pt_t *d, const int16_t *p, 
             d->c_amp[g] = 28000 * 192;
             d->c_act[g] = 16000 * 192;
             d->c_rough[g] = 0;
-            d->c_pmlp[g] = 0;
+            d->c_pmlp[0][g] = 0;
+            d->c_pmlp[1][g] = 0;
             d->c_fcpl[g] = 32768;
             d->c_chrk[g] = d->ctl[DR_CHR];
             d->c_bred[g] = 0;
@@ -362,22 +487,35 @@ static void drone_cell_render(drone_mem_t *dm, drone_pt_t *d, const int16_t *p, 
     int32_t dmt = d->ctl[DR_DRF], swing = mulq15(dmt, 22938), pmdep = mulq15(dmt, 19660);
     int32_t sh = (int32_t)(((uint32_t)d->ctl[DR_CHR] * 60791u) >> 16);
     if (sh > 26214) sh = 26214;
-    int32_t sdrive = sh > 16384 ? 32768 + 4 * (sh - 16384) : 0;
-    int32_t scomp = 32768 - (sh >> 2);
     int32_t g1 = 128 + ((d->ctl[DR_TONE] * 30236) >> 15);
     uint32_t rate = 1461u + (((uint32_t)dmt * 9u) >> 5);
+    int was_run_r = (d->bi_cur > 0 || d->st_mix > 0);
 
     for (i = 0; i < n; i++) {
         int32_t pg = (pg0 == pg1) ? pg1 : (pg0 + (((pg1 - pg0) * (int32_t)i) >> CTL_LOG2));
         int32_t a = mulq15(mulq15(amp_at(m, i), VOICE_FS), pg);
-        int32_t tri[4], act[4], next[4], pmsrc[4];
-        int32_t sum_l = 0, sum_r = 0, x, hp, yl, yr;
+        int32_t tri[4], act[4], pmsrc_l[4], pmsrc_r[4];
+        int32_t x, hp, yl, yr;
         uint32_t st[4];
         int ctl_chg = 0;
+        int32_t bi_s, st_tgt;
+        int run_r;
 #if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
         float os_l[2] = {0.0f, 0.0f}, os_r[2] = {0.0f, 0.0f};
         uint32_t os;
 #endif
+        if (d->snap_fade)
+            a = mulq15(a, (int32_t)((i * 32768u) / n));
+
+        if (d->bi_cur != (int32_t)bi)
+            d->bi_cur = drone_follow_s(d->bi_cur, (int32_t)bi, 8);
+        bi_s = d->bi_cur < 0 ? 0 : d->bi_cur;
+        st_tgt = (bi || bi_s) ? 32768 : 0;
+        if (d->st_mix != st_tgt)
+            d->st_mix = drone_follow_s(d->st_mix, st_tgt, 6);
+        run_r = (bi_s > 0 || d->st_mix > 0);
+        if (run_r && !was_run_r)
+            drone_sync_ear1(d);
 
         for (e = 0; e < DR_NC; e++) {
             if (d->ctl[e] != tg[e]) {
@@ -392,8 +530,6 @@ static void drone_cell_render(drone_mem_t *dm, drone_pt_t *d, const int16_t *p, 
             pmdep = mulq15(dmt, 19660);
             sh = (int32_t)(((uint32_t)d->ctl[DR_CHR] * 60791u) >> 16);
             if (sh > 26214) sh = 26214;
-            sdrive = sh > 16384 ? 32768 + 4 * (sh - 16384) : 0;
-            scomp = 32768 - (sh >> 2);
             g1 = 128 + ((d->ctl[DR_TONE] * 30236) >> 15);
         }
 
@@ -424,62 +560,28 @@ static void drone_cell_render(drone_mem_t *dm, drone_pt_t *d, const int16_t *p, 
         for (os = 0u; os < 2u; os++) {
             float sub_l = 0.0f, sub_r = 0.0f;
             for (g = 0; g < 4u; g++) {
-                int32_t src = drone_src(d->prev[0], g, d->ctl[DR_TOPO]);
-                int32_t cple = d->ctl[DR_CPL] - mulq15(d->ctl[DR_CPL], mulq15(pmdep, 32767 - ((tri[g] + 32768) >> 1)));
-                int32_t chr = d->ctl[DR_CHR];
-                int32_t hf = drone_hf_damp(st[g]);
-                int32_t sh_g = hf < 32768 ? mulq15(sh, hf) : sh;
-                if (g) {
-                    cple = (cple * d->c_fcpl[g]) >> 15;
-                    if (cple > 32512) cple = 32512;
-                    chr = d->c_chrk[g];
-                }
-                if (hf < 32768) chr = mulq15(chr, hf);
-                int32_t pm = mulq15(src, cple);
-                if (hf < 32768) pm = mulq15(pm, hf);
-                uint32_t ph = d->ph[0][g] + (uint32_t)pm * 32768u;
-                float valf = fm_sin_turns((float)ph * (1.0f / 4294967296.0f));
-                if (sh_g) {
-                    float ph_t = (float)((ph >> 16) + 16384u) * (1.0f / 65536.0f);
-                    float tw = fm_tri_blamp(ph_t - fm_floorf(ph_t), (float)st[g] * (0.5f / 4294967296.0f));
-                    float shf = (float)sh_g * (1.0f / 32768.0f);
-                    float sd_g = shf > 0.5f ? 1.0f + 4.0f * (shf - 0.5f) : 0.0f;
-                    float sc_g = 1.0f - 0.25f * shf;
-                    if (sd_g <= 0.0f) {
-                        valf += (tw - valf) * (2.0f * shf);
-                    } else {
-                        float y = fm_clampf(tw * sd_g, -1.0f, 1.0f);
-                        valf = y + 0.5f * (y - y * y * y);
-                    }
-                    valf *= sc_g;
-                }
-                float chrf = (float)chr * (1.0f / 32768.0f);
-                valf += 0.5f * (valf - valf * valf * valf) * chrf;
-                int32_t val = (int32_t)(fm_clampf(valf, -1.5f, 1.5f) * 32767.0f);
-                int32_t gain = clamp(drone_div2s(d->c_amp[g], 8), 0, 32767);
-                gain -= mulq15(gain, mulq15(swing, (tri[(g + 1u) & 3u] + 32768) >> 1));
-                gain -= mulq15(gain, d->c_bred[g]);
-                float gainf = (float)gain * (1.0f / 32768.0f);
-                sub_l += valf * gainf;
-                pmsrc[g] = mulq15(val, gain > 8191 ? 32767 : gain * 4);
-                d->c_pmlp[g] += (pmsrc[g] - d->c_pmlp[g]) >> 1;
-                pmsrc[g] = d->c_pmlp[g];
-                uint32_t inc_l = st[g] > (bi >> 1) ? st[g] - (bi >> 1) : 0u;
+                float gainf_l, gainf_r;
+                uint32_t half_bi = (uint32_t)(bi_s >> 1);
+                uint32_t inc_l = st[g] > half_bi ? st[g] - half_bi : 0u;
                 if (inc_l > (uint32_t)DRONE_MAXINC) inc_l = (uint32_t)DRONE_MAXINC;
-                d->ph[0][g] += (os == 0u) ? (inc_l >> 1) : (inc_l - (inc_l >> 1));
-                if (bi) {
-                    uint32_t phr = d->ph[1][g] + (uint32_t)pm * 32768u;
-                    float vrf = fm_sin_turns((float)phr * (1.0f / 4294967296.0f));
-                    uint32_t inc_r = st[g] + (bi >> 1);
+                float valf_l = drone_cell_osc_f(d, 0u, g, inc_l, tri, sh, pmdep, swing, os,
+                                                &pmsrc_l[g], &gainf_l);
+                sub_l += valf_l * gainf_l;
+                if (run_r) {
+                    uint32_t inc_r = st[g] + half_bi;
                     if (inc_r > (uint32_t)DRONE_MAXINC) inc_r = (uint32_t)DRONE_MAXINC;
-                    sub_r += vrf * gainf;
-                    d->ph[1][g] += (os == 0u) ? (inc_r >> 1) : (inc_r - (inc_r >> 1));
+                    float valf_r = drone_cell_osc_f(d, 1u, g, inc_r, tri, sh, pmdep, swing, os,
+                                                    &pmsrc_r[g], &gainf_r);
+                    sub_r += valf_r * gainf_r;
                 }
             }
-            for (g = 0; g < 4u; g++)
-                d->prev[0][g] = pmsrc[g];
+            for (g = 0; g < 4u; g++) {
+                d->prev[0][g] = pmsrc_l[g];
+                if (run_r)
+                    d->prev[1][g] = pmsrc_r[g];
+            }
             os_l[os] = fm_tanh_adaa2(sub_l * 0.25f, &d->adaa_ear[0]);
-            if (bi) os_r[os] = fm_tanh_adaa2(sub_r * 0.25f, &d->adaa_ear[1]);
+            if (run_r) os_r[os] = fm_tanh_adaa2(sub_r * 0.25f, &d->adaa_ear[1]);
         }
         x = (int32_t)(dsp_hiir_2x_down(&d->hiir_ear[0], os_l[0], os_l[1]) * 32767.0f);
         hp = x - d->dci[0] + d->dco[0] - drone_div2s(d->dco[0], 9);
@@ -487,171 +589,110 @@ static void drone_cell_render(drone_mem_t *dm, drone_pt_t *d, const int16_t *p, 
         d->dco[0] = hp;
         d->low[0] += (int32_t)(((int64_t)(hp - d->low[0]) * g1) >> 15);
         yl = soft_knee(d->low[0], 16000);
-        if (bi) {
+        if (run_r) {
             int32_t xr = (int32_t)(dsp_hiir_2x_down(&d->hiir_ear[1], os_r[0], os_r[1]) * 32767.0f);
             int32_t hpr = xr - d->dci[1] + d->dco[1] - drone_div2s(d->dco[1], 9);
             d->dci[1] = xr;
             d->dco[1] = hpr;
             d->low[1] += (int32_t)(((int64_t)(hpr - d->low[1]) * g1) >> 15);
             yr = soft_knee(d->low[1], 16000);
+            if (d->st_mix < 32768)
+                yr = yl + mulq15(yr - yl, d->st_mix);
             sd[i] += mulq15(yl - yr, a);
             out[i] += mulq15(yl + yr, a);
         } else {
+            if (was_run_r)
+                drone_sync_ear1(d);
             out[i] += mulq15(yl * 2, a);
         }
 #else
+        int32_t sum_l = 0, sum_r = 0;
         for (g = 0; g < 4u; g++) {
             int32_t neighbor = clamp(drone_src(act, g, d->ctl[DR_TOPO]), 0, 32767);
             int32_t inhib = drone_div2s(mulq15(neighbor, d->ctl[DR_CPL]), 1);
-            int32_t goal, src, cple, chr, pm, val, cube, gain;
-            int32_t hf = drone_hf_damp(st[g]);
-            int32_t sh_g = hf < 32768 ? mulq15(sh, hf) : sh;
-            uint32_t ph, inc_l;
+            int32_t goal;
+            uint32_t half_bi = (uint32_t)(bi_s >> 1);
+            uint32_t inc_l = st[g] > half_bi ? st[g] - half_bi : 0u;
+            if (inc_l > (uint32_t)DRONE_MAXINC)
+                inc_l = (uint32_t)DRONE_MAXINC;
 
             d->c_drive[g] = drone_cell_follow(d->c_drive[g], hold_g, 15, 2 + g);
             goal = mulq15(drone_div2s(d->c_drive[g], 8), 32767 - inhib) * 256;
             d->c_amp[g] = drone_follow(d->c_amp[g], goal);
             d->c_act[g] = drone_cell_follow(d->c_act[g], d->c_amp[g], 13, 2 + g);
 
-            src = drone_src(d->prev[0], g, d->ctl[DR_TOPO]);
-            cple = d->ctl[DR_CPL] - mulq15(d->ctl[DR_CPL], mulq15(pmdep, 32767 - ((tri[g] + 32768) >> 1)));
-            chr = d->ctl[DR_CHR];
-            if (g) {
-                cple = (cple * d->c_fcpl[g]) >> 15;
-                if (cple > 32512)
-                    cple = 32512;
-                chr = d->c_chrk[g];
-            }
-            if (hf < 32768)
-                chr = mulq15(chr, hf);
-            pm = mulq15(src, cple);
-            if (hf < 32768)
-                pm = mulq15(pm, hf);
-            ph = d->ph[0][g] + (uint32_t)pm * 32768u;
-            val = sine_i(ph);
-            if (sh_g) {
-                uint32_t qs = ((ph >> 16) + 16384u) & 0xFFFFu;
-                int32_t tw = qs < 32768u ? (int32_t)qs * 2 - 32768 : 98303 - (int32_t)qs * 2;
-                int32_t sd_g = sh_g > 16384 ? 32768 + 4 * (sh_g - 16384) : 0;
-                int32_t sc_g = 32768 - (sh_g >> 2);
-                if (!sd_g) {
-                    val += mulq15(tw - val, sh_g * 2);
-                } else {
-                    int32_t y = (tw >> 1) * (sd_g >> 1) >> 13;
-                    y = clamp(y, -32767, 32767);
-                    val = y + drone_div2s(y - mulq15(mulq15(y, y), y), 1);
-                }
-                val = mulq15(val, sc_g);
-            }
-            cube = mulq15(mulq15(val, val), val);
-            val += mulq15(drone_div2s(val - cube, 1), chr);
-            gain = clamp(drone_div2s(d->c_amp[g], 8), 0, 32767);
-            gain -= mulq15(gain, mulq15(swing, (tri[(g + 1u) & 3u] + 32768) >> 1));
-            gain -= mulq15(gain, d->c_bred[g]);
-            next[g] = mulq15(val, gain);
-            pmsrc[g] = mulq15(val, gain > 8191 ? 32767 : gain * 4);
-            d->c_pmlp[g] += (pmsrc[g] - d->c_pmlp[g]) >> 1;
-            pmsrc[g] = d->c_pmlp[g];
-            sum_l += next[g];
-            inc_l = st[g] > (bi >> 1) ? st[g] - (bi >> 1) : 0u;
-            if (inc_l > (uint32_t)DRONE_MAXINC)
-                inc_l = (uint32_t)DRONE_MAXINC;
-            d->ph[0][g] += inc_l;
-            if (bi) {
-                uint32_t phr = d->ph[1][g] + (uint32_t)pm * 32768u;
-                int32_t vr = sine_i(phr);
-                uint32_t inc_r = st[g] + (bi >> 1);
+            sum_l += drone_cell_osc_i(d, 0u, g, inc_l, tri, sh, pmdep, swing, &pmsrc_l[g]);
+            if (run_r) {
+                uint32_t inc_r = st[g] + half_bi;
                 if (inc_r > (uint32_t)DRONE_MAXINC)
                     inc_r = (uint32_t)DRONE_MAXINC;
-                sum_r += mulq15(vr, gain);
-                d->ph[1][g] += inc_r;
+                sum_r += drone_cell_osc_i(d, 1u, g, inc_r, tri, sh, pmdep, swing, &pmsrc_r[g]);
             }
         }
-        for (g = 0; g < 4u; g++)
-            d->prev[0][g] = pmsrc[g];
+        for (g = 0; g < 4u; g++) {
+            d->prev[0][g] = pmsrc_l[g];
+            if (run_r)
+                d->prev[1][g] = pmsrc_r[g];
+        }
         x = drone_div2s(sum_l, 2);
         hp = x - d->dci[0] + d->dco[0] - drone_div2s(d->dco[0], 9);
         d->dci[0] = x;
         d->dco[0] = hp;
         d->low[0] += (int32_t)(((int64_t)(hp - d->low[0]) * g1) >> 15);
         yl = soft_knee(d->low[0], 16000);
-        if (bi) {
+        if (run_r) {
             int32_t xr = drone_div2s(sum_r, 2);
             int32_t hpr = xr - d->dci[1] + d->dco[1] - drone_div2s(d->dco[1], 9);
             d->dci[1] = xr;
             d->dco[1] = hpr;
             d->low[1] += (int32_t)(((int64_t)(hpr - d->low[1]) * g1) >> 15);
             yr = soft_knee(d->low[1], 16000);
+            if (d->st_mix < 32768)
+                yr = yl + mulq15(yr - yl, d->st_mix);
             sd[i] += mulq15(yl - yr, a);
             out[i] += mulq15(yl + yr, a);
         } else {
+            if (was_run_r)
+                drone_sync_ear1(d);
             out[i] += mulq15(yl * 2, a);
         }
 #endif
+        was_run_r = run_r;
     }
-    if (!bi) {
-        memcpy(d->ph[1], d->ph[0], sizeof d->ph[0]);
-        memcpy(d->prev[1], d->prev[0], sizeof d->prev[0]);
-        d->low[1] = d->low[0];
-        d->dci[1] = d->dci[0];
-        d->dco[1] = d->dco[0];
-    }
+    if (!bi && !d->bi_cur && !d->st_mix)
+        drone_sync_ear1(d);
     (void)p;
 }
 
-static void drone_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+static void drone_std_render(drone_mem_t *dm, drone_pt_t *d, const int16_t *p, const vmod_t *m,
+                             int32_t *out, int32_t *sd, uint32_t n, const int32_t *tg,
+                             const int32_t *fq, uint32_t bi)
 {
-    static const uint32_t IV[4] = {0, 16384, 32768, 65536};
-    static const int8_t DT[4] = {-3, -1, 1, 3};
-    const int16_t *p = t->p;
-    uint32_t k = (uint32_t)(t - trk) % NPART;
-    uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
+    uint32_t st[4];
     uint32_t i, g, e;
-    drone_mem_t *dm = &drone_st[k];
-    drone_pt_t *d = &drone_vpt[k][vi];
-    uint32_t bi = p[P_E6] > 0 ? LFO_HZ_X100[p[P_E6] & 127] * DRONE_BEAT_K : 0u, st[4];
-    uint32_t spr = (uint32_t)clamp(p[P_E0], 0, 127), det = (uint32_t)clamp(p[P_DETUNE], 0, 127);
-    int32_t tg[DR_NC], fq[4], *sd;
-    int32_t pg0, pg1;
-    if (!n)
-        return;
-    if (n > CTL)
-        n = CTL;
-    drone_targets(p, m, tg);
-    for (g = 0; g < 4u; g++) {
-        uint64_t hz = ((uint64_t)m->inc * (65536u + IV[g] * spr / 127u)) >> 16;
-        hz = (hz * (uint32_t)(65536 + DT[g] * (int32_t)det * 252 / 127)) >> 16;
-        fq[g] = (int32_t)(hz > DRONE_MAXINC ? DRONE_MAXINC : hz);
-    }
-    if (!d->ready) {
-        memset(d, 0, sizeof *d);
-        for (g = 0; g < 4u; g++) {
-            d->ph[0][g] = d->ph[1][g] = g * 0x19234567u;
-            d->dph[g] = g * 0x39123457u;
-            d->inc[g] = fq[g];
-        }
-        for (i = 0; i < DR_NC; i++)
-            d->ctl[i] = tg[i];
-        d->ready = 1;
-    }
-    sd = dm->side + (CTL - n);
-    if (bi && !dm->sd) {
-        for (i = 0; i < CTL; i++)
-            dm->side[i] = 0;
-        dm->sd = 1;
-    }
-    if (p[P_E2] >= 3) {
-        drone_cell_render(dm, d, p, m, out, n, tg, fq, bi);
-        return;
-    }
-    pg0 = dm->poly_init ? dm->poly_prev : 32768;
-    pg1 = dm->poly_init ? dm->poly_g : 32768;
+    int32_t pg0 = dm->poly_init ? dm->poly_prev : 32768;
+    int32_t pg1 = dm->poly_init ? dm->poly_g : 32768;
     int32_t g1 = 128 + ((d->ctl[DR_TONE] * 30236) >> 15);
     uint32_t rate = 1461u + (((uint32_t)d->ctl[DR_DRF] * 9u) >> 5);
+    int was_run_r = (d->bi_cur > 0 || d->st_mix > 0);
+    (void)p;
     for (i = 0; i < n; i++) {
         int32_t pg = (pg0 == pg1) ? pg1 : (pg0 + (((pg1 - pg0) * (int32_t)i) >> CTL_LOG2));
         int32_t a = mulq15(mulq15(amp_at(m, i), VOICE_FS), pg), yl;
         int ctl_chg = 0;
+        int32_t bi_s, st_tgt;
+        int run_r;
+        if (d->snap_fade)
+            a = mulq15(a, (int32_t)((i * 32768u) / n));
+        if (d->bi_cur != (int32_t)bi)
+            d->bi_cur = drone_follow_s(d->bi_cur, (int32_t)bi, 8);
+        bi_s = d->bi_cur < 0 ? 0 : d->bi_cur;
+        st_tgt = (bi || bi_s) ? 32768 : 0;
+        if (d->st_mix != st_tgt)
+            d->st_mix = drone_follow_s(d->st_mix, st_tgt, 6);
+        run_r = (bi_s > 0 || d->st_mix > 0);
+        if (run_r && !was_run_r)
+            drone_sync_ear1(d);
         for (e = 0; e < DR_NC; e++) {
             if (d->ctl[e] != tg[e]) {
                 d->ctl[e] = drone_follow(d->ctl[e], tg[e]);
@@ -672,25 +713,97 @@ static void drone_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
             st[g] = (uint32_t)clamp(s, 0, DRONE_MAXINC);
             d->dph[g] += (rate * (8u + g)) >> 3;
         }
-        if (bi) {
+        if (run_r) {
             int32_t yr;
-            int32_t off = (int32_t)(bi >> 1);
+            int32_t off = bi_s >> 1;
             yl = drone_ear(d, 0, st, -off, g1);
             yr = drone_ear(d, 1, st, off, g1);
+            if (d->st_mix < 32768)
+                yr = yl + mulq15(yr - yl, d->st_mix);
             sd[i] += mulq15(((yl - yr) * 23593) >> 15, a);
             out[i] += mulq15(((yl + yr) * 23593) >> 15, a);
         } else {
+            if (was_run_r)
+                drone_sync_ear1(d);
             yl = drone_ear(d, 0, st, 0, g1);
             out[i] += mulq15((yl * 47186) >> 15, a);
         }
+        was_run_r = run_r;
     }
-    if (!bi) {
-        memcpy(d->ph[1], d->ph[0], sizeof d->ph[0]);
-        memcpy(d->prev[1], d->prev[0], sizeof d->prev[0]);
-        d->low[1] = d->low[0];
-        d->dci[1] = d->dci[0];
-        d->dco[1] = d->dco[0];
+    if (!bi && !d->bi_cur && !d->st_mix)
+        drone_sync_ear1(d);
+}
+
+static void drone_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+{
+    static const uint32_t IV[4] = {0, 16384, 32768, 65536};
+    static const int8_t DT[4] = {-3, -1, 1, 3};
+    const int16_t *p = t->p;
+    uint32_t k = (uint32_t)(t - trk) % NPART;
+    uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
+    uint32_t i, g;
+    drone_mem_t *dm = &drone_st[k];
+    drone_pt_t *d = &drone_vpt[k][vi];
+    uint32_t bi = p[P_E6] > 0 ? LFO_HZ_X100[p[P_E6] & 127] * DRONE_BEAT_K : 0u;
+    uint32_t spr = (uint32_t)clamp(p[P_E0], 0, 127), det = (uint32_t)clamp(p[P_DETUNE], 0, 127);
+    int32_t tg[DR_NC], fq[4], *sd;
+    uint8_t want_cell = (uint8_t)(p[P_E2] >= 3);
+    if (!n)
+        return;
+    if (n > CTL)
+        n = CTL;
+    drone_targets(p, m, tg);
+    for (g = 0; g < 4u; g++) {
+        uint64_t hz = ((uint64_t)m->inc * (65536u + IV[g] * spr / 127u)) >> 16;
+        hz = (hz * (uint32_t)(65536 + DT[g] * (int32_t)det * 252 / 127)) >> 16;
+        fq[g] = (int32_t)(hz > DRONE_MAXINC ? DRONE_MAXINC : hz);
     }
+    if (!d->ready) {
+        memset(d, 0, sizeof *d);
+        for (g = 0; g < 4u; g++) {
+            d->ph[0][g] = d->ph[1][g] = g * 0x19234567u;
+            d->dph[g] = g * 0x39123457u;
+            d->inc[g] = fq[g];
+        }
+        for (i = 0; i < DR_NC; i++)
+            d->ctl[i] = tg[i];
+        d->bi_cur = (int32_t)bi;
+        d->st_mix = bi ? 32768 : 0;
+        d->last_cell = want_cell;
+        d->snap_fade = (m->amp0 > 0) ? 1u : 0u;
+        d->ready = 1;
+    }
+    sd = dm->side + (CTL - n);
+    if ((bi || d->bi_cur || d->st_mix) && !dm->sd) {
+        for (i = 0; i < CTL; i++)
+            dm->side[i] = 0;
+        dm->sd = 1;
+    }
+    if (want_cell == d->last_cell) {
+        if (want_cell)
+            drone_cell_render(dm, d, p, m, out, sd, n, tg, fq, bi);
+        else
+            drone_std_render(dm, d, p, m, out, sd, n, tg, fq, bi);
+    } else {
+        drone_pt_t d_old = *d;
+        int32_t tmp_old[CTL], tmp_new[CTL], sd_old[CTL], sd_new[CTL];
+        for (i = 0; i < n; i++)
+            tmp_old[i] = tmp_new[i] = sd_old[i] = sd_new[i] = 0;
+        if (d->last_cell) {
+            drone_cell_render(dm, &d_old, p, m, tmp_old, sd_old, n, tg, fq, bi);
+            drone_std_render(dm, d, p, m, tmp_new, sd_new, n, tg, fq, bi);
+        } else {
+            drone_std_render(dm, &d_old, p, m, tmp_old, sd_old, n, tg, fq, bi);
+            drone_cell_render(dm, d, p, m, tmp_new, sd_new, n, tg, fq, bi);
+        }
+        for (i = 0; i < n; i++) {
+            int32_t w = (int32_t)((i * 32768u) / n);
+            out[i] += tmp_old[i] + mulq15(tmp_new[i] - tmp_old[i], w);
+            sd[i] += sd_old[i] + mulq15(sd_new[i] - sd_old[i], w);
+        }
+        d->last_cell = want_cell;
+    }
+    d->snap_fade = 0u;
 }
 
 static const preset_t DRONE_PRESETS[] = {

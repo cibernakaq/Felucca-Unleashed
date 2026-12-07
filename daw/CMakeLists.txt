@@ -4,7 +4,7 @@ project(FrankenLuccaDAW VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
@@ -20,6 +20,7 @@ endif()
 set(MI_SOURCES
     "${FELUCCA_MI_DIR}/mi_synth.cc"
     "${FELUCCA_MI_DIR}/mi_fx.cc"
+    "${FELUCCA_MI_DIR}/ul_neural_ddsp.cc"
     "${FELUCCA_MI_DIR}/stmlib/dsp/atan.cc"
     "${FELUCCA_MI_DIR}/stmlib/dsp/units.cc"
     "${FELUCCA_MI_DIR}/stmlib/utils/random.cc"
@@ -88,8 +89,15 @@ set(MI_SOURCES
 )
 
 add_library(mi_dsp STATIC ${MI_SOURCES})
-target_include_directories(mi_dsp PRIVATE "${FELUCCA_MI_DIR}")
-target_compile_definitions(mi_dsp PRIVATE TEST=1 _USE_MATH_DEFINES)
+target_include_directories(mi_dsp PRIVATE
+    "${FELUCCA_MI_DIR}"
+    "${FELUCCA_ROOT}/third_party"
+    "${FELUCCA_ROOT}/third_party/signalsmith-dsp"
+    "${FELUCCA_ROOT}/third_party/signalsmith-stretch"
+    "${FELUCCA_ROOT}/third_party/chowdsp_wdf/single_include"
+    "${FELUCCA_ROOT}/third_party/RTNeural"
+)
+target_compile_definitions(mi_dsp PRIVATE TEST=1 _USE_MATH_DEFINES RTNEURAL_STL=1)
 if(MSVC)
     target_compile_options(mi_dsp PRIVATE /O2 /w)
 else()
@@ -108,6 +116,8 @@ target_include_directories(fl_daw_core PRIVATE
     "${FELUCCA_ROOT}/firmware/hal"
     "${FELUCCA_ROOT}/firmware/bsp/chip"
     "${FELUCCA_ROOT}/firmware/bsp/boards/fm1"
+    "${FELUCCA_ROOT}/third_party"
+    "${FELUCCA_ROOT}/third_party/audio_decoders"
 )
 if(MSVC)
     target_compile_options(fl_daw_core PRIVATE /O2 /w)

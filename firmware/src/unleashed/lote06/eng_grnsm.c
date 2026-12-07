@@ -28,7 +28,8 @@ static const char *const N_GRN_MODE[GRM_MODE_N] = {
 
 #define GRN_SRC_N      13u
 #define GRN_PCM_LEN    16384u
-#define GRN_POLY_GR    4u
+#define GRN_LIVE_GR    4u
+#define GRN_POLY_GR    6u
 
 static const char *const N_GRN_SRC[GRN_SRC_N] = {
     "PIANO", "FLUTE", "SAX", "BASS", "VIBES", "HORNS", "STRGS", "LIVEIN",
@@ -98,6 +99,7 @@ typedef struct {
     int16_t  rev;
     uint8_t  active;
     int8_t   pan;
+    uint8_t  fade_rem;
 } grn_grain_t;
 
 static grn_grain_t grn_grains[NTRK][NVOICE][GRN_POLY_GR] __attribute__((section(".pool")));
@@ -111,6 +113,15 @@ static adaa1_q15_t grn_adaa[NTRK][NVOICE]   __attribute__((section(".pool")));
 static adaa1_q15_t grn_adaa_r[NTRK][NVOICE] __attribute__((section(".pool")));
 static uint32_t    grn_spawn_cd[NTRK][NVOICE] __attribute__((section(".pool")));
 static uint32_t    grn_scan_q12[NTRK][NVOICE] __attribute__((section(".pool")));
+static uint8_t     grn_prev_mode[NTRK][NVOICE] __attribute__((section(".pool")));
+static uint8_t     grn_xf_rem[NTRK][NVOICE]    __attribute__((section(".pool")));
+static int32_t     grn_last_l[NTRK][NVOICE]    __attribute__((section(".pool")));
+static int32_t     grn_last_r[NTRK][NVOICE]    __attribute__((section(".pool")));
+static int32_t     grn_xf_base_l[NTRK][NVOICE] __attribute__((section(".pool")));
+static int32_t     grn_xf_base_r[NTRK][NVOICE] __attribute__((section(".pool")));
+static tsvf_t      grn_fc_prev[NTRK][NVOICE]   __attribute__((section(".pool")));
+static int32_t     grn_fb_prev[NTRK][NVOICE]   __attribute__((section(".pool")));
+static uint8_t     grn_coef_init[NTRK][NVOICE] __attribute__((section(".pool")));
 static uint32_t    grn_rng_st = 0x5A3C91D7u;
 #if !defined(__PI32V2__)
 static float       grn_w3_src[NTRK][GRN_PCM_LEN] __attribute__((section(".pool")));
@@ -187,20 +198,23 @@ static inline int32_t grn_hann_q15(uint32_t ph_q12, uint32_t t_step_q16)
     return a + (int32_t)(((int64_t)(b - a) * fr) >> 16);
 }
 
-static inline int32_t grn_read_pcm_nowrap(const int16_t *pcm, uint32_t len, uint32_t pos_q12, int use_sinc8)
+static inline int32_t grn_read_pcm_loop_bounds(const int16_t *pcm, uint32_t lo, uint32_t hi,
+                                               uint32_t pos_q12, int use_sinc8)
 {
+    uint32_t span = (hi > lo) ? (hi - lo) : 1u;
     uint32_t i1 = pos_q12 >> 12;
-    if (i1 >= len) i1 = 0u;
+    if (i1 < lo || i1 >= hi)
+        i1 = lo + ((i1 >= lo ? (i1 - lo) : 0u) % span);
     uint32_t f_q15 = (pos_q12 & 4095u) << 3;
 #if !defined(__PI32V2__)
     if (use_sinc8)
-        return ul_sinc8_loop_q15(pcm, 0u, len, i1, f_q15);
+        return ul_sinc8_loop_q15(pcm, lo, hi, i1, f_q15);
 #else
     (void)use_sinc8;
 #endif
-    uint32_t i0 = i1 > 0u ? (i1 - 1u) : (len - 1u);
-    uint32_t i2 = (i1 + 1u < len) ? (i1 + 1u) : 0u;
-    uint32_t i3 = (i2 + 1u < len) ? (i2 + 1u) : 0u;
+    uint32_t i0 = (i1 > lo) ? (i1 - 1u) : (hi - 1u);
+    uint32_t i2 = (i1 + 1u < hi) ? (i1 + 1u) : lo;
+    uint32_t i3 = (i2 + 1u < hi) ? (i2 + 1u) : lo;
     return hermite4_q15((int32_t)f_q15, pcm[i0], pcm[i1], pcm[i2], pcm[i3]);
 }
 
@@ -221,27 +235,43 @@ static inline int32_t grn_read_pcm_clamp(const int16_t *pcm, uint32_t len, uint3
     return hermite4_q15((int32_t)f_q15, pcm[i0], pcm[i1], pcm[i2], pcm[i3]);
 }
 
-static void grn_spawn(uint32_t ti, uint32_t vi, uint32_t len, uint32_t center_s,
-                      uint32_t glen_s, int32_t step_q12, uint32_t mode, int32_t dens)
+static int grn_spawn(uint32_t ti, uint32_t vi, uint32_t gr_lo, uint32_t gr_hi, uint32_t len,
+                     uint32_t center_s, uint32_t glen_s, int32_t step_q12,
+                     uint32_t mode, int32_t dens, uint32_t use_live)
 {
-    uint32_t k, pick = 0u, max_ph = 0u;
+    uint32_t k, live_cnt = 0u, max_ph = 0u;
+    int32_t free_slot = -1, oldest_live = -1;
+    grn_grain_t *gr = grn_grains[ti][vi];
+
     for (k = 0u; k < GRN_POLY_GR; k++) {
-        if (!grn_grains[ti][vi][k].active) { pick = k; break; }
-        if (grn_grains[ti][vi][k].ph_q12 >= max_ph) {
-            max_ph = grn_grains[ti][vi][k].ph_q12;
-            pick = k;
+        if (!gr[k].active) {
+            if (free_slot < 0) free_slot = (int32_t)k;
+        } else if (gr[k].fade_rem == 0u) {
+            live_cnt++;
+            if (gr[k].ph_q12 >= max_ph) {
+                max_ph = gr[k].ph_q12;
+                oldest_live = (int32_t)k;
+            }
         }
     }
-    grn_grain_t *g = &grn_grains[ti][vi][pick];
+    if (live_cnt >= GRN_LIVE_GR && oldest_live >= 0)
+        gr[oldest_live].fade_rem = 32u;
+    if (free_slot < 0) {
+        if (oldest_live >= 0)
+            gr[oldest_live].fade_rem = 32u;
+        return 0;
+    }
+
+    grn_grain_t *g = &gr[free_slot];
     uint32_t r = grn_rand();
     int32_t jitter = 0;
+    uint32_t gspan = (gr_hi > gr_lo) ? (gr_hi - gr_lo) : len;
+    if (!gspan) gspan = 1u;
     if (mode == GRM_CLOUD || mode == GRM_SPLAT) {
-        int32_t span = (int32_t)((len * (uint32_t)(16 + dens * 2)) >> 9);
+        uint32_t span_len = use_live ? (UL_AIN_LEN - 256u) : gspan;
+        int32_t span = (int32_t)((span_len * (uint32_t)(16 + dens * 2)) >> 9);
         if (span > 0) jitter = ((int32_t)(r % (uint32_t)(span * 2 + 1)) - span);
     }
-    int32_t st = (int32_t)center_s + jitter;
-    while (st < 0) st += (int32_t)len;
-    st %= (int32_t)len;
 
     int32_t ratio = step_q12;
     int16_t rev = 0;
@@ -257,6 +287,45 @@ static void grn_spawn(uint32_t ti, uint32_t vi, uint32_t len, uint32_t center_s,
     if (ratio > 16384) ratio = 16384;
 
     uint32_t glen = glen_s < 128u ? 128u : glen_s;
+    int32_t st;
+    if (use_live) {
+        uint32_t wp = grn_live_w[ti];
+        int32_t frozen = (mode == GRM_FREEZE || (mode == GRM_LIVEIN && dens >= 96)) ? 1 : 0;
+        int32_t wp_rate = frozen ? 0 : 4096;
+        int32_t d_age = rev ? (ratio + wp_rate) : (ratio - wp_rate);
+        uint32_t abs_d = (uint32_t)(d_age < 0 ? -d_age : d_age);
+        uint32_t safe_span = UL_AIN_LEN - 160u;
+        if (abs_d > 0u && (((uint64_t)glen * (uint64_t)abs_d) >> 12) > safe_span) {
+            glen = (uint32_t)(((uint64_t)safe_span << 12) / (uint64_t)abs_d);
+            if (glen < 64u) glen = 64u;
+        }
+        uint32_t min_age = 64u;
+        uint32_t max_age = UL_AIN_LEN - 64u;
+        if (!rev) {
+            if (ratio > wp_rate) {
+                uint32_t adv_age = (uint32_t)((((uint64_t)glen * (uint64_t)(ratio - wp_rate)) + 4095u) >> 12);
+                min_age += adv_age;
+            } else {
+                uint32_t rec_age = (uint32_t)((((uint64_t)glen * (uint64_t)(wp_rate - ratio)) + 4095u) >> 12);
+                max_age = (max_age > rec_age + 64u) ? (max_age - rec_age) : 64u;
+            }
+        } else {
+            uint32_t rec_age = (uint32_t)((((uint64_t)glen * (uint64_t)(ratio + wp_rate)) + 4095u) >> 12);
+            max_age = (max_age > rec_age + 64u) ? (max_age - rec_age) : 64u;
+        }
+        if (min_age > max_age) min_age = max_age = (min_age + max_age) >> 1;
+        uint32_t cand = (uint32_t)((int32_t)center_s + jitter) & (UL_AIN_LEN - 1u);
+        uint32_t age = (wp - cand) & (UL_AIN_LEN - 1u);
+        if (age < min_age) age = min_age;
+        if (age > max_age) age = max_age;
+        st = (int32_t)((wp + UL_AIN_LEN - age) & (UL_AIN_LEN - 1u));
+    } else {
+        int32_t rel = ((int32_t)center_s - (int32_t)gr_lo) + jitter;
+        while (rel < 0) rel += (int32_t)gspan;
+        rel %= (int32_t)gspan;
+        st = (int32_t)gr_lo + rel;
+    }
+
     int32_t spread = (mode == GRM_CLOUD || mode == GRM_SPLAT || mode == GRM_FREEZE) ? ((dens >> 2) + 8) : 12;
     g->pos_q12    = (uint32_t)st << 12;
     g->ph_q12     = 0u;
@@ -265,7 +334,9 @@ static void grn_spawn(uint32_t ti, uint32_t vi, uint32_t len, uint32_t center_s,
     g->step_q12   = ratio;
     g->rev        = rev;
     g->active     = 1u;
-    g->pan        = (int8_t)((pick & 1u ? 1 : -1) * spread);
+    g->pan        = (int8_t)((free_slot & 1 ? 1 : -1) * spread);
+    g->fade_rem   = 0u;
+    return 1;
 }
 
 static void grnsm_block(track_t *t)
@@ -318,8 +389,17 @@ static void grnsm_note_on(track_t *t, voice_t *v)
     if (!len) len = 4096u;
     uint32_t off_s = sfz ? (sfz->offset < len ? sfz->offset : 0u) : 0u;
     uint32_t span_s = len > off_s ? (len - off_s) : 1u;
-    uint32_t start_s = off_s + ((uint32_t)clamp(t->p[P_E2], 0, 127) * (span_s - 1u)) / 127u;
+    uint32_t start_s = use_live
+        ? ((grn_live_w[ti] + UL_AIN_LEN - 128u - (((uint32_t)clamp(t->p[P_E2], 0, 127) * (UL_AIN_LEN - 256u)) / 127u)) & (UL_AIN_LEN - 1u))
+        : (off_s + (((uint32_t)clamp(t->p[P_E2], 0, 127) * (span_s - 1u)) / 127u));
     grn_scan_q12[ti][vi] = start_s << 12;
+    grn_prev_mode[ti][vi] = (uint8_t)mode;
+    grn_xf_rem[ti][vi] = 0u;
+    grn_last_l[ti][vi] = 0;
+    grn_last_r[ti][vi] = 0;
+    grn_xf_base_l[ti][vi] = 0;
+    grn_xf_base_r[ti][vi] = 0;
+    grn_coef_init[ti][vi] = 0u;
 #if !defined(__PI32V2__)
     grn_w3_pos[ti][vi] = (double)start_s;
     grn_w3_reset[ti][vi] = 1u;
@@ -401,17 +481,18 @@ static void grnsm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     uint32_t off_s  = is_sfz ? (sfz->offset < len ? sfz->offset : 0u) : 0u;
     uint32_t span_s = len > off_s ? (len - off_s) : 1u;
     uint32_t center_s = use_live
-        ? ((grn_live_w[ti] + UL_AIN_LEN - 256u - (((uint32_t)start_p * (UL_AIN_LEN - 512u)) / 127u)) & (UL_AIN_LEN - 1u))
+        ? ((grn_live_w[ti] + UL_AIN_LEN - 128u - (((uint32_t)start_p * (UL_AIN_LEN - 256u)) / 127u)) & (UL_AIN_LEN - 1u))
         : (off_s + (((uint32_t)start_p * (span_s - 1u)) / 127u));
     uint32_t interval_s = (uint32_t)clamp(2200 - dens * 16, 128, 2200);
     if (mode == GRM_STRETCH) interval_s = size_s >> 1;
     else if (mode == GRM_FREEZE) interval_s = size_s >> 1;
     else if (mode == GRM_SCAN) interval_s = size_s >> 1;
 
-    tsvf_t fc;
+    tsvf_t fc_tgt, fc_0;
     int32_t cut_q8 = (clamp(p[P_E5], 0, 127) << 8) + m->cutoff;
     int32_t res_k  = 8192 - clamp(p[P_E6], 0, 127) * 7400 / 127;
-    int32_t fb_q15 = (clamp(p[P_E7], 0, 127) * 24000) / 127;
+    int32_t fb_tgt = (clamp(p[P_E7], 0, 127) * 24000) / 127;
+    int32_t fb_0;
     int32_t ic1 = grn_ic1[ti][vi], ic2 = grn_ic2[ti][vi], fbs = grn_fb[ti][vi];
     int32_t ic1_r = grn_ic1_r[ti][vi], ic2_r = grn_ic2_r[ti][vi], fbs_r = grn_fb_r[ti][vi];
     adaa1_q15_t adaa = grn_adaa[ti][vi], adaa_r = grn_adaa_r[ti][vi];
@@ -424,7 +505,38 @@ static void grnsm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     int use_sinc8 = 0;
 #endif
 
-    tsvf_coef_k(&fc, clamp(cut_q8, 0, 127 << 8), res_k);
+    tsvf_coef_k(&fc_tgt, clamp(cut_q8, 0, 127 << 8), res_k);
+    if (!grn_coef_init[ti][vi]) {
+        fc_0 = fc_tgt;
+        fb_0 = fb_tgt;
+        grn_coef_init[ti][vi] = 1u;
+    } else {
+        fc_0 = grn_fc_prev[ti][vi];
+        fb_0 = grn_fb_prev[ti][vi];
+    }
+
+    if (mode != (uint32_t)grn_prev_mode[ti][vi]) {
+        if (mode == GRM_STRETCH || mode == GRM_FREEZE) {
+#if !defined(__PI32V2__)
+            grn_w3_reset[ti][vi] = 1u;
+            grn_w3_pos[ti][vi] = (double)(center_s < len ? center_s : 0u);
+#endif
+        } else if (grn_prev_mode[ti][vi] == GRM_STRETCH || grn_prev_mode[ti][vi] == GRM_FREEZE) {
+            v->ph[0] = center_s << 12;
+            grn_scan_q12[ti][vi] = center_s << 12;
+            grn_spawn_cd[ti][vi] = 0u;
+        }
+        grn_xf_base_l[ti][vi] = grn_last_l[ti][vi];
+        grn_xf_base_r[ti][vi] = grn_last_r[ti][vi];
+        grn_xf_rem[ti][vi] = 32u;
+        grn_prev_mode[ti][vi] = (uint8_t)mode;
+    }
+    uint32_t xf_rem = grn_xf_rem[ti][vi];
+    int32_t xf_base_l = grn_xf_base_l[ti][vi];
+    int32_t xf_base_r = grn_xf_base_r[ti][vi];
+    int32_t last_l = grn_last_l[ti][vi];
+    int32_t last_r = grn_last_r[ti][vi];
+    int32_t inv_n_s = n > 0u ? (int32_t)n : 1;
 
     uint32_t usr_smpl_loop = (is_usr && mode == GRM_SAMPLE && ul_usr_meta[uslot].loop_on && start_p == 0 &&
                               ul_usr_meta[uslot].loop_e > ul_usr_meta[uslot].loop_s + 16u &&
@@ -455,11 +567,17 @@ static void grnsm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     uint32_t sl_s = usr_smpl_loop ? ul_usr_meta[uslot].loop_s : (is_sfz ? sfz_ls : 0u);
     uint32_t sl_e = usr_smpl_loop ? ul_usr_meta[uslot].loop_e : (is_sfz ? sfz_le : len);
     uint32_t sl_len = sl_e - sl_s;
-    uint32_t xf = 0u, xf_inv_q16 = 0u;
+    uint32_t xf = 0u, xf_pre = 0u, xf_inv_q16 = 0u;
     if (any_smpl_loop && sl_len >= 16u) {
         xf = sl_len >> 2;
-        if (xf > 32u) xf = 32u;
-        if (sl_s < xf) xf = sl_s;
+        if (xf > 128u) xf = 128u;
+        if (xf < 64u && sl_len >= 256u) xf = 64u;
+        if (sl_s >= xf) {
+            xf_pre = 1u;
+        } else {
+            xf_pre = 0u;
+            if (xf > (sl_len >> 1)) xf = sl_len >> 1;
+        }
         if (xf > 0u) xf_inv_q16 = (256u << 16) / (xf << 12);
     }
 
@@ -484,13 +602,26 @@ static void grnsm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         float pitch_st = (float)d16 * (1.0f / 16.0f) + 12.0f * fm_log2f((float)(base_r > 0.0625 ? base_r : 0.0625));
         int formant_keep = (p[P_E3] >= 64) ? 1 : 0;
         float w3_buf[CTL];
-        uint32_t vid = 16u + ((ti * NVOICE + vi) & 15u);
+        uint32_t vid = 24u + ti * NVOICE + vi;
         ul_w3_hooks.stretch_f32(vid, grn_w3_src[ti], wlen, grn_w3_reset[ti][vi], &grn_w3_pos[ti][vi],
                                 time_ratio, pitch_st, formant_keep, 1, w3_buf, n);
         grn_w3_reset[ti][vi] = 0u;
         for (i = 0u; i < n; i++) {
+            tsvf_t fc_cur;
+            int32_t step_i = (int32_t)(i + 1u);
+            fc_cur.a1 = fc_0.a1 + ((fc_tgt.a1 - fc_0.a1) * step_i) / inv_n_s;
+            fc_cur.a2 = fc_0.a2 + ((fc_tgt.a2 - fc_0.a2) * step_i) / inv_n_s;
+            fc_cur.a3 = fc_0.a3 + ((fc_tgt.a3 - fc_0.a3) * step_i) / inv_n_s;
+            int32_t fb_cur = fb_0 + ((fb_tgt - fb_0) * step_i) / inv_n_s;
             int32_t dry = (int32_t)(w3_buf[i] * 24000.0f);
-            int32_t y_l = grn_post_sample_val(dry, fb_q15, &fc, m, i, &ic1, &ic2, &fbs, &adaa, &pk);
+            int32_t y_l = grn_post_sample_val(dry, fb_cur, &fc_cur, m, i, &ic1, &ic2, &fbs, &adaa, &pk);
+            if (xf_rem > 0u) {
+                int32_t a = (int32_t)xf_rem;
+                y_l = ((xf_base_l * a) + (y_l * (32 - a))) >> 5;
+                xf_rem--;
+            }
+            last_l = y_l;
+            last_r = y_l;
             out[i] += y_l;
             if (vside) {
                 int32_t pan_s = ((vi & 1u) ? 1 : -1) * (y_l >> 2);
@@ -499,6 +630,11 @@ static void grnsm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         }
         if (vside)
             ul_voice_side_commit();
+        grn_fc_prev[ti][vi] = fc_tgt;
+        grn_fb_prev[ti][vi] = fb_tgt;
+        grn_xf_rem[ti][vi] = (uint8_t)xf_rem;
+        grn_last_l[ti][vi] = last_l;
+        grn_last_r[ti][vi] = last_r;
         grn_ic1[ti][vi] = ic1;
         grn_ic2[ti][vi] = ic2;
         grn_fb[ti][vi]  = fbs;
@@ -510,17 +646,38 @@ static void grnsm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
 
     if (mode == GRM_SAMPLE) {
         uint32_t pos = v->ph[0];
+        uint32_t l_len = size_s < 64u ? (len < 64u ? len : 64u) : size_s;
+        if (l_len > len) l_len = len;
         uint32_t l_start = center_s;
-        uint32_t l_len = size_s < 64u ? 64u : size_s;
-        uint32_t end_q12 = (l_start + l_len) << 12;
+        if (l_start + l_len > len) l_start = len - l_len;
+        uint32_t l_start_q12 = l_start << 12;
+        uint32_t l_end_q12 = (l_start + l_len) << 12;
+        uint32_t l_len_q12 = l_len << 12;
+        uint32_t l_xf = l_len >> 2;
+        if (l_xf > 128u) l_xf = 128u;
+        if (l_xf < 64u && l_len >= 256u) l_xf = 64u;
+        uint32_t l_xf_inv_q16 = l_xf > 0u ? ((256u << 16) / (l_xf << 12)) : 0u;
         uint32_t sl_s_q12 = sl_s << 12, sl_e_q12 = sl_e << 12, sl_len_q12 = sl_len << 12;
         for (i = 0u; i < n; i++) {
+            tsvf_t fc_cur;
+            int32_t step_i = (int32_t)(i + 1u);
+            fc_cur.a1 = fc_0.a1 + ((fc_tgt.a1 - fc_0.a1) * step_i) / inv_n_s;
+            fc_cur.a2 = fc_0.a2 + ((fc_tgt.a2 - fc_0.a2) * step_i) / inv_n_s;
+            fc_cur.a3 = fc_0.a3 + ((fc_tgt.a3 - fc_0.a3) * step_i) / inv_n_s;
+            int32_t fb_cur = fb_0 + ((fb_tgt - fb_0) * step_i) / inv_n_s;
             int32_t dry = 0, dry_r = 0;
             if (is_sfz && sfz_oneshot) {
                 if (!v->s[1] && pos < len_q12) {
                     dry = grn_read_pcm_clamp(pcm, len, pos, use_sinc8);
                     if (is_stereo)
                         dry_r = grn_read_pcm_clamp(pcm_r, len, pos, use_sinc8);
+                    if (len >= 64u && (pos >> 12) >= len - 32u) {
+                        uint32_t rem_q12 = len_q12 - pos;
+                        int32_t tp = (int32_t)(rem_q12 >> 9);
+                        if (tp > 256) tp = 256;
+                        dry = (dry * tp) >> 8;
+                        if (is_stereo) dry_r = (dry_r * tp) >> 8;
+                    }
                     pos += (uint32_t)step_q12;
                     if (pos >= len_q12) {
                         pos = len_q12;
@@ -528,47 +685,80 @@ static void grnsm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
                     }
                 }
             } else if (any_smpl_loop) {
+                if (pos < sl_s_q12 || pos >= sl_e_q12) {
+                    uint32_t off_q12 = pos >= sl_s_q12 ? (pos - sl_s_q12) : 0u;
+                    pos = sl_s_q12 + (off_q12 % sl_len_q12);
+                }
                 uint32_t rel = pos >> 12;
-                if (rel >= sl_e)
-                    rel = sl_s + ((rel - sl_s) % sl_len);
-                uint32_t pq = (rel << 12) | (pos & 4095u);
-                if (pq >= len_q12) pq %= len_q12;
-                dry = grn_read_pcm_nowrap(pcm, len, pq, use_sinc8);
+                dry = grn_read_pcm_clamp(pcm, len, pos, use_sinc8);
                 if (is_stereo)
-                    dry_r = grn_read_pcm_nowrap(pcm_r, len, pq, use_sinc8);
-                if (xf > 0u && rel >= sl_e - xf && pq >= sl_len_q12) {
-                    uint32_t alt_pq = pq - sl_len_q12;
-                    int32_t dry2 = grn_read_pcm_nowrap(pcm, len, alt_pq, use_sinc8);
-                    int32_t a = (int32_t)(((pq - ((sl_e - xf) << 12)) * xf_inv_q16) >> 16);
+                    dry_r = grn_read_pcm_clamp(pcm_r, len, pos, use_sinc8);
+                if (xf > 0u && rel >= sl_e - xf) {
+                    uint32_t xf_start_q12 = (sl_e - xf) << 12;
+                    uint32_t alt_pq = xf_pre ? (pos - sl_len_q12) : (sl_s_q12 + (pos - xf_start_q12));
+                    int32_t dry2 = grn_read_pcm_clamp(pcm, len, alt_pq, use_sinc8);
+                    int32_t a = (int32_t)(((pos - xf_start_q12) * xf_inv_q16) >> 16);
                     if (a < 0) a = 0; else if (a > 256) a = 256;
                     dry = dry + (((dry2 - dry) * a) >> 8);
                     if (is_stereo) {
-                        int32_t dry2_r = grn_read_pcm_nowrap(pcm_r, len, alt_pq, use_sinc8);
+                        int32_t dry2_r = grn_read_pcm_clamp(pcm_r, len, alt_pq, use_sinc8);
                         dry_r = dry_r + (((dry2_r - dry_r) * a) >> 8);
                     }
                 }
                 pos += (uint32_t)step_q12;
-                if (pos >= sl_e_q12)
-                    pos = sl_s_q12 + ((pos - sl_e_q12) % sl_len_q12);
+                if (pos >= sl_e_q12) {
+                    uint32_t wrap_base = (xf > 0u && !xf_pre) ? (sl_s + xf) : sl_s;
+                    uint32_t wrap_len_q12 = (sl_e > wrap_base) ? ((sl_e - wrap_base) << 12) : sl_len_q12;
+                    pos = (wrap_base << 12) + ((pos - sl_e_q12) % wrap_len_q12);
+                }
             } else {
-                uint32_t rel = pos >> 12;
-                if (rel >= l_start + l_len || rel < l_start)
-                    rel = l_start + ((rel - l_start) % l_len);
-                uint32_t pq = (rel << 12) | (pos & 4095u);
-                if (pq >= len_q12) pq %= len_q12;
-                dry = grn_read_pcm_nowrap(pcm, len, pq, use_sinc8);
+                if (pos < l_start_q12 || pos >= l_end_q12) {
+                    uint32_t off_q12 = pos >= l_start_q12 ? (pos - l_start_q12) : 0u;
+                    pos = l_start_q12 + (off_q12 % l_len_q12);
+                }
+                dry = grn_read_pcm_clamp(pcm, len, pos, use_sinc8);
                 if (is_stereo)
-                    dry_r = grn_read_pcm_nowrap(pcm_r, len, pq, use_sinc8);
+                    dry_r = grn_read_pcm_clamp(pcm_r, len, pos, use_sinc8);
+                if (l_xf > 0u && (pos >> 12) >= l_start + l_len - l_xf) {
+                    uint32_t xf_start_q12 = (l_start + l_len - l_xf) << 12;
+                    uint32_t alt_pq = l_start_q12 + (pos - xf_start_q12);
+                    int32_t dry2 = grn_read_pcm_clamp(pcm, len, alt_pq, use_sinc8);
+                    int32_t a = (int32_t)(((pos - xf_start_q12) * l_xf_inv_q16) >> 16);
+                    if (a < 0) a = 0; else if (a > 256) a = 256;
+                    dry = dry + (((dry2 - dry) * a) >> 8);
+                    if (is_stereo) {
+                        int32_t dry2_r = grn_read_pcm_clamp(pcm_r, len, alt_pq, use_sinc8);
+                        dry_r = dry_r + (((dry2_r - dry_r) * a) >> 8);
+                    }
+                }
                 pos += (uint32_t)step_q12;
-                if (pos >= end_q12)
-                    pos = (l_start << 12) + (pos - end_q12);
+                if (pos >= l_end_q12) {
+                    uint32_t wrap_base = (l_len > l_xf) ? (l_start + l_xf) : l_start;
+                    uint32_t wrap_len_q12 = (l_start + l_len > wrap_base) ? ((l_start + l_len - wrap_base) << 12) : l_len_q12;
+                    pos = (wrap_base << 12) + ((pos - l_end_q12) % wrap_len_q12);
+                }
             }
-            int32_t y_l = grn_post_sample_val(dry, fb_q15, &fc, m, i, &ic1, &ic2, &fbs, &adaa, &pk);
+            int32_t y_l = grn_post_sample_val(dry, fb_cur, &fc_cur, m, i, &ic1, &ic2, &fbs, &adaa, &pk);
             if (is_stereo) {
-                int32_t y_r = grn_post_sample_val(dry_r, fb_q15, &fc, m, i, &ic1_r, &ic2_r, &fbs_r, &adaa_r, &pk);
+                int32_t y_r = grn_post_sample_val(dry_r, fb_cur, &fc_cur, m, i, &ic1_r, &ic2_r, &fbs_r, &adaa_r, &pk);
+                if (xf_rem > 0u) {
+                    int32_t a = (int32_t)xf_rem;
+                    y_l = ((xf_base_l * a) + (y_l * (32 - a))) >> 5;
+                    y_r = ((xf_base_r * a) + (y_r * (32 - a))) >> 5;
+                    xf_rem--;
+                }
+                last_l = y_l;
+                last_r = y_r;
                 out[i] += (y_l + y_r) >> 1;
                 vside[i] = clamp((y_r - y_l) >> 1, -28000, 28000);
             } else {
+                if (xf_rem > 0u) {
+                    int32_t a = (int32_t)xf_rem;
+                    y_l = ((xf_base_l * a) + (y_l * (32 - a))) >> 5;
+                    xf_rem--;
+                }
+                last_l = y_l;
+                last_r = y_l;
                 out[i] += y_l;
             }
         }
@@ -579,21 +769,38 @@ static void grnsm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         if (gr_hi <= gr_lo + 1u) { gr_lo = 0u; gr_hi = len; }
         uint32_t gr_lo_q12 = gr_lo << 12;
         uint32_t gr_hi_q12 = gr_hi << 12;
+        uint32_t gr_span = gr_hi - gr_lo;
         uint32_t gr_span_q12 = gr_hi_q12 - gr_lo_q12;
+        uint32_t g_xf = (!use_live && gr_span >= 128u) ? (gr_span >> 3) : 0u;
+        if (g_xf > 64u) g_xf = 64u;
+        uint32_t g_xf_inv_q16 = g_xf > 0u ? ((256u << 16) / (g_xf << 12)) : 0u;
         for (i = 0u; i < n; i++) {
+            tsvf_t fc_cur;
+            int32_t step_i = (int32_t)(i + 1u);
+            fc_cur.a1 = fc_0.a1 + ((fc_tgt.a1 - fc_0.a1) * step_i) / inv_n_s;
+            fc_cur.a2 = fc_0.a2 + ((fc_tgt.a2 - fc_0.a2) * step_i) / inv_n_s;
+            fc_cur.a3 = fc_0.a3 + ((fc_tgt.a3 - fc_0.a3) * step_i) / inv_n_s;
+            int32_t fb_cur = fb_0 + ((fb_tgt - fb_0) * step_i) / inv_n_s;
             int32_t acc = 0, acc_r = 0, acc_pan = 0;
             if (mode == GRM_STRETCH) {
                 scan_q12 += adv;
-                if (scan_q12 >= gr_hi_q12 || scan_q12 < gr_lo_q12)
+                if (scan_q12 >= gr_hi_q12)
                     scan_q12 = gr_lo_q12 + ((scan_q12 - gr_lo_q12) % gr_span_q12);
+                else if (scan_q12 < gr_lo_q12)
+                    scan_q12 = gr_lo_q12;
                 center_s = scan_q12 >> 12;
             }
             if (spawn_cd == 0u) {
                 if (mode != GRM_HIT || v->s[0] < 1 + (dens >> 4)) {
-                    grn_spawn(ti, vi, len, center_s, size_s, step_q12, mode, dens);
-                    v->s[0]++;
+                    if (grn_spawn(ti, vi, gr_lo, gr_hi, len, center_s, size_s, step_q12, mode, dens, use_live)) {
+                        v->s[0]++;
+                        spawn_cd = interval_s;
+                    } else {
+                        spawn_cd = 1u;
+                    }
+                } else {
+                    spawn_cd = interval_s;
                 }
-                spawn_cd = interval_s;
             } else {
                 spawn_cd--;
             }
@@ -601,19 +808,61 @@ static void grnsm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
                 grn_grain_t *g = &gr[k];
                 if (!g->active) continue;
                 int32_t w = grn_hann_q15(g->ph_q12, g->t_step_q16);
+                if (g->fade_rem > 0u) {
+                    w = (w * (int32_t)g->fade_rem) >> 5;
+                    g->fade_rem--;
+                    if (g->fade_rem == 0u) {
+                        g->active = 0u;
+                        continue;
+                    }
+                }
                 uint32_t gp = g->pos_q12;
-                if (gp < gr_lo_q12 || gp >= gr_hi_q12)
-                    gp = gr_lo_q12 + ((gp - gr_lo_q12) % gr_span_q12);
+                if (use_live) {
+                    gp &= (len_q12 - 1u);
+                    uint32_t age = (grn_live_w[ti] - (gp >> 12)) & (UL_AIN_LEN - 1u);
+                    if (age < 32u || age > UL_AIN_LEN - 32u) {
+                        uint32_t safe_age = (age < 32u) ? 32u : (UL_AIN_LEN - 32u);
+                        gp = (((grn_live_w[ti] + UL_AIN_LEN - safe_age) & (UL_AIN_LEN - 1u)) << 12) | (gp & 4095u);
+                        if (!g->fade_rem) g->fade_rem = 24u;
+                    }
+                } else {
+                    if (gp < gr_lo_q12) {
+                        uint32_t under = (gr_lo_q12 - gp) % gr_span_q12;
+                        gp = under ? (gr_hi_q12 - under) : gr_lo_q12;
+                    } else if (gp >= gr_hi_q12) {
+                        gp = gr_lo_q12 + ((gp - gr_lo_q12) % gr_span_q12);
+                    }
+                }
 #if !defined(__PI32V2__)
                 int g_sinc8 = use_sinc8 || (g->step_q12 > 6144);
 #else
                 int g_sinc8 = 0;
 #endif
-                int32_t sp = grn_read_pcm_nowrap(pcm, len, gp, g_sinc8);
+                int32_t sp, spr = 0;
+                if (use_live) {
+                    sp = grn_read_pcm_loop_bounds(pcm, 0u, len, gp, g_sinc8);
+                    if (is_stereo)
+                        spr = grn_read_pcm_loop_bounds(pcm_r, 0u, len, gp, g_sinc8);
+                } else {
+                    sp = grn_read_pcm_clamp(pcm, len, gp, g_sinc8);
+                    if (is_stereo)
+                        spr = grn_read_pcm_clamp(pcm_r, len, gp, g_sinc8);
+                    if (g_xf > 0u && (gp >> 12) >= gr_hi - g_xf) {
+                        uint32_t xf_start_q12 = (gr_hi - g_xf) << 12;
+                        uint32_t alt_pq = gr_lo_q12 + (gp - xf_start_q12);
+                        int32_t sp2 = grn_read_pcm_clamp(pcm, len, alt_pq, g_sinc8);
+                        int32_t a = (int32_t)(((gp - xf_start_q12) * g_xf_inv_q16) >> 16);
+                        if (a < 0) a = 0; else if (a > 256) a = 256;
+                        sp = sp + (((sp2 - sp) * a) >> 8);
+                        if (is_stereo) {
+                            int32_t spr2 = grn_read_pcm_clamp(pcm_r, len, alt_pq, g_sinc8);
+                            spr = spr + (((spr2 - spr) * a) >> 8);
+                        }
+                    }
+                }
                 int32_t gw = (sp * w) >> 15;
                 acc += gw;
                 if (is_stereo) {
-                    int32_t spr = grn_read_pcm_nowrap(pcm_r, len, gp, g_sinc8);
                     int32_t gwr = (spr * w) >> 15;
                     acc_r += gwr;
                     acc_pan += (((gw + gwr) >> 1) * (int32_t)g->pan) >> 6;
@@ -622,28 +871,52 @@ static void grnsm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
                 }
                 if (g->rev) {
                     uint32_t stp = (uint32_t)g->step_q12;
-                    if (gp >= gr_lo_q12 + stp) {
+                    if (use_live) {
+                        gp = (gp + len_q12 - (stp & (len_q12 - 1u))) & (len_q12 - 1u);
+                    } else if (gp >= gr_lo_q12 + stp) {
                         gp -= stp;
                     } else {
                         uint32_t under = (gr_lo_q12 + stp) - gp;
-                        gp = gr_hi_q12 - (under % gr_span_q12);
+                        uint32_t wrap_hi = (gr_span > g_xf && g_xf > 0u) ? (gr_hi_q12 - (g_xf << 12)) : gr_hi_q12;
+                        uint32_t wrap_sp = (wrap_hi > gr_lo_q12) ? (wrap_hi - gr_lo_q12) : gr_span_q12;
+                        gp = wrap_hi - (under % wrap_sp);
                         if (gp >= gr_hi_q12) gp = gr_lo_q12;
                     }
                 } else {
                     gp += (uint32_t)g->step_q12;
-                    if (gp >= gr_hi_q12)
-                        gp = gr_lo_q12 + ((gp - gr_lo_q12) % gr_span_q12);
+                    if (use_live) {
+                        gp &= (len_q12 - 1u);
+                    } else if (gp >= gr_hi_q12) {
+                        uint32_t wrap_lo = (gr_span > g_xf && g_xf > 0u) ? (gr_lo_q12 + (g_xf << 12)) : gr_lo_q12;
+                        uint32_t wrap_sp = (gr_hi_q12 > wrap_lo) ? (gr_hi_q12 - wrap_lo) : gr_span_q12;
+                        gp = wrap_lo + ((gp - gr_hi_q12) % wrap_sp);
+                    }
                 }
                 g->pos_q12 = gp;
                 g->ph_q12 += 4096u;
                 if (g->ph_q12 >= g->len_q12) g->active = 0u;
             }
-            int32_t y_l = grn_post_sample_val(acc, fb_q15, &fc, m, i, &ic1, &ic2, &fbs, &adaa, &pk);
+            int32_t y_l = grn_post_sample_val(acc, fb_cur, &fc_cur, m, i, &ic1, &ic2, &fbs, &adaa, &pk);
             if (is_stereo) {
-                int32_t y_r = grn_post_sample_val(acc_r, fb_q15, &fc, m, i, &ic1_r, &ic2_r, &fbs_r, &adaa_r, &pk);
+                int32_t y_r = grn_post_sample_val(acc_r, fb_cur, &fc_cur, m, i, &ic1_r, &ic2_r, &fbs_r, &adaa_r, &pk);
+                if (xf_rem > 0u) {
+                    int32_t a = (int32_t)xf_rem;
+                    y_l = ((xf_base_l * a) + (y_l * (32 - a))) >> 5;
+                    y_r = ((xf_base_r * a) + (y_r * (32 - a))) >> 5;
+                    xf_rem--;
+                }
+                last_l = y_l;
+                last_r = y_r;
                 out[i] += (y_l + y_r) >> 1;
                 vside[i] = clamp(((y_r - y_l) >> 1) + (voice_amp(acc_pan, m, i) >> 1), -28000, 28000);
             } else {
+                if (xf_rem > 0u) {
+                    int32_t a = (int32_t)xf_rem;
+                    y_l = ((xf_base_l * a) + (y_l * (32 - a))) >> 5;
+                    xf_rem--;
+                }
+                last_l = y_l;
+                last_r = y_l;
                 out[i] += y_l;
                 vside[i] = clamp(voice_amp(acc_pan, m, i), -28000, 28000);
             }
@@ -653,6 +926,11 @@ static void grnsm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     }
     if (vside)
         ul_voice_side_commit();
+    grn_fc_prev[ti][vi] = fc_tgt;
+    grn_fb_prev[ti][vi] = fb_tgt;
+    grn_xf_rem[ti][vi] = (uint8_t)xf_rem;
+    grn_last_l[ti][vi] = last_l;
+    grn_last_r[ti][vi] = last_r;
     grn_ic1[ti][vi] = ic1;
     grn_ic2[ti][vi] = ic2;
     grn_fb[ti][vi]  = fbs;

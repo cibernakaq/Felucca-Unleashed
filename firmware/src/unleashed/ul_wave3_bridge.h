@@ -39,7 +39,8 @@ typedef struct {
                     float p_a, float b_b, float p_c, float note_midi);
     void (*vocoder_f32)(uint32_t ti, const float *carrier, const float *modulator,
                         float *out_l, float *out_r, uint32_t n,
-                        float rel01, float frm01, float mod_gain, float car_gain);
+                        float rel01, float frm01, float mod_gain, float car_gain,
+                        uint8_t *mod_bands20, uint8_t *car_bands20);
     /* Signalsmith Stretch phase-locked spectral time/pitch for STRETCH / GRNSM */
     void (*stretch_f32)(uint32_t voice_id, const float *src, uint32_t src_len, uint32_t reset,
                         double *play_pos, double time_ratio, float pitch_st,

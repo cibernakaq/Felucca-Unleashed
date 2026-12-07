@@ -1,8 +1,8 @@
-# Sound Design Cookbook — Volume 5B: Vocal, Drone, Grimm, `#63 USER DSP` & `#64 NOISE PRO` (`8` Engines)
+# Sound Design Cookbook — Volume 5B: Vocal, Drone, Grimm, `#63 USER DSP`, `#64 NOISE PRO`, `#65 PULSAR` & `#67 NEURAL` (`10` Engines)
 
 Prev: [Vol 5A — Samples, Granular & Slicer](05a_samples_granular_slicer_cookbook.md) | [Cookbook Hub](00_sound_design_cookbook_hub.md) | Next: [Vol 6 — Drums & Percussion](06_drums_percussion_cookbook.md)
 
-Build choirs, singing lyrics, self-evolving oscillator networks, dungeon-synth catacombs, clocked LFSR textures, programmable micro-DSP patches, and procedural Foley/turbulence soundscapes across Family 5B (`#5`, `#52`, `#54`, `#19`, `#60`, `#11`, `#63`, `#64`).
+Build choirs, singing lyrics, pulsar/FOF formant trains, real-time `RTNeural` DDSP timbres, self-evolving oscillator networks, dungeon-synth catacombs, programmable micro-DSP patches, and procedural Foley textures across Family 5B (`#5`, `#52`, `#54`, `#19`, `#60`, `#11`, `#63`, `#64`, `#65`, `#67`).
 
 | Engine | Poly | Signature Architecture | Key `EDIT 1` / `EDIT 2` Controls |
 | --- | --- | --- | --- |
@@ -14,6 +14,8 @@ Build choirs, singing lyrics, self-evolving oscillator networks, dungeon-synth c
 | **`#11 NOISE`** | 32 | Analog, Dust & clocked LFSR/META noise | `MODE`, `COLR`, `FREQ`, `RES`, `TRK`, `DENS`/`LEN`, `DRFT`, `CRSH`/`CLK` |
 | **`#63 USER DSP`** | 32 | 8 micro-DSP topologies + Faust/Plugdata `.wasm` ABI | `ALGO`, `SHAPE`, `MOD`, `SUB`, `CUT`, `RES`, `DRIVE`, `TONE` |
 | **`#64 NOISE PRO`** | 32 | 8 procedural noise algos (`VELVET`, `PERLIN`, `RESO-3`..`DUST3D`) | `ALGO`, `COLOR`, `DENS`, `CUT`, `RES`, `TRK`, `TURB`, `SPACE` |
+| **`#65 PULSAR`** | 16 | Pulsar/FOF/VOSIM trains (`SINE`..`GLOTT`) + 16-step `MASK` | `MODE`, `DUTY`, `FORMANT`, `SHAPE`, `MASK`, `JITTER`, `SPREAD`, `DRIVE` |
+| **`#67 NEURAL`** | 16 | `RTNeural::ModelT` DDSP + Hexagon NPU latent bridge (`8` models) | `MODEL`, `MORPH`, `RESO`, `NOISE`, `BRIGHT`, `DRIVE`, `HEX-MIX`, `STEREO` |
 
 ---
 
@@ -108,7 +110,27 @@ Build choirs, singing lyrics, self-evolving oscillator networks, dungeon-synth c
 
 ---
 
-## 9. Quick Tip — Dark & Atmospheric Layering
+## 9. `#65 PULSAR` — Pulsar / FOF / VOSIM Trains (`16` Voices)
+
+![Engine #65 PULSAR](../../images/fw_pulsar.png)
+
+- **🌱 Simple (Pulsar Choir):** Load `PULSAR CHOIR` (`MODE = DUAL-F`), sweep `FORMANT` slowly while watching the live 8-bar spectrum.
+- **🎛️ Moderate & Expressive (Gated VOSIM Brass):** Select `MODE = VOSIM`, engage `MASK` (`48..96`) for rhythmic burst patterns, and add `JITTER` (`24`) + stereo `SPREAD` (`72`).
+- **🚀 Complex & Fascinating (Vocoded Glottal Train):** Choose `MODE = GLOTT`, push `ADAA2` `DRIVE` (`48`), modulate `DUTY` with `LFO` (`PATH 2D`), and route into `FX > VOCODER` (`VOC_FILE` `WAV/MP3`) or `CONVL`.
+
+---
+
+## 10. `#67 NEURAL` — Real-Time Neural DDSP & Hexagon NPU (`16` Voices)
+
+![Engine #67 NEURAL](../../images/fw_neural.png)
+
+- **🌱 Simple (Cello Bow Model):** Load `CELLO BOW` (`MODEL = CELLO`), sweep `MORPH` (`20..85`) across the 16-bar DDSP harmonic profile.
+- **🎛️ Moderate & Expressive (Hexagon Latent Brass/Sax):** Pick `SAX` or `TRUMPET`, blend `HEX-MIX` (`50..90`) after generating a latent profile in `Sound Lab > DSP/AI` (`L0..L3` vector), and dial `RESO` + `NOISE`.
+- **🚀 Complex & Fascinating (Neural Hybrid Stack):** Layer `VOCAL` + `ENG B = WTBL` (`XFM`), sculpt with `DRAW FLT` + `TWIN FLT = DIODE`, and polish with `INSERT 1 = NNTUBE` + `DLY 3` (`H12R`) + `REVERB = FDN8`.
+
+---
+
+## 11. Quick Tip — Dark & Atmospheric Layering
 - **Haunted Cathedral (`LAYER 1+2`):** Combine `GRIMM` (`CATACOMB`) on `T1` with `VOX PRO` (`GREGO BAS`) on `T2`, plus `Compare A/B` (`op 114`) to audition dark vs bright formant snapshots live.
 - **Bilingual Lyrics & Vocoding:** Copy any of the `14` EN/ES `.txt` lyric packs from `data_pack/text/` into `/data/frankenlucca_unleashed/text/` for `VOX SING`, or feed `NOISE` / `NOISE PRO` through `FX > VOCODER` (`TRK 1..4`) for whispered robotic pads.
 

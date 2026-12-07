@@ -10,13 +10,24 @@
 #include <vector>
 #include <complex>
 #include <algorithm>
+#include <random>
 #if !defined(__PI32V2__)
 #if __has_include("signalsmith-linear/stft.h")
-#include "../../../../third_party/signalsmith-stretch/signalsmith-stretch.h"
-#define UL_HAS_SIGNALSMITH_STRETCH 1
+#  if __has_include("signalsmith-stretch.h")
+#    include "signalsmith-stretch.h"
+#  elif __has_include("signalsmith-stretch/signalsmith-stretch.h")
+#    include "signalsmith-stretch/signalsmith-stretch.h"
+#  else
+#    include "../../../../third_party/signalsmith-stretch/signalsmith-stretch.h"
+#  endif
+#  define UL_HAS_SIGNALSMITH_STRETCH 1
 #else
-#include "../../../../third_party/signalsmith-dsp/spectral.h"
-#define UL_HAS_SIGNALSMITH_STRETCH 0
+#  if __has_include("signalsmith-dsp/spectral.h")
+#    include "signalsmith-dsp/spectral.h"
+#  else
+#    include "../../../../third_party/signalsmith-dsp/spectral.h"
+#  endif
+#  define UL_HAS_SIGNALSMITH_STRETCH 0
 #endif
 #endif
 
@@ -106,7 +117,7 @@ template <class E> PlxBase *plx_make(void *mem, unsigned n, const uint8_t *user,
   X(MI_PLX_6OP_A, plaits::SixOpEngine, 5568, plaits::fm_patches_table[0], 1.0f, 1.0f, 1) \
   X(MI_PLX_6OP_B, plaits::SixOpEngine, 5568, plaits::fm_patches_table[1], 1.0f, 1.0f, 1) \
   X(MI_PLX_6OP_C, plaits::SixOpEngine, 5568, plaits::fm_patches_table[2], 1.0f, 1.0f, 1) \
-  X(MI_PLX_GRAIN, plaits::GrainEngine, 0, 0, 0.7f, 0.6f, 0) \
+  X(MI_PLX_GRAIN, plaits::GrainEngine, 0, 0, 0.46f, 0.44f, 0) \
   X(MI_PLX_TERRAIN, plaits::WaveTerrainEngine, 384, 0, 0.7f, 0.7f, 0) \
   X(MI_PLX_STRMACH, plaits::StringMachineEngine, 4332, 0, 0.8f, 0.8f, 0) \
   X(MI_PLX_CHIP, plaits::ChiptuneEngine, 236, 0, 0.5f, 0.5f, 0) \
@@ -191,14 +202,39 @@ static inline void w3_hiir_2x_up(float *a, float *b, float x, float *y0, float *
   *y1 = q1;
 }
 
+static inline float w3_sample_wrap(const float *src, uint32_t len, int64_t idx) {
+  int64_t m = idx % (int64_t)len;
+  if (m < 0) m += (int64_t)len;
+  uint32_t u = (uint32_t)m;
+  if (len >= 128u) {
+    uint32_t xf = len >> 3;
+    if (xf > 64u) xf = 64u;
+    if (u >= len - xf) {
+      float t = (float)(u - (len - xf)) / (float)xf;
+      float w = 0.5f - 0.5f * std::cos(3.141592653589793f * t);
+      return src[u] * (1.0f - w) + src[0] * w;
+    }
+  }
+  return src[u];
+}
+
+#ifndef W3_STRETCH_SLOTS
+#define W3_STRETCH_SLOTS 256u
+#endif
+
 #if UL_HAS_SIGNALSMITH_STRETCH
 struct W3StretchSlot {
-  signalsmith::stretch::SignalsmithStretch<float> stretch;
+  signalsmith::stretch::SignalsmithStretch<float, std::minstd_rand> stretch;
   bool configured;
   int mode;
-  W3StretchSlot() : configured(false), mode(-1) {}
+  float xfade_prev[64];
+  int xfade_rem;
+  int fade_in;
+  W3StretchSlot() : stretch(0x5A3C91D7L), configured(false), mode(-1), xfade_rem(0), fade_in(0) {
+    std::memset(xfade_prev, 0, sizeof(xfade_prev));
+  }
 };
-static constexpr uint32_t kW3StretchPoolN = 32u;
+static constexpr uint32_t kW3StretchPoolN = W3_STRETCH_SLOTS;
 static W3StretchSlot w3_stretch_pool[kW3StretchPoolN];
 
 static void w3_stretch_f32(uint32_t voice_id, const float *src, uint32_t src_len,
@@ -212,6 +248,7 @@ static void w3_stretch_f32(uint32_t voice_id, const float *src, uint32_t src_len
   }
   W3StretchSlot &slot = w3_stretch_pool[voice_id & (kW3StretchPoolN - 1u)];
   int m = (mode == 1) ? 1 : 0;
+  bool was_configured = slot.configured;
   if (!slot.configured || slot.mode != m) {
     if (m == 1)
       slot.stretch.configure(1, 2048, 512, false);
@@ -239,10 +276,7 @@ static void w3_stretch_f32(uint32_t voice_id, const float *src, uint32_t src_len
       uint32_t len;
       uint32_t base;
       float operator[](int i) const {
-        int64_t idx = (int64_t)base + (int64_t)i;
-        int64_t mod = idx % (int64_t)len;
-        if (mod < 0) mod += (int64_t)len;
-        return src[(uint32_t)mod];
+        return w3_sample_wrap(src, len, (int64_t)base + (int64_t)i);
       }
     };
     Chan operator[](int) const { return {src, len, base}; }
@@ -253,6 +287,16 @@ static void w3_stretch_f32(uint32_t voice_id, const float *src, uint32_t src_len
   cur_pos = std::fmod(cur_pos, (double)src_len);
 
   if (reset) {
+    if (was_configured) {
+      float *p_prev[1] = {slot.xfade_prev};
+      SrcWrap tail_view{src, src_len, (uint32_t)std::floor(cur_pos)};
+      slot.stretch.process(tail_view, 0, p_prev, 64);
+      slot.xfade_rem = 64;
+      slot.fade_in = 0;
+    } else {
+      slot.xfade_rem = 0;
+      slot.fade_in = 32;
+    }
     double init_rate = time_ratio > 0.05 ? (time_ratio < 4.0 ? time_ratio : 4.0) : 1.0;
     int seek_len = slot.stretch.outputSeekLength((float)init_rate);
     int in_lat = slot.stretch.inputLatency();
@@ -278,8 +322,20 @@ static void w3_stretch_f32(uint32_t voice_id, const float *src, uint32_t src_len
   if (play_pos)
     *play_pos = std::fmod(next_pos, (double)src_len);
 
-  for (uint32_t i = 0; i < n; ++i)
-    out[i] = w3_headroom_f32(out[i]);
+  for (uint32_t i = 0; i < n; ++i) {
+    float s = out[i];
+    if (slot.xfade_rem > 0) {
+      int idx = 64 - slot.xfade_rem;
+      float a = (float)(idx + 1) * (1.0f / 64.0f);
+      s = slot.xfade_prev[idx] * (1.0f - a) + s * a;
+      slot.xfade_rem--;
+    } else if (slot.fade_in > 0) {
+      float a = (float)(33 - slot.fade_in) * (1.0f / 32.0f);
+      s *= a;
+      slot.fade_in--;
+    }
+    out[i] = w3_headroom_f32(s);
+  }
 }
 #else
 /* Phase-locked STFT spectral stretcher powered by Signalsmith DSP WindowedFFT (ModifiedRealFFT) */
@@ -300,6 +356,15 @@ struct W3StretchSlot {
   std::vector<float> env;
   std::vector<float> omega_true;
   std::vector<float> synth_phase;
+  std::vector<float> cur_ph;
+  std::vector<int> nearest_peak;
+  std::vector<float> out_mag;
+  std::vector<int> out_knear;
+  std::vector<int> out_mpk;
+  std::vector<uint8_t> peak_updated;
+  float xfade_prev[64];
+  int xfade_rem;
+  int fade_in;
   float cola_scale;
   int ring_pos;
   int hop_rem;
@@ -307,7 +372,10 @@ struct W3StretchSlot {
 
   W3StretchSlot()
       : fft_size(0), hop_size(0), mode(-1), configured(false),
-        cola_scale(1.0f), ring_pos(0), hop_rem(0), rng(0x5A3C91D7u) {}
+        xfade_rem(0), fade_in(0),
+        cola_scale(1.0f), ring_pos(0), hop_rem(0), rng(0x5A3C91D7u) {
+    std::memset(xfade_prev, 0, sizeof(xfade_prev));
+  }
 
   void init(int m) {
     mode = m;
@@ -333,9 +401,23 @@ struct W3StretchSlot {
     env.assign(bands, 0.0f);
     omega_true.assign(bands, 0.0f);
     synth_phase.assign(bands, 0.0f);
+    cur_ph.assign(bands, 0.0f);
+    nearest_peak.assign(bands, 0);
+    out_mag.assign(bands, 0.0f);
+    out_knear.assign(bands, -1);
+    out_mpk.assign(bands, 0);
+    peak_updated.assign(bands, 0u);
     ring_pos = 0;
     hop_rem = 0;
     configured = true;
+  }
+
+  void capture_xfade_tail() {
+    for (int i = 0; i < 64; ++i) {
+      int r = (ring_pos + i) & (fft_size - 1);
+      float a = 1.0f - (float)i * (1.0f / 64.0f);
+      xfade_prev[i] = out_ring[r] * a;
+    }
   }
 
   void reset_state() {
@@ -353,12 +435,6 @@ struct W3StretchSlot {
     return x - pi;
   }
 
-  static inline float sample_wrap(const float *src, uint32_t len, int64_t idx) {
-    int64_t m = idx % (int64_t)len;
-    if (m < 0) m += (int64_t)len;
-    return src[(uint32_t)m];
-  }
-
   void synth_hop(const float *src, uint32_t src_len, double pos,
                  double time_ratio, float pitch_ratio, int formant_keep) {
     const int bands = fft_size / 2;
@@ -368,8 +444,8 @@ struct W3StretchSlot {
     const int half = fft_size / 2;
 
     for (int i = 0; i < fft_size; ++i) {
-      in_win[i] = sample_wrap(src, src_len, center_cur - half + i);
-      in_prev[i] = sample_wrap(src, src_len, center_prev - half + i);
+      in_win[i] = w3_sample_wrap(src, src_len, center_cur - half + i);
+      in_prev[i] = w3_sample_wrap(src, src_len, center_prev - half + i);
     }
     fft.fft(in_win, spec_cur);
     fft.fft(in_prev, spec_prev);
@@ -380,6 +456,7 @@ struct W3StretchSlot {
       float cr = spec_cur[k].real(), ci = spec_cur[k].imag();
       float pr = spec_prev[k].real(), pi = spec_prev[k].imag();
       mag[k] = std::sqrt(cr * cr + ci * ci);
+      cur_ph[k] = std::atan2(ci, cr);
       float xr = cr * pr + ci * pi;
       float xi = ci * pr - cr * pi;
       float dphi = std::atan2(xi, xr);
@@ -400,27 +477,29 @@ struct W3StretchSlot {
 
     bool paul_random = (time_ratio < 0.05);
     float inv_pr = 1.0f / pitch_ratio;
-    std::vector<float> cur_ph(bands, 0.0f);
-    for (int k = 0; k < bands; ++k)
-      cur_ph[k] = std::atan2(spec_cur[k].imag(), spec_cur[k].real());
 
     /* Identify spectral peaks for identity phase locking */
-    std::vector<int> nearest_peak(bands, 0);
-    int last_p = 0;
+    int last_p = -1;
     for (int k = 0; k < bands; ++k) {
       bool is_pk = (k > 0 && k < bands - 1 && mag[k] >= mag[k - 1] && mag[k] >= mag[k + 1]);
       if (is_pk) last_p = k;
       nearest_peak[k] = last_p;
     }
     for (int k = bands - 2; k >= 0; --k) {
-      if (std::abs(k - nearest_peak[k + 1]) < std::abs(k - nearest_peak[k]))
-        nearest_peak[k] = nearest_peak[k + 1];
+      int np1 = nearest_peak[k + 1];
+      if (np1 >= 0 && (nearest_peak[k] < 0 || std::abs(k - np1) < std::abs(k - nearest_peak[k])))
+        nearest_peak[k] = np1;
+    }
+    for (int k = 0; k < bands; ++k) {
+      if (nearest_peak[k] < 0) nearest_peak[k] = k;
     }
 
     for (int m = 0; m < bands; ++m) {
       float fsrc = ((float)m + 0.5f) * inv_pr - 0.5f;
       if (fsrc < 0.0f || fsrc >= (float)(bands - 1)) {
-        spec_out[m] = {0.0f, 0.0f};
+        out_knear[m] = -1;
+        out_mag[m] = 0.0f;
+        out_mpk[m] = 0;
         continue;
       }
       int k0 = (int)std::floor(fsrc);
@@ -433,27 +512,59 @@ struct W3StretchSlot {
         if (fc < 0.25f) fc = 0.25f;
         m_amp *= fc;
       }
-      float ph;
-      if (paul_random) {
+      int pk = nearest_peak[k_near];
+      int m_pk = (int)std::llround(((float)pk + 0.5f) * pitch_ratio - 0.5f);
+      if (m_pk < 0) m_pk = 0;
+      if (m_pk >= bands) m_pk = bands - 1;
+      out_mag[m] = m_amp;
+      out_knear[m] = k_near;
+      out_mpk[m] = m_pk;
+    }
+
+    if (paul_random) {
+      for (int m = 0; m < bands; ++m) {
+        int k_near = out_knear[m];
+        if (k_near < 0) {
+          spec_out[m] = {0.0f, 0.0f};
+          continue;
+        }
         rng = rng * 1664525u + 1013904223u;
         float rnd_ph = ((float)(rng >> 8) * (1.0f / 16777216.0f)) * two_pi;
         float adv_ph = synth_phase[m] + omega_true[k_near] * pitch_ratio * (float)hop_size;
-        ph = (mode == 0) ? rnd_ph : wrap_pi(adv_ph + 0.35f * wrap_pi(rnd_ph - adv_ph));
+        float ph = (mode == 0) ? rnd_ph : wrap_pi(adv_ph + 0.35f * wrap_pi(rnd_ph - adv_ph));
         synth_phase[m] = ph;
-      } else {
-        int pk = nearest_peak[k_near];
-        if (m == (int)std::llround(((float)pk + 0.5f) * pitch_ratio - 0.5f)) {
-          synth_phase[m] = wrap_pi(synth_phase[m] + omega_true[pk] * pitch_ratio * (float)hop_size);
-          ph = synth_phase[m];
-        } else {
-          int m_pk = (int)std::llround(((float)pk + 0.5f) * pitch_ratio - 0.5f);
-          if (m_pk < 0) m_pk = 0;
-          if (m_pk >= bands) m_pk = bands - 1;
-          ph = wrap_pi(synth_phase[m_pk] + (cur_ph[k_near] - cur_ph[pk]));
-          synth_phase[m] = ph;
-        }
+        spec_out[m] = {out_mag[m] * std::cos(ph), out_mag[m] * std::sin(ph)};
       }
-      spec_out[m] = {m_amp * std::cos(ph), m_amp * std::sin(ph)};
+    } else {
+      std::fill(peak_updated.begin(), peak_updated.end(), 0u);
+      /* Pass 1: advance all peak bins before locking non-peak bins */
+      for (int m = 0; m < bands; ++m) {
+        int k_near = out_knear[m];
+        if (k_near < 0 || m != out_mpk[m]) continue;
+        int pk = nearest_peak[k_near];
+        float ph = wrap_pi(synth_phase[m] + omega_true[pk] * pitch_ratio * (float)hop_size);
+        synth_phase[m] = ph;
+        peak_updated[m] = 1u;
+        spec_out[m] = {out_mag[m] * std::cos(ph), out_mag[m] * std::sin(ph)};
+      }
+      /* Pass 2: lock every non-peak bin to its already-updated peak bin */
+      for (int m = 0; m < bands; ++m) {
+        int k_near = out_knear[m];
+        if (k_near < 0) {
+          spec_out[m] = {0.0f, 0.0f};
+          continue;
+        }
+        if (m == out_mpk[m]) continue;
+        int pk = nearest_peak[k_near];
+        int m_pk = out_mpk[m];
+        if (!peak_updated[m_pk]) {
+          synth_phase[m_pk] = wrap_pi(synth_phase[m_pk] + omega_true[pk] * pitch_ratio * (float)hop_size);
+          peak_updated[m_pk] = 1u;
+        }
+        float ph = wrap_pi(synth_phase[m_pk] + (cur_ph[k_near] - cur_ph[pk]));
+        synth_phase[m] = ph;
+        spec_out[m] = {out_mag[m] * std::cos(ph), out_mag[m] * std::sin(ph)};
+      }
     }
 
     fft.ifft(spec_out, out_win);
@@ -464,7 +575,7 @@ struct W3StretchSlot {
   }
 };
 
-static constexpr uint32_t kW3StretchPoolN = 32u;
+static constexpr uint32_t kW3StretchPoolN = W3_STRETCH_SLOTS;
 static W3StretchSlot w3_stretch_pool[kW3StretchPoolN];
 
 static void w3_stretch_f32(uint32_t voice_id, const float *src, uint32_t src_len,
@@ -478,6 +589,7 @@ static void w3_stretch_f32(uint32_t voice_id, const float *src, uint32_t src_len
   }
   W3StretchSlot &slot = w3_stretch_pool[voice_id & (kW3StretchPoolN - 1u)];
   int m = (mode == 1) ? 1 : 0;
+  bool was_configured = slot.configured;
   if (!slot.configured || slot.mode != m) {
     slot.init(m);
     reset = 1u;
@@ -494,6 +606,14 @@ static void w3_stretch_f32(uint32_t voice_id, const float *src, uint32_t src_len
   cur_pos = std::fmod(cur_pos, (double)src_len);
 
   if (reset) {
+    if (was_configured) {
+      slot.capture_xfade_tail();
+      slot.xfade_rem = 64;
+      slot.fade_in = 0;
+    } else {
+      slot.xfade_rem = 0;
+      slot.fade_in = 32;
+    }
     slot.reset_state();
     int overlaps = slot.fft_size / slot.hop_size;
     for (int h = 0; h < overlaps; ++h) {
@@ -513,7 +633,18 @@ static void w3_stretch_f32(uint32_t voice_id, const float *src, uint32_t src_len
       slot.synth_hop(src, src_len, cur_pos, time_ratio, pitch_ratio, formant_keep);
       slot.hop_rem = slot.hop_size;
     }
-    out[i] = w3_headroom_f32(slot.out_ring[slot.ring_pos]);
+    float s = slot.out_ring[slot.ring_pos];
+    if (slot.xfade_rem > 0) {
+      int idx = 64 - slot.xfade_rem;
+      float a = (float)(idx + 1) * (1.0f / 64.0f);
+      s = slot.xfade_prev[idx] * (1.0f - a) + s * a;
+      slot.xfade_rem--;
+    } else if (slot.fade_in > 0) {
+      float a = (float)(33 - slot.fade_in) * (1.0f / 32.0f);
+      s *= a;
+      slot.fade_in--;
+    }
+    out[i] = w3_headroom_f32(s);
     slot.out_ring[slot.ring_pos] = 0.0f;
     slot.ring_pos = (slot.ring_pos + 1) & (slot.fft_size - 1);
     slot.hop_rem--;

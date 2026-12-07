@@ -6,6 +6,14 @@ Prev: [04 — Effects Chain](04_effects_audio_chain.md) | [Manual Hub](../MANUAL
 
 ![SEQ STEP Piano Roll](../images/fw_seq_step.png)
 
+- **Step 4 — Interactive Visual Tessera Modulation (`EVOLVE`, `CORDS`, `MATRIX`, `TWEAK`, `LOGIC`, `LANDSCPE`):**
+  - Tap **`[SCOPE]`** on **`CORDS`** to switch between multi-track cord routing web and a real-time dual **`SRC vs OUT`** transfer oscilloscope; use **`[EDIT CORD]`** on **`MATRIX`** to patch and tweak any of the 16 modular cords directly from the 4×4 track grid.
+  - Drag the **4-quadrant XY pad** directly on **`TWEAK`** and **`LOGIC`**, launch real trajectories in **`EVOLVE`**, toggle **`CONSTEL` / `FALL`** views, and sculpt generative **Landscape landmarks & rain ripples** in **`GLO > LANDSCPE`**.
+
+| Interactive Tessera `CORDS` (`[SCOPE]`) | Landscape Landmarks & Topology (`LANDSCPE`) |
+| :---: | :---: |
+| ![Tessera Cords Routing & Scope](../images/ts_cords_480.png) | ![Tessera Landscape Topology](../images/ts_land_480.png) |
+
 ---
 
 ## 1. Hybrid Sequencer: `Skiff` Base + `Tessera` Generative Layer (`SEQ MIX`)
@@ -32,6 +40,14 @@ On **`SEQ MIX`**:
 - **`K3 COMMIT`:** Choose **`OVR`** (overwrite N bars), **`ADD`** (*Merge — Recommended*, keeps `Skiff` steps intact and inserts new notes in rests/harmonies), or **`APPND`** (appends immediately after pattern end up to `512` steps).
 - **`K4 ADD>SQ`:** Turn right (`>`) to commit into `STEP`, or turn left (`<`) to **`UNDO`**.
 
+- **Step 4 — Interactive Visual Tessera Modulation (`EVOLVE`, `CORDS`, `MATRIX`, `TWEAK`, `LOGIC`, `LANDSCPE`):**
+  - Tap **`[SCOPE]`** on **`CORDS`** to switch between multi-track cord routing web and a real-time dual **`SRC vs OUT`** transfer oscilloscope; use **`[EDIT CORD]`** on **`MATRIX`** to patch and tweak any of the 16 modular cords directly from the 4×4 track grid.
+  - Drag the **4-quadrant XY pad** directly on **`TWEAK`** and **`LOGIC`**, launch real trajectories in **`EVOLVE`**, toggle **`CONSTEL` / `FALL`** views, and sculpt generative **Landscape landmarks & rain ripples** in **`GLO > LANDSCPE`**.
+
+| Interactive Tessera `CORDS` (`[SCOPE]`) | Landscape Landmarks & Topology (`LANDSCPE`) |
+| :---: | :---: |
+| ![Tessera Cords Routing & Scope](../images/ts_cords_480.png) | ![Tessera Landscape Topology](../images/ts_land_480.png) |
+
 ---
 
 ## 2. Modern Arpeggiator (`ARP` .. `ARP TAP`)
@@ -43,14 +59,30 @@ Each `ARP` page includes a dedicated live visualizer (**Euclidean ring + `SV 1..
 - **`ARP PRO`:** Dial **`RATCH%`**, **`OCT+%`**, scale-locked **`MUTAT%`**, and turn **`K4 ARP>SEQ`** right (`>`) to capture the last 16 live steps straight into `STEP` (or left `<` to undo).
 - **`ARP TAP`:** Rhythmic **`TAP`** pattern capture paired with **`DRIFT %`** (`step_drift` micro-timing humanization).
 
+- **Step 4 — Interactive Visual Tessera Modulation (`EVOLVE`, `CORDS`, `MATRIX`, `TWEAK`, `LOGIC`, `LANDSCPE`):**
+  - Tap **`[SCOPE]`** on **`CORDS`** to switch between multi-track cord routing web and a real-time dual **`SRC vs OUT`** transfer oscilloscope; use **`[EDIT CORD]`** on **`MATRIX`** to patch and tweak any of the 16 modular cords directly from the 4×4 track grid.
+  - Drag the **4-quadrant XY pad** directly on **`TWEAK`** and **`LOGIC`**, launch real trajectories in **`EVOLVE`**, toggle **`CONSTEL` / `FALL`** views, and sculpt generative **Landscape landmarks & rain ripples** in **`GLO > LANDSCPE`**.
+
+| Interactive Tessera `CORDS` (`[SCOPE]`) | Landscape Landmarks & Topology (`LANDSCPE`) |
+| :---: | :---: |
+| ![Tessera Cords Routing & Scope](../images/ts_cords_480.png) | ![Tessera Landscape Topology](../images/ts_land_480.png) |
+
 ---
 
 ## 3. Live Stage Checklist
 
-1. **Load & switch sounds fast across `64` engines:** Step with **`< ENG | ENGINE | ENG >`** (or type **`U L`** / **`S X`** in `SAVE > PRST FIND`), browse **120 built-in presets** in **`#53 SURGE`**, or open **`SAVE > FILES > PRST`** (`[ALL:... PRST]`) for all **611 Surge XT** patches.
+1. **Load & switch sounds fast across `67` engines:** Step with **`< ENG | ENGINE | ENG >`** or **`STEP-1`** / OLED flank buttons (or type **`U L`** / **`S X`** in `SAVE > PRST FIND`), browse **120 built-in presets** in **`#53 SURGE`**, or open **`SAVE > FILES > PRST`** (`[ALL:... PRST]`) for all **611 Surge XT** patches.
 2. **Instant scene recall & panel sync (`Sound Lab`):** Store 4 live states in **`Quick Recall 1–4` (`Q1–Q4`)** inside **`Sound Lab` (`LAB`)**, and tap **`MANUAL`** whenever you want to snap all live panel knobs directly onto the active track.
 3. **Glitch-free MIDI patch changes:** Address external controllers and DAWs cleanly via **`Bank Select (CC 0 / CC 32) + Program Change` (`30 ms` debounce)** so bank + program pairs resolve in one seamless switch.
 4. **Route & perform cleanly (`ROUTE_FOLW`):** Keep MIDI Channel 1 following `T1..T4`, toggle layers in **`PARTS 2`**, and drop instant transitions with **`HOLD = FX`**, **`4×4 RGB Pads`**, or **`MI FX` `FREZ`**.
+
+- **Step 4 — Interactive Visual Tessera Modulation (`EVOLVE`, `CORDS`, `MATRIX`, `TWEAK`, `LOGIC`, `LANDSCPE`):**
+  - Tap **`[SCOPE]`** on **`CORDS`** to switch between multi-track cord routing web and a real-time dual **`SRC vs OUT`** transfer oscilloscope; use **`[EDIT CORD]`** on **`MATRIX`** to patch and tweak any of the 16 modular cords directly from the 4×4 track grid.
+  - Drag the **4-quadrant XY pad** directly on **`TWEAK`** and **`LOGIC`**, launch real trajectories in **`EVOLVE`**, toggle **`CONSTEL` / `FALL`** views, and sculpt generative **Landscape landmarks & rain ripples** in **`GLO > LANDSCPE`**.
+
+| Interactive Tessera `CORDS` (`[SCOPE]`) | Landscape Landmarks & Topology (`LANDSCPE`) |
+| :---: | :---: |
+| ![Tessera Cords Routing & Scope](../images/ts_cords_480.png) | ![Tessera Landscape Topology](../images/ts_land_480.png) |
 
 ---
 

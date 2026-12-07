@@ -162,10 +162,16 @@ static const char *const PRESET_CAT[] = {
     "FLFLFUFKFBFPFBFLFLFFKFLFBFPFKFUF", /* 62 FAUNA (32 presets) */
     "KLPLBUPFKLUBPFOK",          /* 63 USER DSP (16 presets) */
     "PFFUFFFPDPPUFFFPDPLFPDLP",  /* 64 NOISE PRO (24 presets) */
+    "PPPPKLFUPPKBPLKUPPKPFUBP",  /* 65 PULSAR (24 presets) */
+    "KLPBFPKLPBFPKLPBFPUKKPLB",  /* 66 SCANNED (24 presets) */
+    "KKLPBFPKUPBFPKLPBFPUKLLB",  /* 67 NEURAL (24 presets) */
 #endif
 };
 #if FELUCCA_UNLEASHED
 _Static_assert(sizeof(PRESET_CAT) / sizeof(PRESET_CAT[0]) == NENGINES, "PRESET_CAT matches NENGINES");
+_Static_assert(sizeof("PPPPKLFUPPKBPLKUPPKPFUBP") - 1u == 24u, "PULSAR category string == 24 presets");
+_Static_assert(sizeof("KLPBFPKLPBFPKLPBFPUKKPLB") - 1u == 24u, "SCANNED category string == 24 presets");
+_Static_assert(sizeof("KKLPBFPKUPBFPKLPBFPUKLLB") - 1u == 24u, "NEURAL category string == 24 presets");
 _Static_assert(sizeof("PUBLKFPLUBKFPLUBKFPLUBKF") - 1u == 24u, "SEEDS category string == 24 presets");
 _Static_assert(sizeof("KKKKKKKKKKKKKKKKKKKKBKKKKKKKKKKK") - 1u == 32u, "WHEEL B3 category string == 32 presets");
 _Static_assert(sizeof("KKKKKKKKKKKKKKKUUUUUUUUK") - 1u == 24u, "FRODHES category string == 24 presets");

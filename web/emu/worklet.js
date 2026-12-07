@@ -38,6 +38,15 @@ export const HOLD_MS = 24;
 //   sign relative, sign bit (1 = +1, 65 = -1)
 // -> {role, n} | {master: 0..1023} | null (not one of them: on to the firmware)
 export const KNOB_CC = 20, MASTER_CC = 27, KNOB_MODES = ["abs", "bin", "twos", "sign"];
+export const WASM_IMPORTS = {
+  wasi_snapshot_preview1: {
+    fd_close: () => 0,
+    fd_write: () => 0,
+    fd_seek: () => 0,
+    fd_read: () => 0,
+    proc_exit: () => {},
+  },
+};
 export function midiKnob(last, cc, value, mode = "abs") {
   if (cc === MASTER_CC) return { master: Math.round(value * 1023 / 127) };
   const role = cc - KNOB_CC;
@@ -74,7 +83,7 @@ if (typeof registerProcessor === "function") {
     async onMessage(m) {
       if (m.type === "load") {
         try {
-          const { instance } = await WebAssembly.instantiate(m.wasm, {});
+          const { instance } = await WebAssembly.instantiate(m.wasm, WASM_IMPORTS);
           const ex = instance.exports;
           ex._initialize();
           ex.web_nor_erase();

@@ -134,7 +134,7 @@ public:
 
     int32 VST3_API getBusCount(int32 type, int32 dir) override
     {
-        if (type == kAudio && dir == kOutput)
+        if (type == kAudio && (dir == kInput || dir == kOutput))
             return 1;
         if (type == kEvent && (dir == kInput || dir == kOutput))
             return 1;
@@ -146,6 +146,15 @@ public:
         if (index != 0)
             return kInvalidArgument;
         std::memset(&bus, 0, sizeof(bus));
+        if (type == kAudio && dir == kInput) {
+            bus.mediaType = kAudio;
+            bus.direction = kInput;
+            bus.channelCount = 2;
+            copyAsciiTo16(bus.name, 128, "Sidechain / Audio In");
+            bus.busType = kAux;
+            bus.flags = 0;
+            return kResultOk;
+        }
         if (type == kAudio && dir == kOutput) {
             bus.mediaType = kAudio;
             bus.direction = kOutput;
@@ -257,9 +266,16 @@ public:
     tresult VST3_API setBusArrangements(SpeakerArrangement *inputs, int32 numIns,
                                         SpeakerArrangement *outputs, int32 numOuts) override
     {
-        if (numIns == 0 && numOuts == 1 && outputs && outputs[0] == kStereo)
-            return kResultOk;
-        (void)inputs;
+        if (numOuts == 1 && outputs && outputs[0] == kStereo) {
+            if (numIns == 0) {
+                inChannels_ = 0;
+                return kResultOk;
+            }
+            if (numIns == 1 && inputs && (inputs[0] == kStereo || inputs[0] == kSpeakerL)) {
+                inChannels_ = (inputs[0] == kStereo) ? 2 : 1;
+                return kResultOk;
+            }
+        }
         return kResultFalse;
     }
 
@@ -267,6 +283,10 @@ public:
     {
         if (dir == kOutput && index == 0) {
             arr = kStereo;
+            return kResultOk;
+        }
+        if (dir == kInput && index == 0) {
+            arr = (inChannels_ == 1) ? kSpeakerL : kStereo;
             return kResultOk;
         }
         return kInvalidArgument;
@@ -365,6 +385,36 @@ public:
                 }
                 default:
                     break;
+                }
+            }
+        }
+
+        if (data.numInputs > 0 && data.inputs && data.inputs[0].numChannels > 0 && data.numSamples > 0) {
+            uint32 ns = static_cast<uint32>(data.numSamples);
+            int32 nch = data.inputs[0].numChannels;
+            uint64 silentMask = (nch >= 64) ? ~0ULL : ((1ULL << nch) - 1ULL);
+            if ((data.inputs[0].silenceFlags & silentMask) != silentMask) {
+                if (data.symbolicSampleSize == kSample32 && data.inputs[0].channelBuffers32) {
+                    const float *inL = data.inputs[0].channelBuffers32[0];
+                    const float *inR = (nch >= 2 && data.inputs[0].channelBuffers32[1])
+                                     ? data.inputs[0].channelBuffers32[1] : inL;
+                    if (inL || inR)
+                        fl_daw_push_audio_in_f32(core_, inL, inR, ns);
+                } else if (data.symbolicSampleSize == kSample64 && data.inputs[0].channelBuffers64) {
+                    float *tmpL = static_cast<float *>(std::malloc(ns * sizeof(float)));
+                    float *tmpR = static_cast<float *>(std::malloc(ns * sizeof(float)));
+                    if (tmpL && tmpR) {
+                        const double *dL = data.inputs[0].channelBuffers64[0];
+                        const double *dR = (nch >= 2 && data.inputs[0].channelBuffers64[1])
+                                         ? data.inputs[0].channelBuffers64[1] : dL;
+                        for (uint32 k = 0; k < ns; ++k) {
+                            tmpL[k] = dL ? static_cast<float>(dL[k]) : 0.0f;
+                            tmpR[k] = dR ? static_cast<float>(dR[k]) : 0.0f;
+                        }
+                        fl_daw_push_audio_in_f32(core_, tmpL, tmpR, ns);
+                    }
+                    std::free(tmpL);
+                    std::free(tmpR);
                 }
             }
         }
@@ -530,6 +580,7 @@ private:
     std::atomic<uint32> refCount_{1};
     fl_daw_t *core_{nullptr};
     double sampleRate_{44100.0};
+    int32 inChannels_{2};
     IComponentHandler *handler_{nullptr};
     uint8 sxTxBuf_[kMaxSxOut][8192]{};
     uint32 sxTxCount_{0};

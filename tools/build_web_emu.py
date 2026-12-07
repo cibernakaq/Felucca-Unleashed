@@ -23,6 +23,7 @@ from typing import Dict, List, Optional, Tuple
 MI_SOURCES = [
     "mi_synth.cc",
     "mi_fx.cc",
+    "ul_neural_ddsp.cc",
     "stmlib/dsp/atan.cc",
     "stmlib/dsp/units.cc",
     "stmlib/utils/random.cc",
@@ -275,6 +276,7 @@ def compile_mi_sources(
     opt: str,
     extra_cflags: List[str],
 ) -> List[Path]:
+    root = repo_root()
     obj_dir.mkdir(parents=True, exist_ok=True)
     flags_stamp = obj_dir / ".flags"
     flags_sig = f"{opt}|{' '.join(extra_cflags)}"
@@ -297,12 +299,20 @@ def compile_mi_sources(
                 emxx,
                 opt,
                 "-ffp-contract=off",
-                "-std=c++14",
+                "-std=c++17",
                 "-w",
                 *extra_cflags,
                 "-DTEST=1",
                 "-D_USE_MATH_DEFINES",
+                "-DRTNEURAL_STL=1",
                 f"-I{mi_dir}",
+                f"-I{mi_dir.parent / 'lote23'}",
+                f"-I{root / 'third_party'}",
+                f"-I{root / 'third_party' / 'signalsmith-linear'}",
+                f"-I{root / 'third_party' / 'signalsmith-dsp'}",
+                f"-I{root / 'third_party' / 'signalsmith-stretch'}",
+                f"-I{root / 'third_party' / 'chowdsp_wdf' / 'single_include'}",
+                f"-I{root / 'third_party' / 'RTNeural'}",
                 "-c",
                 str(src),
                 "-o",
@@ -387,6 +397,8 @@ def main() -> int:
         f'-DFELUCCA_VERSION="{version}"',
         "-DFELUCCA_UNLEASHED=1",
         "-Ibuild/gen",
+        "-Ithird_party",
+        "-Ithird_party/audio_decoders",
         "-Ifirmware/src",
         "-Ifirmware/hal",
         "-Ifirmware/bsp/chip",

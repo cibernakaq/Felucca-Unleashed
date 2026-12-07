@@ -106,8 +106,17 @@ static const ul_help_eng_t UL_HELP_ENG[] = {
 #ifdef ENGI_NOISEPRO
     /* 64 NOISE PRO */ {"8-ALGO PROCEDURAL NOISE SYNTH", "VELVET/PERLIN/WDF-NZ/RESO-3/SHPRD/CRACKL/BITGLCH/DUST3D.", "EDIT 1..2, TWIN FLT, VOICE"},
 #endif
+#ifdef ENGI_PULSAR
+    /* 65 PULSAR  */ {"PULSAR, FOF & MICROSOUND TRAIN", "Curtis Roads pulsaret duty/formant, 5 windows, stoch mask & ADAA2.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_SCANNED
+    /* 66 SCANNED */ {"64-NODE SCANNED 2D MEMBRANE", "Damped symplectic spring-mesh scanned at audio f0 (touch-pluck!).", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_NEURAL
+    /* 67 NEURAL  */ {"RTNEURAL DDSP & HEXAGON RESONATOR", "Compile-time RTNeural DDSP harmonic+noise+shaper + Hexagon NPU latents.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
 };
-#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && defined(ENGI_FRODHES) && defined(ENGI_BSMONO) && defined(ENGI_GRIMM) && defined(ENGI_VITALIS) && defined(ENGI_FAUNA) && defined(ENGI_USERDSP) && defined(ENGI_NOISEPRO) && FELUCCA_SLICE && FELUCCA_ADPCM
+#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && defined(ENGI_FRODHES) && defined(ENGI_BSMONO) && defined(ENGI_GRIMM) && defined(ENGI_VITALIS) && defined(ENGI_FAUNA) && defined(ENGI_USERDSP) && defined(ENGI_NOISEPRO) && defined(ENGI_PULSAR) && defined(ENGI_SCANNED) && defined(ENGI_NEURAL) && FELUCCA_SLICE && FELUCCA_ADPCM
 _Static_assert(NELEM(UL_HELP_ENG) == NENGINES, "UL_HELP_ENG matches NENGINES");
 #endif
 

@@ -23,6 +23,7 @@
 #include "beads/dsp/processor.h"
 #include "beads/dsp/synth.h"
 #include "warps/dsp/modulator.h"
+#include "stmlib/dsp/units.h"
 
 #include "../../../../third_party/signalsmith-dsp/delay.h"
 #include "../../../../third_party/signalsmith-dsp/filters.h"
@@ -315,11 +316,13 @@ extern "C" void mi_wrp_process(uint32_t ti, int32_t easter_egg, const int32_t *i
 /* Dedicated 20-Band Vocoder instances with true dual-input carrier & modulator */
 static warps::Modulator wrp_voc[4];
 static uint8_t wrp_voc_ready[4] = {0, 0, 0, 0};
+static uint8_t wrp_voc_dirty[4] = {0, 0, 0, 0};
 
 extern "C" void mi_wrp_vocoder_reset(uint32_t ti) {
   if (ti >= 4u) return;
   wrp_voc[ti].Init(44100.0f);
   wrp_voc_ready[ti] = 1;
+  wrp_voc_dirty[ti] = 1;
 }
 
 extern "C" void mi_wrp_vocoder(uint32_t ti, const int32_t *carrier, const int32_t *modulator,
@@ -1356,41 +1359,170 @@ static void w3_wrp_f32(uint32_t ti, int32_t easter_egg, const float *in_mono,
   }
 }
 
+struct W3VocoderStage {
+  static constexpr uint32_t kBlk = 24u; /* Multiple of 12 (3*4) <= kMaxFilterBankBlockSize (96) */
+  warps::FilterBank mod_fb_;
+  warps::FilterBank car_fb_;
+  warps::Limiter limiter_;
+  warps::EnvelopeFollower mod_follower_[warps::kNumBands];
+  warps::EnvelopeFollower car_follower_[warps::kNumBands];
+  warps::BandGain prev_gain_[warps::kNumBands];
+  warps::BandGain gain_[warps::kNumBands];
+  float env_tmp_[warps::kMaxFilterBankBlockSize];
+  float car_env_tmp_[warps::kMaxFilterBankBlockSize];
+  float in_car_[kBlk];
+  float in_mod_[kBlk];
+  float out_m_[kBlk];
+  float out_s_[kBlk];
+  float ap_x1_ = 0.0f;
+  float ap_y1_ = 0.0f;
+  uint32_t pos_ = 0u;
+  bool ready_ = false;
+
+  void init() {
+    mod_fb_.Init(44100.0f);
+    car_fb_.Init(44100.0f);
+    limiter_.Init();
+    for (int32_t i = 0; i < warps::kNumBands; ++i) {
+      mod_follower_[i].Init();
+      car_follower_[i].Init();
+      prev_gain_[i].carrier = 0.0f;
+      prev_gain_[i].vocoder = 0.0f;
+      gain_[i].carrier = 0.0f;
+      gain_[i].vocoder = 0.0f;
+    }
+    for (uint32_t i = 0u; i < kBlk; ++i) {
+      in_car_[i] = 0.0f;
+      in_mod_[i] = 0.0f;
+      out_m_[i] = 0.0f;
+      out_s_[i] = 0.0f;
+    }
+    ap_x1_ = 0.0f;
+    ap_y1_ = 0.0f;
+    pos_ = 0u;
+    ready_ = true;
+  }
+
+  void process_chunk(float rel01, float frm01) {
+    mod_fb_.Analyze(in_mod_, kBlk);
+    car_fb_.Analyze(in_car_, kBlk);
+
+    float rel = mi_clampf(rel01, 0.0f, 1.0f);
+    rel = rel * (2.0f - rel);
+    float frm = mi_clampf(frm01, 0.0f, 1.0f);
+
+    float f = 80.0f * stmlib::SemitonesToRatio(-72.0f * rel);
+    for (int32_t i = 0; i < warps::kNumBands; ++i) {
+      float decay = f / mod_fb_.band(i).sample_rate;
+      float att = decay * 2.0f;
+      float dec = decay * 0.5f;
+      bool frz = (rel > 0.995f);
+      mod_follower_[i].set_attack(att);
+      mod_follower_[i].set_decay(dec);
+      mod_follower_[i].set_freeze(frz);
+      car_follower_[i].set_attack(att);
+      car_follower_[i].set_decay(dec);
+      car_follower_[i].set_freeze(frz);
+      f *= 1.2599f;
+    }
+
+    float formant_shift_amount = 2.0f * std::fabs(frm - 0.5f);
+    formant_shift_amount *= (2.0f - formant_shift_amount);
+    formant_shift_amount *= (2.0f - formant_shift_amount);
+    float envelope_increment = 4.0f * stmlib::SemitonesToRatio(-48.0f * frm);
+    float envelope = 0.0f;
+    const float kLastBand = static_cast<float>(warps::kNumBands) - 1.0001f;
+    for (int32_t i = 0; i < warps::kNumBands; ++i) {
+      float source_band = envelope;
+      if (source_band < 0.0f) source_band = 0.0f;
+      if (source_band > kLastBand) source_band = kLastBand;
+      int32_t sb_i = static_cast<int32_t>(source_band);
+      float sb_f = source_band - static_cast<float>(sb_i);
+      float a = mod_follower_[sb_i].peak();
+      float b = mod_follower_[sb_i + 1].peak();
+      float band_gain = a + (b - a) * sb_f;
+      float attenuation = envelope - kLastBand;
+      if (attenuation >= 0.0f) {
+        band_gain *= 1.0f / (1.0f + attenuation);
+      }
+      envelope += envelope_increment;
+
+      gain_[i].carrier = band_gain * formant_shift_amount;
+      gain_[i].vocoder = 1.0f - formant_shift_amount;
+    }
+
+    for (int32_t i = 0; i < warps::kNumBands; ++i) {
+      size_t band_size = static_cast<size_t>(kBlk) / static_cast<size_t>(mod_fb_.band(i).decimation_factor);
+      const float step = 1.0f / static_cast<float>(band_size);
+      float *car_s = car_fb_.band(i).samples;
+      float *mod_s = mod_fb_.band(i).samples;
+
+      mod_follower_[i].Process(mod_s, env_tmp_, band_size);
+      car_follower_[i].Process(car_s, car_env_tmp_, band_size);
+
+      float voc_g = prev_gain_[i].vocoder;
+      float voc_inc = (gain_[i].vocoder - voc_g) * step;
+      float car_g = prev_gain_[i].carrier;
+      float car_inc = (gain_[i].carrier - car_g) * step;
+      for (size_t j = 0; j < band_size; ++j) {
+        car_s[j] *= (car_g + voc_g * env_tmp_[j]);
+        voc_g += voc_inc;
+        car_g += car_inc;
+      }
+      prev_gain_[i] = gain_[i];
+    }
+
+    car_fb_.Synthesize(out_m_, kBlk);
+    limiter_.Process(out_m_, 1.4f, kBlk);
+    for (uint32_t i = 0u; i < kBlk; ++i) {
+      float x = w3_flush(out_m_[i]);
+      out_m_[i] = x;
+      /* Pure-wet allpass stereo side decorrelation (zero dry modulator bleed) */
+      const float kAp = 0.45f;
+      float ap_y = -kAp * x + ap_x1_ + kAp * ap_y1_;
+      ap_x1_ = x;
+      ap_y1_ = w3_flush(ap_y);
+      out_s_[i] = 0.22f * (ap_y - x);
+    }
+  }
+};
+
+static W3VocoderStage w3_voc_stages[4];
+
 static void w3_vocoder_f32(uint32_t ti, const float *carrier, const float *modulator,
                            float *out_l, float *out_r, uint32_t n,
-                           float release01, float formant01, float mod_gain, float car_gain) {
+                           float release01, float formant01, float mod_gain, float car_gain,
+                           uint8_t *mod_bands20, uint8_t *car_bands20) {
   if (ti >= 4u || !carrier || !modulator || !out_l || !out_r || n == 0u) return;
-  if (!wrp_voc_ready[ti]) {
-    mi_wrp_vocoder_reset(ti);
+  W3VocoderStage &v = w3_voc_stages[ti];
+  if (!v.ready_ || wrp_voc_dirty[ti]) {
+    v.init();
+    wrp_voc_dirty[ti] = 0u;
   }
-  warps::Modulator &mod = wrp_voc[ti];
-  warps::Parameters *p = mod.mutable_parameters();
-  mod.set_easter_egg(false);
-  p->carrier_shape = 0;
-  p->modulation_algorithm = 0.76f + 0.23f * mi_clampf(release01, 0.0f, 1.0f);
-  p->modulation_parameter = mi_clampf(formant01, 0.0f, 1.0f);
-  p->channel_drive[0] = mi_clampf(car_gain, 0.0f, 1.0f);
-  p->channel_drive[1] = mi_clampf(mod_gain, 0.0f, 1.0f);
-  p->note = 60.0f;
-
-  uint32_t off = 0u;
-  while (off < n) {
-    uint32_t chunk = n - off;
-    if (chunk > 32u) chunk = 32u;
-    warps::ShortFrame in_f[32];
-    warps::ShortFrame out_f[32];
-    for (uint32_t i = 0u; i < chunk; ++i) {
-      in_f[i].l = static_cast<short>(std::lrintf(mi_clampf(carrier[off + i], -1.0f, 1.0f) * 32767.0f));
-      in_f[i].r = static_cast<short>(std::lrintf(mi_clampf(modulator[off + i], -1.0f, 1.0f) * 32767.0f));
+  const float cg = mi_clampf(car_gain, 0.0f, 1.5f);
+  const float mg = mi_clampf(mod_gain, 0.0f, 1.5f);
+  for (uint32_t i = 0u; i < n; ++i) {
+    out_l[i] = v.out_m_[v.pos_];
+    out_r[i] = v.out_s_[v.pos_];
+    v.in_car_[v.pos_] = mi_clampf(carrier[i] * cg, -2.0f, 2.0f);
+    v.in_mod_[v.pos_] = mi_clampf(modulator[i] * mg, -2.0f, 2.0f);
+    v.pos_++;
+    if (v.pos_ >= W3VocoderStage::kBlk) {
+      v.process_chunk(release01, formant01);
+      v.pos_ = 0u;
     }
-    mod.Process(in_f, out_f, chunk);
-    for (uint32_t i = 0u; i < chunk; ++i) {
-      float l = static_cast<float>(out_f[i].l) * (1.0f / 32768.0f);
-      float r = static_cast<float>(out_f[i].r) * (1.0f / 32768.0f);
-      out_l[off + i] = l;
-      out_r[off + i] = 0.25f * (l - r);
+  }
+  if (mod_bands20) {
+    for (int32_t b = 0; b < 20; ++b) {
+      float lv = mi_clampf(v.mod_follower_[b].peak() * 127.0f, 0.0f, 127.0f);
+      mod_bands20[b] = static_cast<uint8_t>(std::lrintf(lv));
     }
-    off += chunk;
+  }
+  if (car_bands20) {
+    for (int32_t b = 0; b < 20; ++b) {
+      float lv = mi_clampf(v.car_follower_[b].peak() * 127.0f, 0.0f, 127.0f);
+      car_bands20[b] = static_cast<uint8_t>(std::lrintf(lv));
+    }
   }
 }
 

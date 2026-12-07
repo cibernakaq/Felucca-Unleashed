@@ -59,6 +59,8 @@ static double   pst_w3_sub_pos[ST_POLY] __attribute__((section(".pool")));
 static double   pst_w3_shm_pos[ST_POLY] __attribute__((section(".pool")));
 static float    pst_w3_pitch_st[ST_POLY] __attribute__((section(".pool")));
 static uint8_t  pst_w3_reset[ST_POLY] __attribute__((section(".pool")));
+static uint8_t  pst_w3_sub_on[ST_POLY] __attribute__((section(".pool")));
+static uint8_t  pst_w3_shm_on[ST_POLY] __attribute__((section(".pool")));
 static uint8_t  pst_w3_ready __attribute__((section(".pool")));
 static float    pst_w3_lp_l __attribute__((section(".pool")));
 static float    pst_w3_lp_r __attribute__((section(".pool")));
@@ -577,6 +579,8 @@ static void pst_start(const track_t *t, uint32_t src, uint32_t zl)
             pst_w3_sub_pos[i] = init_pos;
             pst_w3_shm_pos[i] = init_pos;
             pst_w3_reset[i] = 1u;
+            pst_w3_sub_on[i] = 0u;
+            pst_w3_shm_on[i] = 0u;
         }
         pst_w3_lp_l = 0.0f;
         pst_w3_lp_r = 0.0f;
@@ -602,6 +606,8 @@ static void stretch_note_on(track_t *t, voice_t *v)
         pst_w3_sub_pos[vi] = init_pos;
         pst_w3_shm_pos[vi] = init_pos;
         pst_w3_reset[vi] = 1u;
+        pst_w3_sub_on[vi] = 0u;
+        pst_w3_shm_on[vi] = 0u;
     }
 #endif
     if (zl < 0 || pstx.owner != part + 1u)
@@ -725,14 +731,24 @@ static uint32_t stretch_post(track_t *t, int32_t *out, uint32_t n)
             ul_w3_hooks.stretch_f32(vi, pst_w3_src, pst_w3_len, pst_w3_reset[vi], &pst_w3_pos[vi],
                                     time_ratio, pst_w3_pitch_st[vi], formant_keep, 0, tmp, n);
             if (sub_g > 0.02f) {
-                ul_w3_hooks.stretch_f32(8u + (vi & 3u), pst_w3_src, pst_w3_len, pst_w3_reset[vi], &pst_w3_sub_pos[vi],
+                uint32_t sub_rst = pst_w3_reset[vi] || !pst_w3_sub_on[vi];
+                if (!pst_w3_sub_on[vi]) pst_w3_sub_pos[vi] = pst_w3_pos[vi];
+                ul_w3_hooks.stretch_f32(8u + vi, pst_w3_src, pst_w3_len, sub_rst, &pst_w3_sub_pos[vi],
                                         time_ratio, pst_w3_pitch_st[vi] - 12.0f, 0, 0, sub_b, n);
                 for (i = 0; i < n; i++) tmp[i] += sub_b[i] * sub_g;
+                pst_w3_sub_on[vi] = 1u;
+            } else {
+                pst_w3_sub_on[vi] = 0u;
             }
             if (shm_g > 0.02f) {
-                ul_w3_hooks.stretch_f32(12u + (vi & 3u), pst_w3_src, pst_w3_len, pst_w3_reset[vi], &pst_w3_shm_pos[vi],
+                uint32_t shm_rst = pst_w3_reset[vi] || !pst_w3_shm_on[vi];
+                if (!pst_w3_shm_on[vi]) pst_w3_shm_pos[vi] = pst_w3_pos[vi];
+                ul_w3_hooks.stretch_f32(16u + vi, pst_w3_src, pst_w3_len, shm_rst, &pst_w3_shm_pos[vi],
                                         time_ratio, pst_w3_pitch_st[vi] + 12.0f, 0, 0, shm_b, n);
                 for (i = 0; i < n; i++) tmp[i] += shm_b[i] * shm_g;
+                pst_w3_shm_on[vi] = 1u;
+            } else {
+                pst_w3_shm_on[vi] = 0u;
             }
             pst_w3_reset[vi] = 0u;
             float pan = (vi & 1u) ? 0.25f : -0.25f;

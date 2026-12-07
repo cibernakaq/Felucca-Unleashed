@@ -2,7 +2,7 @@
 
 Prev: [02 — Synthesis Engines (Part 1)](02_synthesis_engines_guide.md) | [Manual Hub](../MANUAL.md) | Next: [03 — Sound Sculpting](03_sound_sculpting_filters_mod.md)
 
-Part 2 completes all **64 selectable synthesis engines (`65` total incl. `#1 DIGITAL`)** with Families 4–6 (`27` engines) — physical modeling, bioacoustic synthesis, sample/granular/vocal/dark ambient, procedural noise, User DSP, and drums — plus the per-voice **True Dual-Engine (`ENG B`)** architecture.
+Part 2 completes all **67 selectable synthesis engines (`68` total incl. `#1 DIGITAL`)** with Families 4–6 (`30` engines) — physical modeling, bioacoustic synthesis, sample/granular/vocal/dark ambient, Pulsar/Scanned/Neural synthesis, procedural noise, User DSP, and drums — plus the per-voice **True Dual-Engine (`ENG B`)** architecture.
 
 ---
 
@@ -12,6 +12,7 @@ Part 2 completes all **64 selectable synthesis engines (`65` total incl. `#1 DIG
 
 | # | Engine | Poly | Signature Architecture & Sound-Design Highlights |
 | --- | --- | --- | --- |
+| **66** | **`SCANNED`** | 16 | **Scanned Synthesis (`64`-Node 2D Mass-Spring Membrane):** Real-time physical mass-spring surface across 5 topologies (`RING`, `SHEET`, `PIPE`, `BAR`, `DRUM`) with direct touchscreen **touch-to-pluck** excitation & body resonance, 24 presets. |
 | **62** | **`FAUNA`** | 16 | **Bioacoustic Animal Physical Modeling:** Dynamical syrinx (`Mindlin-Laje` ODE) + tracheal waveguide + dual vocal-tract formants across **16 species** (`SONGBIRD`, `CICADA`, `CRICKET`, `TREEFROG`, `BULLFROG`, `WOLF HWL`, `GROWL`, `CETACEAN`, `AYAYMAMA`, `OWL HOOT`, `BARN OWL`, `LION ROAR`, `BELLOW`, `BOVINE MOO`, `CANID BARK`, `BEE BUZZ`) with **`TUNED`** vs **`BIO-CALL`** modes & **32 presets** (`DAWN WREN`). |
 | **58** | **`FRODHES`** | 16 | **Physical Electric Piano & Mallet:** Velocity-dependent Hertzian hammer, asymmetric 4-mode complex-phasor resonator, magnetic/electrostatic pickup bark, ZDF tone filter & suitcase tremolo/autopan across **5 models** (`MK1 TINE`, `DYNO`, `WURLI`, `VIBES`, `MARIMBA`), 24 presets. |
 | **51 / 9** | **`PHYS 2` / `PHYS`** | 8 / 6 | Continuous `STRBOW`, `AIRJET`, `PLUCK+`, `BARBEL`, and Helmholtz **`OCARNA`** vessel flute (w/ edge-tone chiff & dual chamber) + acoustic `BODY` & `SYMP` (`PHYS 2`, **32 presets** incl. 6 Ocarinas); DaisySP/Rings modal & sympathetic strings (`PHYS`). |
@@ -29,10 +30,12 @@ Part 2 completes all **64 selectable synthesis engines (`65` total incl. `#1 DIG
 ## 2. Family 5 — `SMP/VX`: Samples, Granular, Vocal, Drone, Noise & User DSP (`14` engines)
 
 ![Engine #60 GRIMM](../images/fw_grimm.png)
-![Engine #64 NOISE PRO](../images/fw_noisepro.png)
+![Engine #65 PULSAR, #66 SCANNED & #67 NEURAL](../images/fw_pulsar.png)
 
 | # | Engine | Poly | Signature Architecture & Sound-Design Highlights |
 | --- | --- | --- | --- |
+| **67** | **`NEURAL`** | 16 | **Real-Time Neural DDSP & Timbre Waveshaper (`RTNeural::ModelT` + Hexagon NPU):** Dual harmonic DDSP + `RTNeural` static MLP waveshaper synced with Android's on-device **Hexagon NPU latent morph vector (`L0..L3`)** across 8 models (`CELLO`, `SAX`, `FLUTE`, `TRUMPET`, `VOCAL`, `BASS`, `BELL`, `LEAD`), 24 presets. |
+| **65** | **`PULSAR`** | 16 | **Pulsar / FOF / VOSIM Time-Grain Synthesis:** Formant-modulated pulsar trains (`DUTY`, `FORMANT`, `MASK` burst patterns, jitter, stereo `SPREAD`, `ADAA2` drive) across 5 pulse windows (`SINE`, `GAUSS`, `DUAL-F`, `VOSIM`, `GLOTT`), 24 presets. |
 | **64** | **`NOISE PRO`** | 32 | **Procedural Noise Synthesizer:** **8 algorithms** (`VELVET`, `PERLIN`, `WDF-NZ`, `RESO-3` 3-band Foley bank, `SHPRD`, `CRACKL`, `BITGLCH`, `DUST3D`) across **24 presets**. |
 | **63** | **`USER DSP`** | 32 | **Programmable Micro-DSP:** 8 built-in topologies (`VA-FOLD`..`NOISRES`), ZDF SVF + `tanh` drive, 16 presets, & Faust/Plugdata `.wasm` ABI (`tools/dsp2felucca.py`). |
 | **60** | **`GRIMM`** | 12 | **Dark Ambient, Dungeon Synth & Deathdream** (`ABYSS`, `CRYPT`, `DREAM`, `CHOIR`): twin detuned dark oscillators + sub-octave shadow + thermal drift, **3-band ghost-choir formants** (`OO -> OH -> AH -> AE -> EE`), tape hiss/dust, wow/flutter saturation & **4-line Hadamard FDN tail**, 24 presets. |
@@ -55,7 +58,7 @@ Part 2 completes all **64 selectable synthesis engines (`65` total incl. `#1 DIG
 
 ## 4. True Dual-Engine Per-Voice Architecture (`EDIT > DUAL ENG` & `DUAL MOD`)
 
-Open **`EDIT > DUAL ENG`** to layer or cross-modulate *any* of the **64 selectable engines (`ENG A`)** with a per-voice secondary engine **`ENG B`** (`VA`, `WTBL`, `FM2`, `PLCK`, `PRSM`, `SAWS`, `NOIS`) across **5 sample-accurate 44.1 kHz topologies**:
+Open **`EDIT > DUAL ENG`** to layer or cross-modulate *any* of the **67 selectable engines (`ENG A`)** with a per-voice secondary engine **`ENG B`** (`VA`, `WTBL`, `FM2`, `PLCK`, `PRSM`, `SAWS`, `NOIS`) across **5 sample-accurate 44.1 kHz topologies**:
 1. **`LYR` (`A + B`):** Balanced parallel layer (stack `PLCK` chimes onto `GRIMM` pads, or `SAWS` under `FRODHES`).
 2. **`FLTFM` (`B->FLT`):** Audio-rate Twin Filter cutoff modulation driven by `ENG B`.
 3. **`XFM` (`B<>PM`):** Sample-by-sample through-zero phase cross-modulation.

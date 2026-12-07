@@ -2539,8 +2539,11 @@ static void ui_input(void)
                                                          * each (ui.c page_turn); the tempo is GLO + SELECT, CLOCK's
                                                          * KNOB 1 and TAP. Not while a layer's button is down or
                                                          * letting go, LFO is held (MOMENTARY) or steps are held */
-            for (k = (uint32_t)(s > 0 ? s : -s); k && !lay && !kq && !mom_down() && !lock_held(); k--)
-                page_turn(s);
+            int32_t dir = s > 0 ? 1 : -1;
+            k = (uint32_t)(s > 0 ? s : -s);
+            if (k > 4u) k = 4u;
+            for (; k && !lay && !kq && !mom_down() && !lock_held(); k--)
+                page_turn(dir);
         } else if (glo || !(ui_prefs & PREF_BPM_LOCK)) {
             song.g[G_BPM] = (int16_t)clamp(song.g[G_BPM] + accel(EN_SELECT, s, 200), GP[G_BPM].min, GP[G_BPM].max);
             ui.bpm_t = 40;                              /* the header's BPM lights up; no message over the header */

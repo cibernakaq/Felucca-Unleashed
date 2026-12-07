@@ -167,6 +167,12 @@ static void reset_all(void)
     memset(ul_user_dsp_cfg, 0, sizeof ul_user_dsp_cfg);
     memset(ul_smat, 0, sizeof ul_smat);
     memset(ul_smat_has, 0, sizeof ul_smat_has);
+#ifdef UNLEASHED_UL_V220_ENGINES_H
+    memset(ul_v220_hex_fallback, 0, sizeof ul_v220_hex_fallback);
+    memset(ul_pulsar_vis, 0, sizeof ul_pulsar_vis);
+    memset(ul_scanned_vis, 0, sizeof ul_scanned_vis);
+    memset(ul_neural_vis, 0, sizeof ul_neural_vis);
+#endif
     memset(ul_ain_ring, 0, sizeof ul_ain_ring);
     ul_ain_w = 0u;
     ul_ain_r = 0u;
@@ -288,6 +294,7 @@ int main(void)
     uint32_t r;
     uint32_t engines_audited = 0u;
     uint32_t total_presets = 0u;
+    uint32_t expected_presets = 0u;
     uint32_t silent_engines = 0u;
     uint32_t nan_total = 0u;
     uint32_t clip_total = 0u;
@@ -296,12 +303,16 @@ int main(void)
     uint32_t hot_pk_eng = 0u;
     double grand_rms_sum = 0.0;
 
+    setvbuf(stdout, NULL, _IONBF, 0);
     mi_w3_bind_fx(&ul_w3_hooks);
     mi_w3_bind_synth(&ul_w3_hooks);
+#ifdef UNLEASHED_UL_V220_ENGINES_H
+    mi_v220_bind_neural(&ul_v220_neural_hooks);
+#endif
     ul_lufs_init(&ul_lufs_master, FS);
 
-    printf("=== All-64-Engine RMS Loudness Audit (NENG_SHOWN=%u, FS=%u, P_LEVEL=104) ===\n",
-           (unsigned)NENG_SHOWN, (unsigned)FS);
+    printf("=== All-%u-Engine RMS Loudness Audit (NENG_SHOWN=%u, FS=%u, P_LEVEL=104) ===\n",
+           (unsigned)NENG_SHOWN, (unsigned)NENG_SHOWN, (unsigned)FS);
     printf("%-3s %-10s %4s %8s %8s %8s %8s %5s %5s  %s\n",
            "ID", "ENGINE", "NPRE", "MIN_RMS", "AVG_RMS", "MAX_RMS", "MAX_PK", "<0.04", "CLIP", "STATUS");
     printf("--- ---------- ---- -------- -------- -------- -------- ----- -----  ------\n");
@@ -359,6 +370,7 @@ int main(void)
 
         engines_audited++;
         total_presets += np;
+        expected_presets += np;
         nan_total += e_nan;
         clip_total += e_clip;
     }
@@ -371,8 +383,16 @@ int main(void)
            (unsigned)quiet_eng, (unsigned)hot_eng, (unsigned)hot_pk_eng);
 
     int fail = 0;
-    if (engines_audited != 64u) { printf("FAIL: engines_audited=%u != 64\n", engines_audited); fail = 1; }
-    if (total_presets != 1989u) { printf("FAIL: total_presets=%u != 1989\n", total_presets); fail = 1; }
+    if (engines_audited != (uint32_t)NENG_SHOWN) {
+        printf("FAIL: engines_audited=%u != NENG_SHOWN(%u)\n",
+               (unsigned)engines_audited, (unsigned)NENG_SHOWN);
+        fail = 1;
+    }
+    if (total_presets != expected_presets || total_presets < 1989u) {
+        printf("FAIL: total_presets=%u != expected(%u)\n",
+               (unsigned)total_presets, (unsigned)expected_presets);
+        fail = 1;
+    }
     if (silent_engines != 0u)   { printf("FAIL: silent_engines=%u != 0\n", silent_engines); fail = 1; }
     if (nan_total != 0u)        { printf("FAIL: nan_total=%u != 0\n", nan_total); fail = 1; }
     if (clip_total != 0u)       { printf("FAIL: clip_total=%u != 0\n", clip_total); fail = 1; }

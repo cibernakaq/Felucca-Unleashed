@@ -38,6 +38,7 @@ void      fl_daw_deactivate(fl_daw_t *ctx);
 void      fl_daw_reset(fl_daw_t *ctx);
 
 /* Audio rendering (stereo float32 non-interleaved, with automatic resampling if != 44100 Hz) */
+void      fl_daw_push_audio_in_f32(fl_daw_t *ctx, const float *in_l, const float *in_r, uint32_t frames);
 void      fl_daw_process(fl_daw_t *ctx, float *out_l, float *out_r, uint32_t frames);
 
 /* MIDI & SysEx input / output */

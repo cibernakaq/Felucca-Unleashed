@@ -1318,6 +1318,53 @@ static int ed_crv_v100_op122(const uint8_t *a, uint32_t n)
         }
         return 1;
     }
+    if (act == 2u) {
+        uint32_t style_id = n >= 4u ? (a[3] & 0x7Fu) : 0u;
+        if (n < 11u || a[2] >= NTRK || a[4] > 2u || a[5] > 100u || a[6] > 100u) {
+            rc = 1u;
+        } else {
+            ul_ins_v100_t *ic = &ul_ins_v100[a[2]];
+            float tilt    = ((float)(a[7]  & 0x7Fu) - 64.0f) * (1.0f / 63.0f);
+            float formant = ((float)(a[8]  & 0x7Fu) - 64.0f) * (1.0f / 63.0f);
+            float bright  = ((float)(a[9]  & 0x7Fu) - 64.0f) * (1.0f / 63.0f);
+            float warm    = ((float)(a[10] & 0x7Fu) - 64.0f) * (1.0f / 63.0f);
+            float l[8];
+            float latent4[4];
+            uint32_t k;
+            for (k = 0u; k < 8u; k++) {
+                uint32_t raw = (n > 11u + k) ? (a[11u + k] & 0x7Fu) : 64u;
+                l[k] = ((float)raw - 64.0f) * (1.0f / 63.0f);
+            }
+            latent4[0] = 0.50f * tilt    + 0.30f * l[0] + 0.20f * l[4];
+            latent4[1] = 0.50f * formant + 0.30f * l[1] + 0.20f * l[5];
+            latent4[2] = 0.50f * bright  + 0.30f * l[2] + 0.20f * l[6];
+            latent4[3] = 0.50f * warm    + 0.30f * l[3] + 0.20f * l[7];
+            for (k = 0u; k < 4u; k++) {
+                if (latent4[k] < -1.0f) latent4[k] = -1.0f;
+                else if (latent4[k] > 1.0f) latent4[k] = 1.0f;
+            }
+            ti = a[2];
+            ic->nn_model = a[4];
+            ic->nn_drive = a[5];
+            ic->nn_bias  = a[6];
+            ed_crv_sync_ins_v100(ti);
+            ul_v220_set_hexagon_latent(ti, latent4, 1u);
+            ul_ws_telem.dirty = 1u;
+            ui.force = 1;
+        }
+        {
+            const ul_ins_v100_t *ic = &ul_ins_v100[ti];
+            ed_b(122u);
+            ed_b(2u);
+            ed_b(ti & 0x7Fu);
+            ed_b(style_id & 0x7Fu);
+            ed_b(ic->nn_model & 0x7Fu);
+            ed_b(ic->nn_drive & 0x7Fu);
+            ed_b(ic->nn_bias & 0x7Fu);
+            ed_b(rc);
+        }
+        return 1;
+    }
     ed_b(122u);
     ed_b(act & 0x7Fu);
     ed_b(1u);
@@ -1790,6 +1837,78 @@ static int ed_crv_v114_op125(const uint8_t *a, uint32_t n)
     return 1;
 }
 
+static int ed_crv_v126_op126(const uint8_t *a, uint32_t n)
+{
+    uint32_t sub = n >= 2u ? a[1] : 0u;
+    uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+    ul_voc_trk_t *vc = &ul_voc_cfg[ti];
+
+    if (sub == 1u) {
+        uint32_t fmt = n >= 4u ? (a[3] & 3u) : 0u;
+        char path[68];
+        uint32_t j = 0u;
+        for (j = 0u; j + 4u < n && j + 1u < sizeof(path); j++)
+            path[j] = (char)(a[j + 4u] & 0x7Fu);
+        path[j] = 0;
+        {
+            const char *rel = path;
+            if (j >= 14u && memcmp(rel, "/data/vocoder/", 14u) == 0)
+                rel += 14u;
+            else if (j >= 13u && memcmp(rel, "data/vocoder/", 13u) == 0)
+                rel += 13u;
+            if (!rel[0]) {
+                static const char *const DEF_VOC[4] = {
+                    "voc_mod.wav", "voc_mod.mp3", "voc_mod.flac", "voc_mod.ogg"
+                };
+                rel = DEF_VOC[fmt];
+            }
+            {
+                int rc = fs1_voc_start_read(rel);
+                vc->src = VOC_FILE;
+                if (!vc->mix)
+                    vc->mix = 100u;
+                ul_ws_telem.dirty = 1u;
+                ui.force = 1;
+                ed_b(126u);
+                ed_b(1u);
+                ed_b(ti & 0x7Fu);
+                ed_b(fmt & 0x7Fu);
+                ed_b(rc >= 0 ? 0u : 1u);
+            }
+        }
+        return 1;
+    }
+
+    if (sub == 2u) {
+        uint32_t on = (n >= 4u && a[3] != 0u) ? 1u : 0u;
+        vc->src = on ? VOC_EXT : VOC_OFF;
+        if (on && !vc->mix)
+            vc->mix = 100u;
+        ul_ws_telem.dirty = 1u;
+        ui.force = 1;
+        ed_b(126u);
+        ed_b(2u);
+        ed_b(ti & 0x7Fu);
+        ed_b(on & 1u);
+        ed_b(0u);
+        return 1;
+    }
+
+    ed_b(126u);
+    ed_b(0u);
+    ed_b(ti & 0x7Fu);
+    ed_b(vc->src & 0x7Fu);
+    ed_b(vc->mix & 0x7Fu);
+    ed_b((uint32_t)(vc->formant + 50) & 0x7Fu);
+    ed_b(vc->release & 0x7Fu);
+    ed_b((uint32_t)(vc->mod_gain + 50) & 0x7Fu);
+    ed_b(vc->flags & 0x7Fu);
+    ed_b(ul_voc_file.loaded ? 1u : 0u);
+    ed_b(ul_voc_file.playing ? 1u : 0u);
+    ed_b(ul_voc_file.loop ? 1u : 0u);
+    return 1;
+}
+
 static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
 {
     uint32_t op;
@@ -2044,6 +2163,8 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         return ed_crv_v100_op124(a, n);
     if (op == 125u)
         return ed_crv_v114_op125(a, n);
+    if (op == 126u)
+        return ed_crv_v126_op126(a, n);
     if (op == 0u) {
         ed_b(0u);
         ed_b(afb_cfg.on);

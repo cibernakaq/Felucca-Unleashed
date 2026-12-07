@@ -210,6 +210,27 @@ int main(int argc, char **argv)
     step_ms(ctx, 80u);
     write_ppm(out_dir, "fw_noisepro");
 
+    pick_engine(ctx, ENGI_PULSAR);
+    send_midi3(0x90u, 60u, 112u);
+    press_btn(ctx, B_EDIT, 45u);
+    go_page_title(ctx, "EDIT 1");
+    step_ms(ctx, 80u);
+    write_ppm(out_dir, "fw_pulsar");
+
+    pick_engine(ctx, ENGI_SCANNED);
+    send_midi3(0x90u, 64u, 108u);
+    press_btn(ctx, B_EDIT, 45u);
+    go_page_title(ctx, "EDIT 1");
+    step_ms(ctx, 80u);
+    write_ppm(out_dir, "fw_scanned");
+
+    pick_engine(ctx, ENGI_NEURAL);
+    send_midi3(0x90u, 55u, 110u);
+    press_btn(ctx, B_EDIT, 45u);
+    go_page_title(ctx, "EDIT 1");
+    step_ms(ctx, 80u);
+    write_ppm(out_dir, "fw_neural");
+
     {
         uint32_t total_presets = 0u, ei;
         for (ei = 0u; ei < NENGINES; ei++)
@@ -259,12 +280,36 @@ int main(int argc, char **argv)
 
     /* 5b. Animated FX pages: DLY 3, VOCODER, MI FX, MASTER */
     go_page_title(ctx, "VOCODER");
-    ul_voc_cfg[0].src = VOC_T1;
+    ul_voc_cfg[0].src = VOC_FILE;
     ul_voc_cfg[0].mix = 84;
     ul_voc_cfg[0].formant = 6;
     ul_voc_telem[0] = 22000;
+    {
+        uint32_t bi;
+        for (bi = 0u; bi < 20u; bi++) {
+            ul_voc_mod_bands[0][bi] = (uint8_t)(48u + ((bi * 17u) % 140u));
+            ul_voc_car_bands[0][bi] = (uint8_t)(64u + ((bi * 23u) % 160u));
+        }
+    }
     step_ms(ctx, 60u);
     write_ppm(out_dir, "fx_vocod_480");
+
+    /* 5b2. Upgraded Tessera interactive pages: CORDS, MATRIX, LANDSCPE */
+    press_btn(ctx, B_LFO, 45u);
+    go_page_title(ctx, "CORDS");
+    step_ms(ctx, 60u);
+    write_ppm(out_dir, "ts_cords_480");
+
+    go_page_title(ctx, "MATRIX");
+    step_ms(ctx, 60u);
+    write_ppm(out_dir, "ts_matrix_480");
+
+    press_btn(ctx, B_GLO, 45u);
+    go_page_title(ctx, "LANDSCPE");
+    step_ms(ctx, 60u);
+    write_ppm(out_dir, "ts_land_480");
+
+    press_btn(ctx, B_FX, 45u);
 
     go_page_title(ctx, "MI FX");
     mifx.pitch = 12;

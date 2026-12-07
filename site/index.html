@@ -38,14 +38,14 @@
       <div class="container hero-grid">
         <div class="hero-copy">
           <div class="pill-row">
-            <span class="pill pill-accent">v2.30 Flagship &bull; 70 Engines &bull; 2,081 Presets</span>
+            <span class="pill pill-accent">v2.40 Flagship &bull; 70 Engines &bull; 2,081 Presets</span>
             <span class="pill">GPL-3.0-only</span>
-            <span class="pill">Android 2.3.1 &bull; Win11 &bull; Linux &bull; ARM64 SBC</span>
+            <span class="pill">Android 2.4.0 &bull; Win11 &bull; Linux &bull; ARM64 SBC</span>
           </div>
           <h1>Flagship Multi-Engine Workstation.<br /><span>Zero Gatekeeping.</span></h1>
           <p class="lead">
             Open Source (<code>GPL-3.0-only</code>) <strong>70-engine</strong>, <strong>2,081-preset</strong>, <strong>32-voice</strong>, <strong>4-part</strong> synthesizer workstation.
-            Runs natively on Android Tablets via <strong>FrankenLucca Studio 2.3.1</strong> (<code>NATIVE MC</code> ARM64 <code>float32</code> &bull; <strong>LiteRT 2.4.1 Hexagon NPU</strong> &bull; <code>#68 MOSAIC</code> / <code>#69 ATTRACTOR</code> / <code>#70 SPECTRA</code> &bull; <code>HIDE KB</code> External-MIDI Expanded Screen &bull; <strong>Live Concert Mode</strong> &bull; Pro MIDI/Audio &amp; Tablet Mic &bull; <code>WAV/MP3/FLAC/OGG</code> Vocoder &bull; <code>16</code>-Ch GM Bus),
+            Runs natively on Android Tablets via <strong>FrankenLucca Studio 2.4.0</strong> (<code>NATIVE MC</code> ARM64 <code>float32</code> &bull; <strong>Multi-ABI Plugdata/Faust <code>.wasm</code> MIDI Host + 12 Procedural Examples</strong> &bull; <strong>LiteRT 2.4.1 Hexagon NPU</strong> &bull; <code>#68 MOSAIC</code> / <code>#69 ATTRACTOR</code> / <code>#70 SPECTRA</code> &bull; <code>HIDE KB</code> External-MIDI Expanded Screen &bull; <strong>Live Concert Mode</strong> &bull; Pro MIDI/Audio &amp; Tablet Mic &bull; <code>WAV/MP3/FLAC/OGG</code> Vocoder &bull; <code>16</code>-Ch GM Bus),
             in any browser with Turbo Wasm, Mic-In &amp; drag-and-drop at <a href="demo/"><strong><code>/demo/</code></strong></a>, on Windows &amp; Linux DAWs (<code>VST3</code> / <code>CLAP</code> / <code>LV2</code> w/ Sidechain), and targets 2027+ ARM64 SBCs.
           </p>
           <div class="hero-actions">
@@ -161,7 +161,7 @@
             <div class="card-tag">Native Multi-Core &amp; Host</div>
             <h3><code>NATIVE MC</code>, Turbo Browser <code>/demo/</code> &amp; Native DAWs</h3>
             <p>
-              <strong>FrankenLucca Studio 2.3.1</strong> (Android) embeds the <code>NATIVE MC</code> ARM64 <code>float32</code> core (up to 6 Big/Prime futex workers + ADPF) + <strong>LiteRT 2.4.1 Qualcomm QNN Hexagon NPU</strong> (`HEXAGON NEURAL-INR` 32-node WT + `NN-FUZZ`/`NN-CRISP`), MIDI-gated <code>HIDE KB</code> toggle (hides touch keys + Pitch/Mod wheels when an external MIDI keyboard is active, expanding the upper LCD/knobs and full-width Ribbon Strip), <strong>Live Concert Mode</strong>, Pro Audio/MIDI controls, `PARAM 8` `SMAT 40` micro-badges, Sound Lab `MIXER` tab, configurable Tablet <code>Microphone</code> Vocoder preamp, proportional <code>Cxx% Ryy%</code> telemetry, and 8 auto-mapped MIDI profiles.
+              <strong>FrankenLucca Studio 2.4.0</strong> (Android) embeds the <code>NATIVE MC</code> ARM64 <code>float32</code> core (up to 6 Big/Prime futex workers + ADPF) + <strong>LiteRT 2.4.1 Qualcomm QNN Hexagon NPU</strong> (`HEXAGON NEURAL-INR` 32-node WT + `NN-FUZZ`/`NN-CRISP`), <strong>Multi-ABI Plugdata (<code>hvcc</code>) &amp; Faust (<code>.wasm</code>) MIDI/MPE Host</strong> (SAF import + <code>12</code> bundled procedural <code>.wasm</code> instruments in <code>Sound Lab &rsaquo; DSP/AI</code>), MIDI-gated <code>HIDE KB</code> toggle (hides touch keys + Pitch/Mod wheels when an external MIDI keyboard is active, expanding the upper LCD/knobs and full-width Ribbon Strip), <strong>Live Concert Mode</strong>, Pro Audio/MIDI controls, `PARAM 8` `SMAT 40` micro-badges, Sound Lab `MIXER` tab, configurable Tablet <code>Microphone</code> Vocoder preamp, proportional <code>Cxx% Ryy%</code> telemetry, and 8 auto-mapped MIDI profiles.
             </p>
             <ul class="mini-list">
               <li>Verified Tablet Spec: Minimum <code>4 GB</code> RAM / Android 10+; Recommended <code>8 GB+</code> RAM / octa-core <code>2.4 GHz+</code> / Android 13+ ADPF</li>
@@ -417,24 +417,24 @@
             <span class="doc-link-hint">FrankenLucca-Studio/README.md &nearr;</span>
           </a>
 
-          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/RELEASE-NOTES-v2.30.md" target="_blank" rel="noopener">
+          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/RELEASE-NOTES-v2.40.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--manual">Release Notes</span>
-              <span class="doc-meta">v2.30</span>
+              <span class="doc-meta">v2.40</span>
             </div>
-            <h3>Core Bundle Release Notes (v2.30)</h3>
-            <p>Hexagon NPU <code>Neural-INR</code> bridge, `#68 MOSAIC` / `#69 ATTRACTOR` / `#70 SPECTRA` (70 engines), 5 `NN-AMP` curves, &amp; Serum 2 `[W|3D|SP|XY]` visuals.</p>
-            <span class="doc-link-hint">docs/RELEASE-NOTES-v2.30.md &nearr;</span>
+            <h3>Core Bundle Release Notes (v2.40)</h3>
+            <p>Multi-ABI Plugdata (<code>hvcc</code>) &amp; Faust (<code>.wasm</code>) creator CLI (<code>tools/dsp2felucca.py</code>), <code>12</code> procedural foley/instrument <code>.wasm</code> examples, 70 engines &amp; SHA-256 sums.</p>
+            <span class="doc-link-hint">docs/RELEASE-NOTES-v2.40.md &nearr;</span>
           </a>
 
-          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/RELEASE-NOTES-v2.3.1.md" target="_blank" rel="noopener">
+          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/RELEASE-NOTES-v2.4.0.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--manual">Release Notes</span>
-              <span class="doc-meta">2.3.1</span>
+              <span class="doc-meta">2.4.0</span>
             </div>
-            <h3>Android Host Release Notes (2.3.1)</h3>
-            <p>FrankenLucca Studio 2.3.1: MIDI-gated <code>HIDE KB</code> toggle (hides keys + Pitch/Mod wheels, keeps taller Ribbon + expands LCD/knobs), plus LiteRT Hexagon NPU &amp; <code>MIXER</code> tab.</p>
-            <span class="doc-link-hint">RemoteFM1Android/docs/RELEASE-NOTES-v2.3.1.md &nearr;</span>
+            <h3>Android Host Release Notes (2.4.0)</h3>
+            <p>FrankenLucca Studio 2.4.0: Multi-ABI Plugdata/Faust <code>.wasm</code> MIDI/MPE Host in <code>DSP/AI</code>, SAF <code>.wasm</code>+<code>.json</code> import, <code>1V/2V/4V</code> polyphony, <code>12</code> procedural examples &amp; <code>HIDE KB</code>.</p>
+            <span class="doc-link-hint">RemoteFM1Android/docs/RELEASE-NOTES-v2.4.0.md &nearr;</span>
           </a>
 
           <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/DESIGN_GUIDELINES.md" target="_blank" rel="noopener">
@@ -608,6 +608,16 @@
             <span class="doc-link-hint">14_mosaic_attractor_spectra_engines_guide.md &nearr;</span>
           </a>
 
+          <a class="doc-card" data-docs-cat="tutorials android-daw" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/15_plugdata_hvcc_faust_wasm_guide.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--tutorial">Tutorial 15</span>
+              <span class="doc-meta">v2.40 WASM Host</span>
+            </div>
+            <h3>Plugdata (hvcc) &amp; Faust WASM Instruments</h3>
+            <p>Offline compile <code>.pd</code> / <code>.dsp</code> / <code>.c</code> patches to optimized <code>.wasm</code>, import via SAF, route MIDI/MPE + 1V/2V/4V polyphony, and play 12 procedural examples.</p>
+            <span class="doc-link-hint">15_plugdata_hvcc_faust_wasm_guide.md &nearr;</span>
+          </a>
+
           <!-- Sound Design Cookbook (67 Engines x 3 Progressive Examples) -->
           <a class="doc-card" data-docs-cat="cookbook" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/cookbook/00_sound_design_cookbook_hub.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
@@ -734,7 +744,7 @@
         <div class="deploy-grid">
           <div class="card deploy-card">
             <h3>1. Android Tablet Workstation</h3>
-            <p>Install <strong>FrankenLucca Studio 2.3.1</strong> (which embeds the <code>v2.30</code> native ARM64 core + LiteRT QNN NPU directly — zero <code>.rfm1</code> needed), then follow <a href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md" target="_blank" rel="noopener">Tutorial 11</a> to mount your Data Folder and add Surge Data Pack 1 &amp; SoundFont CC0 Data Pack 2.</p>
+            <p>Install <strong>FrankenLucca Studio 2.4.0</strong> (which embeds the <code>v2.40</code> native ARM64 core + LiteRT QNN NPU + Multi-ABI Plugdata/Faust <code>.wasm</code> MIDI Host directly — zero <code>.rfm1</code> needed), then follow <a href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md" target="_blank" rel="noopener">Tutorial 11</a> to mount your Data Folder and add Surge Data Pack 1 &amp; SoundFont CC0 Data Pack 2.</p>
             <div class="link-stack">
               <a class="btn btn-primary" href="https://github.com/cibernakaq/FrankenLucca-Studio/releases" target="_blank" rel="noopener">
                 FrankenLucca Studio APK Releases

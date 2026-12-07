@@ -2,17 +2,17 @@
 
 # FrankenLucca Unleashed
 
-[![Version: v2.30](https://img.shields.io/badge/version-v2.30-brightgreen.svg)](#development-status)
+[![Version: v2.40](https://img.shields.io/badge/version-v2.40-brightgreen.svg)](#development-status)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
-[![Target: FrankenLucca Studio 2.3.1+ (Android)](https://img.shields.io/badge/target-FrankenLucca%20Studio%202.3.1%2B%20(Android)-brightgreen.svg)](#target-platform--requirements)
+[![Target: FrankenLucca Studio 2.4.0+ (Android)](https://img.shields.io/badge/target-FrankenLucca%20Studio%202.4.0%2B%20(Android)-brightgreen.svg)](#target-platform--requirements)
 
-**FrankenLucca Unleashed** (`v2.30`) is an **Open Source multi-engine workstation synthesizer** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments). Built around a pure **Native Bundle** architecture (`libfm1core_frankenlucca.so` `float32` ARM64 Multi-Core + Google AI Edge `LiteRT 2.4.1` Qualcomm QNN Hexagon HTP embedded directly inside **FrankenLucca Studio `2.3.1`**, zero-SDK **`VST3` / `CLAP` / `LV2`** DAW plugins, and **2027+ ARM64 SBC** CMake targets), alongside a turbo **`480×360` WebAssembly Workstation `/demo/`** (`-O3 -msimd128`, live Mic-In, drag-and-drop `.mid`/`.sf2`/`.wav`/`.mp3`/`.flac`/`.ogg`/`.wt`, `128 MiB` heap). `wasm3` stays embedded exclusively for `#63 USER DSP` user scripts.
+**FrankenLucca Unleashed** (`v2.40`) is an **Open Source multi-engine workstation synthesizer** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments). Built around a pure **Native Bundle** architecture (`libfm1core_frankenlucca.so` `float32` ARM64 Multi-Core + Google AI Edge `LiteRT 2.4.1` Qualcomm QNN Hexagon HTP embedded directly inside **FrankenLucca Studio `2.4.0`**, zero-SDK **`VST3` / `CLAP` / `LV2`** DAW plugins, and **2027+ ARM64 SBC** CMake targets), alongside a turbo **`480×360` WebAssembly Workstation `/demo/`** (`-O3 -msimd128`, live Mic-In, drag-and-drop `.mid`/`.sf2`/`.wav`/`.mp3`/`.flac`/`.ogg`/`.wt`, `128 MiB` heap) and a **Multi-ABI Plugdata (`hvcc`) & Faust (`.wasm`) MIDI/MPE Host** (`tools/dsp2felucca.py` + `12` procedural `.wasm` examples inside `#63 USER DSP`).
 
 > **Mission — The "Accessible Flagship" / Poor Man's Dream Workstation:**
 > Not every musician has the budget for multi-thousand-dollar boutique hardware flagships. **FrankenLucca Unleashed + FrankenLucca Studio** proves that anyone can build a deeply expressive, stage- and studio-ready multi-engine workstation using a capable **Android tablet** paired with a **value 3+ octave MIDI controller** (plug-and-play auto-mapping for **Novation Launchkey MK4**, **Arturia MiniLab 37 / KeyLab Essential**, **Akai MPK**, **M-Audio Oxygen Pro**, **Nektar Impact**, and **Launchpad X**), powered 100% by **Open Source DSP** (`GPL-3.0-only` / `MIT` / `BSD-3` / `MPL-2.0` / `Apache-2.0`) and AI-assisted DSP engineering.
 
 > **Documentation, Live Browser Demo & Showcase:**
-> - Try the **[Live `480×360` WebAssembly Workstation Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)**, explore the **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/FrankenLucca/#docs)**, **[Showcase (`site/`)](site/index.html)**, **[Open-Source Sustainability & 4 Funding Modes (`#support`)](https://cibernakaq.github.io/FrankenLucca/#support)**, **[User Manual](docs/MANUAL.md)**, **[`v2.30` Release Notes](docs/RELEASE-NOTES-v2.30.md)**, **[ARM64 SBC 2027+ Roadmap](docs/SBC-ARM64-PORT-2027.md)**, and **[Sound Design Cookbook Hub](docs/tutorials/cookbook/00_sound_design_cookbook_hub.md)**
+> - Try the **[Live `480×360` WebAssembly Workstation Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)**, explore the **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/FrankenLucca/#docs)**, **[Showcase (`site/`)](site/index.html)**, **[Open-Source Sustainability & 4 Funding Modes (`#support`)](https://cibernakaq.github.io/FrankenLucca/#support)**, **[User Manual](docs/MANUAL.md)**, **[`v2.40` Release Notes](docs/RELEASE-NOTES-v2.40.md)**, **[ARM64 SBC 2027+ Roadmap](docs/SBC-ARM64-PORT-2027.md)**, and **[Sound Design Cookbook Hub](docs/tutorials/cookbook/00_sound_design_cookbook_hub.md)**
 > - Step-by-step **Tutorials (English)**:
 >   - [Tutorial 01 — Getting Started, General Controls, Navigation & DAW Plugins](docs/tutorials/01_getting_started_controls.md)
 >   - [Tutorial 02 — Synthesis Engines (Part 1): Classic Analog, FM/Organ & Wavetable](docs/tutorials/02_synthesis_engines_guide.md)
@@ -29,6 +29,7 @@
 >   - [Tutorial 12 — Complete 20-Band Vocoder Guide (`WAV` / `MP3` / `FLAC` / `OGG`, Live Tablet Mic & DAW Sidechain)](docs/tutorials/12_vocoder_wav_mp3_mic_sidechain_guide.md)
 >   - [Tutorial 13 — Hexagon NPU AI, `Neural-INR` Wavetables & `NN-AMP`](docs/tutorials/13_hexagon_npu_neural_inr_ai_guide.md)
 >   - [Tutorial 14 — `#68 MOSAIC`, `#69 ATTRACTOR`, `#70 SPECTRA` & Visual Renovation](docs/tutorials/14_mosaic_attractor_spectra_engines_guide.md)
+>   - [Tutorial 15 — Pre-Compiled Plugdata (`hvcc`) & Faust (`.wasm`) MIDI Instruments](docs/tutorials/15_plugdata_hvcc_faust_wasm_guide.md)
 
 ---
 

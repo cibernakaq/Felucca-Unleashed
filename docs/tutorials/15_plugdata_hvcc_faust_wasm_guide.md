@@ -1,0 +1,53 @@
+# Tutorial 15 — Pre-Compiled Plugdata (`hvcc`) & Faust (`.wasm`) MIDI Instruments
+
+> **Zero On-Device Compiler:** **FrankenLucca Studio** does **not** compile `.pd`, `.dsp`, or C++ patches on your Android tablet. Instead, you compile patches once on your PC/Web to optimized **WebAssembly (`.wasm`)**, import them into **Sound Lab › `DSP/AI`**, and play them live inside the real-time `wasm3` sandbox with full MIDI, MPE, Velocity, Pitch Bend, Ribbon, and Macro support.
+
+---
+
+## 1. Three Supported `.wasm` Formats (Auto-Detected)
+
+| Source Workflow | How It Is Built Offline | Features Exposed Inside Studio |
+| :--- | :--- | :--- |
+| **Extended Felucca ABI (`fl_dsp_*`)** | `python tools/dsp2felucca.py patch.pd\|patch.dsp\|fx.c -o out.wasm --verify` | `.felucca_meta` custom section (no sidecar JSON needed), `fl_dsp_midi` (Note/Vel/Bend/CC/AT/MPE), `P1..P8` sliders |
+| **Heavy (`hvcc`) / Plugdata WASM** | Plugdata / Heavy WASM export (`hv_*_new`, `hv_process`, `@hv_param`) | Standard Heavy MIDI receivers (`__hv_notein`, `__hv_ctlin`, `__hv_bendin`, `__hv_touchin`, `__hv_polytouchin`, `__hv_pgmin`) + `@hv_param` |
+| **Official Faust (`faust -lang wasm`)** | `faust -lang wasm` / Faust IDE Export (`init`, `compute`, `setParamValue` + JSON) | Host `env.*` fast-math intrinsics, automatic `freq`/`gain`/`gate` **1 / 2 / 4 voice** polyphony + `[midi:ctrl <cc>]` |
+
+---
+
+## 2. Building Efficient Modules on PC (Offline Creator Guide)
+
+### Option A: One-File `.wasm` Packager (`tools/dsp2felucca.py`)
+`tools/dsp2felucca.py` compiles `.pd` (via `hvcc`), `.dsp` (via `faust -lang c`), or `.c` using Clang `--target=wasm32 -O3 -flto -ffast-math -Wl,--strip-all` and embeds `.felucca_meta` directly inside the `.wasm`:
+
+```bash
+# Plugdata (.pd) -> single self-contained .wasm with MIDI + @hv_param
+python tools/dsp2felucca.py my_door_knock.pd -o wood_knock.wasm --verify
+
+# Faust (.dsp) -> single self-contained .wasm with freq/gain/gate + [midi:ctrl]
+python tools/dsp2felucca.py my_leaf_wind.dsp -o leaf_wind.wasm --verify
+```
+
+### Option B: Native Plugdata / Faust Exports
+- **Faust IDE:** Export as **Web / WASM** (`.wasm` + companion `.json`) or build with `faust -lang wasm` — Studio provides fast-math `env.*` imports (`sinf`, `cosf`, `powf`, `tanhf`, etc.) directly inside `wasm3`.
+- **Plugdata (`hvcc`):** Standard Heavy objects (`[osc~]`, `[noise~]`, `[bp~]`, `[vcf~]`, `[biquad~]`, `[delwrite~]`/`[delread~]`, `[metro]`, `[random]`) plus MIDI objects (`[notein]`, `[ctlin]`, `[bendin]`, `[touchin]`, `[polytouchin]`) map automatically when compiled to `.wasm`. Avoid Pd externals or disk-streaming `[readsf~]`.
+
+---
+
+## 3. Importing & Playing on Your Android Tablet
+
+1. **Direct Import (`Sound Lab › DSP/AI › Import .wasm`):** Copy any compiled `.wasm` (or `.wasm` + Faust `.json`) anywhere on your tablet and pick it with the **Import `.wasm`** button — Studio validates the ABI immediately and saves it to internal `dsp/`.
+2. **Shared Folder Auto-Scan:** You can also drop `.wasm` files into `/sdcard/Documents/felucca_unleashed/dsp/` so they appear automatically in the User DSP picker.
+3. **Choose Mode, MIDI Routing & Polyphony:**
+   - **`SYNTH`** runs the `.wasm` as an expressive MIDI synthesizer/foley generator alongside internal tracks.
+   - **`INSERT`** routes the active workstation audio bus through your `.wasm` effect (`Dry/Wet` adjustable `0..100%`).
+   - **Channel Filter (`ALL` / `CH 1..16` / `MPE`)** and **Faust Poly (`1V / 2V / 4V`)** control multi-channel MPE expression and polyphonic voice allocation.
+4. **Included Procedural Starter Bank (`12` Examples):** Explore `Wood Knock`, `Leaf Wind`, `Glass Shatter`, `Exhausted Panting`, `Dog Whimper`, `Chalkboard Nails`, `Creaking Door`, `Thunder & Lightning`, `Rooster Crow`, `Child Giggle`, `Tin Roof Rain`, and `Bubbling Stream` right out of the box using your MIDI keyboard, `4×4 Pads`, `RibbonStrip`, or the `TRIG` audition button.
+
+---
+
+## 4. Real-Time Safety Guarantees
+
+Every `.wasm` block runs inside `UserDspWasm` (`wasm3`) with:
+- Isolated linear memory bounds checks before and after `compute` / `process`,
+- **3-stage audio safety** (`NaN/Inf` purge, `tanh` soft clipping, and `5 Hz` DC blocker), and
+- **8 ms per-block watchdog trap**: runaway infinite loops trip `Auto-Bypass` instead of hanging Oboe/ADPF audio.

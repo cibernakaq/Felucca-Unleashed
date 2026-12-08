@@ -2,13 +2,13 @@
 
 Prev: [05 — Hybrid Sequencer & Arp](05_hybrid_sequencer_arp_live.md) | [Manual Hub](../MANUAL.md) | Next: [07 — Flagship Sound Design](07_spectral_wavetables_physical_dark_engines.md)
 
-**FrankenLucca Unleashed (`v2.50`) & FrankenLucca Studio (`2.5.0`)** ship a complete, layered Surge XT & SoundFont ecosystem (`data_pack/` and `data_pack_sf2/`):
+**FrankenLucca Unleashed (`v2.60`) & FrankenLucca Studio (`2.6.0`)** ship a complete, layered Surge XT & SoundFont ecosystem (`data_pack/` and `data_pack_sf2/`):
 
-1. **Bundled Surge XT Base Pack (`felucca_unleashed-surge_data_pack.zip` — `3.27 MiB`, embedded inside the Studio `2.5.0` APK):**
+1. **Bundled Surge XT Base Pack (`felucca_unleashed-surge_data_pack.zip` — `3.27 MiB`, embedded inside the Studio `2.6.0` APK):**
    - **All `641/641` Surge XT Factory presets** across **`17` `.u2p` (`ULB2`) banks** (`SX_BASSES`..`SX_WINDS`), with full mixed-case names (`>12` chars), authors, tags, `21` categories (`Cat2`), modulation matrices, and native `#53 SURGE v2` dual-scene configurations (`SX2P`).
    - **`221` normalized `"vawt"` `.wt` wavetables** streamed through a 64-slot `.pool` LRU cache powering both `#53 SURGE v2` and `#49 DWAVE`.
    - **`factory_catalog.json`** (`2,081` internal presets across `70` engines) + **`surge_catalog.json`** (`641` patches) + `6` Scala microtunings (`SCL > MICRO 61`) + `14` EN/ES lyric scripts.
-   - Installs automatically in the background on first launch of **FrankenLucca Studio `2.5.0`**—zero manual ZIP extraction needed!
+   - Installs automatically in the background on first launch of **FrankenLucca Studio `2.6.0`**—zero manual ZIP extraction needed!
 2. **Optional Surge XT Full Expansion Pack (`felucca_unleashed-surge_full_expansion_pack.zip` — `29.04 MiB`):**
    - Adds **all `3,563` Surge XT Factory + Third-Party patches** (`33` `ULB2` `.u2p` banks), **`1,097` `.wt` wavetables**, and **`200` Scala tunings** (`surge_full_catalog.json`).
    - Install with **1 tap inside the Android Preset Browser** (`Download Full Pack` / `Install .zip`), copy the ZIP to `/sdcard/Download/`, or **mount an original desktop Surge XT `resources/data` folder** via Android SAF!

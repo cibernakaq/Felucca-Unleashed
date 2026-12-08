@@ -726,6 +726,15 @@ void fl_daw_sysex_in(fl_daw_t *ctx, const uint8_t *data, uint32_t len)
         sysex_byte(0xF7u);
     /* Run ed_service immediately so synchronous ED_CRV replies are ready on this block */
     ed_service();
+#if FELUCCA_UNLEASHED
+    if (ul_master_pot_sync >= 0) {
+        daw_master_adc = (uint32_t)clamp((int32_t)ul_master_pot_sync, 0, 1023);
+        master_knob = (int32_t)daw_master_adc * 16;
+        song.master_q12 = master_of_pot(daw_master_adc);
+        ul_master_pot_sync = -1;
+        master_sync_adc = -1;
+    }
+#endif
     daw_drain_sysex_tx(ctx);
 }
 
@@ -789,6 +798,10 @@ void fl_daw_set_param(fl_daw_t *ctx, uint32_t id, double val)
         if (m < 0) m = 0;
         if (m > 1023) m = 1023;
         daw_master_adc = (uint32_t)m;
+#if FELUCCA_UNLEASHED
+        ul_master_pot_sync = -1;
+        master_sync_adc = -1;
+#endif
         master_poll();
         break;
     }

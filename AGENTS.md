@@ -30,13 +30,15 @@ When the user asks to prepare or publish a release (or says to proceed with comm
 5. **Publish Both GitHub Releases (Mandatory):** Run `python tools/publish_releases.py --target all` (preview first with `--dry-run` if needed) to generate `build/SHA256SUMS.txt` and `FrankenLuccaStudio-<ver>.apk.sha256`, create & push tags `v<fw_ver>` and `v<host_ver>`, and create GitHub Releases on **both**:
    - `cibernakaq/FrankenLucca` (`v<fw_ver>` with `FrankenLucca-Unleashed-v<fw_ver>-native-daw-bundle.zip`, `felucca_unleashed-surge_data_pack.zip`, `felucca_unleashed-soundfont_pack.zip`, `demo_sine.wasm`, `SHA256SUMS.txt`, and `docs/RELEASE-NOTES-v<fw_ver>.md`)
    - `cibernakaq/FrankenLucca-Studio` (`v<host_ver>` with `FrankenLuccaStudio-<host_ver>.apk`, `FrankenLuccaStudio-<host_ver>.apk.sha256`, and `docs/RELEASE-NOTES-v<host_ver>.md`)
-6. **Generate 4–5 Promo Flyers & Bilingual Social Copy (`EN` / `ES`):** Composite `4–5` updated `1080×1350` promotional flyers using the latest screenshots and write `promo_flyers_and_social_copy.md` with platform-ready Reddit, Facebook, and WhatsApp/X posts in Spanish and English.
+6. **5 Promo Flyers (`3` mature + `2` release highlights) & Bilingual Social Copy (`EN` / `ES`):** Composite `5` updated `1080×1350` promotional flyers using the latest screenshots and write `promo_flyers_and_social_copy.md` with platform-ready Reddit, Facebook, and WhatsApp/X posts in Spanish and English.
 
 # Social Promo Flyers & Bilingual Copy Policy
 
 Whenever publishing or updating either project (`FrankenLucca` or `FrankenLucca-Studio`):
 
-1. **4–5 High-Resolution Promo Flyers (`1080×1350` PNG):** Generate a cohesive batch of `4` to `5` sharp promotional flyers (`1080×1350` portrait cards composited cleanly from real latest `480×360` screenshots and tablet captures, saved in the conversation artifact `flyers/` folder and presented in a carousel) showcasing flagship pillars plus the **exact latest release highlights**.
+1. **5 Structured High-Resolution Promo Flyers (`1080×1350` PNG — 3 Mature + 2 Release Highlights):** Generate a cohesive batch of **5** sharp promotional flyers (`1080×1350` portrait cards composited cleanly with docked non-overlapping captions from real latest `480×360` screenshots and tablet captures, saved in the conversation artifact `flyers/` folder and presented in a carousel using forward-slash `/` paths) with the following mandatory split:
+   - **Flyers 1–3 (Core & Mature Capabilities across `FrankenLucca` Bundle + `FrankenLucca-Studio`):** Present the consolidated, battle-tested flagship architecture (Android tablet `NATIVE MC` `float32` 32v/4p workstation + playing surfaces + MIDI auto-mapping; 70 engines + 50 FX + 20-Band Vocoder + Hexagon NPU AI + Plugdata/Faust `.wasm`; native `VST3`/`CLAP`/`LV2` DAW plugins + ARM64 SBC SDK + browser WebAssembly `/demo/`).
+   - **Flyers 4–5 (Latest Release Highlights Only):** Highlight exclusively the newest features, engine upgrades, and workflow breakthroughs introduced in the current `v<fw_ver>` / `<host_ver>` release.
 2. **Feature Descriptions + Concise Bilingual Social Copy (`ES` & `EN`):** Deliver `promo_flyers_and_social_copy.md` with concise flyer descriptions plus ready-to-paste, attractive, persuasive social posts in **Spanish (`Español`)** and **English** (Reddit, Facebook, WhatsApp/X) pointing to `https://github.com/cibernakaq/FrankenLucca`, `https://github.com/cibernakaq/FrankenLucca-Studio`, and `https://cibernakaq.github.io/FrankenLucca/demo/`.
 
 # Audio Loudness & RMS Balance Policy

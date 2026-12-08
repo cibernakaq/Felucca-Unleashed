@@ -2438,6 +2438,244 @@ static int ed_crv_v250_op84(const uint8_t *a, uint32_t n)
     return 1;
 }
 
+static uint32_t ed_crv_master7_of_q12(uint32_t q12)
+{
+    uint32_t lo = 0u, hi = 127u;
+    if (q12 == 0u)
+        return 0u;
+    while (lo < hi) {
+        uint32_t mid = (lo + hi + 1u) >> 1;
+        uint32_t pot = (mid * 1023u) / 127u;
+        if (master_of_pot(pot) <= q12)
+            lo = mid;
+        else
+            hi = mid - 1u;
+    }
+    return lo;
+}
+
+/*
+ * Batch 1A / v2.60 ED_CRV op 85: Launchkey / Workstation Direct Control (7-bit SysEx safe 0x55)
+ *   sub 0: Master Volume (Slider 1)        [85, 0, val7]
+ *   sub 1: Global Sends / Mix (Sliders6..9)[85, 1, which, val7]
+ *            which: 0=G_RSIZE(0..127), 1=G_DMIX(0..127), 2=SURGE2 scene_mix(0..127)/voc_mix,
+ *                   3=G_BPM(40..240), 4=voc_mix(0..100 scaled from val7)
+ *   sub 2: Part Mute Toggle (PARTS 2)      [85, 2, trk(0..3), mode(0=on,1=off,2=toggle)]
+ *   sub 3: Page Step (PAGE -/+)            [85, 3, dir(63=-1, 65=+1)]
+ *   sub 4: Skiff 16-Step / Transport Helper & Live Query
+ *            [85, 4, act(0=query, 1=toggle step16, 2=toggle click, 3=toggle song/loop, 4=cap rec), (step16)]
+ *   -> [85, sub, rc, master7, bpm_lo7, bpm_hi7, playing, recording, click_on, song_loop,
+ *       off_mask, song.sel, step_mask_lo7, step_mask_mid7, step_mask_hi2, play_step16]
+ */
+static int ed_crv_v260_op85(const uint8_t *a, uint32_t n)
+{
+    uint32_t sub = n >= 2u ? (a[1] & 0x7Fu) : 127u;
+    uint32_t rc = 0u;
+    uint32_t ti = song.sel % NTRK;
+    track_t *t = &trk[ti];
+
+    switch (sub) {
+    case 0u: {
+        if (n < 3u || a[2] > 127u) {
+            rc = 1u;
+        } else {
+            uint32_t val7 = a[2] & 127u;
+            uint32_t pot10 = (val7 * 1023u) / 127u;
+            song.master_q12 = master_of_pot(pot10);
+            ul_master_pot_sync = (int16_t)pot10;
+            ul_ws_telem.dirty = 1u;
+            ui.force = 1;
+        }
+        break;
+    }
+    case 1u: {
+        uint32_t which = n >= 3u ? (a[2] & 0x7Fu) : 127u;
+        uint32_t val7 = n >= 4u ? (a[3] & 0x7Fu) : 127u;
+        if (n < 4u || a[3] > 127u) {
+            rc = 1u;
+        } else if (which == 0u) {
+            song.g[G_RSIZE] = (int16_t)clamp((int32_t)val7, GP[G_RSIZE].min, GP[G_RSIZE].max);
+        } else if (which == 1u) {
+            song.g[G_DMIX] = (int16_t)clamp((int32_t)val7, GP[G_DMIX].min, GP[G_DMIX].max);
+        } else if (which == 2u) {
+            if ((t->eng_req % NENGINES) == ENGI_SURGE) {
+                if (ul_sx2_cfg[ti].version != 2u)
+                    ul_sx2_reset(ti);
+                ul_sx2_cfg[ti].scene_mix = (uint8_t)clamp((int32_t)val7, 0, 127);
+            } else {
+                ul_voc_cfg[ti].mix = (uint8_t)((val7 * 100u) / 127u);
+            }
+        } else if (which == 3u) {
+            song.g[G_BPM] = (int16_t)clamp(40 + ((int32_t)val7 * 200) / 127, GP[G_BPM].min, GP[G_BPM].max);
+        } else if (which == 4u) {
+            ul_voc_cfg[ti].mix = (uint8_t)((val7 * 100u) / 127u);
+        } else {
+            rc = 1u;
+        }
+        if (!rc) {
+            ul_ws_telem.dirty = 1u;
+            ui.force = 1;
+        }
+        break;
+    }
+    case 2u: {
+        uint32_t pt = n >= 3u ? a[2] : 127u;
+        uint32_t mode = n >= 4u ? a[3] : 2u;
+        if (n < 4u || pt >= NTRK || mode > 2u) {
+            rc = 1u;
+        } else {
+            int want_off = (mode == 0u) ? 0 : (mode == 1u) ? 1 : !part_off(pt);
+            if (!parts_set_off(pt, want_off)) {
+                ui_message("MIN 1 PART ON");
+                rc = 1u;
+            } else {
+                ul_ws_telem.dirty = 1u;
+                ui.force = 1;
+            }
+        }
+        break;
+    }
+    case 3u: {
+        int32_t dir = 0;
+        if (n >= 3u) {
+            if (a[2] == 63u || a[2] == 0u) dir = -1;
+            else if (a[2] == 65u || a[2] == 1u) dir = 1;
+        }
+        if (dir == 0) {
+            rc = 1u;
+        } else {
+            page_turn(dir);
+            ul_ws_telem.dirty = 1u;
+            ui.force = 1;
+        }
+        break;
+    }
+    case 4u: {
+        uint32_t act = n >= 3u ? a[2] : 0u;
+        if (act == 0u) {
+            /* Query only */
+        } else if (act == 1u) {
+            uint32_t st16 = n >= 4u ? a[3] : 127u;
+            uint32_t idx = (uint32_t)ui.bank * 16u + st16;
+            uint32_t len = (uint32_t)t->p[P_SLEN];
+            if (chain_busy()) {
+                ui_message("STOP TO EDIT");
+                rc = 1u;
+            } else if (n < 4u || st16 >= 16u || idx >= len || idx >= NSTEP) {
+                rc = 1u;
+            } else {
+                uint32_t f = motion_guard();
+                if (drum_track(t)) {
+                    step_undo_take(t, 0x1000u | ui.lane);
+                    grid_hit(t, idx, ui.lane, 2u);
+                    motion_undo_done(t);
+                } else {
+                    step_t *st = &t->step[idx];
+                    step_undo_take(t, 0);
+                    if (st->time == ST_NOTE && st->n > 0u) {
+                        step_clear(st);
+                    } else {
+                        step_clear(st);
+                        st->time = ST_NOTE;
+                        st->note[0] = (last_note <= 127u) ? last_note : 60u;
+                        st->n = 1u;
+                        st->vel = (uint8_t)((kb_vel & 0x7Fu) ? (kb_vel & 0x7Fu) : 100u);
+                    }
+                    motion_undo_done(t);
+                }
+                motion_unguard(f);
+                cursor_set((int32_t)idx);
+                ul_ws_telem.dirty = 1u;
+                ui.force = 1;
+            }
+        } else if (act == 2u) {
+            uint32_t next_clk = (rp_get(RP_CLICK) != CLICK_OFF) ? CLICK_OFF : CLICK_ON;
+            rp_put(RP_CLICK, next_clk);
+            settings_save();
+            ui_message(next_clk == CLICK_ON ? "CLICK ON" : "CLICK OFF");
+            ul_ws_telem.dirty = 1u;
+            ui.force = 1;
+        } else if (act == 3u) {
+            if (play_src_active() == PLAY_SRC_SONG) {
+                fm1_irq_off();
+                chain_stop();
+                fm1_irq_on();
+                ui.play_src = PLAY_SRC_STEP;
+                ui_message("PLAY: STEP SEQ");
+            } else {
+                ui.play_src = PLAY_SRC_SONG;
+                if (!song.playing && !chain_busy() && chain_config.count > 0u)
+                    chain_play_ui();
+                else
+                    ui_message(chain_config.count ? "PLAY: SONG" : "PLAY: SONG (EMPTY)");
+            }
+            ul_ws_telem.dirty = 1u;
+            ui.force = 1;
+        } else if (act == 4u) {
+            if (!cap_rec(ti))
+                rc = 2u;
+            ul_ws_telem.dirty = 1u;
+            ui.force = 1;
+        } else {
+            rc = 1u;
+        }
+        break;
+    }
+    default:
+        rc = 1u;
+        break;
+    }
+
+    {
+        uint32_t master7 = ed_crv_master7_of_q12(song.master_q12);
+        uint32_t bpm = (uint32_t)clamp(song.g[G_BPM], 40, 240);
+        uint32_t playing = song.playing ? 1u : 0u;
+        uint32_t recording = song.rec ? 1u : 0u;
+        uint32_t click_on = (click_mode != CLICK_OFF) ? 1u : 0u;
+        uint32_t song_loop = (play_src_active() == PLAY_SRC_SONG) ? 1u : 0u;
+        uint32_t off_mask = parts_off_mask() & 0x0Fu;
+        uint32_t sel = song.sel % NTRK;
+        uint32_t base = (uint32_t)ui.bank * 16u;
+        uint32_t len = (uint32_t)trk[sel].p[P_SLEN];
+        uint32_t drum = (uint32_t)drum_track(&trk[sel]);
+        uint32_t lane_bit = 1u << (ui.lane % NLANE);
+        const step_t *steps = seq_steps(&trk[sel]);
+        uint32_t step_mask16 = 0u, k;
+        uint32_t play_step16 = 127u;
+
+        for (k = 0u; k < 16u; k++) {
+            uint32_t idx = base + k;
+            if (idx < len && idx < NSTEP) {
+                const step_t *st = &steps[idx];
+                int on = drum ? ((step_lanes(st) & lane_bit) != 0u)
+                              : (st->time == ST_NOTE && st->n > 0u);
+                if (on)
+                    step_mask16 |= (1u << k);
+            }
+        }
+        if (song.playing && trk[sel].seq_idx < len && trk[sel].seq_idx / 16u == ui.bank)
+            play_step16 = trk[sel].seq_idx % 16u;
+
+        ed_b(85u);
+        ed_b(sub & 0x7Fu);
+        ed_b(rc & 0x7Fu);
+        ed_b(master7 & 0x7Fu);
+        ed_b(bpm & 0x7Fu);
+        ed_b((bpm >> 7) & 0x7Fu);
+        ed_b(playing & 0x7Fu);
+        ed_b(recording & 0x7Fu);
+        ed_b(click_on & 0x7Fu);
+        ed_b(song_loop & 0x7Fu);
+        ed_b(off_mask & 0x7Fu);
+        ed_b(sel & 0x7Fu);
+        ed_b(step_mask16 & 0x7Fu);
+        ed_b((step_mask16 >> 7) & 0x7Fu);
+        ed_b((step_mask16 >> 14) & 0x03u);
+        ed_b(play_step16 & 0x7Fu);
+    }
+    return 1;
+}
+
 static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
 {
     uint32_t op;
@@ -2507,6 +2745,9 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         static ul_fx_pad_cfg_t pad_cfg[16] __attribute__((section(".pool")));
         static uint8_t pad_inited __attribute__((section(".pool")));
         static uint16_t ul_fx_pad_mask;
+        static uint8_t ul_fx_pad_pressure;
+        static int8_t ul_fx_pad_prev_k2;
+        static uint8_t ul_fx_pad_throw_by_pat;
         static struct {
             uint8_t saved_sl, saved_ins, saved_filt;
             int16_t sl[4];
@@ -2529,9 +2770,38 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             pad_inited = 1u;
         }
 
-        if (action > 3u || pad >= 16u) {
+        if (action > 4u || pad >= 16u || (action == 4u && n < 4u)) {
             rc = 1u;
             fx_id = pad < 16u ? pad_cfg[pad].fx_id : 0u;
+        } else if (action == 4u) {
+            ul_fx_pad_cfg_t *cfg = &pad_cfg[pad];
+            uint32_t was_on = (ul_fx_pad_mask >> pad) & 1u;
+            uint32_t pressure7 = a[3] & 127u;
+            fx_id = cfg->fx_id;
+            ul_fx_pad_pressure = (uint8_t)pressure7;
+            if (was_on) {
+                if (fx_id == PF_LPF) {
+                    perf_k[0] = (int8_t)-(15 + ((int32_t)pressure7 * 85) / 127);
+                } else if (fx_id == PF_HPF) {
+                    perf_k[0] = (int8_t)(15 + ((int32_t)pressure7 * 85) / 127);
+                } else if (fx_id == PF_FLG || fx_id == PF_PHS || fx_id == PF_OUP || fx_id == PF_ODN) {
+                    perf_k[3] = (int8_t)(20 + ((int32_t)pressure7 * 80) / 127);
+                } else if (fx_id == PF_RTHR || fx_id == PF_ETHR || fx_id == PF_REV ||
+                           fx_id == PF_R8 || fx_id == PF_R16 || fx_id == PF_R32 ||
+                           fx_id == PF_TAPE || fx_id == PF_FRZ || fx_id == 34u) {
+                    if (!ul_fx_pad_throw_by_pat) {
+                        ul_fx_pad_prev_k2 = perf_k[2];
+                        ul_fx_pad_throw_by_pat = 1u;
+                    }
+                    perf_k[2] = (int8_t)(35 + ((int32_t)pressure7 * 65) / 127);
+                } else if (fx_id >= 40u && fx_id < 40u + NELEM(N_ITYPE)) {
+                    int32_t v = 32 + ((int32_t)pressure7 * 95) / 127;
+                    t->p[P_IA] = (int16_t)v;
+                    t->p[P_IMIX] = (int16_t)v;
+                }
+                ul_ws_telem.dirty = 1u;
+                ui.force = 1;
+            }
         } else {
             ul_fx_pad_cfg_t *cfg = &pad_cfg[pad];
             uint32_t was_on = (ul_fx_pad_mask >> pad) & 1u;
@@ -2612,6 +2882,25 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
                         pad_bak[ti].saved_ins = 0u;
                     }
                 }
+                if (ul_fx_pad_throw_by_pat &&
+                    (fx_id == PF_RTHR || fx_id == PF_ETHR || fx_id == PF_REV ||
+                     fx_id == PF_R8 || fx_id == PF_R16 || fx_id == PF_R32 ||
+                     fx_id == PF_TAPE || fx_id == PF_FRZ || fx_id == 34u)) {
+                    int thr_shared = 0;
+                    for (i = 0u; i < 16u; i++) {
+                        if ((ul_fx_pad_mask >> i) & 1u) {
+                            uint8_t fid = pad_cfg[i].fx_id;
+                            if (fid == PF_RTHR || fid == PF_ETHR || fid == PF_REV ||
+                                fid == PF_R8 || fid == PF_R16 || fid == PF_R32 ||
+                                fid == PF_TAPE || fid == PF_FRZ || fid == 34u)
+                                thr_shared = 1;
+                        }
+                    }
+                    if (!thr_shared) {
+                        perf_k[2] = ul_fx_pad_prev_k2;
+                        ul_fx_pad_throw_by_pat = 0u;
+                    }
+                }
             }
             if (want_on) {
                 ul_fx_pad_mask |= (uint16_t)(1u << pad);
@@ -2663,6 +2952,13 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
                     ul_fx_pad_mask &= (uint16_t)~(1u << pad);
                 }
             }
+            if (action == 1u && ul_fx_pad_mask == 0u) {
+                ul_fx_pad_pressure = 0u;
+                if (ul_fx_pad_throw_by_pat) {
+                    perf_k[2] = ul_fx_pad_prev_k2;
+                    ul_fx_pad_throw_by_pat = 0u;
+                }
+            }
             ul_ws_telem.dirty = 1u;
             ui.force = 1;
         }
@@ -2700,6 +2996,8 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         return ed_crv_v250_op83(a, n);
     if (op == 84u)
         return ed_crv_v250_op84(a, n);
+    if (op == 85u)
+        return ed_crv_v260_op85(a, n);
     if (op == 127u)
         return ed_crv_v230_op127(a, n);
     if (op == 0u) {

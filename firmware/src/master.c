@@ -5,6 +5,9 @@
  * the keys, live from the audio ISR at once, sounded loud under the splash with the knob turned down).
  * master_knob: the pot x16, smoothed per UI frame (master_poll) */
 static int32_t master_knob = 512 * 16;
+#if FELUCCA_UNLEASHED
+static int32_t master_sync_adc = -1;
+#endif
 static void master_poll(void)
 {
 #ifdef KT_ROWKEYS
@@ -13,6 +16,22 @@ static void master_poll(void)
     int32_t a = fm1_adc_read(FM1_ADC_MASTER);           /* (the host tests: no keytouch.c) */
 #endif
     if (a >= 0) {
+#if FELUCCA_UNLEASHED
+        if (ul_master_pot_sync >= 0) {
+            if (master_sync_adc < 0)
+                master_sync_adc = a;
+            int32_t diff = a - master_sync_adc;
+            if (diff < 0)
+                diff = -diff;
+            if (diff <= 12) {
+                master_knob = (int32_t)ul_master_pot_sync * 16;
+                song.master_q12 = master_of_pot((uint32_t)ul_master_pot_sync);
+                return;
+            }
+            ul_master_pot_sync = -1;
+            master_sync_adc = -1;
+        }
+#endif
         master_knob += (a * 16 - master_knob) / 8;
         song.master_q12 = master_of_pot((uint32_t)(master_knob / 16));
     }

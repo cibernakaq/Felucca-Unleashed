@@ -609,6 +609,7 @@ static inline void ul_duell_reset_macros(uint32_t ti)
 static volatile uint8_t ul_curve_pro = 1u;   /* MENU > AUDIO > CURVE: 1 = PRO (default), 0 = STOCK (bit-identical 1.8.4) */
 static volatile uint8_t ul_mknobs_off;       /* MENU > MIDI > MIDI KNOBS: 0 = ON (default), 1 = OFF */
 static int16_t panel_mknob[7];               /* CC16..19 -> KNOB 1..4 delta accumulator (panel.c) */
+static volatile int16_t ul_master_pot_sync = -1; /* ED_CRV op 85 sub 0 -> master.c / fl_daw_core.c pot sync */
 #include "unleashed/curves_ul.h"
 #include "unleashed/parts_ul.c"
 #include "unleashed/fumi_suite.c"

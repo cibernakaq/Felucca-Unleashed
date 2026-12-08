@@ -57,13 +57,19 @@ Switch pad modes directly above the **16 velocity-sensitive RGB pads**:
 | **7. Novation Launchpad X** | Launchpad X / Mini MK3 | `8×8` / `4×4` RGB scale & Punch-In FX grid, `T1..T4` mute/solo |
 | **8. Generic MIDI** | Any class-compliant keyboard | `ROUTE_FOLW` Ch 1, `CC 56..63` Macros, `CC 71/74` Filter, `CC 64/66` Pedals |
 
-### Novation Launchkey 49 MK4 Bidirectional DAW Feedback
+### Novation Launchkey 49 MK4 Bidirectional Hardware Cockpit (`LaunchkeyPadBanks` + `LaunchkeyEncoderBridge`)
 
-When a **Novation Launchkey MK4** (25/37/49/61 or Mini MK4) is connected to **FrankenLucca Studio `1.1.2+`**, the host opens the controller's dedicated **DAW port** while leaving the standalone MIDI port untouched for keys, pitch bend, and mod wheel:
+When a **Novation Launchkey MK4** (`25/37/49/61` or `Mini MK4`) is connected over USB, **FrankenLucca Studio** automatically activates its dedicated **DAW Port** (`9F 0C 7F` + Feature Controls `0xB6 0x73 / 0x47 / 0x45`) while leaving your keyboard, wheels, and sustain untouched:
 
-- **DAW Mode Handshake:** Sends `9F 0C 7F` on connect to enter DAW Mode and `9F 0C 00` cleanly on disconnect or disable.
-- **True 7-Bit RGB Pad SysEx:** Sends `F0 00 20 29 02 <modelId> 01 43 <padId> <R> <G> <B> F7` (`0x14` for regular MK4, `0x13` for Mini MK4) so the 16 pads mirror the active **Theme** (`Stellar Freak`, `Leviathan Teal`, `Titanium MK2`, etc.), **Active Track (`T1..T4`)**, and **Surface Mode** (`SCALE`, `DRUM`, `SMPL`, `FX`, `ARP`, `WP`).
-- **Live OLED Display Sync:** Sends `0x20` stationary updates for active Track, Engine, Preset, and Page, plus `0x21` temporary overlays when turning Macros or encoders.
+| Control Bank | Hardware Controls | Live Workstation Action & Feedback |
+| :--- | :--- | :--- |
+| **Faders & Buttons** | **Slider 1 (`CC 5`)**, **Sliders 2–5 (`CC 6..9`)**, **Sliders 6–9 (`CC 10..13`)** | **Master Volume**, **`T1..T4` Levels**, **Reverb / Delay / Scene Mix / Tempo (`40..240 BPM`)** |
+| **Fader Buttons (`CC 37..45`)** | Buttons `1..4`, `5..8`, `9` | **Select `T1..T4`**, **Mute `PARTS 2` (`T1..T4`)**, **Compare `A/B`** (with bidirectional Canal 16 `0xBF` button LEDs) |
+| **64 Virtual RGB Pads** | **16 FSR Pads + `Pad ˄ / ˅`** | **Bank 1 (`FX +AT`):** Hold Punch-In FX w/ live Poly-AT depth (`op 117 act 4`) · **Bank 2 (`DRUMS`):** Ch 10 Finger Drumming + Poly-AT · **Bank 3 (`SKIFF / SCENES`):** 16-Step Skiff (moving playhead LED) ↔ `4×4 Scene Matrix` via `Function` · **Bank 4 (`VAULT`):** `Q1..Q4`, `M1..M4` Latch, Scale Vault + Poly-AT |
+| **3 Encoder Banks & Nav** | **8 Relative Encoders (`REL2C`)**, **`Page ˄ / ˅`**, **`< Track >`**, **`Shift`** | Cycles **`PARAM 8` ↔ `MACROS 1–8` ↔ `BROWSE`** (`Shift + Page ˄/˅`). Use **`Shift + Enc 5..8`** (or `BROWSE` bank) for `Track`, `Category`, `70 Engines`, and `Preset` stepping (overlay open or closed) |
+| **Touch-to-Peek & OLED** | **Capacitive Touch (`Ch 15 0xBE`) + 16×2 OLED (`0x20` / `0x21`)** | Touch any fader or encoder to peek its real `op 113` DSP label/value without changing audio; stationary OLED shows `T1 #53 SURGE v2` + preset/bank |
+| **Workflow & Diagnostics** | **`Play/Stop/Rec/Loop/Metro/Capture/Quantise/Undo`** | Core sequencer capture/click/loop control + **Diagnostics › Launchkey Live Trace & Calibrator** (`32`-event trace + `Re-Send DAW Init`) |
+
 - **Toggle Anytime:** Enable or disable hardware LED & OLED feedback with **`Launchkey MK4 LEDs & OLED`** inside **MIDI & audio**.
 
 ---

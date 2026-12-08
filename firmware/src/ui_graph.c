@@ -1983,6 +1983,9 @@ static uint32_t graph_signature(void)
     for (i = 0; i < P_COUNT; i++)
         h = (h ^ (uint32_t)t->p[i]) * 16777619u;
     h ^= (uint32_t)TSEL->preset * 7u + (uint32_t)song.g[G_SLOT] * 13u + TSEL->user * 257u + up_gen * 7919u + ui.uslot * 104729u +
+#if FELUCCA_UNLEASHED
+         ((uint32_t)trk_ext_lib[song.sel % NTRK] * 31337u) +
+#endif
          ui.ppick * 1299709u;
     if (pg->graph == GR_CHORD) {                     /* the last chord played */
         h = (h ^ (chord_last[song.sel].root + 131u * chord_last[song.sel].mask)) * 16777619u;
@@ -2160,7 +2163,8 @@ static uint32_t graph_signature(void)
 #if FELUCCA_UNLEASHED
     if (pg->graph == GR_BFIND || pg->graph == GR_BROWSE)
         h ^= ((uint32_t)br_sort_az << 28) ^ ((uint32_t)br_find[0] << 21) ^ ((uint32_t)br_find[1] << 14) ^
-             ((uint32_t)br_find[2] << 7) ^ (uint32_t)br_find[3] ^ ((uint32_t)list_mode() * 977u);
+             ((uint32_t)br_find[2] << 7) ^ (uint32_t)br_find[3] ^ ((uint32_t)list_mode() * 977u) ^
+             (fs1_lib_count() * 131u);
     if (pg->fam == FAM_ARP)
         h ^= ((uint32_t)ul_arp_rt[song.sel % NTRK].hist_w << 24) ^ ((uint32_t)ul_arp_cfg[song.sel % NTRK].ratch_prob << 16) ^
              ((uint32_t)ul_arp_cfg[song.sel % NTRK].oct_prob << 8) ^ (uint32_t)ul_arp_cfg[song.sel % NTRK].mutate ^
@@ -2371,17 +2375,29 @@ static void graph_browse_rows(uint32_t cur, uint32_t total, int32_t y0, int32_t 
     int32_t row;
     for (row = 0; row < nrows; row++) {
         int32_t y = y0 + 17 * row, x1 = 212;
-        char tag[6], nm[13], pt[4], pn[13];
+        char tag[6], nm[17], pt[4], pn[13];
         uint32_t index = preset_visible_n(cur, total, (uint32_t)row, (uint32_t)nrows), e, k;
-        int sel;
+        int sel, fav;
         int32_t hint;
+        uint16_t tc = T_DIM;
         if (index >= total) continue;
         sel = index == cur;
         hint = sel ? preset_pat_hint() : -1;
         e = preset_at(index, &k);
+        fav = favorite_has(e, k);
         if (e == NENGINES) {
             up_slot_label(tag, k);
             up_name(k, nm);
+#if FELUCCA_UNLEASHED
+        } else if (e == NENGINES + 1u) {
+            const ul_ulp1_rec_t *lr = fs1_lib_rec(k);
+            if (lr && lr->engine < NENGINES)
+                str_cpy(tag, lr->engine == ENGI_SURGE ? "SX" : eng_abbr(ENGINES[lr->engine]->name), sizeof tag);
+            else
+                str_cpy(tag, "LIB", sizeof tag);
+            br_entry_name(e, k, nm);
+            tc = T_THEME;
+#endif
         } else {
             str_cpy(tag, eng_abbr(ENGINES[e]->name), sizeof tag);
 #if FELUCCA_UNLEASHED
@@ -2394,13 +2410,15 @@ static void graph_browse_rows(uint32_t cur, uint32_t total, int32_t y0, int32_t 
         if (hint >= 0) {
             pat_label((uint32_t)hint, pt, pn);
             x1 = 206 - text_w(&AF_M, pt) - 6;
+        } else if (!fav) {
+            x1 = 228;
         }
-        list_row(y, sel, tag, T_DIM, nm, T_TEXT, x1);
+        list_row(y, sel, tag, tc, nm, T_TEXT, x1);
         if (hint >= 0) {
             GFX_HOOK_ALIGN(0, y, 0, y + 16, AL_V, "list row text centred up/down");
             cv_text_r(206, y + LIST_TY, &AF_M, pt, T_INK, T_THEME);
         }
-        if (favorite_has(e, k)) {
+        if (fav) {
             GFX_HOOK_ALIGN(0, y, 0, y + 16, AL_V, "list row star centred up/down");
             cv_icon_in(214, y, 0, 16, 12, ICON_X_STAR, sel ? T_INK : T_ACCENT, sel ? T_THEME : T_SURF);
         }
@@ -2465,11 +2483,16 @@ static void engine_sound_row(int32_t y)
 {
     const engine_t *e = ENGINES[TSEL->eng_req % NENGINES];
     uint32_t total, cur = eng_list_pos(&total), u = user_of(TSEL);
-    char tag[6], nm[13];
+    char tag[6], nm[16];
     int fav = preset_favorite();
     if (u < UP_SLOTS) {
         up_slot_label(tag, u);
         up_name(u, nm);
+#if FELUCCA_UNLEASHED
+    } else if (ext_lib_of(TSEL) < fs1_lib_count()) {
+        str_cpy(tag, (TSEL->eng_req % NENGINES) == ENGI_SURGE ? "SX" : "LB", sizeof tag);
+        br_entry_name(NENGINES + 1u, ext_lib_of(TSEL), nm);
+#endif
     } else {
         tag[0] = (char)('0' + (cur + 1u) / 10u % 10u);
         tag[1] = (char)('0' + (cur + 1u) % 10u);
@@ -2689,14 +2712,33 @@ static void graph_files(void)
     first = clamp((int32_t)cur - half, 0, (int32_t)total > nrows ? (int32_t)total - nrows : 0);
     for (i = 0; i < (uint32_t)nrows && (uint32_t)(first + (int32_t)i) < total; i++) {
         uint32_t idx = (uint32_t)(first + (int32_t)i);
-        int32_t y = 26 + (int32_t)i * 23;
-        char num[6];
+        int32_t y = 26 + (int32_t)i * 23, x1 = 232;
+        char num[6], rname[24];
+        const char *badge = 0;
+        uint32_t li = bopen ? fs1_row_lib_idx(idx, cnt) : 0xFFFFFFFFu;
+        str_cpy(rname, fs1_ui_name(idx), sizeof rname);
         if (bopen && idx == 0u) str_cpy(num, "<", sizeof num);
         else if (!bopen && fs1_ui_is_virtual(idx)) str_cpy(num, "*", sizeof num);
-        else if (idx < cnt) fmt_int(num, (int32_t)(bopen ? idx : idx + 1u));
+        else if (li < fs1_lib_count()) {
+            const ul_ulp1_rec_t *lr = fs1_lib_rec(li);
+            const ul_lib_meta_t *lm = fs1_lib_meta(li);
+            if (lr && lr->engine < NENGINES)
+                str_cpy(num, lr->engine == ENGI_SURGE ? "SX" : eng_abbr(ENGINES[lr->engine]->name), sizeof num);
+            else
+                fmt_int(num, (int32_t)idx);
+            if (lm && lm->cat2 > 0u && lm->cat2 < CAT2_N)
+                badge = CAT2_NAME[lm->cat2];
+        } else if (idx < cnt) fmt_int(num, (int32_t)(bopen ? idx : idx + 1u));
         else str_cpy(num, "+", sizeof num);
-        list_row(y, idx == cur, num, (!bopen && fs1_ui_is_virtual(idx)) ? T_THEME : (idx < cnt ? T_MID : T_ACCENT),
-                 fs1_ui_name(idx), (!bopen && fs1_ui_is_virtual(idx)) ? T_THEME : (idx < cnt ? T_TEXT : T_ACCENT), 232);
+        if (badge)
+            x1 = 228 - text_w(&AF_S, badge) - 6;
+        list_row(y, idx == cur, num,
+                 ((!bopen && fs1_ui_is_virtual(idx)) || li < fs1_lib_count()) ? T_THEME : (idx < cnt ? T_MID : T_ACCENT),
+                 rname, (!bopen && fs1_ui_is_virtual(idx)) ? T_THEME : (idx < cnt ? T_TEXT : T_ACCENT), x1);
+        if (badge) {
+            uint16_t bg = (idx == cur) ? T_THEME : T_SURF;
+            cv_text_r(228, y + CAP_IN(S, 16), &AF_S, badge, (idx == cur) ? T_INK : T_ACCENT, bg);
+        }
     }
 }
 static void graph_voxsing(const track_t *t, uint16_t col)

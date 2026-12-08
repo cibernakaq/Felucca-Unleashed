@@ -83,6 +83,21 @@ static float   dwv_f32_tab[NPART][DWV_F][DWV_F32_NL][DWV_F32_PTS] __attribute__(
 static uint8_t dwv_f32_have[NPART] __attribute__((section(".pool")));
 static uint8_t dwv_f32_uver[NPART] __attribute__((section(".pool")));
 #endif
+#ifdef UNLEASHED_UL_WT_CACHE_H
+static uint8_t dwv_cache_slot_p1[NTRK] __attribute__((section(".pool")));
+static inline void dwv_bind_cache(uint32_t ti, int cache_slot)
+{
+    if (ti >= NTRK) return;
+    dwv_cache_slot_p1[ti] = (cache_slot >= 0 && (uint32_t)cache_slot < UL_WT_CACHE_SLOTS)
+        ? (uint8_t)(cache_slot + 1) : 0u;
+}
+static inline int dwv_bind_wt(uint32_t ti, uint32_t wt_hash, const char *wt_name)
+{
+    int slot = ul_wt_cache_find(wt_hash, wt_name);
+    dwv_bind_cache(ti, slot);
+    return slot;
+}
+#endif
 
 static const uint32_t DWV_AMP[16] = {
     65536, 62757, 60097, 57549, 55109, 52773, 50535, 48393,
@@ -377,6 +392,9 @@ static int dwv_ext_import_dedup(const uint8_t *buf, uint32_t len, const char *fn
     dwv_xchash[dwv_xcount] = ch;
     dwv_xver[dwv_xcount]++;
     dwv_xcount++;
+#ifdef UNLEASHED_UL_WT_CACHE_H
+    (void)ul_wt_cache_put(buf, len, fname, fh);
+#endif
     dwv_wt_names();
     return 1;
 }
@@ -1083,6 +1101,43 @@ static void dwv_line_f32(uint32_t part, voice_t *v, uint32_t k, uint32_t inc, ui
 }
 #endif
 
+#ifdef UNLEASHED_UL_WT_CACHE_H
+static void dwv_line_cache(int cache_slot, voice_t *v, uint32_t k, uint32_t inc, uint32_t r16,
+                           const dwv_warp_t *wp, int32_t fp, int32_t dfp, int32_t *dst, uint32_t n)
+{
+    uint32_t rp[CTL], ne, sp = (uint32_t)v->s[4u + k], i;
+    uint8_t ev[CTL];
+    uint16_t et[CTL];
+    uint64_t ie = ((uint64_t)inc * r16) >> 16;
+    if (wp) ie = (ie * wp->slope) >> 16;
+    float dph = (float)ie * (1.0f / 4294967296.0f);
+    ne = dwv_phases(&v->ph[k], &sp, inc, r16, rp, ev, et, n);
+    v->s[4u + k] = (int32_t)sp;
+    if (wp)
+        dwv_warp(wp, rp, n);
+    for (i = 0; i < n; i++) {
+        float f01 = (float)fp * (1.0f / (float)DWV_FPMAX);
+        float p01 = (float)rp[i] * (1.0f / 4294967296.0f);
+        float s = ul_wt_sample(cache_slot, f01, p01, dph);
+        dst[i] = (int32_t)(s * 24576.0f);
+        fp += dfp;
+    }
+    if (r16 > 65536u) {
+        uint32_t pe = (r16 & 0xFFFFu) << 16;
+        int32_t end_s = 0;
+        if (ne) {
+            if (wp) dwv_warp(wp, &pe, 1);
+            float f01 = (float)(fp + dfp * (int32_t)ev[0]) * (1.0f / (float)DWV_FPMAX);
+            float es = ul_wt_sample(cache_slot, f01, (float)pe * (1.0f / 4294967296.0f), dph);
+            end_s = (int32_t)(es * 24576.0f);
+        }
+        dwv_blep(dst, n, ev, et, ne, end_s, &v->s[2u + k]);
+    } else {
+        v->s[2u + k] = 0;
+    }
+}
+#endif
+
 static void dwave_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
     const int16_t *p = t->p;
@@ -1100,8 +1155,19 @@ static void dwave_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     int32_t res_k = 8192 - clamp(p[P_E7], 0, 127) * 7400 / 127;
 
     if (n > CTL) n = CTL;
+#ifdef UNLEASHED_UL_WT_CACHE_H
+    int cslot = (dwv_cache_slot_p1[ti] > 0u) ? ((int)dwv_cache_slot_p1[ti] - 1) : -1;
+    if (cslot >= 0 && ul_wt_cache[cslot].valid) {
+        /* Streaming cache active for this track */
+    } else {
+        cslot = -1;
+        if (!w || !w->h.have)
+            return;
+    }
+#else
     if (!w || !w->h.have)
         return;
+#endif
     if (p[P_E4] > 0)
         dwave_steps_shape(t, v, &lm);
 
@@ -1113,6 +1179,21 @@ static void dwave_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     v->s[0] = fp0 + dfp * (int32_t)n;
 
     l = dwv_speed(inc, sync, bend, &r16, &wp, &lw);
+#ifdef UNLEASHED_UL_WT_CACHE_H
+    if (cslot >= 0) {
+        dwv_line_cache(cslot, v, 0, inc, r16, bend > 0 ? &wp : 0, fp0, dfp, s1, n);
+        d1 = dtn ? (d0 < (int32_t)DWV_DF ? d0 + 1 : (int32_t)DWV_DF) : (d0 ? d0 - 1 : 0);
+        v->s[7] = d1 << 16;
+        if (dtn || d0) {
+            dwv_line_cache(cslot, v, 1, cents_inc(lm.pitch16, dtn, lm.fine), r16, bend > 0 ? &wp : 0, fp0, dfp, s2, n);
+            for (i = 0; i < n; i++)
+                s1[i] = (s1[i] + s2[i]) >> 1;
+        } else {
+            v->ph[1] += inc * n;
+            v->s[5] = (int32_t)v->ph[1];
+        }
+    } else
+#endif
 #if !defined(__PI32V2__)
     if (dwv_f32_have[ti]) {
         uint64_t ie_f32 = ((uint64_t)inc * r16) >> 16;

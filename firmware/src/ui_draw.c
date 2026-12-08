@@ -1004,6 +1004,24 @@ static void sound_name(const track_t *t, char *b)
         str_cpy(b, "INIT", 16);
         return;
     }
+    {
+        uint32_t el = ext_lib_of(t);
+        if (el < fs1_lib_count()) {
+            const ul_lib_meta_t *m = fs1_lib_meta(el);
+            const ul_ulp1_rec_t *r = fs1_lib_rec(el);
+            if (m && m->full_name[0]) {
+                str_cpy(b, m->full_name, 16);
+            } else if (r && r->name[0]) {
+                uint32_t i;
+                for (i = 0u; i < 12u && r->name[i]; i++)
+                    b[i] = r->name[i];
+                b[i] = 0;
+            } else {
+                str_cpy(b, "PRESET", 16);
+            }
+            return;
+        }
+    }
 #endif
     if (t->eng_req == ENGI_FM6) {
         uint32_t tr = (uint32_t)(t - trk) % NTRK, k;
@@ -1471,7 +1489,19 @@ static void draw_columns_row(void)
             u[0] = 0;
         }
         draw_column(0, bopen ? "BANK" : "FILE", val, u, VAL(0u), -1, ICON_X_FOLDER);
-        draw_column(1, "TYPE", KT[kind], "", VAL(1u), (int32_t)kind * 111, ICON_AUTO);
+        {
+            uint32_t li = bopen ? fs1_row_lib_idx(cur, cnt) : 0xFFFFFFFFu;
+            const char *lbl = "TYPE", *vtxt = KT[kind];
+            if (li < fs1_lib_count()) {
+                const ul_ulp1_rec_t *lr = fs1_lib_rec(li);
+                const ul_lib_meta_t *lm = fs1_lib_meta(li);
+                if (lm && lm->cat2 > 0u && lm->cat2 < CAT2_N)
+                    lbl = CAT2_NAME[lm->cat2];
+                if (lr && lr->engine < NENGINES)
+                    vtxt = ENGINES[lr->engine]->name;
+            }
+            draw_column(1, lbl, vtxt, "", VAL(1u), (int32_t)kind * 111, ICON_AUTO);
+        }
         draw_act_column(2, (bopen && cur == 0u) ? "BACK" : "LOAD", fs1_ui_avail() && cur < cnt ? T_THEME : T_DIM, ICON_AUTO);
         draw_act_column(3, "SAVE", fs1_ui_avail() ? T_THEME : T_DIM, ICON_AUTO);
         return;
@@ -1886,6 +1916,8 @@ static void draw_columns(void)
         const char *en = ENGINES[t->eng_req % NENGINES]->name;
         uint32_t top_sig = cy * 17u + ch * 31u + ti * 997u + (uint32_t)ui.page * 509u +
                            (uint32_t)t->eng_req * 131u + (uint32_t)t->preset * 73u +
+                           (uint32_t)t->user * 257u + (uint32_t)trk_init_flag[ti] * 503u +
+                           (uint32_t)trk_ext_lib[ti] * 31337u +
                            (uint32_t)t->p[P_SLEN] * 19u + (uint32_t)ui.cursor * 61u +
                            (uint32_t)ui.bank * 43u;
         char l1[36], l2[36];

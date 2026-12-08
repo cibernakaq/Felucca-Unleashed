@@ -45,9 +45,10 @@ enum {
     FS1_KIND_MIDI = 9
 };
 
-#define FS1_MAX_FILES 256u
-#define FS1_MAX_BANK  200u
-#define FS1_MAX_LIB   1024u
+#define FS1_MAX_FILES 1024u
+#define FS1_MAX_BANK  512u
+#define FS1_MAX_LIB   4096u
+#define FS1_LIB_BLOB_CAP (1024u * 1024u)
 #define FS1_NAME_LEN  24u
 #define FS1_BUF_CAP   (2048u * 1024u)
 #define FS1_CHUNK_CAP (512u * 1024u)
@@ -147,39 +148,7 @@ enum {
 
 typedef void (*fs1_done_fn)(int rc, uint32_t bytes);
 
-typedef struct __attribute__((packed)) {
-    char     magic[4];
-    uint8_t  engine;
-    uint8_t  flags;
-    uint8_t  fenv;
-    int8_t   trim_off;
-    int16_t  e[8];
-    uint8_t  env[4];
-    uint8_t  fx_send[4];
-    uint8_t  f2_type;
-    uint8_t  f2_cut;
-    uint8_t  f2_res;
-    uint8_t  f2_drv;
-    uint8_t  f2_env;
-    uint8_t  fold_type;
-    uint8_t  fold_amt;
-    uint8_t  sub_lvl;
-    uint8_t  sub_oct;
-    uint8_t  drift;
-    uint8_t  du_eng;
-    uint8_t  du_topo;
-    uint8_t  du_mix;
-    uint8_t  du_shape;
-    uint8_t  du_xmod;
-    uint8_t  rsv0;
-    uint8_t  ins1[5];
-    uint8_t  ins2[5];
-    uint8_t  ins3[5];
-    uint8_t  rsv[5];
-    char     name[12];
-} ul_ulp1_rec_t;
-
-typedef int fs1_ulp1_sz_chk[(sizeof(ul_ulp1_rec_t) == 80u) ? 1 : -1];
+#include "ul_preset_v2.h"
 
 static struct {
     uint8_t ready;          /* 1 after folder probed and /data subdirs checked */
@@ -193,13 +162,14 @@ static struct {
     uint8_t smp_in_sf2[FS1_MAX_FILES];
     int32_t last_changed;
     uint32_t ui_ver;
-    uint8_t bank_open;      /* 0=files, 1=single ULB1 bank_recs, 2=unified lib_recs */
+    uint8_t bank_open;      /* 0=files, 1=single ULB1/ULB2 bank_recs, 2=unified lib_recs */
     uint16_t bank_count;
     uint16_t bank_cur;
     char bank_file[FS1_NAME_LEN];
     ul_ulp1_rec_t bank_recs[FS1_MAX_BANK];
+    int32_t bank_lib_idx[FS1_MAX_BANK];
 
-    /* Batch auto-sync & deduplicated library (v0.34) */
+    /* Batch auto-sync & deduplicated universal library (v0.34 -> v2.50 ULP2) */
     uint16_t lib_count;
     uint16_t lib_dedup_skip;
     uint16_t wt_dedup_skip;
@@ -207,6 +177,10 @@ static struct {
     uint32_t prst_files_hash[FS1_MAX_FILES];
     uint32_t lib_hashes[FS1_MAX_LIB];
     ul_ulp1_rec_t lib_recs[FS1_MAX_LIB];
+    ul_lib_meta_t lib_meta[FS1_MAX_LIB];
+    uint32_t lib_blob_off[FS1_MAX_LIB];
+    uint32_t lib_blob_len[FS1_MAX_LIB];
+    uint32_t lib_blob_used;
     uint8_t sync_active;
     uint8_t sync_phase;     /* 0=idle, 1=scan wtab, 2=load wtab, 3=scan prst, 4=load prst, 5=scan tun, 6=load tun */
     uint8_t sync_manual;
@@ -231,6 +205,8 @@ static struct {
     uint8_t buf[FS1_BUF_CAP];
     uint8_t list_buf[2048];
 } fs1 __attribute__((section(".pool")));
+
+static uint8_t lib_blob_pool[FS1_LIB_BLOB_CAP] __attribute__((section(".pool")));
 
 static uint32_t fs1_str_len(const char *s)
 {
@@ -266,6 +242,9 @@ static void fs1_build_path(char *out, uint32_t cap, uint32_t kind, const char *n
         dl = fs1_str_len(dir);
         has_ext = 1;
     } else if (kind == FS1_KIND_TUN && fs1_is_ext_ci(name, ".kbm")) {
+        has_ext = 1;
+    } else if (kind == FS1_KIND_PRST &&
+               (fs1_is_ext_ci(name, ".u2p") || fs1_is_ext_ci(name, ".ulb") || fs1_is_ext_ci(name, ".u2b"))) {
         has_ext = 1;
     } else if (kind == FS1_KIND_MIDI && nl >= 5u && name[nl - 5u] == '.' && fs1_is_ext_ci(name, "midi")) {
         has_ext = 1;
@@ -1233,6 +1212,273 @@ static uint32_t ul_ulp1_pack(const track_t *t, const char *name, ul_ulp1_rec_t *
     return sizeof *r;
 }
 
+static int ul_ulp2_apply(track_t *t, const uint8_t *buf, uint32_t bytes)
+{
+    ul_ulp2_hdr_t hdr;
+    ul_ulp1_rec_t base;
+    uint32_t min_sz = (uint32_t)(sizeof(ul_ulp2_hdr_t) + sizeof(ul_ulp1_rec_t));
+    const uint8_t *payload;
+    uint32_t trail_off;
+    if (!t || !buf || bytes < min_sz || memcmp(buf, "ULP2", 4u) != 0)
+        return 0;
+    memcpy(&hdr, buf, sizeof hdr);
+    memcpy(&base, buf + sizeof hdr, sizeof base);
+    if (hdr.payload_sz > bytes - min_sz)
+        return 0;
+    if (memcmp(base.magic, "ULP1", 4u) != 0)
+        memcpy(base.magic, "ULP1", 4u);
+    if (base.engine >= NENGINES && hdr.engine < NENGINES)
+        base.engine = hdr.engine;
+    if (!ul_ulp1_apply(t, &base))
+        return 0;
+    if (hdr.flags & ULP2_FLG_MONO)
+        t->p[P_VOICE] = V_MONO;
+    payload = buf + min_sz;
+    ul_ulp2_apply_payload(t, &hdr, payload, hdr.payload_sz);
+    trail_off = min_sz + hdr.payload_sz;
+    if (bytes >= trail_off + 68u && memcmp(buf + trail_off, "SGTX", 4u) == 0)
+        ul_ulp2_apply_sgtx(trk_index(t) % NTRK, buf + trail_off + 4u, 64u);
+    return 1;
+}
+
+static uint32_t ul_ulp2_pack(const track_t *t, const char *name, const char *author,
+                             const char *tags, uint8_t cat2, uint8_t *dst, uint32_t cap)
+{
+    ul_ulp2_hdr_t hdr;
+    ul_ulp1_rec_t base;
+    uint32_t ti, off, pos, i, n_smat = 0u;
+    uint32_t min_sz = (uint32_t)(sizeof(ul_ulp2_hdr_t) + sizeof(ul_ulp1_rec_t));
+    uint8_t c2;
+    if (!t || !dst || cap < min_sz)
+        return 0u;
+    ti = trk_index(t) % NTRK;
+    (void)ul_ulp1_pack(t, name, &base);
+    c2 = cat2;
+#ifdef FELUCCA_CATEGORY
+    if (!c2)
+        c2 = (uint8_t)cat2_from_legacy(track_cat(t));
+    if (c2 >= CAT2_N)
+        c2 = CAT2_OTHER;
+#endif
+    memset(&hdr, 0, sizeof hdr);
+    memcpy(hdr.magic, "ULP2", 4u);
+    hdr.version = ULP2_VERSION;
+    hdr.engine  = base.engine;
+    hdr.cat2    = c2;
+    hdr.flags   = (uint16_t)(((t->p[P_VOICE] == V_MONO) ? ULP2_FLG_MONO : 0u) |
+                             (((uint32_t)c2 & 0x1Fu) << ULP2_FLG_CAT2_SH));
+
+    pos = min_sz;
+
+    /* "META" TLV */
+    if (pos + 8u + sizeof(ul_ulp2_meta_t) <= cap) {
+        ul_ulp2_meta_t meta;
+        uint32_t nl = 0u, al = 0u, tl = 0u;
+        memset(&meta, 0, sizeof meta);
+        if (name) {
+            while (name[nl] && nl < sizeof meta.name) { meta.name[nl] = name[nl]; nl++; }
+        }
+        if (author) {
+            while (author[al] && al < sizeof meta.author) { meta.author[al] = author[al]; al++; }
+        }
+        if (tags) {
+            while (tags[tl] && tl < sizeof meta.tags) { meta.tags[tl] = tags[tl]; tl++; }
+        }
+        meta.name_len = (uint8_t)nl;
+        meta.auth_len = (uint8_t)al;
+        meta.tag_len  = (uint8_t)tl;
+        for (i = 0u; i < 8u; i++)
+            meta.macros[i] = (uint8_t)ul_mac_v[ti][i];
+        memcpy(dst + pos, "META", 4u);
+        ul_ulp2_wr32(dst + pos + 4u, (uint32_t)sizeof meta);
+        memcpy(dst + pos + 8u, &meta, sizeof meta);
+        pos += 8u + (uint32_t)sizeof meta;
+    }
+
+    /* "SMAT" TLV (up to 16 active routes) */
+    for (i = 0u; i < UL_SMAT_SLOTS && n_smat < 16u; i++) {
+        if (ul_smat[ti][i].src && ul_smat[ti][i].dst)
+            n_smat++;
+    }
+    if (n_smat > 0u) {
+        uint32_t clen = 1u + n_smat * (uint32_t)sizeof(ul_ulp2_smat_ent_t);
+        if (pos + 8u + clen <= cap) {
+            uint32_t w = 0u;
+            memcpy(dst + pos, "SMAT", 4u);
+            ul_ulp2_wr32(dst + pos + 4u, clen);
+            dst[pos + 8u] = (uint8_t)n_smat;
+            for (i = 0u; i < UL_SMAT_SLOTS && w < n_smat; i++) {
+                if (ul_smat[ti][i].src && ul_smat[ti][i].dst) {
+                    ul_ulp2_smat_ent_t ent;
+                    ent.src   = ul_smat[ti][i].src;
+                    ent.dst   = ul_smat[ti][i].dst;
+                    ent.curve = ul_smat[ti][i].curve;
+                    ent.pol   = ul_smat[ti][i].pol;
+                    ent.amt   = ul_smat[ti][i].amt;
+                    ent.flags = ul_smat[ti][i].flags;
+                    memcpy(dst + pos + 9u + w * sizeof ent, &ent, sizeof ent);
+                    w++;
+                }
+            }
+            hdr.flags |= ULP2_FLG_HAS_SMAT;
+            pos += 8u + clen;
+        }
+    }
+
+    /* "MODQ" TLV */
+    {
+        uint8_t mmask = 0u;
+        for (i = 0u; i < 8u; i++) {
+            if (ul_mac_v[ti][i] != 0)
+                mmask |= (uint8_t)(1u << i);
+        }
+        lfo2_ensure_defaults();
+        if ((lfo2_cfg[ti].p[L2_RATE] != 48u || lfo2_cfg[ti].p[L2_WAVE] != 0u || lfo2_cfg[ti].p[L2_FADE] != 0u ||
+             ul_mseg_cfg[ti].mode != 0u || mmask != 0u) &&
+            pos + 8u + sizeof(ul_ulp2_modq_t) <= cap) {
+            ul_ulp2_modq_t mq;
+            mq.lfo2_rate = lfo2_cfg[ti].p[L2_RATE];
+            mq.lfo2_wave = lfo2_cfg[ti].p[L2_WAVE];
+            mq.lfo2_fade = lfo2_cfg[ti].p[L2_FADE];
+            mq.mseg_mode = ul_mseg_cfg[ti].mode;
+            mq.mseg_rate = ul_mseg_cfg[ti].rate;
+            mq.macros_valid_mask = mmask;
+            for (i = 0u; i < 8u; i++)
+                mq.macros[i] = (uint8_t)ul_mac_v[ti][i];
+            memcpy(dst + pos, "MODQ", 4u);
+            ul_ulp2_wr32(dst + pos + 4u, (uint32_t)sizeof mq);
+            memcpy(dst + pos + 8u, &mq, sizeof mq);
+            pos += 8u + (uint32_t)sizeof mq;
+        }
+    }
+
+    /* "SGTX" TLV for VOX SING */
+    if (t->eng_req % NENGINES == ENGI_VOXSING && pos + 8u + 64u <= cap) {
+        uint32_t tlen = (uint32_t)str_len(ul_sing_cfg[ti].text);
+        uint8_t *tx = dst + pos + 8u;
+        if (tlen > UL_SING_TXT_MAX) tlen = UL_SING_TXT_MAX;
+        memcpy(dst + pos, "SGTX", 4u);
+        ul_ulp2_wr32(dst + pos + 4u, 64u);
+        tx[0] = ul_sing_cfg[ti].lang;
+        tx[1] = ul_sing_cfg[ti].adv_mode;
+        tx[2] = ul_sing_cfg[ti].speed;
+        tx[3] = (uint8_t)tlen;
+        memset(tx + 4u, 0, UL_SING_TXT_MAX);
+        memcpy(tx + 4u, ul_sing_cfg[ti].text, tlen);
+        pos += 8u + 64u;
+    }
+
+#ifdef UNLEASHED_UL_SURGE2_STATE_H
+    if (t->eng_req % NENGINES == ENGI_SURGE && ul_sx2_active[ti]) {
+        uint32_t s, o, nw = 0u;
+        for (s = 0u; s < 2u; s++) {
+            for (o = 0u; o < 3u; o++) {
+                if (ul_sx2_wt_bind[ti][s][o].wt_hash || ul_sx2_wt_bind[ti][s][o].wt_name[0])
+                    nw++;
+            }
+        }
+        if (nw > 0u) {
+            uint32_t clen = 1u + nw * (uint32_t)sizeof(ul_ulp2_wtbl_ent_t);
+            if (pos + 8u + clen <= cap) {
+                uint32_t w = 0u;
+                memcpy(dst + pos, "WTBL", 4u);
+                ul_ulp2_wr32(dst + pos + 4u, clen);
+                dst[pos + 8u] = (uint8_t)nw;
+                for (s = 0u; s < 2u; s++) {
+                    for (o = 0u; o < 3u; o++) {
+                        if (ul_sx2_wt_bind[ti][s][o].wt_hash || ul_sx2_wt_bind[ti][s][o].wt_name[0]) {
+                            ul_ulp2_wtbl_ent_t ent;
+                            memset(&ent, 0, sizeof ent);
+                            ent.scene   = (uint8_t)s;
+                            ent.osc     = (uint8_t)o;
+                            ent.wt_hash = ul_sx2_wt_bind[ti][s][o].wt_hash;
+                            memcpy(ent.wt_name, ul_sx2_wt_bind[ti][s][o].wt_name, sizeof ent.wt_name);
+                            memcpy(dst + pos + 9u + w * sizeof ent, &ent, sizeof ent);
+                            w++;
+                        }
+                    }
+                }
+                hdr.flags |= ULP2_FLG_HAS_WT;
+                pos += 8u + clen;
+            }
+        }
+        if (pos + 8u + sizeof(ul_sx2_cfg_t) <= cap) {
+            memcpy(dst + pos, "SX2P", 4u);
+            ul_ulp2_wr32(dst + pos + 4u, (uint32_t)sizeof(ul_sx2_cfg_t));
+            memcpy(dst + pos + 8u, &ul_sx2_cfg[ti], sizeof(ul_sx2_cfg_t));
+            hdr.flags |= ULP2_FLG_HAS_SX2P;
+            pos += 8u + (uint32_t)sizeof(ul_sx2_cfg_t);
+        }
+    }
+#endif
+
+    off = pos - min_sz;
+    hdr.payload_sz = off;
+    memcpy(dst, &hdr, sizeof hdr);
+    memcpy(dst + sizeof hdr, &base, sizeof base);
+    return pos;
+}
+
+static uint32_t fs1_lib_count(void)
+{
+    return fs1.lib_count;
+}
+
+static const ul_ulp1_rec_t *fs1_lib_rec(uint32_t idx)
+{
+    return idx < fs1.lib_count ? &fs1.lib_recs[idx] : 0;
+}
+
+static const ul_lib_meta_t *fs1_lib_meta(uint32_t idx)
+{
+    return idx < fs1.lib_count ? &fs1.lib_meta[idx] : 0;
+}
+
+static int fs1_lib_apply(track_t *t, uint32_t idx)
+{
+    uint32_t ti, off, len;
+    if (!t || idx >= fs1.lib_count)
+        return 0;
+    if (!ul_ulp1_apply(t, &fs1.lib_recs[idx]))
+        return 0;
+    ti = trk_index(t) % NTRK;
+    off = fs1.lib_blob_off[idx];
+    len = fs1.lib_blob_len[idx];
+    if (len > 0u && off <= FS1_LIB_BLOB_CAP && len <= FS1_LIB_BLOB_CAP - off) {
+        const uint8_t *blob = lib_blob_pool + off;
+        if (len >= sizeof(ul_ulp2_hdr_t) && memcmp(blob, "ULP2", 4u) == 0) {
+            ul_ulp2_hdr_t hdr;
+            memcpy(&hdr, blob, sizeof hdr);
+            if (hdr.flags & ULP2_FLG_MONO)
+                t->p[P_VOICE] = V_MONO;
+            if (hdr.payload_sz <= len - sizeof hdr) {
+                ul_ulp2_apply_payload(t, &hdr, blob + sizeof hdr, hdr.payload_sz);
+                if (len >= sizeof hdr + hdr.payload_sz + 68u &&
+                    memcmp(blob + sizeof hdr + hdr.payload_sz, "SGTX", 4u) == 0) {
+                    ul_ulp2_apply_sgtx(ti, blob + sizeof hdr + hdr.payload_sz + 4u, 64u);
+                }
+            }
+            return 1;
+        }
+        memset(ul_smat[ti], 0, sizeof ul_smat[ti]);
+        ul_smat_refresh_flags(ti);
+        ul_duell_reset_macros(ti);
+#ifdef UNLEASHED_UL_SURGE2_STATE_H
+        ul_sx2_reset(ti);
+#endif
+        if (len >= 68u && memcmp(blob, "SGTX", 4u) == 0)
+            ul_ulp2_apply_sgtx(ti, blob + 4u, 64u);
+    } else {
+        memset(ul_smat[ti], 0, sizeof ul_smat[ti]);
+        ul_smat_refresh_flags(ti);
+        ul_duell_reset_macros(ti);
+#ifdef UNLEASHED_UL_SURGE2_STATE_H
+        ul_sx2_reset(ti);
+#endif
+    }
+    return 1;
+}
+
 static void fs1_bank_close(void)
 {
     fs1.bank_open = 0;
@@ -1247,16 +1493,32 @@ static int fs1_bank_load_idx(uint32_t idx)
 {
     char msg[24] = "SX: ";
     const ul_ulp1_rec_t *rec;
+    const char *nm;
     uint32_t i;
     if (!fs1.bank_open || idx >= fs1.bank_count)
         return 0;
-    rec = (fs1.bank_open == 2u) ? &fs1.lib_recs[idx] : &fs1.bank_recs[idx];
-    if (!ul_ulp1_apply(TSEL, rec))
-        return 0;
+    if (fs1.bank_open == 2u) {
+        if (!fs1_lib_apply(TSEL, idx))
+            return 0;
+        rec = &fs1.lib_recs[idx];
+        nm = fs1.lib_meta[idx].full_name[0] ? fs1.lib_meta[idx].full_name : rec->name;
+    } else {
+        rec = &fs1.bank_recs[idx];
+        if (fs1.bank_lib_idx[idx] >= 0 && (uint32_t)fs1.bank_lib_idx[idx] < fs1.lib_count) {
+            if (!fs1_lib_apply(TSEL, (uint32_t)fs1.bank_lib_idx[idx]))
+                return 0;
+            nm = fs1.lib_meta[fs1.bank_lib_idx[idx]].full_name[0]
+               ? fs1.lib_meta[fs1.bank_lib_idx[idx]].full_name : rec->name;
+        } else {
+            if (!ul_ulp1_apply(TSEL, rec))
+                return 0;
+            nm = rec->name;
+        }
+    }
     fs1.bank_cur = (uint16_t)(idx + 1u);
     fs1.ui_ver++;
-    for (i = 0; i < 12u && rec->name[i]; i++)
-        msg[4u + i] = rec->name[i];
+    for (i = 0; i < 18u && nm[i]; i++)
+        msg[4u + i] = nm[i];
     msg[4u + i] = 0;
     ui_message(msg);
     return 1;
@@ -1305,10 +1567,34 @@ static int fs1_is_builtin_surge_dup(const ul_ulp1_rec_t *r)
     return 0;
 }
 
-/* Add one ULP1 preset into the unified RAM library with strict dedup (1=added, 0=dup, -1=full/bad). */
-static int fs1_lib_add_dedup(const ul_ulp1_rec_t *r)
+static uint32_t fs1_ulp2_sig(const ul_ulp1_rec_t *r, const ul_ulp2_hdr_t *hdr,
+                             const ul_lib_meta_t *meta, const uint8_t *payload, uint32_t payload_sz)
 {
-    uint32_t sig, i;
+    uint32_t h = fs1_ulp1_sig(r), i;
+    if (meta && meta->full_name[0]) {
+        for (i = 0u; meta->full_name[i]; i++) {
+            char c = meta->full_name[i];
+            if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+            if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+                h = (h ^ (uint8_t)c) * 16777619u;
+        }
+    }
+    if (hdr)
+        h = (h ^ hdr->cat2 ^ (uint8_t)hdr->flags ^ (uint8_t)(hdr->flags >> 8)) * 16777619u;
+    if (meta && meta->wt_hash)
+        h = (h ^ meta->wt_hash) * 16777619u;
+    if (payload && payload_sz) {
+        h = (h ^ payload_sz) * 16777619u;
+        for (i = 0u; i < payload_sz; i++)
+            h = (h ^ payload[i]) * 16777619u;
+    }
+    return h ? h : 1u;
+}
+
+static int fs1_lib_add_ulp1_ex(const ul_ulp1_rec_t *r, const uint8_t *sgtx_68, uint32_t *out_idx)
+{
+    uint32_t sig, i, idx;
+    if (out_idx) *out_idx = 0xFFFFFFFFu;
     if (!r || memcmp(r->magic, "ULP1", 4u) != 0 || r->engine >= NENGINES)
         return -1;
     if (fs1_is_builtin_surge_dup(r)) {
@@ -1316,17 +1602,138 @@ static int fs1_lib_add_dedup(const ul_ulp1_rec_t *r)
         return 0;
     }
     sig = fs1_ulp1_sig(r);
+    if (sgtx_68) {
+        for (i = 0u; i < 68u; i++)
+            sig = (sig ^ sgtx_68[i]) * 16777619u;
+        if (!sig) sig = 1u;
+    }
     for (i = 0; i < fs1.lib_count; i++) {
         if (fs1.lib_hashes[i] == sig) {
             fs1.lib_dedup_skip++;
+            if (out_idx) *out_idx = i;
             return 0;
         }
     }
     if (fs1.lib_count >= FS1_MAX_LIB)
         return -1;
-    fs1.lib_hashes[fs1.lib_count] = sig;
-    fs1.lib_recs[fs1.lib_count] = *r;
+    idx = fs1.lib_count;
+    fs1.lib_hashes[idx] = sig;
+    fs1.lib_recs[idx] = *r;
+    ul_ulp2_extract_meta(r, 0, 0, 0, &fs1.lib_meta[idx]);
+    fs1.lib_blob_off[idx] = 0u;
+    fs1.lib_blob_len[idx] = 0u;
+    if (sgtx_68 && memcmp(sgtx_68, "SGTX", 4u) == 0 && fs1.lib_blob_used + 68u <= FS1_LIB_BLOB_CAP) {
+        fs1.lib_blob_off[idx] = fs1.lib_blob_used;
+        fs1.lib_blob_len[idx] = 68u;
+        memcpy(lib_blob_pool + fs1.lib_blob_used, sgtx_68, 68u);
+        fs1.lib_blob_used += 68u;
+    }
     fs1.lib_count++;
+    if (out_idx) *out_idx = idx;
+    return 1;
+}
+
+/* Add one ULP1 preset into the unified RAM library with strict dedup (1=added, 0=dup, -1=full/bad). */
+static int fs1_lib_add_dedup(const ul_ulp1_rec_t *r)
+{
+    return fs1_lib_add_ulp1_ex(r, 0, 0);
+}
+
+static int fs1_lib_add_ulp2_ex(const uint8_t *buf, uint32_t bytes, const char *fallback_label,
+                               uint32_t *out_idx, uint32_t *consumed_out)
+{
+    ul_ulp2_hdr_t hdr;
+    ul_ulp1_rec_t base;
+    ul_lib_meta_t meta;
+    uint32_t min_sz = (uint32_t)(sizeof(ul_ulp2_hdr_t) + sizeof(ul_ulp1_rec_t));
+    const uint8_t *payload;
+    const uint8_t *sgtx_68 = 0;
+    uint32_t trail_off, sig, i, idx, ext_sz;
+
+    if (out_idx) *out_idx = 0xFFFFFFFFu;
+    if (consumed_out) *consumed_out = 0u;
+    if (!buf || bytes < min_sz || memcmp(buf, "ULP2", 4u) != 0)
+        return -1;
+    memcpy(&hdr, buf, sizeof hdr);
+    memcpy(&base, buf + sizeof hdr, sizeof base);
+    if (hdr.payload_sz > bytes - min_sz)
+        return -1;
+
+    trail_off = min_sz + hdr.payload_sz;
+    if (bytes >= trail_off + 68u && memcmp(buf + trail_off, "SGTX", 4u) == 0) {
+        sgtx_68 = buf + trail_off;
+        if (consumed_out) *consumed_out = trail_off + 68u;
+    } else {
+        if (consumed_out) *consumed_out = trail_off;
+    }
+
+    if (memcmp(base.magic, "ULP1", 4u) != 0)
+        memcpy(base.magic, "ULP1", 4u);
+    if (base.engine >= NENGINES && hdr.engine < NENGINES)
+        base.engine = hdr.engine;
+    if (base.engine >= NENGINES)
+        return -1;
+    if (hdr.flags & ULP2_FLG_MONO)
+        base.flags |= 1u;
+
+    payload = buf + min_sz;
+    ul_ulp2_extract_meta(&base, &hdr, payload, hdr.payload_sz, &meta);
+    if (!base.name[0] && meta.full_name[0]) {
+        for (i = 0u; i < 12u && meta.full_name[i]; i++)
+            base.name[i] = meta.full_name[i];
+    }
+    if (!base.name[0] && fallback_label && fallback_label[0]) {
+        for (i = 0u; i < 12u && fallback_label[i] && fallback_label[i] != '.'; i++)
+            base.name[i] = fallback_label[i];
+        if (!meta.full_name[0])
+            ul_ulp2_copy_zstr(meta.full_name, sizeof meta.full_name, fallback_label, 32u);
+    }
+
+    if (!(hdr.flags & (ULP2_FLG_HAS_SMAT | ULP2_FLG_HAS_WT | ULP2_FLG_HAS_SX2P)) &&
+        !meta.has_smat && !meta.has_sx2p && !meta.wt_hash &&
+        fs1_is_builtin_surge_dup(&base)) {
+        fs1.lib_dedup_skip++;
+        return 0;
+    }
+
+    sig = fs1_ulp2_sig(&base, &hdr, &meta, payload, hdr.payload_sz);
+    if (sgtx_68) {
+        for (i = 0u; i < 68u; i++)
+            sig = (sig ^ sgtx_68[i]) * 16777619u;
+        if (!sig) sig = 1u;
+    }
+    for (i = 0u; i < fs1.lib_count; i++) {
+        if (fs1.lib_hashes[i] == sig) {
+            fs1.lib_dedup_skip++;
+            if (out_idx) *out_idx = i;
+            return 0;
+        }
+    }
+    if (fs1.lib_count >= FS1_MAX_LIB)
+        return -1;
+
+    idx = fs1.lib_count;
+    fs1.lib_hashes[idx] = sig;
+    fs1.lib_recs[idx] = base;
+    fs1.lib_meta[idx] = meta;
+    fs1.lib_blob_off[idx] = 0u;
+    fs1.lib_blob_len[idx] = 0u;
+
+    ext_sz = (uint32_t)sizeof(ul_ulp2_hdr_t) + hdr.payload_sz + (sgtx_68 ? 68u : 0u);
+    if (fs1.lib_blob_used + ext_sz <= FS1_LIB_BLOB_CAP) {
+        uint8_t *dst = lib_blob_pool + fs1.lib_blob_used;
+        memcpy(dst, &hdr, sizeof hdr);
+        if (hdr.payload_sz)
+            memcpy(dst + sizeof hdr, payload, hdr.payload_sz);
+        if (sgtx_68)
+            memcpy(dst + sizeof hdr + hdr.payload_sz, sgtx_68, 68u);
+        fs1.lib_blob_off[idx] = fs1.lib_blob_used;
+        fs1.lib_blob_len[idx] = ext_sz;
+        fs1.lib_blob_used += ext_sz;
+    }
+
+    fs1.lib_count++;
+    if (out_idx) *out_idx = idx;
     return 1;
 }
 
@@ -1347,25 +1754,85 @@ static void fs1_mark_prst_file_done(const char *fn)
         fs1.prst_files_hash[fs1.prst_files_n++] = fh;
 }
 
-static int fs1_import_prst_blob_dedup(const uint8_t *buf, uint32_t bytes, const char *fn)
+static int fs1_lib_import_mem(const uint8_t *buf, uint32_t bytes, const char *label, uint32_t *out_idx)
 {
-    int added = 0;
+    int added = 0, any_ok = 0;
+    if (out_idx) *out_idx = 0xFFFFFFFFu;
+    if (!buf || bytes < 8u)
+        return -1;
     if (bytes >= sizeof(ul_ulp1_rec_t) && memcmp(buf, "ULP1", 4u) == 0) {
         ul_ulp1_rec_t rec;
+        const uint8_t *sgtx = 0;
+        uint32_t idx = 0xFFFFFFFFu, i;
+        int rv;
         memcpy(&rec, buf, sizeof rec);
-        if (fs1_lib_add_dedup(&rec) > 0) added++;
-    } else if (bytes >= 8u && memcmp(buf, "ULB1", 4u) == 0) {
-        uint32_t cnt = fs1_rd16(buf + 4), rsz = fs1_rd16(buf + 6), i;
-        if (rsz == sizeof(ul_ulp1_rec_t)) {
-            for (i = 0; i < cnt && 8u + (i + 1u) * rsz <= bytes; i++) {
-                ul_ulp1_rec_t rec;
-                memcpy(&rec, buf + 8u + i * rsz, sizeof rec);
-                if (fs1_lib_add_dedup(&rec) > 0) added++;
-            }
+        if (!rec.name[0] && label && label[0]) {
+            for (i = 0u; i < 12u && label[i] && label[i] != '.'; i++)
+                rec.name[i] = label[i];
         }
+        if (bytes >= sizeof(ul_ulp1_rec_t) + 68u && memcmp(buf + sizeof(ul_ulp1_rec_t), "SGTX", 4u) == 0)
+            sgtx = buf + sizeof(ul_ulp1_rec_t);
+        rv = fs1_lib_add_ulp1_ex(&rec, sgtx, &idx);
+        if (rv < 0) return -1;
+        if (out_idx) *out_idx = idx;
+        fs1.ui_ver++;
+        return rv;
+    } else if (bytes >= sizeof(ul_ulp2_hdr_t) + sizeof(ul_ulp1_rec_t) && memcmp(buf, "ULP2", 4u) == 0) {
+        uint32_t idx = 0xFFFFFFFFu, consumed = 0u;
+        int rv = fs1_lib_add_ulp2_ex(buf, bytes, label, &idx, &consumed);
+        if (rv < 0) return -1;
+        if (out_idx) *out_idx = idx;
+        fs1.ui_ver++;
+        return rv;
+    } else if (memcmp(buf, "ULB1", 4u) == 0) {
+        uint32_t cnt = fs1_rd16(buf + 4), rsz = fs1_rd16(buf + 6), i;
+        if (rsz != sizeof(ul_ulp1_rec_t) || cnt == 0u)
+            return -1;
+        for (i = 0; i < cnt && 8u + (i + 1u) * rsz <= bytes; i++) {
+            ul_ulp1_rec_t rec;
+            uint32_t idx = 0xFFFFFFFFu;
+            int rv;
+            memcpy(&rec, buf + 8u + i * rsz, sizeof rec);
+            rv = fs1_lib_add_ulp1_ex(&rec, 0, &idx);
+            if (rv >= 0) {
+                any_ok = 1;
+                if (out_idx && *out_idx == 0xFFFFFFFFu)
+                    *out_idx = idx;
+            }
+            if (rv > 0) added++;
+        }
+        if (!any_ok) return -1;
+        fs1.ui_ver++;
+        return added;
+    } else if (memcmp(buf, "ULB2", 4u) == 0) {
+        uint32_t cnt = fs1_rd16(buf + 4), ver = fs1_rd16(buf + 6), i, pos = 8u;
+        if ((ver != 0u && ver != 1u) || cnt == 0u)
+            return -1;
+        for (i = 0; i < cnt && pos + sizeof(ul_ulp2_hdr_t) + sizeof(ul_ulp1_rec_t) <= bytes; i++) {
+            uint32_t idx = 0xFFFFFFFFu, consumed = 0u;
+            int rv = fs1_lib_add_ulp2_ex(buf + pos, bytes - pos, label, &idx, &consumed);
+            if (consumed == 0u)
+                break;
+            if (rv >= 0) {
+                any_ok = 1;
+                if (out_idx && *out_idx == 0xFFFFFFFFu)
+                    *out_idx = idx;
+            }
+            if (rv > 0) added++;
+            pos += consumed;
+        }
+        if (!any_ok) return -1;
+        fs1.ui_ver++;
+        return added;
     }
+    return -1;
+}
+
+static int fs1_import_prst_blob_dedup(const uint8_t *buf, uint32_t bytes, const char *fn)
+{
+    int added = fs1_lib_import_mem(buf, bytes, fn, 0);
     if (fn) fs1_mark_prst_file_done(fn);
-    return added;
+    return added > 0 ? added : 0;
 }
 
 static void fs1_on_sync_wt_done(int rc, uint32_t bytes)
@@ -1649,16 +2116,14 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
                 memcpy(&rec, fs1.buf, sizeof rec);
                 if (ul_ulp1_apply(TSEL, &rec)) {
                     if (bytes >= sizeof(ul_ulp1_rec_t) + 68u && memcmp(fs1.buf + sizeof(ul_ulp1_rec_t), "SGTX", 4u) == 0) {
-                        const uint8_t *tx = fs1.buf + sizeof(ul_ulp1_rec_t);
-                        uint32_t ti = trk_index(TSEL) % NTRK;
-                        uint8_t nlen = tx[7] > UL_SING_TXT_MAX ? UL_SING_TXT_MAX : tx[7];
-                        char sb[UL_SING_TXT_MAX + 1u];
-                        memcpy(sb, tx + 8u, nlen);
-                        sb[nlen] = 0;
-                        ul_sing_cfg[ti].adv_mode = tx[5] % SING_ADV_N;
-                        ul_sing_cfg[ti].speed = tx[6] > 127u ? 127u : tx[6];
-                        ul_sing_set_text(ti, sb, tx[4] % SING_LANG_N);
+                        ul_ulp2_apply_sgtx(trk_index(TSEL) % NTRK, fs1.buf + sizeof(ul_ulp1_rec_t) + 4u, 64u);
                     }
+                    fs1.bank_open = 0;
+                    ok = 1;
+                    ui_message("PRESET LOADED");
+                }
+            } else if (bytes >= sizeof(ul_ulp2_hdr_t) + sizeof(ul_ulp1_rec_t) && memcmp(fs1.buf, "ULP2", 4u) == 0) {
+                if (ul_ulp2_apply(TSEL, fs1.buf, bytes)) {
                     fs1.bank_open = 0;
                     ok = 1;
                     ui_message("PRESET LOADED");
@@ -1671,9 +2136,56 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
                     if (8u + cnt * rsz <= bytes) {
                         const char *base = fs1.job_path, *q = fs1.job_path;
                         char msg[24];
+                        uint32_t i;
                         while (*q) { if (*q == '/') base = q + 1; q++; }
                         memcpy(fs1.bank_recs, fs1.buf + 8u, cnt * rsz);
+                        for (i = 0u; i < cnt; i++)
+                            fs1.bank_lib_idx[i] = -1;
                         fs1.bank_count = (uint16_t)cnt;
+                        fs1.bank_open = 1;
+                        fs1.bank_cur = 1;
+                        str_cpy(fs1.bank_file, base, sizeof fs1.bank_file);
+                        (void)fs1_bank_load_idx(0u);
+                        ok = 1;
+                        str_cpy(msg, "BANK: ", sizeof msg);
+                        str_cpy(msg + 6u, base, sizeof msg - 6u);
+                        ui_message(msg);
+                    }
+                }
+            } else if (bytes >= 8u && memcmp(fs1.buf, "ULB2", 4u) == 0) {
+                uint32_t cnt = fs1_rd16(fs1.buf + 4);
+                uint32_t ver = fs1_rd16(fs1.buf + 6);
+                if ((ver == 0u || ver == 1u) && cnt > 0u) {
+                    const char *base = fs1.job_path, *q = fs1.job_path;
+                    char msg[24];
+                    uint32_t pos = 8u, parsed = 0u;
+                    while (*q) { if (*q == '/') base = q + 1; q++; }
+                    if (cnt > FS1_MAX_BANK) cnt = FS1_MAX_BANK;
+                    while (parsed < cnt && pos + sizeof(ul_ulp2_hdr_t) + sizeof(ul_ulp1_rec_t) <= bytes) {
+                        ul_ulp2_hdr_t hdr;
+                        ul_ulp1_rec_t brec;
+                        uint32_t lib_idx = 0xFFFFFFFFu, consumed = 0u;
+                        int rv;
+                        if (memcmp(fs1.buf + pos, "ULP2", 4u) != 0)
+                            break;
+                        memcpy(&hdr, fs1.buf + pos, sizeof hdr);
+                        memcpy(&brec, fs1.buf + pos + sizeof hdr, sizeof brec);
+                        if (hdr.payload_sz > bytes - (pos + sizeof hdr + sizeof brec))
+                            break;
+                        if (memcmp(brec.magic, "ULP1", 4u) != 0)
+                            memcpy(brec.magic, "ULP1", 4u);
+                        if (brec.engine >= NENGINES && hdr.engine < NENGINES)
+                            brec.engine = hdr.engine;
+                        rv = fs1_lib_add_ulp2_ex(fs1.buf + pos, bytes - pos, base, &lib_idx, &consumed);
+                        if (consumed == 0u)
+                            break;
+                        fs1.bank_recs[parsed] = brec;
+                        fs1.bank_lib_idx[parsed] = (rv >= 0 && lib_idx < fs1.lib_count) ? (int32_t)lib_idx : -1;
+                        parsed++;
+                        pos += consumed;
+                    }
+                    if (parsed > 0u) {
+                        fs1.bank_count = (uint16_t)parsed;
                         fs1.bank_open = 1;
                         fs1.bank_cur = 1;
                         str_cpy(fs1.bank_file, base, sizeof fs1.bank_file);
@@ -1757,9 +2269,22 @@ static const char *fs1_ui_name(uint32_t i)
         const ul_ulp1_rec_t *rec;
         if (i == 0u) return "< BACK";
         if (i <= fs1.bank_count) {
-            rec = (fs1.bank_open == 2u) ? &fs1.lib_recs[i - 1u] : &fs1.bank_recs[i - 1u];
-            for (j = 0; j < 12u && rec->name[j]; j++)
-                bnm[j] = rec->name[j];
+            const char *nm = 0;
+            if (fs1.bank_open == 2u) {
+                rec = &fs1.lib_recs[i - 1u];
+                nm = fs1.lib_meta[i - 1u].full_name;
+            } else {
+                rec = &fs1.bank_recs[i - 1u];
+                if (fs1.bank_lib_idx[i - 1u] >= 0 && (uint32_t)fs1.bank_lib_idx[i - 1u] < fs1.lib_count)
+                    nm = fs1.lib_meta[fs1.bank_lib_idx[i - 1u]].full_name;
+            }
+            if (nm && nm[0]) {
+                for (j = 0; j < 23u && nm[j]; j++)
+                    bnm[j] = nm[j];
+            } else {
+                for (j = 0; j < 12u && rec->name[j]; j++)
+                    bnm[j] = rec->name[j];
+            }
             bnm[j] = 0;
             return bnm[0] ? bnm : "PRESET";
         }

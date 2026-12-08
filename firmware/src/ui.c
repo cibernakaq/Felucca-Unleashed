@@ -51,6 +51,7 @@ static int fs1_save_named(uint32_t kind, const char *name);
 static int fs1_ui_load_cur(void);
 static int fs1_ui_delete_cur(void);
 static void fs1_auto_name(uint32_t kind, char *out, uint32_t cap);
+static uint32_t fs1_row_lib_idx(uint32_t idx, uint32_t cnt);
 #endif
 static uint32_t user_of(const track_t *t)    /* user preset slot its sound came from, UP_SLOTS = none */
 {
@@ -59,6 +60,13 @@ static uint32_t user_of(const track_t *t)    /* user preset slot its sound came 
 static uint32_t up_gen;                      /* bumped on every user bank change (redraws) */
 #include "favorites.c"
 #include "category.c"                   /* sound categories (Discussion #90): PRESETS > LIST */
+#if FELUCCA_UNLEASHED
+#include "unleashed/ul_preset_v2.h"
+static uint32_t fs1_lib_count(void);
+static const ul_ulp1_rec_t *fs1_lib_rec(uint32_t idx);
+static const ul_lib_meta_t *fs1_lib_meta(uint32_t idx);
+static int fs1_lib_apply(track_t *t, uint32_t idx);
+#endif
 /* MENU's two-valued settings (ui_menu.c MENU_FLAGS), a bit each in a byte no engine uses (as ui_layer.c layer_seen):
  * saved with the settings; 0 in older ones = every setting's default (append-only: a new setting takes a new bit,
  * its default is 0) */
@@ -1194,11 +1202,13 @@ static struct {
     int8_t crv_filt;
     lfo2_cfg_t lfo2;
     uint8_t trk_init;
+    uint16_t ext_lib;
 } ul_undo_ext __attribute__((section(".pool")));
 
 typedef struct {
     uint8_t valid;
     uint8_t eng_req, preset, user, trk_init;
+    uint16_t ext_lib;
     int16_t p[P_COUNT];
     ul_duell_trk_t duell;
     ul_ins2_cfg_t ins2;
@@ -1221,6 +1231,40 @@ typedef struct {
 static ul_preset_base_t ul_preset_base[NTRK] __attribute__((section(".pool")));
 static uint8_t ul_base_skip;
 static uint8_t trk_init_flag[NTRK];
+static uint16_t trk_ext_lib[NTRK];
+
+static uint32_t ext_lib_of(const track_t *t)
+{
+    uint32_t ti = trk_index(t) % NTRK, idx;
+    const ul_ulp1_rec_t *r;
+    if (user_of(t) < UP_SLOTS || trk_init_flag[ti] || !trk_ext_lib[ti])
+        return 0xFFFFFFFFu;
+    idx = (uint32_t)trk_ext_lib[ti] - 1u;
+    r = fs1_lib_rec(idx);
+    if (!r || r->engine != (t->eng_req % NENGINES))
+        return 0xFFFFFFFFu;
+    return idx;
+}
+
+static uint32_t fs1_row_lib_idx(uint32_t idx, uint32_t cnt)
+{
+    uint32_t li, j = 0u;
+    const ul_ulp1_rec_t *lr;
+    const ul_lib_meta_t *lm;
+    const char *unm, *lnm;
+    if (!fs1_ui_bank_open() || idx == 0u || idx >= cnt || cnt != 1u + fs1_lib_count())
+        return 0xFFFFFFFFu;
+    li = idx - 1u;
+    lr = fs1_lib_rec(li);
+    lm = fs1_lib_meta(li);
+    if (!lr)
+        return 0xFFFFFFFFu;
+    unm = fs1_ui_name(idx);
+    lnm = (lm && lm->full_name[0]) ? lm->full_name : (lr->name[0] ? lr->name : "PRESET");
+    while (j < 23u && unm[j] && lnm[j] && unm[j] == lnm[j])
+        j++;
+    return (unm[j] == 0 && (lnm[j] == 0 || j == 23u)) ? li : 0xFFFFFFFFu;
+}
 
 static void ul_preset_base_capture(const track_t *t)
 {
@@ -1231,6 +1275,7 @@ static void ul_preset_base_capture(const track_t *t)
     b->preset = t->preset;
     b->user = t->user;
     b->trk_init = trk_init_flag[ti];
+    b->ext_lib = trk_ext_lib[ti];
     b->duell = ul_ext.duell[ti];
     b->ins2 = ul_ext.ins2[ti];
     b->p6 = ul_ext.p6[ti];
@@ -1289,6 +1334,7 @@ static void load_begin(track_t *t, uint32_t what)
     ul_undo_ext.crv_filt = crv_filt[i];
     ul_undo_ext.lfo2 = lfo2_cfg[i];
     ul_undo_ext.trk_init = trk_init_flag[i];
+    ul_undo_ext.ext_lib = trk_ext_lib[i];
 #endif
     motion_snapshot_track(t, &undo.motion_backup);
     load_motion_hold(t, what);
@@ -1427,6 +1473,7 @@ static void undo_swap(void)
             int8_t cf = crv_filt[ti];
             lfo2_cfg_t l2 = lfo2_cfg[ti];
             uint8_t inf = trk_init_flag[ti];
+            uint16_t exl = trk_ext_lib[ti];
             ul_ext.duell[ti] = ul_undo_ext.duell;
             ul_ext.ins2[ti] = ul_undo_ext.ins2;
             ul_ext.p6[ti] = ul_undo_ext.p6;
@@ -1435,6 +1482,7 @@ static void undo_swap(void)
             crv_filt[ti] = ul_undo_ext.crv_filt;
             lfo2_cfg[ti] = ul_undo_ext.lfo2;
             trk_init_flag[ti] = ul_undo_ext.trk_init;
+            trk_ext_lib[ti] = ul_undo_ext.ext_lib;
             ul_undo_ext.duell = d;
             ul_undo_ext.ins2 = ins;
             ul_undo_ext.p6 = p6;
@@ -1443,6 +1491,7 @@ static void undo_swap(void)
             ul_undo_ext.crv_filt = cf;
             ul_undo_ext.lfo2 = l2;
             ul_undo_ext.trk_init = inf;
+            ul_undo_ext.ext_lib = exl;
         }
 #endif
     }
@@ -1758,6 +1807,7 @@ static void apply_preset_to(track_t *t, uint32_t pi)
     t->user = 0;
 #if FELUCCA_UNLEASHED
     trk_init_flag[trk_index(t)] = 0u;
+    trk_ext_lib[trk_index(t)] = 0u;
 #endif
     if (t == TSEL)
         sync_reload = 1;
@@ -2048,6 +2098,7 @@ static uint32_t ul_reset_apply(uint32_t ti, uint32_t mode)
         t->preset = b->preset;
         t->user = b->user;
         trk_init_flag[ti] = b->trk_init;
+        trk_ext_lib[ti] = b->ext_lib;
         for (i = 0u; i < P_COUNT; i++)
             if (!param_kept(i))
                 t->p[i] = b->p[i];
@@ -2472,11 +2523,22 @@ static uint32_t preset_all_pos(uint32_t *total)          /* list index of the se
     }
     if (user_of(TSEL) < UP_SLOTS)
         cur = n + up_rank(user_of(TSEL));
+#if FELUCCA_UNLEASHED
+    n += up_count();
+    {
+        uint32_t lib_n = fs1_lib_count(), el = ext_lib_of(TSEL);
+        if (el < lib_n)
+            cur = n + el;
+        n += lib_n;
+    }
+    *total = n;
+#else
     *total = n + up_count();
+#endif
     return cur;
 }
 
-/* list index n (< total) -> engine, *k its preset; NENGINES = user preset, *k its slot */
+/* list index n (< total) -> engine, *k its preset; NENGINES = user preset, *k its slot; NENGINES + 1 = ext library */
 static uint32_t preset_all_at(uint32_t n, uint32_t *k)
 {
     uint32_t e = 0, i, r;
@@ -2488,8 +2550,18 @@ static uint32_t preset_all_at(uint32_t n, uint32_t *k)
         n -= preset_shown(eng_vis(r));
 #endif
     if (r == NENG_SHOWN) {
+#if FELUCCA_UNLEASHED
+        uint32_t uc = up_count();
+        if (n < uc) {
+            *k = up_nth(n);
+            return NENGINES;
+        }
+        *k = n - uc;
+        return NENGINES + 1u;
+#else
         *k = up_nth(n);
         return NENGINES;
+#endif
     }
     e = eng_vis(r);
 #if FELUCCA_UNLEASHED
@@ -2509,32 +2581,56 @@ static uint32_t preset_all_at(uint32_t n, uint32_t *k)
  * byte no engine uses (ui_lcat: 0 = none; firmware before reads ALL there, and favorites.filter stays 0 / 1 for it, the
  * editor and backups); the PRESETS knob and page browse that list */
 #define ui_lcat (favorites.factory[15][11])
-#define LIST_N (1u + CAT_N)                              /* ALL FAV [INIT] BASS LEAD PAD PLUCK KEYS DRUM FX OTHER */
 #if FELUCCA_UNLEASHED
+#define LIST_N (1u + CAT2_N)                             /* ALL FAV INIT + 19 CAT2_* rich categories */
+static const uint8_t LIST_CAT2_ORDER[CAT2_N - 1u] = {
+    CAT2_INIT,
+    CAT2_BASS, CAT2_LEAD, CAT2_PAD, CAT2_PLUCK, CAT2_KEYS, CAT2_DRUM, CAT2_FX,
+    CAT2_BRASS, CAT2_CHORD, CAT2_POLY, CAT2_SEQ, CAT2_MPE, CAT2_PERC,
+    CAT2_SPLIT, CAT2_VOCAL, CAT2_WIND, CAT2_STRING, CAT2_ORGAN,
+    CAT2_OTHER
+};
 static uint32_t list_mode(void)
 {
+    uint32_t i;
     if (favorites.filter)
         return 1u;
-    if (ui_lcat == CAT_INIT)
-        return 2u;
-    if (ui_lcat && ui_lcat < CAT_INIT)
-        return 2u + ui_lcat;
+    if (ui_lcat && ui_lcat < CAT2_N) {
+        for (i = 0u; i < CAT2_N - 1u; i++)
+            if (LIST_CAT2_ORDER[i] == ui_lcat)
+                return 2u + i;
+    }
     return 0u;
 }
 static void list_set(uint32_t m)
 {
     favorites.filter = m == 1u;
-    ui_lcat = (uint8_t)(m == 2u ? CAT_INIT : (m >= 3u && m < LIST_N ? m - 2u : 0u));
+    ui_lcat = (uint8_t)(m >= 2u && m < LIST_N ? LIST_CAT2_ORDER[m - 2u] : 0u);
 }
 static const char *list_name(uint32_t m)
 {
-    return m == 0u ? "ALL" : m == 1u ? "FAV" : m == 2u ? "INIT" : CAT_NAME[(m - 2u) % CAT_N];
+    if (m == 0u) return "ALL";
+    if (m == 1u) return "FAV";
+    if (m - 2u < CAT2_N - 1u)
+        return CAT2_NAME[LIST_CAT2_ORDER[m - 2u]];
+    return "ALL";
 }
 static uint32_t sound_cat(uint32_t e, uint32_t k)
 {
     if (k == PRESET_INIT_SLOT)
-        return CAT_INIT;
-    return e == NENGINES ? up_cat(k) : preset_cat(e, k);
+        return CAT2_INIT;
+    if (e == NENGINES)
+        return cat2_from_legacy(up_cat(k));
+    if (e == NENGINES + 1u) {
+        const ul_lib_meta_t *m = fs1_lib_meta(k);
+        if (m && m->cat2 && m->cat2 < CAT2_N)
+            return m->cat2;
+        {
+            const ul_ulp1_rec_t *r = fs1_lib_rec(k);
+            return r ? cat2_from_legacy(cat_of_engine(r->engine)) : CAT2_OTHER;
+        }
+    }
+    return preset_cat2(e, k);
 }
 static int list_keep(uint32_t e, uint32_t k)
 {
@@ -2544,10 +2640,11 @@ static int list_keep(uint32_t e, uint32_t k)
     if (m == 1u)
         return favorite_has(e, k);
     if (m == 2u)
-        return preset_is_init_entry(e, k);
-    return k != PRESET_INIT_SLOT && sound_cat(e, k) == m - 2u;
+        return preset_is_init_entry(e, k) || (e == NENGINES + 1u && sound_cat(e, k) == CAT2_INIT);
+    return k != PRESET_INIT_SLOT && sound_cat(e, k) == LIST_CAT2_ORDER[m - 2u];
 }
 #else
+#define LIST_N (1u + CAT_N)                              /* ALL FAV BASS LEAD PAD PLUCK KEYS DRUM FX OTHER */
 static uint32_t list_mode(void) { return favorites.filter ? 1u : ui_lcat && ui_lcat < CAT_N ? 1u + ui_lcat : 0u; }
 static void list_set(uint32_t m)
 {
@@ -2567,16 +2664,26 @@ static int list_keep(uint32_t e, uint32_t k)
 static uint32_t track_cat(const track_t *t)
 {
     uint32_t u = user_of(t);
+#if FELUCCA_UNLEASHED
+    if (u >= UP_SLOTS) {
+        uint32_t el = ext_lib_of(t);
+        if (el < fs1_lib_count()) {
+            const ul_lib_meta_t *m = fs1_lib_meta(el);
+            if (m && m->cat2)
+                return cat2_to_legacy(m->cat2);
+        }
+    }
+#endif
     return u < UP_SLOTS ? up_cat(u) : preset_cat(t->eng_req % NENGINES, t->preset);
 }
 
 #if FELUCCA_UNLEASHED
-#define BR_MAX_CACHE 2560u
+#define BR_MAX_CACHE 8192u
 static const char BR_ALPHA[] = "_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
 #define BR_ALPHA_N (sizeof(BR_ALPHA) - 1u)
 static uint8_t br_sort_az;
 static uint8_t br_find[4];
-static uint16_t br_list[BR_MAX_CACHE];
+static uint16_t br_list[BR_MAX_CACHE] __attribute__((section(".pool")));
 static uint16_t br_n;
 static uint32_t br_sig;
 
@@ -2586,31 +2693,70 @@ static int br_has_find(void)
 }
 static char br_up(char c) { return (c >= 'a' && c <= 'z') ? (char)(c - 32) : c; }
 
-static void br_entry_name(uint32_t e, uint32_t k, char *nm)
+static void br_entry_name_cap(uint32_t e, uint32_t k, char *nm, uint32_t cap)
 {
+    if (!cap) return;
     if (e == NENGINES) {
-        up_name(k, nm);
+        char ub[16];
+        up_name(k, ub);
+        str_cpy(nm, ub, cap);
+    } else if (e == NENGINES + 1u) {
+        const ul_lib_meta_t *m = fs1_lib_meta(k);
+        const ul_ulp1_rec_t *r = fs1_lib_rec(k);
+        if (m && m->full_name[0]) {
+            str_cpy(nm, m->full_name, cap);
+        } else if (r && r->name[0]) {
+            uint32_t i, lim = cap - 1u;
+            if (lim > 12u) lim = 12u;
+            for (i = 0u; i < lim && r->name[i]; i++)
+                nm[i] = r->name[i];
+            nm[i] = 0;
+        } else {
+            str_cpy(nm, "PRESET", cap);
+        }
     } else if (k == PRESET_INIT_SLOT) {
-        str_cpy(nm, "INIT", 16);
+        str_cpy(nm, "INIT", cap);
     } else {
-        str_cpy(nm, ENGINES[e]->presets[k].name, 16);
+        str_cpy(nm, ENGINES[e]->presets[k].name, cap);
     }
 }
 
-static int br_name_matches(const char *nm)
+static void br_entry_name(uint32_t e, uint32_t k, char *nm)
+{
+    br_entry_name_cap(e, k, nm, 16u);
+}
+
+static int br_str_has(const char *hay, const char *q, uint32_t ql)
+{
+    uint32_t i, j;
+    if (!hay || !hay[0]) return 0;
+    for (i = 0; hay[i]; i++) {
+        for (j = 0; j < ql && hay[i + j]; j++)
+            if (br_up(hay[i + j]) != q[j]) break;
+        if (j == ql) return 1;
+    }
+    return 0;
+}
+
+static int br_name_matches(uint32_t e, uint32_t k, const char *nm)
 {
     char q[4];
-    uint32_t ql = 0u, i, j;
+    uint32_t ql = 0u, i;
     for (i = 0; i < 4u; i++) {
         uint8_t idx = br_find[i];
         if (idx > 0u && idx < BR_ALPHA_N)
             q[ql++] = BR_ALPHA[idx];
     }
     if (!ql) return 1;
-    for (i = 0; nm[i]; i++) {
-        for (j = 0; j < ql && nm[i + j]; j++)
-            if (br_up(nm[i + j]) != q[j]) break;
-        if (j == ql) return 1;
+    if (br_str_has(nm, q, ql))
+        return 1;
+    if (e == NENGINES + 1u) {
+        const ul_lib_meta_t *m = fs1_lib_meta(k);
+        if (m) {
+            if (br_str_has(m->full_name, q, ql)) return 1;
+            if (br_str_has(m->author, q, ql)) return 1;
+            if (br_str_has(m->tags, q, ql)) return 1;
+        }
     }
     return 0;
 }
@@ -2618,9 +2764,9 @@ static int br_name_matches(const char *nm)
 static int br_cmp_raw(uint16_t ia, uint16_t ib)
 {
     uint32_t ka, kb, ea = preset_all_at(ia, &ka), eb = preset_all_at(ib, &kb), i = 0u;
-    char na[16], nb[16];
-    br_entry_name(ea, ka, na);
-    br_entry_name(eb, kb, nb);
+    char na[36], nb[36];
+    br_entry_name_cap(ea, ka, na, sizeof na);
+    br_entry_name_cap(eb, kb, nb, sizeof nb);
     while (na[i] && nb[i]) {
         int32_t ca = (uint8_t)br_up(na[i]), cb = (uint8_t)br_up(nb[i]);
         if (ca != cb) return ca - cb;
@@ -2660,7 +2806,7 @@ static void br_rebuild(uint32_t all)
         if (has_f) {
             char nm[16];
             br_entry_name(e, k, nm);
-            if (!br_name_matches(nm)) continue;
+            if (!br_name_matches(e, k, nm)) continue;
         }
         br_list[br_n++] = (uint16_t)i;
     }
@@ -2732,7 +2878,7 @@ static int preset_favorite(void)
 {
     uint32_t k = user_of(TSEL);
 #if FELUCCA_UNLEASHED
-    if (k >= UP_SLOTS && trk_init_flag[song.sel % NTRK])
+    if (k >= UP_SLOTS && (trk_init_flag[song.sel % NTRK] || ext_lib_of(TSEL) < fs1_lib_count()))
         return 0;
 #endif
     return favorite_has(k < UP_SLOTS ? NENGINES : TSEL->eng_req,
@@ -2764,7 +2910,7 @@ static void preset_mark(int on)
 {
     uint32_t k = user_of(TSEL);
 #if FELUCCA_UNLEASHED
-    if (k >= UP_SLOTS && trk_init_flag[song.sel % NTRK])
+    if (k >= UP_SLOTS && (trk_init_flag[song.sel % NTRK] || ext_lib_of(TSEL) < fs1_lib_count()))
         return;
 #endif
     if (favorite_set(k < UP_SLOTS ? NENGINES : TSEL->eng_req, k < UP_SLOTS ? k : TSEL->preset, on)) {
@@ -2782,7 +2928,7 @@ static int32_t preset_pat_hint(void)
     if (u < UP_SLOTS)
         return up_has_pat(u) ? (int32_t)(NPATTERNS + up_pat_rank(u)) : -1;
 #if FELUCCA_UNLEASHED
-    if (trk_init_flag[song.sel % NTRK])
+    if (trk_init_flag[song.sel % NTRK] || ext_lib_of(TSEL) < fs1_lib_count())
         return -1;
 #endif
     if (!e->npresets)
@@ -2805,9 +2951,17 @@ static void preset_go(uint32_t n)                    /* load list index n into t
     if (e == NENGINES) {
 #if FELUCCA_UNLEASHED
         trk_init_flag[song.sel % NTRK] = 0u;
+        trk_ext_lib[song.sel % NTRK] = 0u;
 #endif
         up_load(k);
 #if FELUCCA_UNLEASHED
+    } else if (e == NENGINES + 1u) {
+        if (fs1_lib_apply(TSEL, k)) {
+            uint32_t ti = song.sel % NTRK;
+            trk_init_flag[ti] = 0u;
+            trk_ext_lib[ti] = (uint16_t)(k + 1u);
+            ul_preset_base[ti].ext_lib = trk_ext_lib[ti];
+        }
     } else if (k == PRESET_INIT_SLOT) {
         preset_load_init_of(TSEL, e);
 #endif
@@ -2871,6 +3025,7 @@ static void eng_list_step(int32_t direction)         /* the next / previous soun
             if (up_used(k) && up_engine(k) == e && !n--) {
 #if FELUCCA_UNLEASHED
                 trk_init_flag[song.sel % NTRK] = 0u;
+                trk_ext_lib[song.sel % NTRK] = 0u;
 #endif
                 up_load(k);
                 break;

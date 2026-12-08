@@ -298,12 +298,14 @@ static const engine_t ENG_TRIO_UL = {
 #include "unleashed/stallion/eng_fmx_st.c"       /* 46 FMX: 6-op multi-wave PM/FM/RING synthesizer */
 #include "unleashed/stallion/eng_hybrid_st.c"    /* 47 HYBRID: 3-osc + 2-filter + 16-slot matrix + 4 macros */
 #include "unleashed/p600/eng_p600.c"             /* 48 P600: Prophet-600 voice + 255 presets + SysEx (Guru-600) */
+#include "unleashed/lote11/ul_wt_cache.h"       /* Shared 64-slot On-Demand Wavetable LRU Cache (.wt/.wav) */
 #include "unleashed/eng_dwave.c"                 /* 49 DWAVE: DUELL band-limited wavetable engine + USR1..3 */
 #include "unleashed/lote06/ul_multisample.c"     /* Lote 3 Carril 3A: Clean-room .sfz multi-sample & WAV loader */
 #include "unleashed/lote06/eng_grnsm.c"          /* 50 GRNSM: Lote 06 8-mode polyphonic Sample / Grain / Stretch / Live-In */
 #include "unleashed/lote09/eng_wguide.c"         /* 51 PHYS 2: Waveguide + Modal + Body Physical Modeling */
 #include "unleashed/lote09/eng_voxpro.c"         /* 52 VOX PRO: Extended FOF + 5-Formant Vocal Tract */
-#include "unleashed/lote11/eng_surge.c"          /* 53 SURGE: Surge XT Multi-Algo Classic/Modern/Window/Alias/FM3/WT */
+#include "unleashed/lote11/ul_surge2_state.h"    /* SURGE XT v2 Dual-Scene 12-Oscillator State & Bindings */
+#include "unleashed/lote11/eng_surge.c"          /* 53 SURGE: Surge XT v2 Dual-Scene 12-Algo Synth */
 #include "unleashed/lote12/eng_voxsing.c"        /* 54 VOX SING: Bilingual Text-to-Singing Formant & FOF */
 #include "unleashed/lote12/eng_hyper8.c"         /* 55 HYPER8: 8-Op PM/FM/PW-Mod/HTE-Sync/PD1-3/Algo-Morph */
 #include "unleashed/lote18/eng_vapro.c"          /* 56 VA PRO: 5-Model WDF/RK2 Nonlinear Virtual Analog */

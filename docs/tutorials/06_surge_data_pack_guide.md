@@ -2,17 +2,19 @@
 
 Prev: [05 — Hybrid Sequencer & Arp](05_hybrid_sequencer_arp_live.md) | [Manual Hub](../MANUAL.md) | Next: [07 — Flagship Sound Design](07_spectral_wavetables_physical_dark_engines.md)
 
-**FrankenLucca Unleashed** ships with **two external open-source companion Data Packs** attached to Releases (and mirrored in [`data_pack/`](../../data_pack/README.md) and [`data_pack_sf2/`](../../data_pack_sf2/README.md)):
+**FrankenLucca Unleashed (`v2.50`) & FrankenLucca Studio (`2.5.0`)** ship a complete, layered Surge XT & SoundFont ecosystem (`data_pack/` and `data_pack_sf2/`):
 
-1. **Data Pack 1 — Surge XT Pack (`felucca_unleashed-surge_data_pack.zip`):**
-   - **611 Surge XT Factory presets** across **`15` `.u1p` (`ULB1`) banks** (`SX_BASSES`..`SX_WINDS`).
-   - **177 Surge XT `.wt` (`"vawt"`) multi-frame wavetables** for `#49 DWAVE`.
-   - **4 Scala `.scl` + 2 `.kbm` microtunings** (`tunings/`) loaded into `SCL > MICRO 61`.
-2. **Data Pack 2 — SoundFont `CC0 1.0` Pack (`felucca_unleashed-soundfont_pack.zip`):**
+1. **Bundled Surge XT Base Pack (`felucca_unleashed-surge_data_pack.zip` — `3.27 MiB`, embedded inside the Studio `2.5.0` APK):**
+   - **All `641/641` Surge XT Factory presets** across **`17` `.u2p` (`ULB2`) banks** (`SX_BASSES`..`SX_WINDS`), with full mixed-case names (`>12` chars), authors, tags, `21` categories (`Cat2`), modulation matrices, and native `#53 SURGE v2` dual-scene configurations (`SX2P`).
+   - **`221` normalized `"vawt"` `.wt` wavetables** streamed through a 64-slot `.pool` LRU cache powering both `#53 SURGE v2` and `#49 DWAVE`.
+   - **`factory_catalog.json`** (`2,081` internal presets across `70` engines) + **`surge_catalog.json`** (`641` patches) + `6` Scala microtunings (`SCL > MICRO 61`) + `14` EN/ES lyric scripts.
+   - Installs automatically in the background on first launch of **FrankenLucca Studio `2.5.0`**—zero manual ZIP extraction needed!
+2. **Optional Surge XT Full Expansion Pack (`felucca_unleashed-surge_full_expansion_pack.zip` — `29.04 MiB`):**
+   - Adds **all `3,563` Surge XT Factory + Third-Party patches** (`33` `ULB2` `.u2p` banks), **`1,097` `.wt` wavetables**, and **`200` Scala tunings** (`surge_full_catalog.json`).
+   - Install with **1 tap inside the Android Preset Browser** (`Download Full Pack` / `Install .zip`), copy the ZIP to `/sdcard/Download/`, or **mount an original desktop Surge XT `resources/data` folder** via Android SAF!
+3. **SoundFont `CC0 1.0` Pack (`felucca_unleashed-soundfont_pack.zip`):**
    - **19 SoundFont 2.04 (`.sf2`) instruments** + **3 flagship `.sfz` + `.wav` banks** (`GrandPiano`, `ChamberStrings`, `Ocarina`) curated from Versilian Studios' **VCSL** and **VSCO-2-CE** under **CC0 1.0 Universal** (`ATTRIBUTION.txt`).
    - Powers **`#12 SAMPLE` (`SAMPLE PRO`)** presets `12..63` (`CNCRT GRND`, `OCARINA`, `CHMBR STGS`, `FRNCH HORN`, `PIPE ORGAN`, `VIBRAPHONE`, etc.) and manual `.sf2`/`.sfz` loading in `#12 SAMPLE` and `#50 GRNSM`.
-
-> **Important Distinction:** **`120` Surge XT presets** are built into `#53 SURGE`, and `#12 SAMPLE` falls back gracefully to matched built-in CC0 waveforms when Data Pack 2 is absent. Installing both packs unlocks the full **611-preset Surge library + 177 `.wt` wavetables + 19 CC0 `.sf2` acoustic & electric instruments**.
 
 ---
 

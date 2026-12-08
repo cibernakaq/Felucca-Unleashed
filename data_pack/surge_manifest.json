@@ -1,150 +1,87 @@
 {
+  "format": "ULB2/ULP2",
+  "pack": "factory_base",
   "total_scanned": 641,
-  "compatible_count": 611,
-  "skipped_count": 30,
-  "wavetables_copied": 177,
+  "compatible_count": 641,
+  "skipped_count": 0,
+  "wavetables_from_dirs": 188,
+  "wavetables_wt_preserved": 178,
+  "wavetables_wav_converted": 10,
+  "wavetables_wtscript_skipped": 13,
+  "wavetables_embedded_saved": 33,
+  "wavetables_embedded_dedup": 228,
+  "wavetables_total": 221,
+  "tunings_copied": 0,
   "banks": [
     [
-      "SX_BASSES.u1p",
+      "SX_BASSES.u2p",
       59
     ],
     [
-      "SX_BRASS.u1p",
+      "SX_BRASS.u2p",
       11
     ],
     [
-      "SX_CHORDS.u1p",
+      "SX_CHORDS.u2p",
       8
     ],
     [
-      "SX_FX.u1p",
+      "SX_FX.u2p",
       27
     ],
     [
-      "SX_KEYS.u1p",
+      "SX_KEYS.u2p",
       16
     ],
     [
-      "SX_LEADS.u1p",
+      "SX_LEADS.u2p",
       131
     ],
     [
-      "SX_MPE.u1p",
+      "SX_MPE.u2p",
       9
     ],
     [
-      "SX_PADS.u1p",
+      "SX_PADS.u2p",
       65
     ],
     [
-      "SX_PERCUSSI.u1p",
+      "SX_PERCUSSI.u2p",
       9
     ],
     [
-      "SX_PLUCKS.u1p",
+      "SX_PLUCKS.u2p",
       111
     ],
     [
-      "SX_POLYSYNT.u1p",
+      "SX_POLYSYNT.u2p",
       104
     ],
     [
-      "SX_SEQUENCE.u1p",
+      "SX_SEQUENCE.u2p",
       45
     ],
     [
-      "SX_SPLITS.u1p",
+      "SX_SPLITS.u2p",
       5
     ],
     [
-      "SX_VOCODER.u1p",
+      "SX_TEMPLATE.u2p",
+      16
+    ],
+    [
+      "SX_TUTORIAL.u2p",
+      14
+    ],
+    [
+      "SX_VOCODER.u2p",
       3
     ],
     [
-      "SX_WINDS.u1p",
+      "SX_WINDS.u2p",
       8
     ]
   ],
-  "skipped_sample": [
-    [
-      "Templates\\Audio In Left Osc 1 + Right Osc 2.fxp",
-      "folder:Templates"
-    ],
-    [
-      "Templates\\Audio In Left Scene A + Right Scene B.fxp",
-      "folder:Templates"
-    ],
-    [
-      "Templates\\Audio In Mono Osc 1.fxp",
-      "folder:Templates"
-    ],
-    [
-      "Templates\\Audio In Stereo Osc 1.fxp",
-      "folder:Templates"
-    ],
-    [
-      "Templates\\Init Arpeggiator.fxp",
-      "folder:Templates"
-    ],
-    [
-      "Templates\\Init Duophonic.fxp",
-      "folder:Templates"
-    ],
-    [
-      "Templates\\Init Env Per Osc.fxp",
-      "folder:Templates"
-    ],
-    [
-      "Templates\\Init Experimental.fxp",
-      "folder:Templates"
-    ],
-    [
-      "Templates\\Init FM2.fxp",
-      "folder:Templates"
-    ],
-    [
-      "Templates\\Init Karplus-Strong.fxp",
-      "folder:Templates"
-    ],
-    [
-      "Templates\\Init Modern.fxp",
-      "folder:Templates"
-    ],
-    [
-      "Templates\\Init Paraphonic.fxp",
-      "folder:Templates"
-    ],
-    [
-      "Templates\\Init Saw.fxp",
-      "folder:Templates"
-    ],
-    [
-      "Templates\\Init Sine.fxp",
-      "folder:Templates"
-    ],
-    [
-      "Templates\\Init Square.fxp",
-      "folder:Templates"
-    ],
-    [
-      "Templates\\Init Wavetable.fxp",
-      "folder:Templates"
-    ],
-    [
-      "Tutorials\\Formula Modulator\\01 A Simple Formula.fxp",
-      "folder:Tutorials"
-    ],
-    [
-      "Tutorials\\Formula Modulator\\02 Interacting With LFO Parameters.fxp",
-      "folder:Tutorials"
-    ],
-    [
-      "Tutorials\\Formula Modulator\\03 The Init Function And State.fxp",
-      "folder:Tutorials"
-    ],
-    [
-      "Tutorials\\Formula Modulator\\04 Vector Valued Formulae.fxp",
-      "folder:Tutorials"
-    ]
-  ]
+  "catalog_file": "surge_catalog.json",
+  "skipped_sample": []
 }

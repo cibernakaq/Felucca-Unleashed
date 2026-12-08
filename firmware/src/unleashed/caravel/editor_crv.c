@@ -1967,6 +1967,477 @@ static int ed_crv_v230_op127(const uint8_t *a, uint32_t n)
     return 1;
 }
 
+/*
+ * Batch 1C / v2.50 ED_CRV op 83: Universal Preset Catalog, Binary ULP2 Loader & .wt Streamer
+ * (7-bit SysEx safe opcode 83 == 0x53; 128+ is invalid MIDI SysEx data).
+ *
+ * 7-for-8 SysEx Binary Packing (identical to MIDI SDS / ed_unpack7):
+ *   Raw bytes src[0..L-1] are split into groups of grp = min(7, L - off) bytes:
+ *     - Byte 0 of group: mask = sum_{j=0..grp-1} (((src[off + j] >> 7) & 1) << j)
+ *       (unused upper bits j >= grp MUST be 0; mask is strictly 0x00..0x7F)
+ *     - Bytes 1..grp of group: src[off + j] & 0x7F  (for j = 0..grp-1)
+ *   Trailing partial group (1..6 raw bytes) emits (1 + grp) SysEx bytes.
+ *   Example: 3 raw bytes [0x81, 0x02, 0xFF] -> mask = 0x05 -> [0x05, 0x01, 0x02, 0x7F].
+ */
+#define UL_CRV83_BUF_CAP 196608u
+static uint8_t  ul_crv83_buf[UL_CRV83_BUF_CAP] __attribute__((section(".pool")));
+static uint8_t  ul_crv83_active __attribute__((section(".pool")));
+static uint8_t  ul_crv83_kind __attribute__((section(".pool")));
+static uint8_t  ul_crv83_arg0 __attribute__((section(".pool")));
+static uint32_t ul_crv83_total __attribute__((section(".pool")));
+static uint32_t ul_crv83_pos __attribute__((section(".pool")));
+static uint32_t ul_crv83_expect_chunk __attribute__((section(".pool")));
+
+static uint32_t ed_crv83_unpack7(const uint8_t *src, uint32_t src_len, uint8_t *dst, uint32_t dst_cap)
+{
+    uint32_t out = 0u, pos = 0u;
+    if (!src || !dst || src_len < 2u || dst_cap == 0u)
+        return 0u;
+    while (pos < src_len) {
+        uint32_t m = src[pos++];
+        uint32_t rem = src_len - pos;
+        uint32_t k = rem > 7u ? 7u : rem;
+        uint32_t j;
+        if (m > 0x7Fu || k == 0u || out + k > dst_cap || (m >> k) != 0u)
+            return 0u;
+        for (j = 0u; j < k; j++) {
+            uint8_t b = src[pos++];
+            if (b > 0x7Fu)
+                return 0u;
+            dst[out++] = (uint8_t)(b | (((m >> j) & 1u) << 7));
+        }
+    }
+    return out;
+}
+
+static int ed_crv_apply_raw_preset(track_t *t, const uint8_t *buf, uint32_t len)
+{
+    uint32_t ti;
+    if (!t || !buf)
+        return 0;
+    ti = trk_index(t) % NTRK;
+    if (len >= sizeof(ul_ulp2_hdr_t) + sizeof(ul_ulp1_rec_t) && memcmp(buf, "ULP2", 4u) == 0)
+        return ul_ulp2_apply(t, buf, len);
+    if (len >= sizeof(ul_ulp1_rec_t) && memcmp(buf, "ULP1", 4u) == 0) {
+        ul_ulp1_rec_t rec;
+        memcpy(&rec, buf, sizeof rec);
+        if (!ul_ulp1_apply(t, &rec))
+            return 0;
+        memset(ul_smat[ti], 0, sizeof ul_smat[ti]);
+        ul_smat_refresh_flags(ti);
+        ul_duell_reset_macros(ti);
+#ifdef UNLEASHED_UL_SURGE2_STATE_H
+        ul_sx2_reset(ti);
+#endif
+        if (len >= sizeof(ul_ulp1_rec_t) + 68u &&
+            memcmp(buf + sizeof(ul_ulp1_rec_t), "SGTX", 4u) == 0)
+            ul_ulp2_apply_sgtx(ti, buf + sizeof(ul_ulp1_rec_t) + 4u, 64u);
+        return 1;
+    }
+    return 0;
+}
+
+static void ed_crv_bind_wt_slot(uint32_t ti, uint32_t scene, uint32_t osc, int slot)
+{
+    ul_sx2_bind_wt(ti, scene, osc, slot);
+#ifdef UNLEASHED_ENG_DWAVE_C
+    if (ti < NTRK && (trk[ti].eng_req % NENGINES) == ENGI_DWAVE)
+        dwv_bind_cache(ti, slot);
+#endif
+}
+
+static int ed_crv_v250_op83(const uint8_t *a, uint32_t n)
+{
+    uint32_t sub = n >= 2u ? (a[1] & 0x7Fu) : 127u;
+
+    if (sub == 0u) { /* Library Summary Query -> [83, 0, lib_lo7, lib_hi7, wt_used, nengines, active_cat, sx2_mask] */
+        uint32_t lib_cnt = fs1_lib_count();
+        uint32_t wt_used = 0u, sx2_mask = 0u, i;
+        uint32_t active_cat = list_mode() & 0x7Fu;
+        for (i = 0u; i < UL_WT_CACHE_SLOTS; i++)
+            if (ul_wt_cache[i].valid)
+                wt_used++;
+        for (i = 0u; i < NTRK; i++)
+            if (ul_sx2_active[i])
+                sx2_mask |= (1u << i);
+        ed_b(83u);
+        ed_b(0u);
+        ed_b(lib_cnt & 0x7Fu);
+        ed_b((lib_cnt >> 7) & 0x7Fu);
+        ed_b(wt_used & 0x7Fu);
+        ed_b(NENGINES & 0x7Fu);
+        ed_b(active_cat & 0x7Fu);
+        ed_b(sx2_mask & 0x7Fu);
+        return 1;
+    }
+
+    if (sub == 1u) { /* Load Unified External Library Index: [83, 1, trk(0..3), idx_lo7, idx_hi7] */
+        uint32_t ti = n >= 3u ? a[2] : 127u;
+        uint32_t idx = (n >= 4u ? (uint32_t)(a[3] & 0x7Fu) : 0u) |
+                       (n >= 5u ? ((uint32_t)(a[4] & 0x7Fu) << 7) : 0u);
+        uint32_t ok = 0u;
+        if (n >= 4u && ti < NTRK && idx < fs1_lib_count()) {
+            if (fs1_lib_apply(&trk[ti], idx)) {
+                trk_init_flag[ti] = 0u;
+                ul_ws_telem.dirty = 1u;
+                ui.force = 1;
+                if (&trk[ti] == TSEL)
+                    sync_reload = 1;
+                ok = 1u;
+            }
+        }
+        ed_b(83u);
+        ed_b(1u);
+        ed_b(ok);
+        ed_b(ti & 0x7Fu);
+        ed_b(idx & 0x7Fu);
+        ed_b((idx >> 7) & 0x7Fu);
+        ed_b((ti < NTRK ? (uint32_t)(trk[ti].eng_req % NENGINES) : 0u) & 0x7Fu);
+        return 1;
+    }
+
+    if (sub == 2u) { /* Stream-Begin Binary Upload: [83, 2, kind(0..3), arg0, total_lo7, total_mid7, total_hi7] */
+        uint32_t kind = n >= 3u ? (a[2] & 0x7Fu) : 127u;
+        uint32_t arg0 = n >= 4u ? (a[3] & 0x7Fu) : 0u;
+        uint32_t total = (n >= 7u) ? ((uint32_t)(a[4] & 0x7Fu) |
+                                      ((uint32_t)(a[5] & 0x7Fu) << 7) |
+                                      ((uint32_t)(a[6] & 0x7Fu) << 14)) : 0u;
+        uint32_t ok = 0u;
+        int valid = (n >= 7u && kind <= 3u && total >= 1u && total <= UL_CRV83_BUF_CAP);
+        if (valid && (kind == 0u || kind == 1u) && arg0 >= NTRK)
+            valid = 0;
+        if (valid && kind == 2u && ((arg0 & 3u) >= NTRK || ((arg0 >> 3) & 3u) >= 3u))
+            valid = 0;
+        if (valid) {
+            ul_crv83_active = 1u;
+            ul_crv83_kind = (uint8_t)kind;
+            ul_crv83_arg0 = (uint8_t)arg0;
+            ul_crv83_total = total;
+            ul_crv83_pos = 0u;
+            ul_crv83_expect_chunk = 0u;
+            ok = 1u;
+        } else {
+            ul_crv83_active = 0u;
+            ul_crv83_total = 0u;
+            ul_crv83_pos = 0u;
+            ul_crv83_expect_chunk = 0u;
+        }
+        ed_b(83u);
+        ed_b(2u);
+        ed_b(ok);
+        ed_b(kind & 0x7Fu);
+        ed_b(arg0 & 0x7Fu);
+        ed_b(total & 0x7Fu);
+        ed_b((total >> 7) & 0x7Fu);
+        ed_b((total >> 14) & 0x7Fu);
+        return 1;
+    }
+
+    if (sub == 3u) { /* Stream-Chunk Binary Upload: [83, 3, chunk_lo7, chunk_hi7, <packed 7-for-8...>] */
+        uint32_t chunk_idx = n >= 4u ? ((uint32_t)(a[2] & 0x7Fu) | ((uint32_t)(a[3] & 0x7Fu) << 7)) : 0u;
+        uint32_t ok = 0u;
+        if (n >= 6u && ul_crv83_active && ul_crv83_pos < ul_crv83_total &&
+            chunk_idx == ul_crv83_expect_chunk) {
+            uint32_t rem = ul_crv83_total - ul_crv83_pos;
+            uint32_t dec = ed_crv83_unpack7(a + 4u, n - 4u, ul_crv83_buf + ul_crv83_pos, rem);
+            if (dec > 0u) {
+                ul_crv83_pos += dec;
+                ul_crv83_expect_chunk++;
+                ok = 1u;
+            }
+        }
+        ed_b(83u);
+        ed_b(3u);
+        ed_b(ok);
+        ed_b(chunk_idx & 0x7Fu);
+        ed_b((chunk_idx >> 7) & 0x7Fu);
+        ed_b(ul_crv83_pos & 0x7Fu);
+        ed_b((ul_crv83_pos >> 7) & 0x7Fu);
+        ed_b((ul_crv83_pos >> 14) & 0x7Fu);
+        return 1;
+    }
+
+    if (sub == 4u) { /* Stream-Commit Binary Upload: [83, 4, crc_or_flags, label_ascii...] */
+        uint32_t kind = ul_crv83_kind;
+        uint32_t arg0 = ul_crv83_arg0;
+        uint32_t total = ul_crv83_total;
+        uint32_t ok = 0u, result = 0u, j, lj = 0u;
+        char label[33];
+        if (n >= 3u)
+            (void)a[2]; /* crc_or_flags reserved for future integrity/flags */
+        for (j = 3u; j < n && lj < 32u; j++) {
+            uint8_t ch = a[j] & 0x7Fu;
+            if (ch == 0u)
+                break;
+            if (ch >= 0x20u && ch <= 0x7Eu)
+                label[lj++] = (char)ch;
+        }
+        label[lj] = '\0';
+
+        if (ul_crv83_active && total > 0u && ul_crv83_pos == total) {
+            ul_crv83_active = 0u;
+            if (kind == 0u) { /* ULP2_APPLY */
+                uint32_t ti = arg0 % NTRK;
+                if (ed_crv_apply_raw_preset(&trk[ti], ul_crv83_buf, total)) {
+                    trk_init_flag[ti] = 0u;
+                    ul_ws_telem.dirty = 1u;
+                    ui.force = 1;
+                    if (&trk[ti] == TSEL)
+                        sync_reload = 1;
+                    ok = 1u;
+                    result = (uint32_t)(trk[ti].eng_req % NENGINES);
+                }
+            } else if (kind == 1u) { /* ULP2_IMPORT_DISK_MEM */
+                uint32_t ti = arg0 % NTRK;
+                uint32_t lib_idx = 0xFFFFFFFFu;
+                int imp = fs1_lib_import_mem(ul_crv83_buf, total, label[0] ? label : 0, &lib_idx);
+                if (imp >= 0) {
+                    int applied = (lib_idx < fs1_lib_count())
+                                ? fs1_lib_apply(&trk[ti], lib_idx)
+                                : ed_crv_apply_raw_preset(&trk[ti], ul_crv83_buf, total);
+                    if (applied) {
+                        trk_init_flag[ti] = 0u;
+                        ul_ws_telem.dirty = 1u;
+                        ui.force = 1;
+                        if (&trk[ti] == TSEL)
+                            sync_reload = 1;
+                        ok = 1u;
+                        result = (lib_idx < fs1_lib_count()) ? lib_idx : 0u;
+                    }
+                }
+            } else if (kind == 2u || kind == 3u) { /* WT_LOAD_BIND / WT_CACHE_PUT */
+                const uint8_t *wt_ptr = ul_crv83_buf;
+                uint32_t wt_len = total;
+                uint32_t wt_hash = 0u;
+                char wnm[25];
+                int slot;
+                wnm[0] = '\0';
+                if (total >= 28u + 16u &&
+                    !(memcmp(ul_crv83_buf, "vawt", 4u) == 0 ||
+                      (total >= 44u && memcmp(ul_crv83_buf, "RIFF", 4u) == 0 &&
+                       memcmp(ul_crv83_buf + 8u, "WAVE", 4u) == 0)) &&
+                    (memcmp(ul_crv83_buf + 28u, "vawt", 4u) == 0 ||
+                     (total >= 28u + 44u && memcmp(ul_crv83_buf + 28u, "RIFF", 4u) == 0 &&
+                      memcmp(ul_crv83_buf + 28u + 8u, "WAVE", 4u) == 0))) {
+                    wt_hash = ul_wt_rd32(ul_crv83_buf);
+                    ul_ulp2_copy_zstr(wnm, sizeof wnm, (const char *)(ul_crv83_buf + 4u), 24u);
+                    wt_ptr = ul_crv83_buf + 28u;
+                    wt_len = total - 28u;
+                }
+                if (!wnm[0] && label[0])
+                    ul_ulp2_copy_zstr(wnm, sizeof wnm, label, 24u);
+                slot = ul_wt_cache_put(wt_ptr, wt_len, wnm[0] ? wnm : 0, wt_hash);
+                if (slot >= 0) {
+                    if (kind == 2u) {
+                        uint32_t ti = arg0 & 3u;
+                        uint32_t sc = (arg0 >> 2) & 1u;
+                        uint32_t os = (arg0 >> 3) & 3u;
+                        if (ti < NTRK && os < 3u) {
+                            ed_crv_bind_wt_slot(ti, sc, os, slot);
+                            ul_ws_telem.dirty = 1u;
+                            ui.force = 1;
+                            ok = 1u;
+                            result = (uint32_t)slot;
+                        }
+                    } else {
+                        ok = 1u;
+                        result = (uint32_t)slot;
+                    }
+                }
+            }
+        } else {
+            ul_crv83_active = 0u;
+        }
+        ed_b(83u);
+        ed_b(4u);
+        ed_b(ok);
+        ed_b(kind & 0x7Fu);
+        ed_b(result & 0x7Fu);
+        ed_b((result >> 7) & 0x7Fu);
+        return 1;
+    }
+
+    if (sub == 5u) { /* Bind Cached Wavetable by Hash: [83, 5, trk, scene(0..1), osc(0..2), h0..h4] */
+        uint32_t ti = n >= 3u ? a[2] : 127u;
+        uint32_t sc = n >= 4u ? a[3] : 127u;
+        uint32_t os = n >= 5u ? a[4] : 127u;
+        uint32_t ok = 0u, slot_out = 0u;
+        if (n >= 10u && ti < NTRK && sc < 2u && os < 3u) {
+            uint32_t hash = (uint32_t)(a[5] & 0x7Fu) |
+                            ((uint32_t)(a[6] & 0x7Fu) << 7) |
+                            ((uint32_t)(a[7] & 0x7Fu) << 14) |
+                            ((uint32_t)(a[8] & 0x7Fu) << 21) |
+                            ((uint32_t)(a[9] & 0x0Fu) << 28);
+            int slot = ul_wt_cache_find(hash, 0);
+            if (slot >= 0) {
+                ed_crv_bind_wt_slot(ti, sc, os, slot);
+                ul_ws_telem.dirty = 1u;
+                ui.force = 1;
+                ok = 1u;
+                slot_out = (uint32_t)slot;
+            }
+        }
+        ed_b(83u);
+        ed_b(5u);
+        ed_b(ok);
+        ed_b(ti & 0x7Fu);
+        ed_b(sc & 0x7Fu);
+        ed_b(os & 0x7Fu);
+        ed_b(slot_out & 0x7Fu);
+        return 1;
+    }
+
+    ed_b(83u);
+    ed_b(sub & 0x7Fu);
+    ed_b(0u);
+    return 1;
+}
+
+/*
+ * Batch 1C / v2.50 ED_CRV op 84: #53 SURGE XT v2 Scene A/B Inspector & Live Editor
+ * (7-bit SysEx safe opcode 84 == 0x54).
+ *
+ * sub == 0: Get SURGE v2 State Summary [84, 0, trk]
+ *   -> [84, 0, trk, ul_sx2_active, scene_mode, split_key, scene_mix,
+ *       A.osc0.type, A.osc1.type, A.osc2.type, A.flt1_type, A.flt1_cut, A.flt1_res,
+ *       B.osc0.type, B.osc1.type, B.osc2.type, wt_slot_A0+1, wt_slot_B0+1]
+ *
+ * sub == 1: Set Scene/Mode Parameter [84, 1, trk, field_id, val_lo7, val_hi7]
+ *   Global field_id:
+ *     0 = scene_mode (0..3), 1 = split_key (0..127), 2 = scene_mix (0..127), 3 = sx2_active (0..1)
+ *   Scene field_id: base = 16 + scene * 20 (Scene A: 16..33, Scene B: 36..53):
+ *     +0 flt_cfg (0..7), +1 flt1_type (0..10), +2 flt1_cut (0..127), +3 flt1_res (0..127),
+ *     +4 flt1_env (+64 -> -64..63), +5 flt2_type (0..10), +6 flt2_cut (0..127), +7 flt2_res (0..127),
+ *     +8 flt2_env (+64 -> -64..63), +9 flt_bal (+64 -> -64..63), +10 ws_type (0..5),
+ *     +11 ws_drive (0..127), +12 osc_fm_mode (0..3), +13 fm_depth (0..127),
+ *     +14 noise_lvl (0..127), +15 noise_col (0..127), +16 pitch_semi (+48 -> -48..48), +17 drift (0..127)
+ *   Osc field_id: base = 56 + (scene * 3 + osc) * 12 (A.0..2: 56..91, B.0..2: 92..127):
+ *     +0 type (0..11), +1 active (0..1), +2 level (0..127), +3 pitch (+48 -> -48..48),
+ *     +4 unison_v (1..8), +5 shape (+64 -> -64..63), +6 unison_det (0..127),
+ *     +7 fine (+50 -> -50..50), +8 p1 (+64 -> -64..63), +9 p2 (+64 -> -64..63), +10 p3 (+64 -> -64..63)
+ */
+static int ed_crv_v250_op84(const uint8_t *a, uint32_t n)
+{
+    uint32_t sub = n >= 2u ? (a[1] & 0x7Fu) : 0u;
+
+    if (sub == 0u) {
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        const ul_sx2_cfg_t *c;
+        if (ul_sx2_cfg[ti].version != 2u)
+            ul_sx2_reset(ti);
+        c = &ul_sx2_cfg[ti];
+        ed_b(84u);
+        ed_b(0u);
+        ed_b(ti & 0x7Fu);
+        ed_b(ul_sx2_active[ti] ? 1u : 0u);
+        ed_b(c->scene_mode & 0x7Fu);
+        ed_b(c->split_key & 0x7Fu);
+        ed_b(c->scene_mix & 0x7Fu);
+        ed_b(c->scene[0].osc[0].type & 0x7Fu);
+        ed_b(c->scene[0].osc[1].type & 0x7Fu);
+        ed_b(c->scene[0].osc[2].type & 0x7Fu);
+        ed_b(c->scene[0].flt1_type & 0x7Fu);
+        ed_b(c->scene[0].flt1_cut & 0x7Fu);
+        ed_b(c->scene[0].flt1_res & 0x7Fu);
+        ed_b(c->scene[1].osc[0].type & 0x7Fu);
+        ed_b(c->scene[1].osc[1].type & 0x7Fu);
+        ed_b(c->scene[1].osc[2].type & 0x7Fu);
+        ed_b((uint32_t)(ul_sx2_wt_bind[ti][0][0].cache_slot + 1) & 0x7Fu);
+        ed_b((uint32_t)(ul_sx2_wt_bind[ti][1][0].cache_slot + 1) & 0x7Fu);
+        return 1;
+    }
+
+    if (sub == 1u) {
+        uint32_t ti = n >= 3u ? a[2] : 127u;
+        uint32_t fid = n >= 4u ? (a[3] & 0x7Fu) : 127u;
+        uint32_t val = (n >= 5u ? (uint32_t)(a[4] & 0x7Fu) : 0u) |
+                       (n >= 6u ? ((uint32_t)(a[5] & 0x7Fu) << 7) : 0u);
+        uint32_t rc = 0u;
+        if (n < 5u || ti >= NTRK) {
+            rc = 1u;
+        } else {
+            ul_sx2_cfg_t *c = &ul_sx2_cfg[ti];
+            if (c->version != 2u)
+                ul_sx2_reset(ti);
+            if (fid == 0u) {
+                c->scene_mode = (uint8_t)clamp((int32_t)val, 0, SG2_SC_CHSPLIT);
+            } else if (fid == 1u) {
+                c->split_key = (uint8_t)clamp((int32_t)val, 0, 127);
+            } else if (fid == 2u) {
+                c->scene_mix = (uint8_t)clamp((int32_t)val, 0, 127);
+            } else if (fid == 3u) {
+                ul_sx2_active[ti] = val ? 1u : 0u;
+            } else if (fid >= 16u && fid < 56u) {
+                uint32_t s = (fid - 16u) / 20u;
+                uint32_t f = (fid - 16u) % 20u;
+                ul_sx2_scene_t *sc = &c->scene[s];
+                switch (f) {
+                case 0u:  sc->flt_cfg     = (uint8_t)clamp((int32_t)val, 0, SG2_FCFG_PARW); break;
+                case 1u:  sc->flt1_type   = (uint8_t)clamp((int32_t)val, 0, SG2_FLT_N - 1); break;
+                case 2u:  sc->flt1_cut    = (uint8_t)clamp((int32_t)val, 0, 127); break;
+                case 3u:  sc->flt1_res    = (uint8_t)clamp((int32_t)val, 0, 127); break;
+                case 4u:  sc->flt1_env    = (int8_t)clamp((int32_t)val - 64, -64, 63); break;
+                case 5u:  sc->flt2_type   = (uint8_t)clamp((int32_t)val, 0, SG2_FLT_N - 1); break;
+                case 6u:  sc->flt2_cut    = (uint8_t)clamp((int32_t)val, 0, 127); break;
+                case 7u:  sc->flt2_res    = (uint8_t)clamp((int32_t)val, 0, 127); break;
+                case 8u:  sc->flt2_env    = (int8_t)clamp((int32_t)val - 64, -64, 63); break;
+                case 9u:  sc->flt_bal     = (int8_t)clamp((int32_t)val - 64, -64, 63); break;
+                case 10u: sc->ws_type     = (uint8_t)clamp((int32_t)val, 0, SG2_WS_N - 1); break;
+                case 11u: sc->ws_drive    = (uint8_t)clamp((int32_t)val, 0, 127); break;
+                case 12u: sc->osc_fm_mode = (uint8_t)clamp((int32_t)val, 0, SG2_FM_RING); break;
+                case 13u: sc->fm_depth    = (uint8_t)clamp((int32_t)val, 0, 127); break;
+                case 14u: sc->noise_lvl   = (uint8_t)clamp((int32_t)val, 0, 127); break;
+                case 15u: sc->noise_col   = (uint8_t)clamp((int32_t)val, 0, 127); break;
+                case 16u: sc->pitch_semi  = (int8_t)clamp((int32_t)val - 48, -48, 48); break;
+                case 17u: sc->drift       = (uint8_t)clamp((int32_t)val, 0, 127); break;
+                default:  rc = 1u; break;
+                }
+            } else if (fid >= 56u && fid <= 127u) {
+                uint32_t so = (fid - 56u) / 12u;
+                uint32_t p  = (fid - 56u) % 12u;
+                ul_sx2_osc_t *os = &c->scene[so / 3u].osc[so % 3u];
+                switch (p) {
+                case 0u:  os->type       = (uint8_t)clamp((int32_t)val, 0, SG2_OSC_N - 1); break;
+                case 1u:  os->active     = val ? 1u : 0u; break;
+                case 2u:  os->level      = (uint8_t)clamp((int32_t)val, 0, 127); break;
+                case 3u:  os->pitch      = (int8_t)clamp((int32_t)val - 48, -48, 48); break;
+                case 4u:  os->unison_v   = (uint8_t)clamp((int32_t)val, 1, 8); break;
+                case 5u:  os->shape      = (int8_t)clamp((int32_t)val - 64, -64, 63); break;
+                case 6u:  os->unison_det = (uint8_t)clamp((int32_t)val, 0, 127); break;
+                case 7u:  os->fine       = (int8_t)clamp((int32_t)val - 50, -50, 50); break;
+                case 8u:  os->p1         = (int8_t)clamp((int32_t)val - 64, -64, 63); break;
+                case 9u:  os->p2         = (int8_t)clamp((int32_t)val - 64, -64, 63); break;
+                case 10u: os->p3         = (int8_t)clamp((int32_t)val - 64, -64, 63); break;
+                default:  rc = 1u; break;
+                }
+            } else {
+                rc = 1u;
+            }
+            if (!rc) {
+                ul_sx2_sanitize_cfg(c);
+                if (fid != 3u)
+                    ul_sx2_active[ti] = 1u;
+                ul_ws_telem.dirty = 1u;
+                ui.force = 1;
+            }
+        }
+        ed_b(84u);
+        ed_b(1u);
+        ed_b(rc);
+        ed_b((ti < NTRK ? ti : (uint32_t)(song.sel % NTRK)) & 0x7Fu);
+        ed_b(fid & 0x7Fu);
+        ed_b(val & 0x7Fu);
+        ed_b((val >> 7) & 0x7Fu);
+        ed_b((ti < NTRK ? ul_sx2_active[ti] : 0u) & 1u);
+        return 1;
+    }
+
+    ed_b(84u);
+    ed_b(sub & 0x7Fu);
+    ed_b(1u);
+    return 1;
+}
+
 static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
 {
     uint32_t op;
@@ -2225,6 +2696,10 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         return ed_crv_v126_op126(a, n);
     if (op == 82u)
         return ed_crv_v230_op82(a, n);
+    if (op == 83u)
+        return ed_crv_v250_op83(a, n);
+    if (op == 84u)
+        return ed_crv_v250_op84(a, n);
     if (op == 127u)
         return ed_crv_v230_op127(a, n);
     if (op == 0u) {

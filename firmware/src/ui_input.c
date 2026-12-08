@@ -1378,7 +1378,17 @@ static void act_do(void)
 #if FELUCCA_UNLEASHED
     if (cur_page()->graph == GR_FILES) {
         if (c == 2u) {
-            (void)fs1_ui_load_cur();
+            uint32_t cur = fs1_ui_cur(), cnt = fs1_ui_count();
+            uint32_t li = fs1_row_lib_idx(cur, cnt);
+            if (fs1_ui_load_cur() == 0 && fs1_ui_bank_open() && li < fs1_lib_count()) {
+                const ul_ulp1_rec_t *lr = fs1_lib_rec(li);
+                if (lr && lr->engine == (TSEL->eng_req % NENGINES)) {
+                    uint32_t ti = song.sel % NTRK;
+                    trk_init_flag[ti] = 0u;
+                    trk_ext_lib[ti] = (uint16_t)(li + 1u);
+                    ul_preset_base[ti].ext_lib = trk_ext_lib[ti];
+                }
+            }
         } else if (c == 3u) {
             ui.act = 0;
             if (!fs1_ui_avail()) ui_message("NO /data FOLDER");

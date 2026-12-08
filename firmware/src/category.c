@@ -21,6 +21,163 @@ static const char *const CAT_NAME[CAT_N] = {"-", "BASS", "LEAD", "PAD", "PLUCK",
 static uint32_t cat_of_engine(uint32_t e) { return e == 10u || e == 13u ? CAT_DRUM : CAT_OTHER; }
 #endif
 
+/* Rich 20-category taxonomy (v2.50): preserves 0..9 == CAT_* indices for 1:1 legacy compatibility */
+enum {
+    CAT2_NONE = 0,
+    CAT2_BASS,
+    CAT2_LEAD,
+    CAT2_PAD,
+    CAT2_PLUCK,
+    CAT2_KEYS,
+    CAT2_DRUM,
+    CAT2_FX,
+    CAT2_OTHER,
+    CAT2_INIT,
+    CAT2_BRASS,
+    CAT2_CHORD,
+    CAT2_POLY,
+    CAT2_SEQ,
+    CAT2_MPE,
+    CAT2_PERC,
+    CAT2_SPLIT,
+    CAT2_VOCAL,
+    CAT2_WIND,
+    CAT2_STRING,
+    CAT2_ORGAN,
+    CAT2_N
+};
+static const char *const CAT2_NAME[CAT2_N] = {
+    "-", "BASS", "LEAD", "PAD", "PLUCK", "KEYS", "DRUM", "FX", "OTHER", "INIT",
+    "BRASS", "CHORD", "POLY", "SEQ", "MPE", "PERC", "SPLIT", "VOCAL", "WIND", "STRING", "ORGAN"
+};
+_Static_assert(sizeof(CAT2_NAME) / sizeof(CAT2_NAME[0]) == CAT2_N, "CAT2_NAME matches CAT2_N");
+
+static uint32_t cat2_to_legacy(uint32_t c2)
+{
+    switch (c2) {
+    case CAT2_NONE:   return CAT_NONE;
+    case CAT2_BASS:   return CAT_BASS;
+    case CAT2_LEAD:   return CAT_LEAD;
+    case CAT2_PAD:    return CAT_PAD;
+    case CAT2_PLUCK:  return CAT_PLUCK;
+    case CAT2_KEYS:   return CAT_KEYS;
+    case CAT2_DRUM:   return CAT_DRUM;
+    case CAT2_FX:     return CAT_FX;
+    case CAT2_OTHER:  return CAT_OTHER;
+#if FELUCCA_UNLEASHED
+    case CAT2_INIT:   return CAT_INIT;
+#else
+    case CAT2_INIT:   return CAT_OTHER;
+#endif
+    case CAT2_BRASS:  return CAT_LEAD;
+    case CAT2_CHORD:  return CAT_PAD;
+    case CAT2_POLY:   return CAT_PAD;
+    case CAT2_SEQ:    return CAT_LEAD;
+    case CAT2_MPE:    return CAT_OTHER;
+    case CAT2_PERC:   return CAT_DRUM;
+    case CAT2_SPLIT:  return CAT_OTHER;
+    case CAT2_VOCAL:  return CAT_PAD;
+    case CAT2_WIND:   return CAT_LEAD;
+    case CAT2_STRING: return CAT_PAD;
+    case CAT2_ORGAN:  return CAT_KEYS;
+    default:          return CAT_OTHER;
+    }
+}
+
+static uint32_t cat2_from_legacy(uint32_t c1)
+{
+    return c1 < CAT_N ? c1 : CAT2_OTHER;
+}
+
+static char cat2_tolower(char c)
+{
+    return (c >= 'A' && c <= 'Z') ? (char)(c + ('a' - 'A')) : c;
+}
+
+static int cat2_ci_eq(const char *a, const char *b)
+{
+    uint32_t i = 0;
+    if (!a || !b) return 0;
+    while (a[i] && b[i]) {
+        if (cat2_tolower(a[i]) != cat2_tolower(b[i]))
+            return 0;
+        i++;
+    }
+    return a[i] == 0 && b[i] == 0;
+}
+
+static int cat2_ci_has(const char *hay, const char *ndl)
+{
+    uint32_t i, j;
+    if (!hay || !ndl || !ndl[0]) return 0;
+    for (i = 0; hay[i]; i++) {
+        for (j = 0; ndl[j] && hay[i + j]; j++) {
+            if (cat2_tolower(hay[i + j]) != cat2_tolower(ndl[j]))
+                break;
+        }
+        if (ndl[j] == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static uint32_t cat2_of_name(const char *s)
+{
+    char tok[32];
+    uint32_t n = 0;
+    if (!s) return CAT2_NONE;
+    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') s++;
+    while (s[n] && n + 1u < sizeof(tok)) {
+        tok[n] = s[n];
+        n++;
+    }
+    while (n > 0u && (tok[n - 1u] == ' ' || tok[n - 1u] == '\t' || tok[n - 1u] == '\r' || tok[n - 1u] == '\n'))
+        n--;
+    tok[n] = 0;
+    if (!tok[0] || (tok[0] == '-' && tok[1] == 0)) return CAT2_NONE;
+
+    if (cat2_ci_eq(tok, "BASS") || cat2_ci_eq(tok, "BASSES")) return CAT2_BASS;
+    if (cat2_ci_eq(tok, "BRASS")) return CAT2_BRASS;
+    if (cat2_ci_eq(tok, "CHORD") || cat2_ci_eq(tok, "CHORDS")) return CAT2_CHORD;
+    if (cat2_ci_eq(tok, "DRUM") || cat2_ci_eq(tok, "DRUMS") || cat2_ci_eq(tok, "KIT") || cat2_ci_eq(tok, "KITS")) return CAT2_DRUM;
+    if (cat2_ci_eq(tok, "FX") || cat2_ci_eq(tok, "SFX") || cat2_ci_eq(tok, "EFFECT") || cat2_ci_eq(tok, "EFFECTS")) return CAT2_FX;
+    if (cat2_ci_eq(tok, "KEY") || cat2_ci_eq(tok, "KEYS") || cat2_ci_eq(tok, "KEYBOARD") || cat2_ci_eq(tok, "KEYBOARDS") || cat2_ci_eq(tok, "PIANO")) return CAT2_KEYS;
+    if (cat2_ci_eq(tok, "LEAD") || cat2_ci_eq(tok, "LEADS")) return CAT2_LEAD;
+    if (cat2_ci_eq(tok, "MPE")) return CAT2_MPE;
+    if (cat2_ci_eq(tok, "ORGAN") || cat2_ci_eq(tok, "ORGANS")) return CAT2_ORGAN;
+    if (cat2_ci_eq(tok, "PAD") || cat2_ci_eq(tok, "PADS")) return CAT2_PAD;
+    if (cat2_ci_eq(tok, "PERC") || cat2_ci_eq(tok, "PERCUSSION")) return CAT2_PERC;
+    if (cat2_ci_eq(tok, "PLUCK") || cat2_ci_eq(tok, "PLUCKS")) return CAT2_PLUCK;
+    if (cat2_ci_eq(tok, "POLY") || cat2_ci_eq(tok, "POLYSYNTH")) return CAT2_POLY;
+    if (cat2_ci_eq(tok, "SEQ") || cat2_ci_eq(tok, "SEQUENCE") || cat2_ci_eq(tok, "SEQUENCES") || cat2_ci_eq(tok, "ARP")) return CAT2_SEQ;
+    if (cat2_ci_eq(tok, "SPLIT") || cat2_ci_eq(tok, "SPLITS")) return CAT2_SPLIT;
+    if (cat2_ci_eq(tok, "STRING") || cat2_ci_eq(tok, "STRINGS")) return CAT2_STRING;
+    if (cat2_ci_eq(tok, "VOCAL") || cat2_ci_eq(tok, "VOCALS") || cat2_ci_eq(tok, "VOCODER") || cat2_ci_eq(tok, "VOX") || cat2_ci_eq(tok, "VOICE")) return CAT2_VOCAL;
+    if (cat2_ci_eq(tok, "WIND") || cat2_ci_eq(tok, "WINDS") || cat2_ci_eq(tok, "WOODWIND") || cat2_ci_eq(tok, "FLUTE")) return CAT2_WIND;
+    if (cat2_ci_eq(tok, "INIT")) return CAT2_INIT;
+    if (cat2_ci_eq(tok, "OTHER") || cat2_ci_eq(tok, "MISC")) return CAT2_OTHER;
+
+    if (cat2_ci_has(tok, "VOCOD") || cat2_ci_has(tok, "VOCAL") || cat2_ci_has(tok, "CHOIR")) return CAT2_VOCAL;
+    if (cat2_ci_has(tok, "PERC")) return CAT2_PERC;
+    if (cat2_ci_has(tok, "BRASS")) return CAT2_BRASS;
+    if (cat2_ci_has(tok, "CHORD")) return CAT2_CHORD;
+    if (cat2_ci_has(tok, "ORGAN")) return CAT2_ORGAN;
+    if (cat2_ci_has(tok, "STRING")) return CAT2_STRING;
+    if (cat2_ci_has(tok, "WIND") || cat2_ci_has(tok, "FLUTE")) return CAT2_WIND;
+    if (cat2_ci_has(tok, "POLYSYNTH")) return CAT2_POLY;
+    if (cat2_ci_has(tok, "SEQUEN") || cat2_ci_has(tok, "ARP")) return CAT2_SEQ;
+    if (cat2_ci_has(tok, "SPLIT")) return CAT2_SPLIT;
+    if (cat2_ci_has(tok, "MPE")) return CAT2_MPE;
+    if (cat2_ci_has(tok, "PLUCK")) return CAT2_PLUCK;
+    if (cat2_ci_has(tok, "BASS")) return CAT2_BASS;
+    if (cat2_ci_has(tok, "LEAD")) return CAT2_LEAD;
+    if (cat2_ci_has(tok, "PAD")) return CAT2_PAD;
+    if (cat2_ci_has(tok, "KEY") || cat2_ci_has(tok, "PIANO")) return CAT2_KEYS;
+    if (cat2_ci_has(tok, "DRUM")) return CAT2_DRUM;
+    if (cat2_ci_has(tok, "FX")) return CAT2_FX;
+    return CAT2_NONE;
+}
+
 #ifndef UP_HOST
 /* the factory presets' categories: per engine number (engines.c ENGINES[]), a letter per preset in its order (B BASS,
  * L LEAD, P PAD, U PLUCK, K KEYS, D DRUM, F FX, O OTHER); a preset past its string (DIGITAL's, FELUCCA_FM4 builds
@@ -203,6 +360,72 @@ static uint32_t preset_cat(uint32_t e, uint32_t k)    /* factory preset k of eng
     for (c = 1; s[i] && L[c] && L[c] != s[i]; c++)
         ;
     return s[i] && L[c] ? c : cat_of_engine(e);
+}
+
+static uint32_t preset_cat2(uint32_t e, uint32_t k)
+{
+    uint32_t c1 = preset_cat(e, k);
+    uint32_t base = cat2_from_legacy(c1);
+    const char *nm = (e < NENGINES && ENGINES[e] && ENGINES[e]->presets && k < ENGINES[e]->npresets)
+                   ? ENGINES[e]->presets[k].name : 0;
+
+    if (nm && nm[0]) {
+        if (cat2_ci_eq(nm, "INIT") || cat2_ci_has(nm, "INIT ") || cat2_ci_has(nm, " INIT"))
+            return CAT2_INIT;
+#if FELUCCA_UNLEASHED
+        if (e == ENGI_DRUM || e == ENGI_DRUMX || e == ENGI_HEX) {
+            if (cat2_ci_has(nm, "PERC"))
+                return CAT2_PERC;
+            return CAT2_DRUM;
+        }
+#else
+        if (e == ENGI_DRUM) {
+            if (cat2_ci_has(nm, "PERC"))
+                return CAT2_PERC;
+            return CAT2_DRUM;
+        }
+#endif
+        if (cat2_ci_has(nm, "MPE"))
+            return CAT2_MPE;
+        if (cat2_ci_has(nm, "SPLIT"))
+            return CAT2_SPLIT;
+        if (cat2_ci_has(nm, "BRASS") || cat2_ci_has(nm, "HORN") || cat2_ci_has(nm, "TRUMP") || cat2_ci_has(nm, "SAX"))
+            return CAT2_BRASS;
+        if (cat2_ci_has(nm, "CHORD") || cat2_ci_has(nm, "CHRD"))
+            return CAT2_CHORD;
+        if (cat2_ci_has(nm, "ORGAN") || cat2_ci_has(nm, "B3") || cat2_ci_has(nm, "DRAWBAR"))
+            return CAT2_ORGAN;
+        if (cat2_ci_has(nm, "STRING") || cat2_ci_has(nm, "STR ") || cat2_ci_has(nm, "VIOLIN") ||
+            cat2_ci_has(nm, "CELLO") || cat2_ci_has(nm, "ENSEMB") || cat2_ci_has(nm, "SOLINA"))
+            return CAT2_STRING;
+        if (e != 11u && (cat2_ci_has(nm, "FLUTE") || cat2_ci_has(nm, "WIND") || cat2_ci_has(nm, "OBOE") ||
+                         cat2_ci_has(nm, "CLARINET") || cat2_ci_has(nm, "OCARINA") || cat2_ci_has(nm, "PIPE")))
+            return CAT2_WIND;
+        if (cat2_ci_has(nm, "VOCOD") || cat2_ci_has(nm, "VOX") || cat2_ci_has(nm, "VOCAL") ||
+            cat2_ci_has(nm, "CHOIR") || cat2_ci_has(nm, "FORMANT") || cat2_ci_has(nm, "SING"))
+            return CAT2_VOCAL;
+        if (cat2_ci_has(nm, "SEQ") || cat2_ci_has(nm, "ARP") || cat2_ci_has(nm, "STEP"))
+            return CAT2_SEQ;
+        if (cat2_ci_has(nm, "PERC") || cat2_ci_has(nm, "MARIMB") || cat2_ci_has(nm, "KALIMB") ||
+            cat2_ci_has(nm, "HAND DR") || cat2_ci_has(nm, "TOMS") || cat2_ci_has(nm, "BONGO") ||
+            cat2_ci_has(nm, "CONGA"))
+            return CAT2_PERC;
+        if (cat2_ci_has(nm, "POLY"))
+            return CAT2_POLY;
+    }
+
+    if (e == 7u /* WHEEL */ && c1 != CAT_BASS)
+        return CAT2_ORGAN;
+#if FELUCCA_UNLEASHED
+    if ((e == ENGI_STRINGS || e == ENGI_ENSEMBLE) && (c1 == CAT_PAD || c1 == CAT_OTHER))
+        return CAT2_STRING;
+    if ((e == 5u /* VOICE */ || e == ENGI_VOXPRO || e == ENGI_VOXSING) && (c1 == CAT_PAD || c1 == CAT_OTHER))
+        return CAT2_VOCAL;
+#else
+    if (e == 5u /* VOICE */ && (c1 == CAT_PAD || c1 == CAT_OTHER))
+        return CAT2_VOCAL;
+#endif
+    return base;
 }
 #endif
 #endif

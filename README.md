@@ -2,11 +2,11 @@
 
 # FrankenLucca Unleashed
 
-[![Version: v2.41](https://img.shields.io/badge/version-v2.41-brightgreen.svg)](#development-status)
+[![Version: v2.50](https://img.shields.io/badge/version-v2.50-brightgreen.svg)](#development-status)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
-[![Target: FrankenLucca Studio 2.4.1+ (Android)](https://img.shields.io/badge/target-FrankenLucca%20Studio%202.4.1%2B%20(Android)-brightgreen.svg)](#target-platform--requirements)
+[![Target: FrankenLucca Studio 2.5.0+ (Android)](https://img.shields.io/badge/target-FrankenLucca%20Studio%202.5.0%2B%20(Android)-brightgreen.svg)](#target-platform--requirements)
 
-**FrankenLucca Unleashed** (`v2.41`) is an **Open Source multi-engine workstation synthesizer** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments). Built around a pure **Native Bundle** architecture (`libfm1core_frankenlucca.so` `float32` ARM64 Multi-Core + Google AI Edge `LiteRT 2.4.1` Qualcomm QNN Hexagon HTP embedded directly inside **FrankenLucca Studio `2.4.1`**, zero-SDK **`VST3` / `CLAP` / `LV2`** DAW plugins, and **2027+ ARM64 SBC** CMake targets), alongside a turbo **`480×360` WebAssembly Workstation `/demo/`** (`-O3 -msimd128`, live Mic-In, drag-and-drop `.mid`/`.sf2`/`.wav`/`.mp3`/`.flac`/`.ogg`/`.wt`, `128 MiB` heap) and a **Multi-ABI Plugdata (`hvcc`) & Faust (`.wasm`) MIDI/MPE Host** (`tools/dsp2felucca.py` + `12` procedural `.wasm` examples inside `#63 USER DSP`).
+**FrankenLucca Unleashed** (`v2.50`) is an **Open Source multi-engine workstation synthesizer** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments). Built around a pure **Native Bundle** architecture (`libfm1core_frankenlucca.so` `float32` ARM64 Multi-Core + **Universal `ULP2`/`ULB2` 21-category preset library** + **Reimplemented Dual-Scene `#53 SURGE v2`** + Google AI Edge `LiteRT 2.4.1` Qualcomm QNN Hexagon HTP embedded directly inside **FrankenLucca Studio `2.5.0`**, zero-SDK **`VST3` / `CLAP` / `LV2`** DAW plugins, and **2027+ ARM64 SBC** CMake targets), alongside a turbo **`480×360` WebAssembly Workstation `/demo/`** (`-O3 -msimd128`, live Mic-In, drag-and-drop `.mid`/`.sf2`/`.wav`/`.mp3`/`.flac`/`.ogg`/`.wt`, `128 MiB` heap), a **Multi-ABI Plugdata (`hvcc`) & Faust (`.wasm`) MIDI/MPE Host**, and the complete **Surge XT Preset & Wavetable Ecosystem** (`641` Base patches + `221` `.wt` embedded, or **`3,563` patches + `1,097` `.wt` + `200` tunings** via the optional `29.04 MiB` Full Expansion Pack).
 
 > **Mission — The "Accessible Flagship" / Poor Man's Dream Workstation:**
 > Not every musician has the budget for multi-thousand-dollar boutique hardware flagships. **FrankenLucca Unleashed + FrankenLucca Studio** proves that anyone can build a deeply expressive, stage- and studio-ready multi-engine workstation using a capable **Android tablet** paired with a **value 3+ octave MIDI controller** (plug-and-play auto-mapping for **Novation Launchkey MK4**, **Arturia MiniLab 37 / KeyLab Essential**, **Akai MPK**, **M-Audio Oxygen Pro**, **Nektar Impact**, and **Launchpad X**), powered 100% by **Open Source DSP** (`GPL-3.0-only` / `MIT` / `BSD-3` / `MPL-2.0` / `Apache-2.0`) and AI-assisted DSP engineering.
@@ -42,6 +42,10 @@
 | Sound Lab (`MANUAL`, `Quick Recall 1–4`, `JUNO`, `VOICE ALLOC`) | `VITALIS` Visual Wavetable & Harmonic Studio | Android-Parity Browser Wasm Workstation (`/demo/`) |
 | :---: | :---: | :---: |
 | ![Tablet Sound Lab](docs/images/tablet_sound_lab.png) | ![Tablet Vitalis Wavetable Editor](docs/images/tablet_vitalis_wt.png) | ![Android-Parity Browser Wasm Workstation](docs/images/web_demo_ws_studio.png) |
+
+| Universal 4-Column Preset Browser (`2,722`–`5,644` Presets) | `#53 SURGE v2` Dual-Scene Engine (`Sound Lab`) | `480×360` Hardware `PRESETS` (`2,143` + `ULB2`) |
+| :---: | :---: | :---: |
+| ![Universal Preset Browser](docs/images/tablet_preset_browser.png) | ![SURGE v2 Dual-Scene Tab](docs/images/tablet_surge_tab.png) | ![Hardware Presets View](docs/images/fw_save_presets.png) |
 
 ![Home Overview](docs/images/fw_home.png)
 ![4-Track Mixer](docs/images/fw_mixer.png)
